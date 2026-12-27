@@ -1613,7 +1613,9 @@ async fn park_live_update(
         return Ok(false);
     }
     let stored = store.get_resource(&parked.key.as_str().into()).await.ok();
-    store.refuse_app_state(agent, stored.as_ref(), None).await?;
+    store
+        .refuse_app_state(agent, stored.as_ref(), None, None)
+        .await?;
     super::ws_apply::park_resolved(store, parked)?;
     Ok(true)
 }
@@ -3414,6 +3416,17 @@ async fn dial_and_sync(
     // the background, and that must not move the person to it.
     if store.get_active_drive().is_none() {
         remember_synced_drive(store, &agent.subject, drive);
+    }
+
+    // The link's own worker may have stopped by now. Not awaited: the peer
+    // answers each edit on this link.
+    if super::outbox::retry_after_sync(store, drive).await > 0 {
+        let (store, peer) = (store.clone(), remote_key.clone());
+        tokio::spawn(async move {
+            if let Err(e) = drain_outbox_to_live_peer(&store, &peer).await {
+                tracing::warn!("[sync] edits could not be sent again: {e}");
+            }
+        });
     }
 
     Ok(PeerSyncOutcome {

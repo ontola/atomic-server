@@ -80,7 +80,7 @@ await page.save();
 | `store.getContext()` | `{ subject, agent? }` | The resource this view shows, and the signed-in agent. |
 | `store.getResource(subject)` | `ViewResource` | Asks the person first when it is outside this view's scope (see below). |
 | `store.newResource({ parent?, isA?, propVals? })` | `ViewResource` | Created and saved. `parent` defaults to the current page (to the app, for a drive app). |
-| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. A `value` that is `undefined` is refused: leave it out to find every resource with the `property`. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
+| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. A `value` that is `undefined` is refused: leave it out to find every resource with the `property`. Without `page`: every member, at most 500. With a `pageSize` above 100 it asks the host several times (AtomicServer v0.42.6 and older refuses that), `filters` at most 10 `{ property, value }` pairs. |
 | `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). `isA` is one class, or a list to find resources of any of them. |
 | `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. In a drive app, that of a table is also called when a row in it is added, changed or deleted. |
 
@@ -315,7 +315,7 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and the table that does have it. Reading a value by it (`row.get`, `row.text`) logs the same, and fails the check of an app. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A column is the subject of its property, a text; `column.rate.property` gives that same text, for code that expects an object. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and the table that does have it. Reading a value by it (`row.get`, `row.text`) logs the same, and fails the check of an app. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
 A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options.
 
@@ -356,6 +356,8 @@ It resolves to `{ refresh }` once it is drawn. Call `refresh()` when what `filte
 #### How plain HTML looks
 
 With the class `atomic-ui` on an element, the plain `button`, input, `select`, `textarea`, `table`, `form` and `article` (a card) in it look like Atomic, in light and dark. Put it on `root` for the whole app. An app without any `<style>` gets this by itself, but for the elements it gives a `style` attribute. These styles have no specificity (`:where()`), so any style of the app wins. `atomic-button` is the class of the main button.
+
+A `<style>` that the app puts in `root` stays when the app draws over it, as with `root.innerHTML = '<style>…'` and later `root.innerHTML = '<h1>…'`. The frame moves it to `document.head`, until the app puts a style in `root` again. A style element that the app removes by itself is gone.
 
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`
 

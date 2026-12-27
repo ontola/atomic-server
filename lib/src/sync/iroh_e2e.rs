@@ -520,6 +520,28 @@ async fn e2e_a_deferred_edit_goes_out_over_the_next_link() {
     assert!(delivered, "the edit is still waiting");
 }
 
+/// An edit that a peer refused because its parent was not there is sent again
+/// after a sync of the drive.
+#[tokio::test]
+async fn e2e_an_edit_parked_for_its_parent_goes_out_after_a_sync() {
+    let pair = setup_pair("e2e_outbox_parent").await;
+    sync_b_from_a(&pair).await;
+    let node_b = crate::runtime::AtomicNode::from_db(pair.db_b.clone());
+    let drive: crate::Subject = pair.drive.as_str().into();
+    let mut edited = pair.db_b.get_resource(&drive).await.unwrap();
+    let name = crate::Value::String("renamed on B".into());
+    edited.set_unsafe(crate::urls::NAME.into(), name).unwrap();
+    node_b.save_locally(&mut edited).await.unwrap();
+    node_b.outbox().park_for_missing_parent(&pair.drive);
+
+    sync_b_from_a(&pair).await;
+    let delivered = wait_until(std::time::Duration::from_secs(20), || async {
+        !node_b.outbox().has_pending(&pair.drive)
+    })
+    .await;
+    assert!(delivered, "the edit is still waiting");
+}
+
 #[tokio::test]
 async fn e2e_stroke_append_after_sync() {
     let pair = setup_pair("e2e_stroke").await;

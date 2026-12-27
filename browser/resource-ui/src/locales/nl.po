@@ -93,6 +93,7 @@ msgstr "AI-agenten"
 
 #: ../data-browser/src/chunks/AI/ConfigEditorDialog.tsx
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
@@ -1245,6 +1246,7 @@ msgstr "Voeg een bijschrift toe..."
 msgid "Alt text"
 msgstr "Alternatieve tekst"
 
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
@@ -10426,7 +10428,9 @@ msgid "<0/> Also delete the results table and its responses"
 msgstr "<0/> Ook de resultatentabel en de reacties verwijderen"
 
 #. 0: hidden
+#. 0: rest
 #: ../data-browser/src/chunks/FormBuilder/FieldPreview.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "and {0} more"
 msgstr "en nog {0}"
 
@@ -11034,6 +11038,7 @@ msgstr "Verplaats deze resource uit de prullenbak terug naar de oorspronkelijke 
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
@@ -11118,6 +11123,7 @@ msgstr "Wacht tot de huidige back-up klaar is."
 msgid "Discard history"
 msgstr "Geschiedenis verwijderen"
 
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dit kan niet ongedaan worden gemaakt."
@@ -11204,6 +11210,7 @@ msgid "This device hasn't kept a copy of the drive and isn't connected to its se
 msgstr "Dit apparaat heeft geen kopie van de drive bewaard en is nog niet verbonden met de server ervan. De drive opent zodra de server antwoordt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "Move to Trash"
 msgstr "Naar prullenbak verplaatsen"
 
@@ -19445,3 +19452,58 @@ msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen i
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "Dit bestand staat op een andere server"
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "You can restore it from the Trash later."
+msgstr "Je kunt het later uit de prullenbak terugzetten."
+
+#. 0: forGood
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} of these are in the Trash already and will be gone for good."
+msgstr "{0} hiervan staan al in de prullenbak en zijn daarna voorgoed weg."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "The assistant wants to delete this:"
+msgstr "De assistent wil dit verwijderen:"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete \"{0}\" permanently?"
+msgstr "\"{0}\" definitief verwijderen?"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move \"{0}\" to the Trash?"
+msgstr "\"{0}\" naar de prullenbak verplaatsen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete {0} items permanently?"
+msgstr "{0} items definitief verwijderen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move {0} items to the Trash?"
+msgstr "{0} items naar de prullenbak verplaatsen?"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} rows in it"
+msgstr "met {0} rijen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} items in it"
+msgstr "met {0} items"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "more than {0} items in it"
+msgstr "met meer dan {0} items"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 row in it"
+msgstr "met 1 rij"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 item in it"
+msgstr "met 1 item"

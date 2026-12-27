@@ -13,7 +13,10 @@ export function checkForm({ send, fillsIn }) {
     send('form', { ...args, check: 'save', values });
 
   return async args => {
-    const { title, fields } = await send('form', { ...args, check: 'fields' });
+    const { title, fields, buttons } = await send('form', {
+      ...args,
+      check: 'fields',
+    });
 
     if (fillsIn) {
       const values = fields.map(({ property, value, example }) => [
@@ -40,7 +43,7 @@ export function checkForm({ send, fillsIn }) {
         resolve(result);
       };
 
-      const cancel = buttonOf('Cancel', 'button');
+      const cancel = buttonOf('Cancel', 'button', buttons?.cancel);
       cancel.onclick = () => close(null);
       const refusal = document.createElement('p');
       refusal.setAttribute('role', 'alert');
@@ -48,7 +51,7 @@ export function checkForm({ send, fillsIn }) {
         ...inputs.map(({ label }) => label),
         refusal,
         cancel,
-        buttonOf('Save', 'submit'),
+        buttonOf('Save', 'submit', buttons?.save),
       );
 
       form.onsubmit = event => {
@@ -67,9 +70,11 @@ export function checkForm({ send, fillsIn }) {
   };
 }
 
-function buttonOf(text, type) {
+/** `shown`: the same in the language of the person. A step may use both. */
+function buttonOf(text, type, shown = text) {
   const button = document.createElement('button');
-  button.textContent = text;
+  button.textContent = shown;
+  button.dataset.label = text;
   button.type = type;
 
   return button;
@@ -90,6 +95,8 @@ function drawField(field) {
   const input = document.createElement(
     options ? 'select' : type === 'markdown' ? 'textarea' : 'input',
   );
+  // A step can also name the column itself.
+  input.name = field.name;
   label.append(`${text} `, input);
   if (required && type !== 'boolean') input.required = true;
 

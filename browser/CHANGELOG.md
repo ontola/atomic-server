@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
+- When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
+- The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
+- An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
+- When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
+- For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
@@ -26,6 +32,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
 - What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
 - Only you change what an app may do: who may read and write it, where it is, its grants and scopes, whether it is active, and which release or catalog it came from. Only you delete it. The app itself changes the rest of its own data.
+- Only you change who may add things to a page or table. An app does so in its own data only.
 - For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
 - Adding a task on a device that is still receiving a drive no longer makes a second task table. When a table is there but its columns are not, the app says that it is still arriving and that you can try again in a moment. It waits for a day at most.
 - `@tomic/lib`: the standard folders and tables of a drive can be [slots](../docs/src/schema/slot-ids.md), which two offline devices cannot make twice: `standardSlots`, `ensureTaskTable`, `aiChatsParent`. With it on, new AI chats go in an AI Chats folder in your personal drive; the list of chats stays the same, and **Space usage** counts them as one entry. Making slots is still off (`setSlotMinting`), so that a release that can read them goes out first. `getOrCreateDriveLocation` now takes one of `standardSlots` and an options object.

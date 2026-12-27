@@ -90,6 +90,18 @@ const defaultFrame = (): CodeFrame => {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** What a script gives every tool it calls. */
+export interface CodeContext {
+  /** What its tools want deleted. The person is asked once, about all of it,
+   *  when the script is done: it has no time to wait for an answer. */
+  deletes: string[];
+}
+
+export const codeContext = (context: unknown): CodeContext | undefined =>
+  context && typeof context === 'object' && 'deletes' in context
+    ? (context as CodeContext)
+    : undefined;
+
 /** What a schema has against a value: the bare error of zod is JSON. */
 function problems(error: Error & { issues?: z.core.$ZodIssue[] }): string {
   return (
@@ -105,6 +117,7 @@ async function callTool(
   args: unknown,
   id: number,
   abortSignal?: AbortSignal,
+  context?: CodeContext,
 ) {
   const { execute, inputSchema } = tools[name] ?? {};
 
@@ -139,6 +152,7 @@ async function callTool(
     toolCallId: `${RUN_CODE}-${id}`,
     messages: [],
     abortSignal,
+    experimental_context: context,
   });
 
   if (out && typeof out === 'object' && Symbol.asyncIterator in out) {
@@ -156,6 +170,7 @@ export function runCode(
   timeoutMs = TIMEOUT_MS,
   /** For the tools it calls. */
   abortSignal?: AbortSignal,
+  context?: CodeContext,
 ): Promise<CodeResult> {
   return new Promise(resolve => {
     let worker: CodeFrame;
@@ -199,6 +214,7 @@ export function runCode(
               data.args,
               data.id,
               abortSignal,
+              context,
             ),
           });
         } catch (e) {
@@ -231,7 +247,11 @@ export function runCode(
  * keeps its own authority and review flow, because the script calls the very
  * same `execute`.
  */
-export function withCodeMode(tools: ToolSet): ToolSet {
+export function withCodeMode(
+  tools: ToolSet,
+  /** Asks the person and deletes; returns what the model reads about it. */
+  deleteAll?: (subjects: string[], signal?: AbortSignal) => Promise<string>,
+): ToolSet {
   const callable = Object.fromEntries(
     Object.entries(tools).filter(([n, t]) => n !== RUN_CODE && t.execute),
   );
@@ -248,8 +268,27 @@ export function withCodeMode(tools: ToolSet): ToolSet {
           .string()
           .describe('Body of an async function; use `tools` and `return`.'),
       }),
-      execute: ({ code }, { abortSignal }) =>
-        runCode(code, callable, undefined, undefined, abortSignal),
+      execute: async ({ code }, { abortSignal }) => {
+        const context: CodeContext = { deletes: [] };
+        const result = await runCode(
+          code,
+          callable,
+          undefined,
+          undefined,
+          abortSignal,
+          context,
+        );
+
+        if (context.deletes.length === 0) return result;
+
+        return {
+          ...result,
+          deleted:
+            'error' in result || !deleteAll
+              ? 'Nothing was deleted, because the code did not finish.'
+              : await deleteAll(context.deletes, abortSignal),
+        };
+      },
     }),
   };
 }

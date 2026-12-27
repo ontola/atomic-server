@@ -17,16 +17,14 @@ export const OUTSIDE_APP_MESSAGE =
 const PROPERTIES = 'https://atomicdata.dev/properties/';
 const PARENT = `${PROPERTIES}parent`;
 const IS_A = `${PROPERTIES}isA`;
-const RIGHTS = [PARENT, `${PROPERTIES}read`, `${PROPERTIES}write`];
+const RIGHTS = [
+  PARENT,
+  ...['read', 'write', 'append'].map(name => PROPERTIES + name),
+];
 
 /** Where a resource is, what it is and who may reach it: not values that an app
  *  gives to what it makes. */
-export const PLACE_AND_RIGHTS = [
-  IS_A,
-  ...RIGHTS,
-  `${PROPERTIES}append`,
-  `${PROPERTIES}drive`,
-];
+export const PLACE_AND_RIGHTS = [IS_A, ...RIGHTS, `${PROPERTIES}drive`];
 
 /** What a form has no field for (`NON_ESSENTIAL_PROPS`). */
 const NOT_IN_A_FORM = [
@@ -504,6 +502,7 @@ export function checkHost(known, { validate, changed } = {}) {
           ? `Edit ${labelOf(subject)}`
           : `New ${read(rowClass).title}`,
         fields,
+        buttons: known.buttons,
       };
 
     const filled = Object.fromEntries(
@@ -562,7 +561,10 @@ export function checkHost(known, { validate, changed } = {}) {
       return [
         {
           property,
+          name: slug,
+          // Where the language of the person is known, as the form shows it.
           label:
+            known.labels?.[property] ??
             definition[`${PROPERTIES}name`] ??
             slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' '),
           type,

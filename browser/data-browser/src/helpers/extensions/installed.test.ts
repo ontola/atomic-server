@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { core, server } from '@tomic/react';
+import { PLACE_AND_RIGHTS } from '@chunks/AppPage/checkAnswers.js';
 import { changedProperties, changesOrigin, valuesToWrite } from './installed';
+import { RIGHTS } from './viewPolicy';
 
 it('sees no change in a value that is sent back, however it is written', () => {
   const stored: Record<string, unknown> = {
@@ -25,6 +27,11 @@ it('sees no change in a value that is sent back, however it is written', () => {
   ]);
   // An empty scope allows nothing, and none limits nothing.
   expect(changedProperties(() => undefined, { scope: [] })).toEqual(['scope']);
+});
+
+it('has the same rights in the check of an app', () => {
+  expect(RIGHTS).toContain('https://atomicdata.dev/properties/append');
+  expect(PLACE_AND_RIGHTS).toEqual(expect.arrayContaining(RIGHTS));
 });
 
 it('does not write back what only a person decides about', () => {

@@ -154,6 +154,7 @@ function storeOf(unhosted: boolean, person = ME) {
           [DAYS]: Datatype.INTEGER,
           [p.write]: Datatype.RESOURCEARRAY,
           [p.read]: Datatype.RESOURCEARRAY,
+          'https://atomicdata.dev/properties/append': Datatype.RESOURCEARRAY,
         }[subject] ?? Datatype.STRING,
     }),
     newResource: async ({ parent, isA }: { parent: string; isA: string[] }) => {
@@ -459,6 +460,7 @@ describe.each([
     for (const [property, value] of [
       [p.write, [AGENT, ME]],
       [p.read, []],
+      ['https://atomicdata.dev/properties/append', [ME]],
       [p.parent, 'did:ad:garden'],
       ['did:ad:p-catalog', 'x'],
     ] as const)

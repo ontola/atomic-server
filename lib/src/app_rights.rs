@@ -6,7 +6,8 @@
 //! such a grant it may change data, never the rights or the place of what it
 //! reaches. Otherwise it could widen its own grant, which taking the agent off
 //! the `write` list again cannot undo, or move rows out from under the person
-//! who granted it.
+//! who granted it. An invite signed by an app gives rights too, so it is only
+//! for the app's own data (`Db::refuse_app_invite`).
 //!
 //! A grant on a table is for its rows. The table itself (its name, its row
 //! class, deleting it) and its views stay the person's, except the view that is
@@ -20,22 +21,32 @@
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
 //! device's `host::app_write`. Each says what its app's own data is
-//! ([`AppOwnData`]); the rule is the same. What is installed is also checked on
-//! every commit that is applied and on state a peer sends
-//! (`Db::refuse_app_commit`, `Db::refuse_app_state`), whichever way it came.
+//! ([`AppOwnData`]); the rule is the same. What is installed, and who may do
+//! what outside the app's own data or moves it in there, is also checked on every commit that is
+//! applied and on state a peer sends (`Db::refuse_app_commit`,
+//! `Db::refuse_app_state`), whichever way it came.
 
 use std::{collections::HashSet, future::Future};
 
 use serde_json::Value as Json;
 
-use crate::{agents::same_agent, urls, Resource, Storelike, Subject, Value};
+use crate::{
+    agents::same_agent,
+    errors::{AtomicError, AtomicErrorType},
+    hierarchy::StagedParents,
+    sync::protocol::error_code,
+    urls, Resource, Storelike, Subject, Value,
+};
 
-/// The properties that decide who may do what, and where a resource sits.
-pub const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
-
-/// The properties of a resource that decide who may do what with what is in
+/// The properties that decide who may do what with a resource and what is in
 /// it, and where all of it sits.
-const HOLDER_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
+pub const RIGHTS_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
+
+/// The ones of [`RIGHTS_PROPERTIES`] that a commit is held to outside the app's
+/// own data. A commit's `parent` has a rule of its own ([`refuse_moving_in`]);
+/// for the rest of it the hosts that write as an app decide
+/// (`planning/app-table-access.md`).
+pub(crate) const SHARING_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::APPEND];
 
 /// What a person approved when they installed something: what it may do and
 /// which release it is.
@@ -73,6 +84,41 @@ pub async fn within(store: &impl Storelike, resource: &Resource, roots: Option<&
     false
 }
 
+/// The names in a JSON list (or an object's keys), in either encoding a client
+/// may have stored it in.
+pub fn json_names(resource: &Resource, property: &str) -> Option<Vec<String>> {
+    let json = match resource.get(property).ok()? {
+        Value::Json(json) => json.clone(),
+        Value::String(s) => serde_json::from_str(s).ok()?,
+        _ => return None,
+    };
+    match json {
+        Json::Array(items) => Some(
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+        ),
+        Json::Object(map) => Some(map.keys().cloned().collect()),
+        _ => None,
+    }
+}
+
+/// The subtrees an Installation of `drive` lists in `scope` (its `readScope` or
+/// `writeScope`). `full-drive-access` adds the drive. `None` is no limit.
+pub fn scope_roots(installation: &Resource, scope: &str, drive: &str) -> Option<Vec<String>> {
+    let mut roots = installation
+        .get(scope)
+        .ok()
+        .map(|v| v.to_subjects(None).unwrap_or_default());
+    let wide = json_names(installation, urls::GRANTS)
+        .is_some_and(|names| names.iter().any(|n| n == "full-drive-access"));
+    if wide {
+        roots.get_or_insert_with(Vec::new).push(drive.to_string());
+    }
+    roots
+}
+
 /// The `parent` among a write's values, when it differs from `current`.
 pub fn moved_to<'a>(
     mut prop_vals: impl Iterator<Item = (&'a str, &'a Json)>,
@@ -100,7 +146,7 @@ pub trait AppOwnData {
     fn is_own_data(&self, subject: &str) -> impl Future<Output = bool> + Send;
 }
 
-/// Refuses a write that changes `write`, `read` or `parent` (among `touched`)
+/// Refuses a write that changes one of [`RIGHTS_PROPERTIES`] (among `touched`)
 /// of `place`, unless `place`, and a move's `new_parent`, are the app's own
 /// data. Whether the app may write `new_parent` at all is the caller's
 /// ordinary write check.
@@ -121,9 +167,7 @@ pub async fn refuse_rights_outside_own_data<'a>(
     if own {
         Ok(())
     } else {
-        Err(format!(
-            "An app may not change {property} outside its own data"
-        ))
+        Err(outside_own_data(property))
     }
 }
 
@@ -291,6 +335,20 @@ fn place_of(resource: &Resource, property: &str) -> Option<Subject> {
     (subject.pure_id() != resource.get_subject().pure_id()).then_some(subject)
 }
 
+/// Refuses rights that an app (`apps`) gives on `resource` by invite, unless
+/// that is its own data. The app itself, and any Installation, is a person's.
+pub(crate) async fn refuse_invite(
+    store: &impl Storelike,
+    apps: &[String],
+    resource: &Resource,
+) -> Result<(), String> {
+    refuse_over_installed(store, apps, resource).await?;
+    if is_own_data_of(store, apps, resource).await? {
+        return Ok(());
+    }
+    Err("An app may not invite anyone outside its own data".to_string())
+}
+
 /// Whether `resource` is below one of `apps` by its parents: that app's own
 /// data. A `drive` it names says nothing about that.
 async fn is_own_data_of(
@@ -298,26 +356,238 @@ async fn is_own_data_of(
     apps: &[String],
     resource: &Resource,
 ) -> Result<bool, String> {
+    Ok(place_among(store, apps, resource, None).await? == Place::Below)
+}
+
+/// Where something is, seen from a few roots.
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    Below,
+    Elsewhere,
+    /// The parents lead to this one (a pure id), which is not here.
+    Unknown(String),
+}
+
+/// Whether `resource` is below one of `roots` (pure ids) by its parents. Of
+/// what is about to be written, `staged` says the parent.
+async fn place_among(
+    store: &impl Storelike,
+    roots: &[String],
+    resource: &Resource,
+    staged: Option<&StagedParents<'_>>,
+) -> Result<Place, String> {
     let mut next = place_of(resource, urls::PARENT);
     for _ in 0..=crate::hierarchy::MAX_PARENT_DEPTH {
         let Some(place) = next else {
-            return Ok(false);
+            return Ok(Place::Elsewhere);
         };
-        if apps.contains(&place.pure_id()) {
-            return Ok(true);
+        let key = place.pure_id();
+        if roots.contains(&key) {
+            return Ok(Place::Below);
         }
-        next = held(store, &place)
-            .await?
-            .and_then(|place| place_of(&place, urls::PARENT));
+        next = match staged.and_then(|parent_of| parent_of(&key)) {
+            Some(parent) => parent.map(Subject::from),
+            None => match held(store, &place).await? {
+                Some(place) => place_of(&place, urls::PARENT),
+                None => return Ok(Place::Unknown(key)),
+            },
+        };
     }
-    Ok(false)
+    Ok(Place::Elsewhere)
+}
+
+/// Where something was before a change. What this store has goes before what
+/// is written together with it (`staged`), which may move its parents too.
+async fn old_place_among(
+    store: &impl Storelike,
+    roots: &[String],
+    before: &Resource,
+    staged: Option<&StagedParents<'_>>,
+) -> Result<Place, String> {
+    match place_among(store, roots, before, None).await? {
+        Place::Unknown(_) if staged.is_some() => place_among(store, roots, before, staged).await,
+        place => Ok(place),
+    }
+}
+
+/// Why a change by an app's agent is not applied.
+#[derive(Debug)]
+pub(crate) enum Refused {
+    /// Only a person makes it.
+    ByRule(String),
+    /// Whose data this is cannot be told: one of its parents is not here. The
+    /// same change can be right once that is.
+    ParentNotHere(Subject),
+}
+
+impl From<String> for Refused {
+    fn from(reason: String) -> Self {
+        Self::ByRule(reason)
+    }
+}
+
+impl From<Refused> for AtomicError {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::ByRule(reason) => {
+                AtomicError::unauthorized(reason).with_code(error_code::UNAUTHORIZED_WRITE)
+            }
+            // The wording that says a parent is not here everywhere else.
+            Refused::ParentNotHere(subject) => AtomicError {
+                message: format!(
+                    "Parent of {subject} not found: one of its parents is not on this node, so \
+                     it is not known whose data this is"
+                ),
+                error_type: AtomicErrorType::NotFoundError,
+                subject: Some(subject.to_string()),
+                code: error_code::MISSING_PARENT,
+            },
+        }
+    }
+}
+
+/// `apps`, and what the `writeScope` of the Installations among them lists, as
+/// for the hosts ([`AppOwnData`]). `drive_of` says which drive an app is in.
+async fn own_roots(
+    store: &impl Storelike,
+    apps: &[String],
+    drive_of: &impl Fn(&str) -> Option<String>,
+) -> Result<Vec<String>, String> {
+    let mut roots = apps.to_vec();
+    for app in apps {
+        let Some(installation) = held(store, &app.as_str().into()).await? else {
+            continue;
+        };
+        if let (true, Some(drive)) = (installation.has_class(urls::INSTALLATION), drive_of(app)) {
+            let scope = scope_roots(&installation, urls::WRITE_SCOPE, &drive);
+            roots.extend(scope.into_iter().flatten().map(|root| pure(&root)));
+        }
+    }
+    Ok(roots)
+}
+
+/// Refuses that the agent of `apps` changes who may do what with something
+/// outside its own data ([`SHARING_PROPERTIES`]), or makes something there that
+/// says so. `before` is absent for something new. Where a parent is not here it
+/// is not known whose data it is, so the change waits for that.
+///
+/// Its own data is what is below the app, for an Installation also what its
+/// `writeScope` lists ([`own_roots`]), and the agent's own resource, which only
+/// it signs. Whoever makes something may write it: a node adds that by itself,
+/// so a new resource whose `write` names the agent alone says nothing about
+/// rights. Nothing is read when none of it changes.
+pub(crate) async fn refuse_sharing(
+    store: &impl Storelike,
+    apps: &[String],
+    agent: &str,
+    (before, after): (Option<&Resource>, &Resource),
+    staged: Option<&StagedParents<'_>>,
+    drive_of: &impl Fn(&str) -> Option<String>,
+) -> Result<(), Refused> {
+    let of_its_maker = |property: &str| {
+        let names = || after.get(property).ok()?.to_subjects(None).ok();
+        before.is_none()
+            && property == urls::WRITE
+            && names().is_some_and(|names| names.iter().all(|name| same_agent(name, agent)))
+    };
+    let was = |property: &str| before.and_then(|before| before.get(property).ok());
+    let Some(property) = SHARING_PROPERTIES
+        .into_iter()
+        .find(|p| !same_value(was(p), after.get(p).ok()) && !of_its_maker(p))
+    else {
+        return Ok(());
+    };
+    if same_agent(after.get_subject().as_str(), agent) {
+        return Ok(());
+    }
+    // A move says both where it was and where it goes.
+    let moved = before.filter(|before| new_place(before, after).is_some());
+    let mut place = place_of_both(store, apps, moved, after, staged).await?;
+    if place != Place::Below {
+        let roots = own_roots(store, apps, drive_of).await?;
+        if roots.len() > apps.len() {
+            if roots.contains(&after.get_subject().pure_id()) {
+                return Ok(());
+            }
+            place = place_of_both(store, &roots, moved, after, staged).await?;
+        }
+    }
+    match place {
+        Place::Below => Ok(()),
+        Place::Elsewhere => Err(Refused::ByRule(outside_own_data(property))),
+        Place::Unknown(_) => Err(Refused::ParentNotHere(after.get_subject().clone())),
+    }
+}
+
+/// Below `roots` when `after` is, and `moved` where that is something; not
+/// known when that goes for one of them and the other is not elsewhere.
+async fn place_of_both(
+    store: &impl Storelike,
+    roots: &[String],
+    moved: Option<&Resource>,
+    after: &Resource,
+    staged: Option<&StagedParents<'_>>,
+) -> Result<Place, String> {
+    let to = place_among(store, roots, after, staged).await?;
+    let Some(before) = moved.filter(|_| to != Place::Elsewhere) else {
+        return Ok(to);
+    };
+    Ok(match old_place_among(store, roots, before, staged).await? {
+        Place::Below => to,
+        from => from,
+    })
+}
+
+/// Refuses that the agent of `apps` moves something from outside its own data
+/// to below the app itself: there it would be the app's own. A move between two
+/// places outside it, and one of its own data, is not refused here. Something
+/// new is no move, and nothing is read for a change that is none.
+///
+/// Its own data is the same as for [`refuse_sharing`]. A place that leads to a
+/// parent that is not here is not known, and the move waits for that. Unless
+/// both lead to the same one: then it stays on the same side.
+pub(crate) async fn refuse_moving_in(
+    store: &impl Storelike,
+    apps: &[String],
+    agent: &str,
+    (before, after): (Option<&Resource>, &Resource),
+    staged: Option<&StagedParents<'_>>,
+    drive_of: &impl Fn(&str) -> Option<String>,
+) -> Result<(), Refused> {
+    let Some(before) = before.filter(|before| new_place(before, after).is_some()) else {
+        return Ok(());
+    };
+    let subject = after.get_subject();
+    if same_agent(subject.as_str(), agent) {
+        return Ok(());
+    }
+    let to = place_among(store, apps, after, staged).await?;
+    if to == Place::Elsewhere {
+        return Ok(());
+    }
+    let roots = own_roots(store, apps, drive_of).await?;
+    if roots.contains(&subject.pure_id()) {
+        return Ok(());
+    }
+    match (old_place_among(store, &roots, before, staged).await?, to) {
+        (Place::Below, _) => Ok(()),
+        (Place::Unknown(from), Place::Unknown(to)) if from == to => Ok(()),
+        (Place::Elsewhere, Place::Below) => Err(Refused::ByRule(
+            "An app may not move something from outside its own data into it".to_string(),
+        )),
+        _ => Err(Refused::ParentNotHere(subject.clone())),
+    }
+}
+
+fn outside_own_data(property: &str) -> String {
+    format!("An app may not change {property} outside its own data")
 }
 
 /// Whether an app deletes `before`, or changes its place or who may do what
 /// with it: that goes for everything in it.
 pub(crate) fn changes_what_it_holds(before: &Resource, after: Option<&Resource>) -> bool {
     !after.is_some_and(|after| {
-        HOLDER_PROPERTIES
+        RIGHTS_PROPERTIES
             .into_iter()
             .all(|p| same_value(before.get(p).ok(), after.get(p).ok()))
     })
@@ -530,21 +800,23 @@ mod tests {
     #[tokio::test]
     async fn rights_change_only_within_own_data() {
         let app = Under("did:ad:app");
-        let rights = || [urls::NAME, urls::WRITE].into_iter();
 
         // Data anywhere, rights at home.
         refuse_rights_outside_own_data(&app, "did:ad:table", [urls::NAME].into_iter(), None)
             .await
             .unwrap();
-        refuse_rights_outside_own_data(&app, "did:ad:app/row", rights(), None)
-            .await
-            .unwrap();
-
-        // Rights elsewhere, or a move out of its own data.
-        let err = refuse_rights_outside_own_data(&app, "did:ad:table", rights(), None)
-            .await
-            .unwrap_err();
-        assert!(err.contains(urls::WRITE), "{err}");
+        for right in [urls::WRITE, urls::READ, urls::APPEND] {
+            let rights = || [urls::NAME, right].into_iter();
+            refuse_rights_outside_own_data(&app, "did:ad:app/row", rights(), None)
+                .await
+                .unwrap();
+            // Rights elsewhere.
+            let err = refuse_rights_outside_own_data(&app, "did:ad:table", rights(), None)
+                .await
+                .unwrap_err();
+            assert!(err.contains(right), "{err}");
+        }
+        // A move out of its own data.
         refuse_rights_outside_own_data(
             &app,
             "did:ad:app/row",
@@ -607,6 +879,7 @@ mod tests {
             theirs["properties"],
             serde_json::json!(INSTALLATION_PROPERTIES)
         );
+        assert_eq!(theirs["rights"], serde_json::json!(RIGHTS_PROPERTIES));
         assert_eq!(
             theirs["originShortnames"],
             serde_json::json!(ORIGIN_SHORTNAMES)

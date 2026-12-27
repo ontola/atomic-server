@@ -180,11 +180,12 @@ pub trait CommitGate {
 
     /// After it was applied, with what applying it returned.
     fn applied(&self, _response: &CommitResponse) {}
-}
 
-/// What a script of the web app's assistant is told when it tries to delete.
-pub const WEB_DESTROY_REFUSED: &str = "A script cannot delete. \
-     Use delete_resource, which asks the person first.";
+    /// See [`Backend::deletes_later`].
+    fn deletes_later(&self, _subject: &str) -> bool {
+        false
+    }
+}
 
 /// What a script of the web app's assistant is told when it tries to share.
 pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
@@ -584,6 +585,10 @@ impl<'a> Backend for DbBackend<'a> {
 
     fn default_drive(&self) -> Option<String> {
         self.drive.clone()
+    }
+
+    fn deletes_later(&self, subject: &str) -> bool {
+        self.gate.is_some_and(|gate| gate.deletes_later(subject))
     }
 
     fn drives(&self) -> Vec<String> {

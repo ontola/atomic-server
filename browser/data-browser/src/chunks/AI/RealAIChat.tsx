@@ -498,7 +498,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       ),
     );
 
-  const { tools: atomicTools } = useAtomicMCPTools({
+  const { tools: atomicTools, deleteAll } = useAtomicMCPTools({
     work,
     skills: selectedAgent.skillsEnabled,
     editModel: activeModel,
@@ -520,12 +520,15 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     additionalSystemPrompt: selectedAgent.skillsEnabled
       ? getSkillsSystemPromptPart()
       : undefined,
-    tools: withCodeMode({
-      ...(selectedAgent.canReadAtomicData ? atomicTools.read : {}),
-      ...(selectedAgent.canWriteAtomicData ? atomicTools.write : {}),
-      ...(selectedAgent.skillsEnabled ? skillTools : {}),
-      ...getToolsForAgent(selectedAgent),
-    }),
+    tools: withCodeMode(
+      {
+        ...(selectedAgent.canReadAtomicData ? atomicTools.read : {}),
+        ...(selectedAgent.canWriteAtomicData ? atomicTools.write : {}),
+        ...(selectedAgent.skillsEnabled ? skillTools : {}),
+        ...getToolsForAgent(selectedAgent),
+      },
+      deleteAll,
+    ),
     resolveOutputModalities: getOutputModalities,
     resolveParameterSupport: checkORModelSupport,
     addContextToMessages,

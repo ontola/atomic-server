@@ -93,6 +93,7 @@ msgstr "Agen AI"
 
 #: ../data-browser/src/chunks/AI/ConfigEditorDialog.tsx
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
@@ -1245,6 +1246,7 @@ msgstr "Tambahkan keterangan..."
 msgid "Alt text"
 msgstr "Teks alternatif"
 
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
@@ -10423,7 +10425,9 @@ msgid "<0/> Also delete the results table and its responses"
 msgstr "<0/> Hapus juga tabel hasil dan responsnya"
 
 #. 0: hidden
+#. 0: rest
 #: ../data-browser/src/chunks/FormBuilder/FieldPreview.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "and {0} more"
 msgstr "dan {0} lainnya"
 
@@ -11031,6 +11035,7 @@ msgstr "Keluarkan sumber daya ini dari Sampah, kembali ke lokasi sebelumnya."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
@@ -11115,6 +11120,7 @@ msgstr "Tunggu hingga pencadangan saat ini selesai."
 msgid "Discard history"
 msgstr "Buang riwayat"
 
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Ini tidak dapat diurungkan."
@@ -11201,6 +11207,7 @@ msgid "This device hasn't kept a copy of the drive and isn't connected to its se
 msgstr "Perangkat ini belum menyimpan salinan drive dan belum terhubung ke servernya. Drive akan terbuka segera setelah server merespons."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "Move to Trash"
 msgstr "Pindahkan ke Sampah"
 
@@ -19425,3 +19432,58 @@ msgstr "<0/> Pencadangan terakhir gagal, jadi perubahan terbaru Anda mungkin bel
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "File ini ada di server lain"
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "You can restore it from the Trash later."
+msgstr "Anda bisa memulihkannya dari Sampah nanti."
+
+#. 0: forGood
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} of these are in the Trash already and will be gone for good."
+msgstr "{0} di antaranya sudah ada di Sampah dan akan hilang selamanya."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "The assistant wants to delete this:"
+msgstr "Asisten ingin menghapus ini:"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete \"{0}\" permanently?"
+msgstr "Hapus \"{0}\" secara permanen?"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move \"{0}\" to the Trash?"
+msgstr "Pindahkan \"{0}\" ke Sampah?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete {0} items permanently?"
+msgstr "Hapus {0} item secara permanen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move {0} items to the Trash?"
+msgstr "Pindahkan {0} item ke Sampah?"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} rows in it"
+msgstr "berisi {0} baris"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} items in it"
+msgstr "berisi {0} item"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "more than {0} items in it"
+msgstr "berisi lebih dari {0} item"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 row in it"
+msgstr "berisi 1 baris"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 item in it"
+msgstr "berisi 1 item"

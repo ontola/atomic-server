@@ -19,7 +19,7 @@ use atomic_lib::{
     shell::{Files, Limits, Shell},
     verbs::{
         change_of, expand_refs, CommitGate, DbBackend, ShellHost, WEBSITE_REFUSED,
-        WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
+        WEB_SHARING_REFUSED,
     },
     Commit, Db, Storelike,
 };
@@ -57,22 +57,25 @@ fn key_holder(sign: js_sys::Function) -> KeyHolder {
     })
 }
 
-/// Refuses a delete and a commit that changes a grant (both stay with the
-/// person, in the app), and keeps the commits that were applied, as JSON-AD,
-/// for the tab.
+/// Refuses a commit that changes a grant (that stays with the person, in the
+/// app), and keeps for the tab what the script wants deleted and the commits
+/// that were applied, as JSON-AD. The tab asks the person before it deletes.
 struct Gate<'a> {
     db: &'a Db,
     origin: String,
     pending: RefCell<Option<String>>,
     applied: RefCell<Vec<String>>,
+    deletes: RefCell<Vec<String>>,
 }
 
 #[atomic_lib::verbs::async_trait(?Send)]
 impl CommitGate for Gate<'_> {
+    fn deletes_later(&self, subject: &str) -> bool {
+        self.deletes.borrow_mut().push(subject.to_string());
+        true
+    }
+
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
-        if commit.destroy == Some(true) {
-            return Err(WEB_DESTROY_REFUSED.into());
-        }
         let change = change_of(self.db, commit).await?;
         if change.shares {
             return Err(WEB_SHARING_REFUSED.into());
@@ -107,12 +110,14 @@ struct Ran {
     truncated: bool,
     /// The commits the script made, in order, as JSON-AD.
     commits: Vec<String>,
+    /// What the script asked to delete. Nothing of it is deleted yet.
+    deletes: Vec<String>,
 }
 
 #[wasm_bindgen]
 impl ClientDb {
     /// Runs `script` in the agent shell as `agent` and returns
-    /// `{ stdout, stderr, output, exitCode, truncated, commits }` as JSON.
+    /// `{ stdout, stderr, output, exitCode, truncated, commits, deletes }` as JSON.
     ///
     /// `sign` is how the script signs what it writes: a function from the
     /// message (`Uint8Array`) to a promise of the agent's raw Ed25519
@@ -136,6 +141,7 @@ impl ClientDb {
             origin: origin.clone(),
             pending: RefCell::new(None),
             applied: RefCell::new(Vec::new()),
+            deletes: RefCell::new(Vec::new()),
         };
         let mut backend = DbBackend::new(db, agent, &origin)
             .as_replica()
@@ -191,6 +197,7 @@ impl ClientDb {
             exit_code: result.exit_code,
             truncated: result.truncated,
             commits,
+            deletes: gate.deletes.take(),
         })
         .map_err(to_js_err)
     }

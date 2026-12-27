@@ -6,6 +6,7 @@
 //! legacy or inherit a more powerful ancestor's signer.
 
 use atomic_lib::{
+    app_rights::{json_names, scope_roots},
     db::app_agent::{AppAgentKey, AppAgentState},
     urls, Db, Resource, Storelike, Subject, Value,
 };
@@ -35,53 +36,19 @@ pub struct Scopes {
     pub calls: Option<Vec<String>>,
 }
 
-/// A JSON list of strings (or an object's keys) in either encoding a client
-/// may have stored it in.
-fn json_names(resource: &Resource, property: &str) -> Option<Vec<String>> {
-    let json = match resource.get(property).ok()? {
-        Value::Json(json) => json.clone(),
-        Value::String(s) => serde_json::from_str(s).ok()?,
-        _ => return None,
-    };
-    match json {
-        serde_json::Value::Array(items) => Some(
-            items
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect(),
-        ),
-        serde_json::Value::Object(map) => Some(map.keys().cloned().collect()),
-        _ => None,
-    }
-}
-
 impl Scopes {
     /// The scopes of an Installation of `drive`.
     pub fn of(installation: &Resource, drive: &str) -> Self {
-        let subtrees = |property: &str| {
-            installation
-                .get(property)
-                .ok()
-                .map(|v| v.to_subjects(None).unwrap_or_default())
-        };
-        let mut scopes = Self {
-            read: subtrees(urls::READ_SCOPE),
-            write: subtrees(urls::WRITE_SCOPE),
+        Self {
+            read: scope_roots(installation, urls::READ_SCOPE, drive),
+            write: scope_roots(installation, urls::WRITE_SCOPE, drive),
             // A value that is there but cannot be read is a limit nobody could
             // read, not the absence of one: it allows no call.
             calls: match json_names(installation, urls::CALL_SCOPE) {
                 None if installation.get(urls::CALL_SCOPE).is_ok() => Some(Vec::new()),
                 names => names,
             },
-        };
-        let wide = json_names(installation, urls::GRANTS)
-            .is_some_and(|names| names.iter().any(|n| n == "full-drive-access"));
-        if wide {
-            for list in [&mut scopes.read, &mut scopes.write] {
-                list.get_or_insert_with(Vec::new).push(drive.to_string());
-            }
         }
-        scopes
     }
 
     pub async fn allows_read(&self, db: &Db, resource: &Resource) -> bool {

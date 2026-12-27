@@ -1,4 +1,10 @@
 {
+  "rights": [
+    "https://atomicdata.dev/properties/write",
+    "https://atomicdata.dev/properties/read",
+    "https://atomicdata.dev/properties/append",
+    "https://atomicdata.dev/properties/parent"
+  ],
   "properties": [
     "https://atomicdata.dev/properties/grants",
     "https://atomicdata.dev/properties/readScope",

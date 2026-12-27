@@ -138,7 +138,10 @@ echo "$id"`,
     const help = (await runShell(store, 'help', { drive })).stdout;
 
     for (const line of SHELL_COMMANDS.split('\n')) {
-      expect(help).toContain(line);
+      // The shell itself does not know that the page asks the person first.
+      expect(help).toContain(
+        line.includes('destroy ') ? 'destroy SUBJECT...' : line,
+      );
     }
   });
 
@@ -474,8 +477,10 @@ echo "$id"`,
       drive,
       write: true,
     });
-    expect(destroy.exitCode).not.toBe(0);
-    expect(destroy.stderr).toContain('cannot delete');
+    // Handed back for the caller to ask about: nothing is gone.
+    expect(destroy.exitCode).toBe(0);
+    expect(destroy.deletes).toEqual([first]);
+    expect(destroy.changed).toEqual([]);
 
     const share = await runShell(
       store,

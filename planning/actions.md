@@ -58,7 +58,7 @@ simply do not list the action (`available`).
 1. **Registry + searchable ⌘J menu** (2026-07-08): shipped.
 2. **⌘K**: actions section in `OverlayContainer` `SearchOverlay` per the placement policy.
 3. **Hotkeys + shortcuts page** derived from the registry. Shortcut strings live in `actions/shortcuts.ts`; `HotKeyWrapper` re-exports them.
-4. **AI tools**: `delete_resource`, `favorite_resource`, `open_share_settings`, `show_history` derive from the matching verbs.
+4. **AI tools**: `favorite_resource`, `open_share_settings`, `show_history` derive from the matching verbs.
 
 ## Non-goals
 

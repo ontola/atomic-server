@@ -36,7 +36,7 @@ fn other_value(f: &Fixture, property: &str) -> Value {
         urls::INSTALLATION_STATUS => Value::String("paused".into()),
         urls::IS_A => subjects(&[urls::FOLDER]),
         urls::WRITE => subjects(&[&f.app.subject.to_string()]),
-        urls::READ => subjects(&[urls::PUBLIC_AGENT]),
+        urls::READ | urls::APPEND => subjects(&[urls::PUBLIC_AGENT]),
         _ => Value::String("another".into()),
     }
 }
@@ -71,6 +71,7 @@ async fn fixture(name: &str) -> Fixture {
         (urls::WRITE_SCOPE, subjects(&[urls::FOLDER])),
         (urls::READ, subjects(&[&person.subject.to_string()])),
         (urls::WRITE, subjects(&[&person.subject.to_string()])),
+        (urls::APPEND, subjects(&[&person.subject.to_string()])),
         (
             urls::PLUGIN_AGENT,
             Value::AtomicUrl("did:ad:agent:someone".into()),
@@ -127,7 +128,7 @@ async fn stored(f: &Fixture, property: &str) -> Option<String> {
 fn every_field() -> impl Iterator<Item = &'static str> {
     INSTALLATION_PROPERTIES
         .into_iter()
-        .chain([urls::IS_A, urls::READ, urls::WRITE])
+        .chain([urls::IS_A, urls::READ, urls::WRITE, urls::APPEND])
 }
 
 /// `/commit` and the server's websocket (`hub`), and a peer.
@@ -610,7 +611,7 @@ async fn the_rights_on_what_holds_an_app_are_a_persons() {
     f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
     assert!(let_through.is_empty(), "let through: {let_through:#?}");
 
-    // Other data of the same resource, and rights elsewhere, are as they were.
+    // Other data of the same resource is as it was.
     let name = Value::String("Renamed".into());
     set_as(&f, &f.app, &f.drive, urls::NAME, name)
         .await
@@ -621,7 +622,7 @@ async fn the_rights_on_what_holds_an_app_are_a_persons() {
             .unwrap();
     set_as(&f, &f.app, &elsewhere, urls::WRITE, more.clone())
         .await
-        .unwrap();
+        .unwrap_err();
     for subject in [&f.drive, &folder] {
         for property in [urls::WRITE, urls::READ, urls::APPEND] {
             set_as(&f, &f.person, subject, property, more.clone())
@@ -879,14 +880,11 @@ async fn a_folder_with_another_app_is_a_persons() {
         .unwrap_err();
     f.db.refuse_app_invite(&app, &elsewhere.as_str().into())
         .await
-        .unwrap();
+        .unwrap_err();
 
-    // The rest of it, and a folder without an app, are as they were.
+    // The rest of it is as it was, and a folder without an app can go.
     let name = Value::String("Renamed".into());
     set_as(&f, &f.app, &folder, urls::NAME, name).await.unwrap();
-    set_as(&f, &f.app, &elsewhere, urls::WRITE, more.clone())
-        .await
-        .unwrap();
     commit_as(&f, &f.app, &elsewhere, None).await.unwrap();
     // The person does all of it.
     let elsewhere = folder_in(&f, &f.drive).await;
@@ -972,4 +970,574 @@ async fn the_other_apps_in_a_drive_cost_an_ordinary_commit_nothing() {
         among[3] <= alone[3] + MORE + 3,
         "{alone:?} became {among:?}"
     );
+}
+
+const SHARING: [&str; 3] = [urls::WRITE, urls::READ, urls::APPEND];
+
+fn outsiders() -> Value {
+    subjects(&["did:ad:agent:outsider"])
+}
+
+async fn value_of(f: &Fixture, subject: &str, property: &str) -> Option<String> {
+    let resource = f.db.get_resource(&subject.into()).await.ok()?;
+    resource.get(property).ok().map(|v| v.to_string())
+}
+
+/// A first commit by the app: a folder with these values.
+async fn made_by_app(f: &Fixture, parent: &str, values: &[(&str, Value)]) -> (String, String) {
+    let mut resource = Resource::new("did:ad:placeholder".into());
+    for (property, value) in [
+        (urls::IS_A, subjects(&[urls::FOLDER])),
+        (urls::PARENT, Value::AtomicUrl(parent.into())),
+        (urls::NAME, Value::String("Made by the app".into())),
+    ]
+    .iter()
+    .chain(values)
+    {
+        resource
+            .set_unsafe(property.to_string(), value.clone())
+            .unwrap();
+    }
+    let commit = resource.sign_genesis_pending(&f.app, &f.db).await.unwrap();
+    let json = commit_to_wire_json(&commit, &f.db).await.unwrap();
+    (commit.subject.to_string(), json)
+}
+
+/// Who may do what with a page is changed by a person, and by an app only in
+/// its own data. The rest of a page it may write is as it was.
+#[tokio::test]
+async fn who_may_do_what_outside_its_own_data_is_a_persons() {
+    let f = fixture("sharing").await;
+    let page = folder_in(&f, &f.drive).await;
+    let own = folder_in(&f, &f.installation).await;
+    let nested = folder_in(&f, &own).await;
+    let first = subjects(&[&f.app.subject.to_string()]);
+    for property in SHARING {
+        // So that removing it is a change.
+        set_as(&f, &f.person, &page, property, first.clone())
+            .await
+            .unwrap();
+        let set = |r: &mut Resource| {
+            r.set_unsafe(property.into(), outsiders()).unwrap();
+        };
+        let remove = |r: &mut Resource| r.remove_propval(property).unwrap();
+        let into_own = |r: &mut Resource| {
+            r.set_unsafe(property.into(), outsiders()).unwrap();
+            r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(own.as_str().into()))
+                .unwrap();
+        };
+        for (door, opts) in doors() {
+            for (what, change) in [
+                ("set", &set as &(dyn Fn(&mut Resource) + Sync)),
+                ("remove", &remove),
+                ("set and move", &into_own),
+            ] {
+                let before = value_of(&f, &page, property).await;
+                let json = signed_for(&f, &f.app, &page, Some(change)).await;
+                let refused = ingest_commit_json(&f.db, &json, &opts)
+                    .await
+                    .expect_err(&format!("{door} {what} {property}"));
+                assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE);
+                assert_eq!(
+                    refused.to_string(),
+                    format!("Unauthorized. An app may not change {property} outside its own data")
+                );
+                assert_eq!(value_of(&f, &page, property).await, before);
+            }
+        }
+        for subject in [&own, &nested] {
+            set_as(&f, &f.app, subject, property, outsiders())
+                .await
+                .unwrap();
+            commit_as(&f, &f.app, subject, Some(&remove)).await.unwrap();
+        }
+        set_as(&f, &f.person, &page, property, outsiders())
+            .await
+            .unwrap();
+        commit_as(&f, &f.person, &page, Some(&remove))
+            .await
+            .unwrap();
+    }
+    let name = Value::String("Renamed".into());
+    set_as(&f, &f.app, &page, urls::NAME, name).await.unwrap();
+    commit_as(&f, &f.app, &page, None).await.unwrap();
+}
+
+/// A value sent back as it was, in whichever spelling, is no change.
+#[tokio::test]
+async fn rights_sent_back_as_they_were_are_no_change() {
+    let f = fixture("sent_back").await;
+    let page = folder_in(&f, &f.drive).await;
+    let agent = f.app.subject.to_string();
+    let other = match agent.strip_prefix("did:ad:") {
+        Some(rest) => format!("atomic:{rest}"),
+        None => agent.replacen("atomic:", "did:ad:", 1),
+    };
+    assert_ne!(agent, other);
+    for property in SHARING {
+        set_as(&f, &f.person, &page, property, subjects(&[&agent]))
+            .await
+            .unwrap();
+    }
+    for (at, spelled) in [&agent, &other].into_iter().enumerate() {
+        let all = |r: &mut Resource| {
+            for property in SHARING {
+                r.set_unsafe(property.into(), subjects(&[spelled])).unwrap();
+            }
+            let place = Value::AtomicUrl(f.drive.as_str().into());
+            r.set_unsafe(urls::PARENT.into(), place).unwrap();
+            r.set_unsafe(urls::NAME.into(), Value::String(format!("{at}")))
+                .unwrap();
+        };
+        commit_as(&f, &f.app, &page, Some(&all)).await.unwrap();
+        assert_eq!(value_of(&f, &page, urls::NAME).await, Some(at.to_string()));
+    }
+}
+
+/// An app adds rows where it may, and says who may do what with a new resource
+/// only in its own data.
+#[tokio::test]
+async fn an_app_makes_something_outside_its_own_data_without_rights_on_it() {
+    let f = fixture("creates").await;
+    let table =
+        f.db.create_resource(urls::FOLDER, &f.drive, "A table", None)
+            .await
+            .unwrap();
+    for (door, opts) in doors() {
+        for parent in [&table, &f.drive, &f.installation] {
+            let (subject, json) = made_by_app(&f, parent, &[]).await;
+            ingest_commit_json(&f.db, &json, &opts)
+                .await
+                .unwrap_or_else(|e| panic!("{door}: {e}"));
+            assert_eq!(
+                value_of(&f, &subject, urls::PARENT).await.as_ref(),
+                Some(parent)
+            );
+            // Every node lets whoever made something write it.
+            let maker = value_of(&f, &subject, urls::WRITE).await.unwrap();
+            assert_eq!(maker, f.app.subject.to_string());
+            // And so it says when it comes as state.
+            let key = crate::Subject::from(subject.as_str()).pure_id();
+            let state = f.db.get_loro_snapshot_bytes(&key).unwrap();
+            for tree in [
+                crate::db::trees::Tree::Resources,
+                crate::db::trees::Tree::LoroSnapshots,
+            ] {
+                f.db.kv.remove(tree, key.as_bytes()).unwrap();
+            }
+            push_of(&f, &f.app, &subject, &state).await;
+            assert_eq!(value_of(&f, &subject, urls::WRITE).await, Some(maker));
+        }
+        for property in SHARING {
+            let rights = [(property, outsiders())];
+            for parent in [&table, &f.drive] {
+                let (subject, json) = made_by_app(&f, parent, &rights).await;
+                let refused = ingest_commit_json(&f.db, &json, &opts)
+                    .await
+                    .expect_err(&format!("{door} {property}"));
+                assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE, "{refused}");
+                assert!(f.db.get_resource(&subject.into()).await.is_err());
+            }
+            let (subject, json) = made_by_app(&f, &f.installation, &rights).await;
+            ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+            assert!(value_of(&f, &subject, property).await.is_some());
+        }
+    }
+}
+
+/// The agent's own resource is public and only signed by that agent, so it is
+/// its own, wherever it is.
+#[tokio::test]
+async fn an_agent_publishes_its_own_resource() {
+    let f = fixture("profile").await;
+    let identities = folder_in(&f, &f.drive).await;
+    let mut profile = f.app.to_resource().unwrap();
+    profile
+        .set_unsafe(
+            urls::PARENT.into(),
+            Value::AtomicUrl(identities.as_str().into()),
+        )
+        .unwrap();
+    let commit = profile.sign_pending(&f.app, &f.db).await.unwrap().unwrap();
+    let json = commit_to_wire_json(&commit, &f.db).await.unwrap();
+    ingest_commit_json(&f.db, &json, &CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    let agent = f.app.subject.to_string();
+    assert!(value_of(&f, &agent, urls::READ).await.is_some());
+}
+
+/// What a person listed in the `writeScope` of an Installation is its own data
+/// for this, as for the server that writes as it.
+#[tokio::test]
+async fn the_write_scope_of_an_installation_is_its_own_data() {
+    let f = fixture("scope").await;
+    let listed = folder_in(&f, &f.drive).await;
+    let below = folder_in(&f, &listed).await;
+    let elsewhere = folder_in(&f, &f.drive).await;
+    let scope = subjects(&[&listed]);
+    set_as(&f, &f.person, &f.installation, urls::WRITE_SCOPE, scope)
+        .await
+        .unwrap();
+    for (subject, may) in [(&listed, true), (&below, true), (&elsewhere, false)] {
+        let done = set_as(&f, &f.app, subject, urls::READ, outsiders()).await;
+        assert_eq!(done.is_ok(), may, "{done:?}");
+    }
+    let wide = Value::Json(json!(["full-drive-access"]));
+    set_as(&f, &f.person, &f.installation, urls::GRANTS, wide)
+        .await
+        .unwrap();
+    set_as(&f, &f.app, &elsewhere, urls::READ, outsiders())
+        .await
+        .unwrap();
+    // The app itself stays the person's, and so does what it is in.
+    for subject in [&f.installation, &f.drive] {
+        set_as(&f, &f.app, subject, urls::READ, outsiders())
+            .await
+            .unwrap_err();
+    }
+}
+
+/// A place that is not here is not known to be the app's own. Rights wait for
+/// it, with the refusal that says so; the rest does not.
+#[tokio::test]
+async fn rights_wait_for_a_parent_that_is_not_here() {
+    let f = fixture("no_parent").await;
+    let agents = [&f.person, &f.app].map(|a| a.subject.to_string());
+    let both = subjects(&agents.each_ref().map(String::as_str));
+    let folder = folder_in(&f, &f.installation).await;
+    let page = folder_in(&f, &folder).await;
+    set_as(&f, &f.person, &page, urls::WRITE, both)
+        .await
+        .unwrap();
+    let key = crate::Subject::from(folder.as_str()).pure_id();
+    let tree = crate::db::trees::Tree::Resources;
+    let row = f.db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+    f.db.kv.remove(tree, key.as_bytes()).unwrap();
+
+    let name = Value::String("Renamed".into());
+    set_as(&f, &f.app, &page, urls::NAME, name).await.unwrap();
+    let set = |r: &mut Resource| {
+        r.set_unsafe(urls::READ.into(), outsiders()).unwrap();
+    };
+    let change = signed_for(&f, &f.app, &page, Some(&set)).await;
+    let (_, new) = made_by_app(&f, &folder, &[(urls::READ, outsiders())]).await;
+    // Without its parent nobody makes something here.
+    for (_, opts) in doors() {
+        for json in [&change, &new] {
+            assert_waits(ingest_commit_json(&f.db, json, &opts).await);
+        }
+    }
+    let state = elsewhere(&f, &page, &[(urls::APPEND, outsiders())]);
+    push_of(&f, &f.app, &page, &state).await;
+    assert_eq!(value_of(&f, &page, urls::APPEND).await, None);
+    f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
+    push_of(&f, &f.app, &page, &state).await;
+    assert!(value_of(&f, &page, urls::APPEND).await.is_some());
+    for json in [&change, &new] {
+        ingest_commit_json(&f.db, json, &CommitIngestOpts::peer())
+            .await
+            .unwrap();
+    }
+}
+
+/// Refused until a parent is here, in the words that say so everywhere.
+fn assert_waits<T>(result: crate::errors::AtomicResult<T>) {
+    let refused = result.map(|_| ()).unwrap_err();
+    assert_eq!(refused.code, error_code::MISSING_PARENT, "{refused}");
+    let text = refused.to_string();
+    assert!(text.starts_with("Parent of ") && text.contains(" not found"));
+    assert!(!text.contains("Unauthorized"), "{text}");
+}
+
+async fn moved_by(f: &Fixture, signer: &Agent, subject: &str, to: &str) -> String {
+    let set = |r: &mut Resource| {
+        r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(to.into()))
+            .unwrap();
+    };
+    signed_for(f, signer, subject, Some(&set)).await
+}
+
+/// `subject` as another device has it after `change`: the whole state.
+fn elsewhere(f: &Fixture, subject: &str, change: &[(&str, Value)]) -> Vec<u8> {
+    let snapshot = f.db.get_loro_snapshot_bytes(subject).unwrap();
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    doc.use_fresh_peer().unwrap();
+    for (property, value) in change {
+        doc.set_property(property, value).unwrap();
+    }
+    doc.commit_with_message("elsewhere");
+    doc.export_snapshot()
+}
+
+/// The same for state without a commit: what the agent of the connection
+/// brings. It arrives by way of somebody else.
+#[tokio::test]
+async fn state_its_agent_pushes_does_not_change_rights_outside_its_own_data() {
+    let f = fixture("push_sharing").await;
+    let page = folder_in(&f, &f.drive).await;
+    let own = folder_in(&f, &f.installation).await;
+    for property in SHARING {
+        let state = elsewhere(&f, &page, &[(property, outsiders())]);
+        push_of(&f, &f.app, &page, &state).await;
+        assert_eq!(value_of(&f, &page, property).await, None);
+        push_of(&f, &f.person, &page, &state).await;
+        assert!(value_of(&f, &page, property).await.is_some());
+        // With that known here, it says nothing new.
+        let name = Value::String(format!("With {property}"));
+        let state = elsewhere(&f, &page, &[(urls::NAME, name.clone())]);
+        push_of(&f, &f.app, &page, &state).await;
+        assert_eq!(
+            value_of(&f, &page, urls::NAME).await,
+            Some(name.to_string())
+        );
+        let state = elsewhere(&f, &own, &[(property, outsiders())]);
+        push_of(&f, &f.app, &own, &state).await;
+        assert!(value_of(&f, &own, property).await.is_some());
+    }
+}
+
+/// New data of an app that arrives in one push, whichever comes first.
+#[tokio::test]
+async fn new_data_of_an_app_arrives_with_its_rights() {
+    let here = fixture("push_new").await;
+    let folder = folder_in(&here, &here.installation).await;
+    let page = folder_in(&here, &folder).await;
+    let mut entries = Vec::new();
+    for subject in [&page, &folder] {
+        let write = outsiders();
+        set_as(&here, &here.app, subject, urls::READ, write)
+            .await
+            .unwrap();
+        let key = crate::Subject::from(subject.as_str()).pure_id();
+        entries.push((subject, here.db.get_loro_snapshot_bytes(&key).unwrap()));
+        for tree in [
+            crate::db::trees::Tree::Resources,
+            crate::db::trees::Tree::LoroSnapshots,
+        ] {
+            here.db.kv.remove(tree, key.as_bytes()).unwrap();
+        }
+    }
+    let rows: Vec<_> = entries
+        .iter()
+        .map(|(subject, bytes)| (subject.as_str(), bytes.as_slice()))
+        .collect();
+    let frame = protocol::encode_sync_push(&here.drive, &rows, true);
+    let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+    import_sync_push(&push, &here.db, &ForAgent::from(&here.app), false)
+        .await
+        .unwrap();
+    for subject in [&folder, &page] {
+        assert!(value_of(&here, subject, urls::READ).await.is_some());
+    }
+}
+
+/// A change to who may do what that was applied before the rule stays, is
+/// accepted again, and reaches a node that has not seen it as state from a
+/// person. The commit itself is judged where it is new.
+#[tokio::test]
+async fn rights_from_before_the_rule_reach_every_node() {
+    let f = fixture("sharing_history").await;
+    let page = folder_in(&f, &f.drive).await;
+    let before = f.db.get_loro_snapshot_bytes(&page).unwrap();
+    let set = |r: &mut Resource| {
+        r.set_unsafe(urls::READ.into(), outsiders()).unwrap();
+    };
+    let old = signed_for(&f, &f.app, &page, Some(&set)).await;
+    let refused = ingest_commit_json(&f.db, &old, &CommitIngestOpts::peer()).await;
+    assert_eq!(refused.unwrap_err().code, error_code::UNAUTHORIZED_WRITE);
+    assert_eq!(f.db.get_loro_snapshot_bytes(&page).unwrap(), before);
+
+    // Applied where nobody knows the agent, as every node did.
+    let key = AppAgentKey::new(&f.drive, &f.installation);
+    let identity = AppAgent::new(f.app.subject.to_string(), f.app.build_secret().unwrap(), 0);
+    forget_key(&f);
+    ingest_commit_json(&f.db, &old, &CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    f.db.set_app_agent(&key, &identity).unwrap();
+    for (_, opts) in doors() {
+        ingest_commit_json(&f.db, &old, &opts).await.unwrap();
+    }
+    let state = f.db.get_loro_snapshot_bytes(&page).unwrap();
+
+    // This node as one that has not seen it.
+    let snapshots = crate::db::trees::Tree::LoroSnapshots;
+    let id = crate::Subject::from(page.as_str()).pure_id();
+    f.db.kv.insert(snapshots, id.as_bytes(), &before).unwrap();
+    assert_eq!(value_of(&f, &page, urls::READ).await, None);
+
+    push_of(&f, &f.app, &page, &state).await;
+    assert_eq!(value_of(&f, &page, urls::READ).await, None);
+    push_of(&f, &f.person, &page, &state).await;
+    assert!(value_of(&f, &page, urls::READ).await.is_some());
+}
+
+/// Reads that a commit costs, by who signs it and whether it is known that an
+/// app does.
+#[tokio::test]
+async fn a_commit_that_leaves_rights_alone_reads_nothing_extra() {
+    let f = fixture("sharing_reads").await;
+    let page = folder_in(&f, &f.drive).await;
+    let name = |r: &mut Resource| {
+        let next = format!("{}.", r.get(urls::NAME).unwrap());
+        r.set_unsafe(urls::NAME.into(), Value::String(next))
+            .unwrap();
+    };
+    let share = |r: &mut Resource| {
+        let next = format!("did:ad:agent:{}", r.get_propvals().len());
+        r.push(urls::READ, next.as_str().into(), true).unwrap();
+    };
+    let own = folder_in(&f, &f.installation).await;
+    let places = [&f.drive, &own].map(|parent| folder_in(&f, parent));
+    let [there, inside] = places;
+    let places = [there.await, inside.await];
+    let to_and_fro = |r: &mut Resource| {
+        let here = r.get(urls::PARENT).unwrap().to_string();
+        let next = places.iter().find(|place| **place != here).unwrap();
+        r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(next.as_str().into()))
+            .unwrap();
+    };
+    let travels = folder_in(&f, &places[1]).await;
+    let mut reads = Vec::new();
+    for app_known in [true, false] {
+        if !app_known {
+            forget_key(&f);
+        }
+        // So that reading the names of the apps is not counted.
+        f.db.apps_of_agent("did:ad:agent:nobody").unwrap();
+        let mut counted = Vec::new();
+        for (signer, subject, change) in [
+            (&f.app, &page, &name as &(dyn Fn(&mut Resource) + Sync)),
+            (&f.person, &page, &name),
+            (&f.person, &page, &share),
+            // Out of the app's data and back in.
+            (&f.person, &travels, &to_and_fro),
+            (&f.person, &travels, &to_and_fro),
+            (&f.app, &own, &name),
+        ] {
+            let json = signed_for(&f, signer, subject, Some(change)).await;
+            f.db.reset_fetch_counters();
+            ingest_commit_json(&f.db, &json, &CommitIngestOpts::peer())
+                .await
+                .unwrap();
+            counted.push(f.db.get_resource_call_count() + f.db.get_resource_shallow_call_count());
+        }
+        reads.push(counted);
+    }
+    assert_eq!(reads[0], reads[1]);
+}
+
+/// An app does not move something of the person into its own data. Its other
+/// moves are as they were.
+#[tokio::test]
+async fn an_app_does_not_move_a_page_into_its_own_data() {
+    let f = fixture("move_in").await;
+    let [here, there] = [folder_in(&f, &f.drive).await, folder_in(&f, &f.drive).await];
+    let page = folder_in(&f, &here).await;
+    let own = folder_in(&f, &f.installation).await;
+    let nested = folder_in(&f, &own).await;
+    let place = || value_of(&f, &page, urls::PARENT);
+
+    for to in [&f.installation, &own, &nested] {
+        for (door, opts) in doors() {
+            let json = moved_by(&f, &f.app, &page, to).await;
+            let refused = ingest_commit_json(&f.db, &json, &opts)
+                .await
+                .expect_err(door);
+            assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE, "{refused}");
+        }
+        let into = [(urls::PARENT, Value::AtomicUrl(to.as_str().into()))];
+        let state = elsewhere(&f, &page, &into);
+        push_of(&f, &f.app, &page, &state).await;
+        assert_eq!(place().await.as_ref(), Some(&here));
+    }
+
+    for (_, opts) in doors() {
+        // Between two places outside its own data, by commit and by state.
+        for (to, by_state) in [(&there, false), (&here, false), (&there, true)] {
+            if by_state {
+                let to = [(urls::PARENT, Value::AtomicUrl(to.as_str().into()))];
+                push_of(&f, &f.app, &page, &elsewhere(&f, &page, &to)).await;
+            } else {
+                let json = moved_by(&f, &f.app, &page, to).await;
+                ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+            }
+            assert_eq!(place().await.as_ref(), Some(to));
+        }
+        let json = moved_by(&f, &f.app, &page, &here).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+
+        // Something new in its own data, within that, and out of it.
+        let (made, json) = made_by_app(&f, &own, &[]).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+        for to in [&nested, &f.installation, &there] {
+            let json = moved_by(&f, &f.app, &made, to).await;
+            ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+            assert_eq!(value_of(&f, &made, urls::PARENT).await.as_ref(), Some(to));
+        }
+    }
+
+    // What the person put in there is the app's own.
+    let json = moved_by(&f, &f.person, &page, &own).await;
+    let opts = CommitIngestOpts::peer();
+    ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    let json = moved_by(&f, &f.app, &page, &nested).await;
+    ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    // And what they listed in its `writeScope` already was.
+    let scope = subjects(&[&here]);
+    set_as(&f, &f.person, &f.installation, urls::WRITE_SCOPE, scope)
+        .await
+        .unwrap();
+    let listed = folder_in(&f, &here).await;
+    for subject in [&listed, &here] {
+        let json = moved_by(&f, &f.app, subject, &own).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    }
+}
+
+/// Where a parent is not here it is not known whose data something is, so a
+/// move into the app waits for that. One that stays on the same side does not.
+#[tokio::test]
+async fn a_move_waits_for_a_parent_that_is_not_here() {
+    let f = fixture("move_unknown").await;
+    let opts = CommitIngestOpts::peer();
+    let tree = crate::db::trees::Tree::Resources;
+    let folder = folder_in(&f, &f.drive).await;
+    let own = folder_in(&f, &f.installation).await;
+    let agents = [&f.person, &f.app].map(|a| a.subject.to_string());
+    let both = subjects(&agents.each_ref().map(String::as_str));
+
+    for (parent, is_own) in [(&folder, false), (&own, true)] {
+        let [here, there] = [folder_in(&f, parent).await, folder_in(&f, parent).await];
+        let page = folder_in(&f, &here).await;
+        let outside = folder_in(&f, &f.drive).await;
+        // So that the agent may write them without what they are in.
+        for subject in [&here, &there, &page] {
+            set_as(&f, &f.person, subject, urls::WRITE, both.clone())
+                .await
+                .unwrap();
+        }
+        let within = moved_by(&f, &f.app, &page, &there).await;
+        let key = crate::Subject::from(parent.as_str()).pure_id();
+        let row = f.db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+        f.db.kv.remove(tree, key.as_bytes()).unwrap();
+
+        // Where both lead to the same parent.
+        ingest_commit_json(&f.db, &within, &opts).await.unwrap();
+        // It was somewhere unknown, or goes there.
+        let into = moved_by(&f, &f.app, &page, &f.installation).await;
+        let from_outside = moved_by(&f, &f.app, &outside, &there).await;
+        for json in [&into, &from_outside] {
+            assert_waits(ingest_commit_json(&f.db, json, &opts).await);
+        }
+        let place = Some(there.clone());
+        assert_eq!(value_of(&f, &page, urls::PARENT).await, place);
+
+        f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
+        for (json, may) in [(&into, is_own), (&from_outside, !is_own)] {
+            let done = ingest_commit_json(&f.db, json, &opts).await;
+            assert_eq!(done.is_ok(), may, "{:?}", done.err());
+        }
+    }
 }
