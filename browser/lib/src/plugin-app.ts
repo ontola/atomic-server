@@ -4,6 +4,7 @@ import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { issueAccessAgent } from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
+import { standardSlots } from './standard-slots.js';
 import type { SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import {
@@ -827,8 +828,8 @@ function appIdentitiesFolder(
     store as unknown as Store,
     drive,
     schema.properties['app-identities'],
-    { isA: dataBrowser.classes.folder, name: 'App identities' },
-    save,
+    standardSlots.appIdentities,
+    { save },
   );
 }
 

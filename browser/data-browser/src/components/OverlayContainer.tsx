@@ -47,6 +47,7 @@ import {
   useTitle,
   type Ai,
   type DataBrowser,
+  aiChatsParent,
   type Resource,
   type Server,
   type Store,
@@ -419,7 +420,7 @@ const handleStartAIChat = async (
   n: (url: string) => void,
 ): Promise<void> => {
   const chatResource = await s.newResource<Ai.AiChat>({
-    parent: d,
+    parent: await aiChatsParent(s, d),
     isA: ai.classes.aiChat,
     propVals: {
       [core.properties.name]: DEFAULT_AICHAT_NAME,

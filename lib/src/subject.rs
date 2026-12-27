@@ -21,6 +21,7 @@ pub enum DidKind {
     Blob,
     Property,
     Lens,
+    Slot,
     Node,
     Other,
 }
@@ -885,6 +886,7 @@ mod tests {
             ("did:ad:blob:hash", DidKind::Blob),
             ("did:ad:prop:hash", DidKind::Property),
             ("did:ad:lens:hash", DidKind::Lens),
+            ("did:ad:slot:hash", DidKind::Slot),
             ("did:ad:node:node-id", DidKind::Node),
             ("did:ad:future:value", DidKind::Other),
         ];

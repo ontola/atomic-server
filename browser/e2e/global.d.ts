@@ -100,6 +100,11 @@ export interface E2EModules {
   };
   tomicLib: {
     CollectionBuilder: typeof import('@tomic/lib').CollectionBuilder;
+    ai: typeof import('@tomic/lib').ai;
+    decodeB64: typeof import('@tomic/lib').decodeB64;
+    encodeB64: typeof import('@tomic/lib').encodeB64;
+    setSlotMinting: typeof import('@tomic/lib').setSlotMinting;
+    slotId: typeof import('@tomic/lib').slotId;
     forks: typeof import('@tomic/lib').forks;
     updateApp: typeof import('@tomic/lib').updateApp;
     core: {

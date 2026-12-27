@@ -4427,6 +4427,33 @@ checks isolated native identity installation and actual bidirectional iroh/Loro
 with BLAKE3 files introduced after pairing. Production account approval, Vault
 transport and recovery on a physical device are not covered by these tests.
 
+## Slots (`planning/slot-ids.md`)
+
+IDs, seed peers and the bytes of a seed are fixed in
+`lib/tests/fixtures/slots.json`, read by `slot::tests` in `lib/src/slot.rs` and
+`browser/lib/src/slot.test.ts`, with a merge of one slot made by each language.
+`lib/src/slot_tests.rs` covers rights, repeat genesis, deletion and re-creation,
+what an outsider can learn, and two devices or agents meeting at a server or in
+a reconcile. `e2e_a_slot_made_on_both_peers_merges` does it over Iroh, and
+`vault::multi_device_tests` through the Vault in both lane orders.
+`slot-ensure.test.ts` covers `ensureSlot` and the outbox, and
+`browser/lib/tests/slot.integration.test.ts` two offline devices with the real
+WASM database and a real server.
+
+What the app makes with them has its keys and seeds in
+`lib/tests/fixtures/standard-slots.json`, read by `standard_slots::tests` and
+`standard-slots.test.ts`. Two devices that both make and use each of them, with
+minting on (one) and off (two): `lib/src/host/standard_slot_tests.rs` (also
+through a server, with two agents, and with only append rights),
+`standard-slots.devices.test.ts` (every location, the task table, app tables) and
+`newTask.devices.test.ts` in table-page (quick add, and waiting for a row class
+that has not arrived). The task table that each language made is a fixture
+(`task-table-by-rust.json`, `task-table-by-ts.json`) that the other one merges.
+`browser/e2e/tests/standard-slots.spec.ts` adds a first task and a first AI chat
+in two offline browsers, on a hosted and an unhosted drive; for the unhosted
+drive the test carries the updates over itself. Not covered: the Flutter app,
+browser to browser sync over WebRTC, and MCP's App identities folder in Rust.
+
 ## Lenses (`docs/src/schema/lenses.md`)
 
 Both implementations run the cases in `lib/tests/fixtures/lenses.json`

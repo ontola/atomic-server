@@ -12551,6 +12551,7 @@ msgid "Start here"
 msgstr "Commence ici"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Tâches"
 
@@ -19161,3 +19162,7 @@ msgstr "ID de nœud de cet appareil"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "ID de nœud du serveur"
+
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Pas encore ajouté : une table de ce drive est encore en train d'arriver sur cet appareil. Réessaie dans un instant."

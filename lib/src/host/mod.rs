@@ -87,12 +87,15 @@ pub mod tasks;
 pub mod vault_backup;
 
 #[cfg(test)]
+mod standard_slot_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 
 use crate::{
     commit::{CommitOpts, CommitResponse},
     errors::AtomicResult,
     runtime::AtomicNode,
+    standard_slots::{get_or_create_location, Location},
     Commit, Resource,
 };
 use async_trait::async_trait;
@@ -124,6 +127,22 @@ pub async fn apply_and_push(
     let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
     pusher.push(&response).await;
     Ok(())
+}
+
+/// [`get_or_create_location`], signed, queued and delivered like every other
+/// write of this device.
+pub(crate) async fn location(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    drive: &str,
+    pointer: &str,
+    location: &Location,
+) -> AtomicResult<String> {
+    let (id, commits) = get_or_create_location(&node.local_db()?, drive, pointer, location).await?;
+    for commit in &commits {
+        pusher.push(commit).await;
+    }
+    Ok(id)
 }
 
 /// A [`LocalWritePusher`] that sends nothing: the write waits in the outbox.

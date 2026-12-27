@@ -1487,12 +1487,16 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
                                     &msg.subject,
                                     unauthorized_err
                                 );
-                                crate::actor_messages::refuse_subscription(
-                                    &msg.addr,
-                                    "LORO_SYNC_SUBSCRIBE",
-                                    &msg.subject.to_string(),
-                                    &unauthorized_err.to_string(),
-                                );
+                                // Silent for a slot, like for one that is
+                                // not here: see `slot::not_found`.
+                                if !unauthorized_err.is_not_found() {
+                                    crate::actor_messages::refuse_subscription(
+                                        &msg.addr,
+                                        "LORO_SYNC_SUBSCRIBE",
+                                        &msg.subject.to_string(),
+                                        &unauthorized_err.to_string(),
+                                    );
+                                }
                                 return None;
                             }
                         }
@@ -1591,12 +1595,14 @@ impl Handler<SubscribePresence> for CommitMonitor {
                         &msg.drive,
                         unauthorized_err
                     );
-                    crate::actor_messages::refuse_subscription(
-                        &msg.addr,
-                        "PRESENCE_SUBSCRIBE",
-                        &msg.drive.to_string(),
-                        &unauthorized_err.to_string(),
-                    );
+                    if !unauthorized_err.is_not_found() {
+                        crate::actor_messages::refuse_subscription(
+                            &msg.addr,
+                            "PRESENCE_SUBSCRIBE",
+                            &msg.drive.to_string(),
+                            &unauthorized_err.to_string(),
+                        );
+                    }
                     return None;
                 }
 

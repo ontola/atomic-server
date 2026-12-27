@@ -2073,17 +2073,13 @@ impl Notifier {
 /// The Inbox of the private drive `drive`, created when missing (as the web
 /// app's `getOrCreateInbox` does), for tests and for clients that call in.
 pub async fn ensure_inbox(store: &Db, drive: &str) -> AtomicResult<String> {
-    let mut d = store
-        .get_resource(&Subject::from(drive.to_string()))
-        .await?;
-    if let Some(inbox) = subjects(&d, INBOX).into_iter().next() {
-        return Ok(inbox);
-    }
-    let inbox = store
-        .create_resource(INBOX_CLASS, drive, "Inbox", None)
-        .await?;
-    d.set_unsafe(INBOX.into(), Value::AtomicUrl(inbox.clone().into()))?;
-    d.save_locally(store).await?;
+    let (inbox, _) = crate::standard_slots::get_or_create_location(
+        store,
+        drive,
+        INBOX,
+        &crate::standard_slots::INBOX,
+    )
+    .await?;
     Ok(inbox)
 }
 

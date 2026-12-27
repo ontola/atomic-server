@@ -3395,3 +3395,151 @@ async fn a_restore_leaves_what_is_held_in_another_drive() {
     assert_eq!(c.value(child, crate::urls::NAME).await, "renamed");
     assert!(c.db.get_resource(&grandchild.as_str().into()).await.is_ok());
 }
+
+// Slots (`crate::slot`): devices can make the same resource by themselves.
+
+const SLOT_LIST: &str = crate::urls::RECOMMENDS;
+
+/// `device` makes the slot at `at` (ms) by itself, as `agent`, and puts one
+/// item in it. Returns the slot's id.
+async fn make_slot(device: &Device, drive: &Subject, agent: &str, at: i64) -> String {
+    let list = vec![(SLOT_LIST, crate::Value::ResourceArray(vec![]))];
+    let seed = crate::slot::SlotSeed::new(&drive.pure_id(), "tasks", "Tasks", &[FOLDER], list);
+    let seed = seed.unwrap();
+    let agent_id = format!("atomic:agent:{agent}");
+    let doc = seed
+        .build_marked_doc(&drive.pure_id(), &agent_id, at)
+        .unwrap();
+    let id = seed.id().unwrap();
+    let store = &device.db;
+    store
+        .persist_replicated_loro_snapshot(&id, doc.export_snapshot(), None)
+        .await
+        .unwrap();
+    add_to_slot(device, &id, agent).await;
+    id
+}
+
+async fn add_to_slot(device: &Device, id: &str, item: &str) {
+    let doc = resource_on(device, id).await.build_state_doc().unwrap();
+    doc.push_to_loro_list(SLOT_LIST, &serde_json::json!(format!("atomic:{item}")))
+        .unwrap();
+    doc.commit_with_message(&format!("add {item}"));
+    device
+        .db
+        .persist_replicated_loro_snapshot(id, doc.export_snapshot(), None)
+        .await
+        .unwrap();
+}
+
+async fn slot_items(device: &Device, id: &str) -> Vec<String> {
+    let mut items = resource_on(device, id).await.get_subjects(SLOT_LIST);
+    items.sort();
+    items
+}
+
+/// Two devices make the same slot before either has seen the other's. Nothing
+/// is lost, and everyone agrees on who made it first, whichever lane sorts
+/// first.
+#[tokio::test]
+async fn a_slot_made_on_two_devices_is_one_slot_in_the_vault() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        let vault = MemoryVaultStore::new();
+        let name = format!("vault_md_slot_{run}");
+        let (a, b, c, drive, _) = three_devices_on_lanes(&name, &vault, lanes).await;
+        let now = crate::utils::now();
+        let id = make_slot(&a, &drive, "a", now - 1000).await;
+        assert_eq!(make_slot(&b, &drive, "b", now - 2000).await, id);
+        a.backup(&drive, &vault).await.unwrap();
+        b.backup(&drive, &vault).await.unwrap();
+
+        let d = Device::new(&format!("{name}_d"), 'd').await;
+        assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+        for device in [&a, &b, &c, &d] {
+            assert_eq!(device.pull(&vault).await, 0);
+            assert_eq!(slot_items(device, &id).await, ["atomic:a", "atomic:b"]);
+            let maker = device.value(&id, crate::urls::CREATED_BY).await;
+            assert_eq!(maker, "atomic:agent:b");
+            assert_eq!(device.contents(&drive).await, a.contents(&drive).await);
+        }
+        for device in [&a, &b, &c, &d] {
+            assert_eq!(device.backup(&drive, &vault).await, None);
+        }
+    }
+}
+
+/// A checkpoint of the current state alone keeps the history of a slot. The
+/// copy another device made by itself could not merge without it.
+#[tokio::test]
+async fn a_current_state_checkpoint_still_merges_with_another_devices_slot() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, _) = three_devices("vault_md_slot_shallow", &vault).await;
+    let now = crate::utils::now();
+    let id = make_slot(&a, &drive, "a", now - 2000).await;
+    let policy = CheckpointPolicy {
+        max_segments: 0,
+        bytes_ratio: 0.0,
+        history: HistoryKeep::CurrentStateOnly,
+    };
+    a.backup_with(&drive, &vault, policy).await.unwrap();
+    make_slot(&b, &drive, "b", now - 1000).await;
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(slot_items(&b, &id).await, ["atomic:a", "atomic:b"]);
+
+    let d = Device::new("vault_md_slot_shallow_d", 'd').await;
+    assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(slot_items(&d, &id).await, ["atomic:a"]);
+}
+
+/// A deletes the slot. A copy that C made before that without knowing goes as
+/// well; one that C made after it, equally without knowing, stays.
+#[tokio::test]
+async fn a_slot_deletion_goes_by_time_whatever_the_lane_order() {
+    for (run, lanes) in LANE_ORDERS.into_iter().enumerate() {
+        for later in [false, true] {
+            let vault = MemoryVaultStore::new();
+            let name = format!("vault_md_slot_gone_{run}_{later}");
+            let (a, b, c, drive, _) = three_devices_on_lanes(&name, &vault, lanes).await;
+            let now = crate::utils::now();
+            let id = make_slot(&a, &drive, "a", now - 5000).await;
+            a.backup(&drive, &vault).await.unwrap();
+            assert_eq!(b.pull(&vault).await, 0);
+            a.db.remove_resource_at(&id.as_str().into(), Some(now - 3000))
+                .await
+                .unwrap();
+            a.backup(&drive, &vault).await.unwrap();
+            let at = if later { now - 1000 } else { now - 4000 };
+            make_slot(&c, &drive, "c", at).await;
+            c.backup(&drive, &vault).await.unwrap();
+
+            let d = Device::new(&format!("{name}_d"), 'd').await;
+            assert_eq!(d.restore(&vault).await.objects_unreadable, 0);
+            for _ in 0..2 {
+                for (who, device) in [("a", &a), ("b", &b), ("c", &c), ("d", &d)] {
+                    let case = format!("{who}, later {later}, lanes {lanes:?}");
+                    assert_eq!(device.pull(&vault).await, 0, "{case}");
+                    let (there, gone, _) = state_of(device, &drive, &id).await;
+                    assert_eq!((there, gone), (later, !later), "{case}");
+                    if later {
+                        let items = slot_items(device, &id).await;
+                        assert!(items.contains(&"atomic:c".into()), "{case}: {items:?}");
+                    }
+                    device.backup(&drive, &vault).await;
+                }
+            }
+            if later {
+                // C read the deleted copy after it made its own, so it still
+                // has that history. What it does next is read by everyone, and
+                // brings all of them to the same content.
+                add_to_slot(&c, &id, "again").await;
+                c.backup(&drive, &vault).await.unwrap();
+                for (who, device) in [("a", &a), ("b", &b), ("d", &d)] {
+                    assert_eq!(device.pull(&vault).await, 0, "{who}, {lanes:?}");
+                    let items = slot_items(device, &id).await;
+                    assert_eq!(items, slot_items(&c, &id).await, "{who}, {lanes:?}");
+                    assert!(items.contains(&"atomic:again".into()), "{items:?}");
+                }
+            }
+        }
+    }
+}

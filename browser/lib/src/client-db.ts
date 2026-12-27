@@ -1772,8 +1772,9 @@ export class ClientDbWorker {
     return this.call('applyCommit', { commitJsonAd });
   }
 
-  removeResource(subject: string): Promise<void> {
-    return this.call('removeResource', { subject });
+  /** `destroyedAt` (Unix ms) only matters for a slot, see `slot.ts`. */
+  removeResource(subject: string, destroyedAt?: number): Promise<void> {
+    return this.call('removeResource', { subject, destroyedAt });
   }
 
   query(opts: ClientDbQueryOpts = {}): Promise<ClientDbQueryResult> {

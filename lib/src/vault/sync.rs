@@ -1218,8 +1218,17 @@ async fn contribution(
         (false, Some(cursor)) => AtomicLoroDoc::vv_from_map(&cursor.clone().into_iter().collect()),
         _ => Default::default(),
     };
-    let shallow = full && history == HistoryKeep::CurrentStateOnly;
-    let update = if shallow && !doc.oplog_vv_map().is_empty() {
+    // A slot keeps its history: another device's copy starts with the same
+    // seed, and could not merge into a document that has lost it.
+    let is_slot = crate::identifiers::is_slot_id(subject_str);
+    let shallow = full && history == HistoryKeep::CurrentStateOnly && !is_slot;
+    let update = if is_slot && !doc.export_updates_since(&since).is_empty() {
+        // Always whole. After a deletion one device may have let go of
+        // operations that another merged into the slot as it was made again;
+        // an edit of the other then builds on what the first no longer has.
+        // Slots are small: what is in one has it as parent.
+        doc.export_all_updates()
+    } else if shallow && !doc.oplog_vv_map().is_empty() {
         doc.export_shallow_snapshot()
     } else {
         doc.export_updates_since(&since)
@@ -1386,7 +1395,10 @@ pub(crate) async fn export_scoped(
             Contribution::Update(update, reached) => {
                 // Envelopes attribute ops; a shallow checkpoint no longer
                 // carries those ops, so it ships none.
-                let stored = if full && policy.history == HistoryKeep::CurrentStateOnly {
+                let stored = if full
+                    && policy.history == HistoryKeep::CurrentStateOnly
+                    && !crate::identifiers::is_slot_id(subject_str)
+                {
                     Vec::new()
                 } else {
                     let found = crate::envelopes::envelopes_checked(store, subject_str);
@@ -1594,6 +1606,15 @@ pub(crate) async fn export_scoped(
         }
     }
     pack.recreated_after = recreated_after;
+    pack.slots_destroyed_at = pack
+        .tombstones
+        .iter()
+        .filter(|subject| crate::identifiers::is_slot_id(subject))
+        .filter_map(|subject| {
+            let at = crate::sync::tombstones::destroyed_at(store, subject)?;
+            Some((subject.clone(), at))
+        })
+        .collect();
     pack.contains = contains.clone();
     let contains: Vec<u64> = contains.into_iter().collect();
     if kind == SegmentKind::Pack {
@@ -2029,6 +2050,8 @@ struct Origin {
     observed: BTreeMap<String, u32>,
     /// The pack's [`Pack::deleted_at`]; only a checkpoint has one.
     deleted_at: BTreeMap<String, Deletions>,
+    /// The pack's [`Pack::slots_destroyed_at`].
+    slots_destroyed_at: BTreeMap<String, i64>,
     /// A checkpoint older than the newest one this device holds, applied late
     /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
     /// give it, before everything this device holds: see [`admit`].
@@ -2145,7 +2168,13 @@ impl DeletionLedger {
 ///
 /// A checkpoint keeps the place [`plan_restore`] gives it: its entries apply
 /// over deletions from before it, and lose to a deletion stored after it.
+///
+/// A slot goes by time instead, see [`decide`]: what is stored of one is never
+/// older than a deletion.
 fn admit(tombstoned: bool, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
+    if crate::identifiers::is_slot_id(subject) && !tombstoned {
+        return Admit::Merge;
+    }
     let known = ledger.deleted_at.get(subject);
 
     if origin.late {
@@ -2278,7 +2307,8 @@ async fn write_admitted(
 ) -> AtomicResult<Option<PackEntry>> {
     let subject = entry.subject.clone();
     let key = ledger_key(&subject);
-    let (admitted, tombstoned, guard) = decide(store, ledger, &key, origin, staged).await?;
+    let (admitted, tombstoned, guard) =
+        decide(store, ledger, &key, &entry.update, origin, staged).await?;
     if admitted == Admit::Drop {
         return Ok(None);
     }
@@ -2318,15 +2348,27 @@ async fn write_admitted(
 /// it takes the place of what is stored, or lifts a tombstone. The lock is
 /// taken before the decision, so a deletion made here meanwhile is not undone.
 /// Everything else is staged, and [`Staged::flush`] looks again.
+///
+/// Two devices can make the same slot without knowing of each other, so a lane
+/// that did not see a deletion can hold a slot that was made after it. Its
+/// entry then comes in, and an older one does not.
 async fn decide(
     store: &Db,
     ledger: &DeletionLedger,
     subject: &str,
+    update: &[u8],
     origin: &Origin,
     staged: &mut Staged,
 ) -> AtomicResult<(Admit, bool, Option<OwnedMutexGuard<()>>)> {
     let look = || {
         let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
+        if tombstoned && crate::identifiers::is_slot_id(subject) {
+            let admitted = match crate::sync::tombstones::refuses(store, subject, update) {
+                true => Admit::Drop,
+                false => Admit::Merge,
+            };
+            return (admitted, tombstoned);
+        }
         (admit(tombstoned, ledger, subject, origin), tombstoned)
     };
     let (admitted, tombstoned) = look();
@@ -2534,6 +2576,7 @@ pub(crate) async fn import_scoped(
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
+            slots_destroyed_at: pack.slots_destroyed_at,
             late: late && parse_checkpoint_key(object_key).is_some(),
         });
 
@@ -2611,6 +2654,23 @@ pub(crate) async fn import_scoped(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            let slot_gone_at = origins[object]
+                .slots_destroyed_at
+                .get(&subject_str)
+                .copied();
+            if let Some(at) = slot_gone_at {
+                let made_at = store
+                    .get_resource(&subject)
+                    .await
+                    .and_then(|slot| slot.build_state_doc())
+                    .ok()
+                    .and_then(|doc| crate::slot::made_at(&doc));
+                if made_at.is_some_and(|made| made > at) {
+                    // Made again after this deletion, here or on a device that
+                    // never heard of it.
+                    continue;
+                }
+            }
             if origins[object].late {
                 // Before everything stored here: a resource stored here is
                 // newer than this deletion (its re-creation, as a restore
@@ -2621,7 +2681,11 @@ pub(crate) async fn import_scoped(
                 if store.get_resource(&subject).await.is_err()
                     && !crate::sync::tombstones::is_tombstoned(store, &pure)
                 {
-                    crate::sync::tombstones::record_tombstone(store, &subject_str);
+                    crate::sync::tombstones::record_tombstone_at(
+                        store,
+                        &subject_str,
+                        slot_gone_at.unwrap_or_else(crate::utils::now),
+                    );
                     ledger.in_vault.insert(pure.clone());
                     progress.tombstones.insert(pure);
                 }
@@ -2692,6 +2756,9 @@ pub(crate) async fn import_scoped(
             // the outcome depend on which lane sorts first. The same goes for
             // what waits on history.
             let saw_it = |from: usize, entry: &PackEntry| {
+                if let Some(at) = slot_gone_at {
+                    return crate::slot::made_at_of(&entry.update).is_none_or(|made| made > at);
+                }
                 !named.is_empty()
                     && named
                         .iter()
@@ -2731,6 +2798,9 @@ pub(crate) async fn import_scoped(
                 // wrote it after would leave it stored and tombstoned, and
                 // the next checkpoint would carry both.
                 let _guard = lock_subject(store, &subject_str).await;
+                if let Some(at) = slot_gone_at {
+                    crate::sync::tombstones::record_tombstone_at(store, &subject_str, at);
+                }
                 match store.remove_resource(&subject).await {
                     Ok(()) => {}
                     // Already absent is the normal case when restoring into an
@@ -3063,7 +3133,7 @@ pub fn plan_pull(
 
 /// What reading one history object gave.
 enum HistoryRead {
-    Pack(Pack),
+    Pack(Box<Pack>),
     /// Not history (an index, say).
     Skip,
     /// A head whose parts do not add up, or that is larger than this client
@@ -3090,7 +3160,7 @@ fn read_history_pack(
     if !matches!(header.kind, ObjectKind::Pack | ObjectKind::Checkpoint) {
         return Ok(HistoryRead::Skip);
     }
-    Ok(HistoryRead::Pack(Pack::decode(&plaintext)?))
+    Ok(HistoryRead::Pack(Box::new(Pack::decode(&plaintext)?)))
 }
 
 // ── File contents ───────────────────────────────────────────────────────────

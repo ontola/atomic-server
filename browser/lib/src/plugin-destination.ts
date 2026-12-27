@@ -1,3 +1,4 @@
+import { Datatype } from './datatypes.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { pluginSchema } from './plugin-log.js';
@@ -12,6 +13,9 @@ import {
   type SchemaSpec,
   type SchemaStore,
 } from './plugin-schema.js';
+import { createSlotSeed, isSlotKey, isSlotOrigin } from './slot.js';
+import { ensureSlot, isSlotMintingEnabled } from './slot-ensure.js';
+import type { Store } from './store.js';
 import type { JSONObject, JSONValue } from './value.js';
 
 /** One table Set up created: its subject and the subject of its row class. */
@@ -32,20 +36,76 @@ export interface DestinationConfig {
   properties: Record<string, string>;
 }
 
+// Each has a localId and, for slots, a key under the plugin or the table:
+// `table`, `tables/{name}` and `view/default`. A name that makes no valid key
+// keeps an ordinary ID.
 /** The localId of the table `destination.table` creates, kept from before `tables`. */
 const PRIMARY_TABLE = 'atomic:destination:table';
 const tableLocalId = (key: string) => `atomic:destination:tables:${key}`;
+
+/** `closingBalances` is `tables/closing-balances`, a valid slot key. */
+function tableKey(name: string, tables: Record<string, unknown>): string {
+  const key = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+
+  return `tables/${key in tables ? name : key}`;
+}
+
 const DEFAULT_VIEW = 'atomic:destination:default-view';
+
+/**
+ * The child as a slot under `parent`, so two devices that both set up while
+ * offline make the same one. Undefined while slots are not made yet, and where
+ * one cannot be made.
+ */
+async function slotChild(
+  store: SchemaStore,
+  parent: string,
+  key: string,
+  localId: string,
+  isA: string,
+  propVals: Record<string, JSONValue>,
+): Promise<SchemaResource | undefined> {
+  if (!isSlotMintingEnabled() || !isSlotOrigin(parent) || !isSlotKey(key))
+    return undefined;
+
+  const { classtype, name } = core.properties;
+  const rowClass = propVals[classtype];
+  const slot = await ensureSlot(
+    // A drive's schema store is a real Store in every app.
+    store as unknown as Store,
+    createSlotSeed({
+      origin: parent,
+      key,
+      name: propVals[name] as string,
+      isA: [isA],
+      // A Table needs one from the start; the rest are ordinary edits.
+      extra:
+        typeof rowClass === 'string'
+          ? { [classtype]: { datatype: Datatype.ATOMIC_URL, value: rowClass } }
+          : undefined,
+    }),
+    {
+      edit: async made => {
+        await made.set(core.properties.localId, localId);
+      },
+    },
+  );
+
+  return slot ? store.getResource(slot) : undefined;
+}
 
 async function ensureChild(
   store: SchemaStore,
   drive: string,
   parent: string,
+  key: string,
   localId: string,
   isA: string,
   propVals: Record<string, JSONValue>,
 ): Promise<SchemaResource> {
-  const existing = await store.findByLocalId(drive, parent, localId);
+  const existing =
+    (await store.findByLocalId(drive, parent, localId)) ??
+    (await slotChild(store, parent, key, localId, isA, propVals));
 
   if (!existing) {
     // Created whole: a Table's genesis commit must already carry its
@@ -72,6 +132,7 @@ async function ensureTable(
   store: SchemaStore,
   drive: string,
   plugin: string,
+  key: string,
   localId: string,
   declared: DeclaredDestinationTable,
   terms: {
@@ -84,6 +145,7 @@ async function ensureTable(
     store,
     drive,
     plugin,
+    key,
     localId,
     dataBrowser.classes.table,
     {
@@ -95,6 +157,7 @@ async function ensureTable(
     store,
     drive,
     table.subject,
+    'view/default',
     DEFAULT_VIEW,
     dataBrowser.classes.view,
     {
@@ -140,6 +203,7 @@ export async function provisionDestination(
         store,
         drive,
         plugin,
+        'table',
         PRIMARY_TABLE,
         destination.table,
         terms,
@@ -155,6 +219,7 @@ export async function provisionDestination(
         store,
         drive,
         plugin,
+        tableKey(name, destination.tables),
         tableLocalId(name),
         declared,
         terms,

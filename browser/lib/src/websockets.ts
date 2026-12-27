@@ -10,8 +10,11 @@ import {
   canonicalDriveHashV2,
 } from './canonical-drive-hash.js';
 import { createAuthentication } from './authentication.js';
+import { slotMadeAt } from './slot.js';
+import { commits } from './ontologies/commits.js';
 import {
   isAgentSubject,
+  isSlotSubject,
   isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
@@ -345,6 +348,17 @@ function shortPropName(url: string): string {
   const lastSlash = url.lastIndexOf('/');
 
   return lastSlash >= 0 ? url.slice(lastSlash + 1) : url;
+}
+
+/** `createdAt` of a destroy commit in JSON-AD. */
+function parseDestroyedAt(envelope: string): number | undefined {
+  try {
+    const at = JSON.parse(envelope)[commits.properties.createdAt];
+
+    return typeof at === 'number' ? at : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -2881,7 +2895,17 @@ export class WSClient {
       }
 
       if (!current()) return;
-      this.store.removeResource(subject);
+      const destroyedAt = envelope ? parseDestroyedAt(envelope) : undefined;
+
+      // This device made the slot again after that deletion: keep it. The
+      // server gets it in the next exchange.
+      if (destroyedAt !== undefined && isSlotSubject(subject)) {
+        const doc = this.store.resources.get(subject)?.getLoroDoc();
+        const madeAt = doc && slotMadeAt(doc);
+        if (madeAt !== undefined && madeAt > destroyedAt) continue;
+      }
+
+      this.store.removeResource(subject, true, destroyedAt);
     }
 
     const entries: Array<{ subject: string; loroBytes: Uint8Array }> = [];

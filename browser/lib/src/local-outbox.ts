@@ -1,3 +1,4 @@
+import { isSlotSubject } from './subject.js';
 import { AtomicError, RequestCancelledError } from './error.js';
 /**
  * Single durable queue for "writes that haven't reached the server".
@@ -75,6 +76,22 @@ export interface OutboxOrigin {
   queuedFor?: string;
 }
 
+/**
+ * The queue holds a deletion and a creation from after it. Only a slot
+ * (`slot.ts`) can be made again under the ID it had, so for anything else a
+ * waiting genesis is older than the deletion.
+ */
+export function isMadeAgain(entry: OutboxEntry): boolean {
+  const { signedDestroy, signedGenesis } = entry;
+
+  return (
+    !!signedDestroy &&
+    !!signedGenesis &&
+    isSlotSubject(entry.subject) &&
+    signedGenesis.createdAt > signedDestroy.createdAt
+  );
+}
+
 export interface OutboxEntry extends OutboxOrigin {
   subject: string;
   /** When this subject first became dirty since the last successful drain.
@@ -88,7 +105,7 @@ export interface OutboxEntry extends OutboxOrigin {
    *  is removed locally at once and the drain POSTs this verbatim. Cleared
    *  (with the whole entry) on ack. When `signedGenesis` is ALSO still
    *  pending the resource never reached the server, so the drain POSTs
-   *  neither and just drops the entry. */
+   *  neither and just drops the entry. Unless {@link isMadeAgain}. */
   signedDestroy?: Commit;
   /** Base64-encoded Loro `VersionVector` of the last version that was
    *  successfully synced to the server, captured when this subject went
@@ -1157,6 +1174,8 @@ export class LocalOutbox {
   setDestroyCommit(subject: string, commit: Commit): void {
     const entry: OutboxEntry =
       this.entries.get(subject) ?? this.createEntry(subject);
+    // The server has what the first deletion was about, so this one is sent.
+    if (isMadeAgain(entry)) entry.signedGenesis = undefined;
     entry.signedDestroy = commit;
     entry.baseVersion = undefined;
 
@@ -1175,12 +1194,18 @@ export class LocalOutbox {
   /** Drop the entry once the destroy has been acked (or found to be moot).
    *  Unlike `clearGenesis` this removes the WHOLE entry: a destroyed
    *  subject has no dirty Loro ops or unposted genesis left worth
-   *  syncing. No-op when the entry holds no `signedDestroy`. */
+   *  syncing, unless it was made again since. No-op when the entry holds no
+   *  `signedDestroy`. */
   clearDestroy(subject: string): void {
     const entry = this.entries.get(subject);
     if (!entry || !entry.signedDestroy) return;
 
-    this.entries.delete(subject);
+    if (isMadeAgain(entry)) {
+      entry.signedDestroy = undefined;
+    } else {
+      this.entries.delete(subject);
+    }
+
     this.changed(subject);
   }
 

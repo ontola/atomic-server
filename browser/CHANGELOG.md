@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Adding a task on a device that is still receiving a drive no longer makes a second task table. When a table is there but its columns are not, the app says that it is still arriving and that you can try again in a moment. It waits for a day at most.
+- `@tomic/lib`: the standard folders and tables of a drive can be [slots](../docs/src/schema/slot-ids.md), which two offline devices cannot make twice: `standardSlots`, `ensureTaskTable`, `aiChatsParent`. With it on, new AI chats go in an AI Chats folder in your personal drive; the list of chats stays the same, and **Space usage** counts them as one entry. Making slots is still off (`setSlotMinting`), so that a release that can read them goes out first. `getOrCreateDriveLocation` now takes one of `standardSlots` and an options object.
 - **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
 - My tasks: the "This week" tab is now called **Time spent**. It lists every interval you timed, per day, and you can go back to earlier weeks. Press the time of an interval to change its start, end or duration, or to delete it. The totals per project and per task are still there. Works in every drive, also without a server.
 - Deleting your newest interval no longer makes the whole time report look empty.

@@ -1,5 +1,5 @@
 import { dataBrowser, type Store } from '@tomic/react';
-import { getOrCreateDriveLocation } from '@tomic/lib';
+import { getOrCreateDriveLocation, standardSlots } from '@tomic/lib';
 
 export { getOrCreateDriveLocation };
 
@@ -12,7 +12,7 @@ export async function getOrCreateCommentsFolder(
     store,
     driveSubject,
     dataBrowser.properties.commentsFolder,
-    { isA: dataBrowser.classes.folder, name: /* @wc-ignore */ 'Comments' },
+    standardSlots.comments,
   );
 }
 
@@ -32,9 +32,6 @@ export async function getOrCreateFollowSessionsChatroom(
     store,
     driveSubject,
     dataBrowser.properties.followSessionsChatroom,
-    {
-      isA: dataBrowser.classes.chatroom,
-      name: /* @wc-ignore */ 'Follow sessions',
-    },
+    standardSlots.followSessions,
   );
 }
