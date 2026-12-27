@@ -38,7 +38,7 @@ describe('the probe as a person', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('signs the exact URL fetched when an agent is given', async () => {
-    const fetcher = vi.fn(async () => new Response('{}'));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetcher);
     const AGENT = { subject: 'did:ad:agent:abc' } as never;
 
@@ -47,12 +47,12 @@ describe('the probe as a person', () => {
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe('https://node1.example/server');
     // Signed over the URL being fetched: the node rebuilds it to verify.
-    expect(init.headers).toEqual({
+    expect(init?.headers).toEqual({
       Accept: 'application/ad+json',
       'x-atomic-signed-url': url,
     });
     // Who is asking is said by the signature, not by a cookie.
-    expect(init.credentials).toBe('omit');
+    expect(init?.credentials).toBe('omit');
   });
 
   it('stays anonymous without an agent, headers and all', async () => {

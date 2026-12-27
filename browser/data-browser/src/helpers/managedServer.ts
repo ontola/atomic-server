@@ -47,7 +47,7 @@ export type ManagedInfo = {
    *
    * On a node with an owner this is answered per requester: {@link
    * fetchManagedInfo} signs the probe when given an agent, and the node
-   * tells the owner's own agent yes while strangers still hear no.
+   * tells its owner and members yes while strangers still hear no.
    */
   acceptsNewDrives?: boolean;
   /**
@@ -104,7 +104,7 @@ export function knownServerName(serverUrl: string | undefined): string | null {
 /**
  * Reads a node's `/server` description. Pass `agent` to have the probe
  * signed: a node with an owner answers "will you take a new Drive?" per
- * requester, and only a signed probe can be answered as the owner.
+ * requester, and only a signed probe can be answered as the owner or a member.
  */
 export async function fetchManagedInfo(
   serverUrl: string,
@@ -121,8 +121,8 @@ export async function fetchManagedInfo(
     const headers: Record<string, string> = { Accept: 'application/ad+json' };
 
     // A gated node answers "will you take a new Drive?" per requester: yes
-    // to a probe signed by its owner, no to everyone else. Signing is what
-    // lets the node tell the owner from a stranger. Without an agent the
+    // to a probe signed by its owner or a member, no to everyone else. Signing
+    // is what lets the node tell them from a stranger. Without an agent the
     // probe stays anonymous and gets the public answer, exactly as before.
     if (agent?.subject) {
       Object.assign(headers, await signRequest(url, agent, headers));
