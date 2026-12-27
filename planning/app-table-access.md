@@ -31,8 +31,8 @@ owner decided: it may, after one question per table, and it can be taken back.
   unhosted drive the agent in `write` is the one of `appIdentityOf`, found
   through the app's own `read` and `write`.
 - **What an app or Installation may do is changed only by a person**, wherever
-  the app runs and whichever way the write comes: its `read`, `write` and
-  `parent`, `grants`, the read, write and call scopes, `installationStatus`,
+  the app runs and whichever way the write comes: its `read`, `write`,
+  `append` and `parent`, `grants`, the read, write and call scopes, `installationStatus`,
   the release and agent it is bound to, its catalog entry, version and download
   (`INSTALLATION_PROPERTIES`, `ORIGIN_SHORTNAMES`). Taking one away counts too,
   and so does deleting or moving the Installation, and deleting, moving or
@@ -60,8 +60,9 @@ owner decided: it may, after one question per table, and it can be taken back.
     not here (the walk of `hierarchy::check_rights`). That goes for the other
     apps in the drive too, also in a folder: deleting, moving or changing the
     rights of what one is in is for a person. An app cleans up its own data,
-    whatever is in it, but not an Installation itself. An invite signed by an
-    app's agent follows the same rule (`Db::refuse_app_invite`).
+    whatever is in it, but not an Installation itself.
+  - An invite signed by an app's agent is only for that app's own data
+    (`Db::refuse_app_invite`), when it is shown and when it is accepted.
   - What that costs: the other apps are looked up only when an app's agent
     deletes or moves something outside its own data, or changes its rights. Then
     each app this node knows in the drive is read once, and each folder they are
@@ -107,8 +108,9 @@ owner decided: it may, after one question per table, and it can be taken back.
 
 Adding, changing and deleting what is under the table. `app_rights.rs` and
 `hostStore.ts` refuse the rest: the table itself, its views other than the app's
-own tab, its columns (they are elsewhere in the drive), and `read`, `write` and
-`parent` of anything outside the app, so a row cannot be moved or shared.
+own tab, its columns (they are elsewhere in the drive), and `read`, `write`,
+`append` and `parent` (`RIGHTS_PROPERTIES`) of anything outside the app, so a row
+cannot be moved or shared and only a person changes who may add things.
 
 What remains: a row's class can be changed, things other than rows can be put
 under the table, and an app that runs on a server can use the right while it is

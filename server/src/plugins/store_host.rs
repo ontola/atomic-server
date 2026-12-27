@@ -189,8 +189,8 @@ impl StoreApplyHost {
     }
 
     /// The shared rule (`atomic_lib::app_rights`): through a grant outside
-    /// its own data an app agent changes data, never `write`, `read` or
-    /// `parent`. A move (`new_parent`) also needs write on the destination.
+    /// its own data an app agent changes data, never its rights
+    /// or its place. A move (`new_parent`) also needs write on the destination.
     ///
     /// Here rather than in one handler, so every path that writes as an app
     /// or Installation (`/app-write`, `apply`, triggers, schedules, sync) gets
@@ -799,6 +799,20 @@ mod destroy_identity_tests {
             .await
             .unwrap();
 
+        // In its own data it says who may do what.
+        share(db, &app.installation, &[&app.agent], &[&app.agent]).await;
+        let own = host
+            .create(CreateRequest {
+                parent: app.installation.clone(),
+                is_a: vec![],
+                prop_vals: one(urls::APPEND, serde_json::json!([outsider])),
+            })
+            .await
+            .unwrap();
+        host.set(&own, one(urls::READ, serde_json::json!([outsider])))
+            .await
+            .unwrap();
+
         // Rights and moves do not.
         for err in [
             host.set(&platform, one(urls::WRITE, serde_json::json!([outsider])))
@@ -807,6 +821,19 @@ mod destroy_identity_tests {
             host.remove(&platform, vec![urls::READ.to_string()])
                 .await
                 .unwrap_err(),
+            host.set(&platform, one(urls::APPEND, serde_json::json!([outsider])))
+                .await
+                .unwrap_err(),
+            host.remove(&platform, vec![urls::APPEND.to_string()])
+                .await
+                .unwrap_err(),
+            host.create(CreateRequest {
+                parent: platform.clone(),
+                is_a: vec![],
+                prop_vals: one(urls::APPEND, serde_json::json!([outsider])),
+            })
+            .await
+            .unwrap_err(),
             host.create(CreateRequest {
                 parent: platform.clone(),
                 is_a: vec![],
@@ -868,7 +895,9 @@ mod destroy_identity_tests {
         .unwrap();
         let value = |property: &str| match property {
             urls::GRANTS | urls::CALL_SCOPE => json!(["storage", "full-drive-access"]),
-            urls::READ_SCOPE | urls::WRITE_SCOPE | urls::READ | urls::WRITE => json!([folder]),
+            urls::READ_SCOPE | urls::WRITE_SCOPE | urls::READ | urls::WRITE | urls::APPEND => {
+                json!([folder])
+            }
             urls::IS_A => json!([urls::FOLDER]),
             urls::PARENT => json!(folder),
             urls::INSTALLATION_STATUS => json!("draft"),
@@ -885,6 +914,7 @@ mod destroy_identity_tests {
                 urls::IS_A,
                 urls::READ,
                 urls::WRITE,
+                urls::APPEND,
                 urls::PARENT,
             ]) {
                 let was = db.get_resource(&subject.as_str().into()).await.unwrap();

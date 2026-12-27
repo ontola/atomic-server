@@ -148,6 +148,7 @@ it.each([
   core.properties.isA,
   core.properties.read,
   core.properties.write,
+  'https://atomicdata.dev/properties/append',
   core.properties.parent,
   'did:ad:p-catalog',
 ])("leaves an app's own %s to the person", async property => {

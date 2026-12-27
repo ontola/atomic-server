@@ -4355,15 +4355,17 @@ impl Db {
         refused.map_err(AtomicError::unauthorized)
     }
 
-    /// The same for an invite: `signer` gives nobody rights on an app, or on
-    /// what holds one, when it is the agent of an app.
+    /// Refuses an invite signed by the agent of an app, unless it is to that
+    /// app's own data. Nothing more is read for one signed by a person. A
+    /// device without a server only accepts invites of its own agent
+    /// (`sync::invite_grant`), which is a person's.
     pub async fn refuse_app_invite(&self, signer: &str, target: &Subject) -> AtomicResult<()> {
         let target = self.get_resource(target).await?;
         let apps = self.apps_of(signer, Some(&target)).await?;
         if apps.is_empty() {
             return Ok(());
         }
-        self.refuse_over_apps(&apps, &target)
+        crate::app_rights::refuse_invite(self, &apps, &target)
             .await
             .map_err(AtomicError::unauthorized)
     }

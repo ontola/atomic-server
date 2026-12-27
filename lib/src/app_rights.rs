@@ -6,7 +6,8 @@
 //! such a grant it may change data, never the rights or the place of what it
 //! reaches. Otherwise it could widen its own grant, which taking the agent off
 //! the `write` list again cannot undo, or move rows out from under the person
-//! who granted it.
+//! who granted it. An invite signed by an app gives rights too, so it is only
+//! for the app's own data (`Db::refuse_app_invite`).
 //!
 //! A grant on a table is for its rows. The table itself (its name, its row
 //! class, deleting it) and its views stay the person's, except the view that is
@@ -30,12 +31,9 @@ use serde_json::Value as Json;
 
 use crate::{agents::same_agent, urls, Resource, Storelike, Subject, Value};
 
-/// The properties that decide who may do what, and where a resource sits.
-pub const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
-
-/// The properties of a resource that decide who may do what with what is in
+/// The properties that decide who may do what with a resource and what is in
 /// it, and where all of it sits.
-const HOLDER_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
+pub const RIGHTS_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
 
 /// What a person approved when they installed something: what it may do and
 /// which release it is.
@@ -100,7 +98,7 @@ pub trait AppOwnData {
     fn is_own_data(&self, subject: &str) -> impl Future<Output = bool> + Send;
 }
 
-/// Refuses a write that changes `write`, `read` or `parent` (among `touched`)
+/// Refuses a write that changes one of [`RIGHTS_PROPERTIES`] (among `touched`)
 /// of `place`, unless `place`, and a move's `new_parent`, are the app's own
 /// data. Whether the app may write `new_parent` at all is the caller's
 /// ordinary write check.
@@ -291,6 +289,20 @@ fn place_of(resource: &Resource, property: &str) -> Option<Subject> {
     (subject.pure_id() != resource.get_subject().pure_id()).then_some(subject)
 }
 
+/// Refuses rights that an app (`apps`) gives on `resource` by invite, unless
+/// that is its own data. The app itself, and any Installation, is a person's.
+pub(crate) async fn refuse_invite(
+    store: &impl Storelike,
+    apps: &[String],
+    resource: &Resource,
+) -> Result<(), String> {
+    refuse_over_installed(store, apps, resource).await?;
+    if is_own_data_of(store, apps, resource).await? {
+        return Ok(());
+    }
+    Err("An app may not invite anyone outside its own data".to_string())
+}
+
 /// Whether `resource` is below one of `apps` by its parents: that app's own
 /// data. A `drive` it names says nothing about that.
 async fn is_own_data_of(
@@ -317,7 +329,7 @@ async fn is_own_data_of(
 /// with it: that goes for everything in it.
 pub(crate) fn changes_what_it_holds(before: &Resource, after: Option<&Resource>) -> bool {
     !after.is_some_and(|after| {
-        HOLDER_PROPERTIES
+        RIGHTS_PROPERTIES
             .into_iter()
             .all(|p| same_value(before.get(p).ok(), after.get(p).ok()))
     })
@@ -530,21 +542,23 @@ mod tests {
     #[tokio::test]
     async fn rights_change_only_within_own_data() {
         let app = Under("did:ad:app");
-        let rights = || [urls::NAME, urls::WRITE].into_iter();
 
         // Data anywhere, rights at home.
         refuse_rights_outside_own_data(&app, "did:ad:table", [urls::NAME].into_iter(), None)
             .await
             .unwrap();
-        refuse_rights_outside_own_data(&app, "did:ad:app/row", rights(), None)
-            .await
-            .unwrap();
-
-        // Rights elsewhere, or a move out of its own data.
-        let err = refuse_rights_outside_own_data(&app, "did:ad:table", rights(), None)
-            .await
-            .unwrap_err();
-        assert!(err.contains(urls::WRITE), "{err}");
+        for right in [urls::WRITE, urls::READ, urls::APPEND] {
+            let rights = || [urls::NAME, right].into_iter();
+            refuse_rights_outside_own_data(&app, "did:ad:app/row", rights(), None)
+                .await
+                .unwrap();
+            // Rights elsewhere.
+            let err = refuse_rights_outside_own_data(&app, "did:ad:table", rights(), None)
+                .await
+                .unwrap_err();
+            assert!(err.contains(right), "{err}");
+        }
+        // A move out of its own data.
         refuse_rights_outside_own_data(
             &app,
             "did:ad:app/row",
@@ -607,6 +621,7 @@ mod tests {
             theirs["properties"],
             serde_json::json!(INSTALLATION_PROPERTIES)
         );
+        assert_eq!(theirs["rights"], serde_json::json!(RIGHTS_PROPERTIES));
         assert_eq!(
             theirs["originShortnames"],
             serde_json::json!(ORIGIN_SHORTNAMES)

@@ -36,7 +36,7 @@ fn other_value(f: &Fixture, property: &str) -> Value {
         urls::INSTALLATION_STATUS => Value::String("paused".into()),
         urls::IS_A => subjects(&[urls::FOLDER]),
         urls::WRITE => subjects(&[&f.app.subject.to_string()]),
-        urls::READ => subjects(&[urls::PUBLIC_AGENT]),
+        urls::READ | urls::APPEND => subjects(&[urls::PUBLIC_AGENT]),
         _ => Value::String("another".into()),
     }
 }
@@ -71,6 +71,7 @@ async fn fixture(name: &str) -> Fixture {
         (urls::WRITE_SCOPE, subjects(&[urls::FOLDER])),
         (urls::READ, subjects(&[&person.subject.to_string()])),
         (urls::WRITE, subjects(&[&person.subject.to_string()])),
+        (urls::APPEND, subjects(&[&person.subject.to_string()])),
         (
             urls::PLUGIN_AGENT,
             Value::AtomicUrl("did:ad:agent:someone".into()),
@@ -127,7 +128,7 @@ async fn stored(f: &Fixture, property: &str) -> Option<String> {
 fn every_field() -> impl Iterator<Item = &'static str> {
     INSTALLATION_PROPERTIES
         .into_iter()
-        .chain([urls::IS_A, urls::READ, urls::WRITE])
+        .chain([urls::IS_A, urls::READ, urls::WRITE, urls::APPEND])
 }
 
 /// `/commit` and the server's websocket (`hub`), and a peer.
@@ -879,7 +880,7 @@ async fn a_folder_with_another_app_is_a_persons() {
         .unwrap_err();
     f.db.refuse_app_invite(&app, &elsewhere.as_str().into())
         .await
-        .unwrap();
+        .unwrap_err();
 
     // The rest of it, and a folder without an app, are as they were.
     let name = Value::String("Renamed".into());

@@ -2067,6 +2067,7 @@ mod tests {
         for (property, value) in [
             (urls::WRITE, json!([person])),
             (urls::READ, json!([person])),
+            (urls::APPEND, json!([person])),
         ] {
             let save = json!({"op": "save", "subject": app.subject, "propVals": {property: value}});
             let err = write(save).await.unwrap_err();
@@ -2227,7 +2228,7 @@ mod tests {
 
     /// The same rule as the server's `StoreApplyHost`: a table outside the
     /// app that a person granted the app's agent takes the app's data, never
-    /// changes to its `write`, `read` or `parent`, and no rows moved into it.
+    /// changes to its `write`, `read`, `append` or `parent`, and no rows moved into it.
     #[tokio::test]
     async fn an_app_granted_a_table_writes_data_there_but_not_its_rights() {
         let d = Device::new().await;
@@ -2267,7 +2268,22 @@ mod tests {
         );
         // The app's own data stays its own to move and share.
         let own = subject(write(create_request(&app.subject, "Own")).await.unwrap());
-        write(json!({ "op": "save", "subject": own, "propVals": { urls::READ: [outsider] } }))
+        for right in [urls::READ, urls::APPEND] {
+            write(json!({ "op": "save", "subject": own, "propVals": { right: [outsider] } }))
+                .await
+                .unwrap();
+        }
+        // Who may add rows is a person's to say. Sent back, it is no change.
+        let mut stored = d.store.get_resource(&table.as_str().into()).await.unwrap();
+        let person = json!([d.store.get_default_agent().unwrap().subject.to_string()]);
+        stored
+            .set_unsafe(
+                urls::APPEND.into(),
+                crate::Value::ResourceArray(vec![person[0].as_str().unwrap().into()]),
+            )
+            .unwrap();
+        stored.save(&d.store).await.unwrap();
+        write(json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: person } }))
             .await
             .unwrap();
 
@@ -2277,6 +2293,17 @@ mod tests {
             )
             .await,
             write(json!({ "op": "remove", "subject": table, "properties": [urls::READ] })).await,
+            write(
+                json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: [outsider] } }),
+            )
+            .await,
+            write(json!({ "op": "remove", "subject": table, "properties": [urls::APPEND] })).await,
+            write(json!({
+                "op": "create",
+                "parent": table,
+                "propVals": { urls::APPEND: [outsider] },
+            }))
+            .await,
             write(json!({
                 "op": "create",
                 "parent": table,
@@ -2295,11 +2322,9 @@ mod tests {
             assert!(err.contains("outside its own data"), "{err}");
         }
         let now = d.store.get_resource(&table.as_str().into()).await.unwrap();
-        assert!(!now
-            .get(urls::WRITE)
-            .map(|w| w.to_string())
-            .unwrap_or_default()
-            .contains(&outsider));
+        for right in [urls::WRITE, urls::APPEND] {
+            assert!(!now.get_subjects(right).contains(&outsider), "{right}");
+        }
     }
 
     /// A grant on a table is for its rows: the app may not rename, retype or

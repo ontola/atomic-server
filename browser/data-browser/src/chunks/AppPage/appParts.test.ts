@@ -459,23 +459,26 @@ it.each([
   expect(report.tried).toBe('ok');
 });
 
-it('refuses a change of its own rights, as the host does', async () => {
-  const report = await tryApp(
-    async ({ root, store }: any) => {
-      const app = await store.getResource('atomic:app');
+it.each([core.properties.write, 'https://atomicdata.dev/properties/append'])(
+  'refuses a change of its own %s, as the host does',
+  async right => {
+    const report = await tryApp(
+      async ({ root, store }: any) => {
+        const app = await store.getResource('atomic:app');
 
-      try {
-        await app.set(core.properties.write, []);
-        await app.save();
-      } catch (e) {
-        root.append((e as Error).message);
-      }
-    },
-    [{ see: 'only the person does' }],
-  );
+        try {
+          await app.set(right, []);
+          await app.save();
+        } catch (e) {
+          root.append((e as Error).message);
+        }
+      },
+      [{ see: 'only the person does' }],
+    );
 
-  expect(report.tried).toBe('ok');
-});
+    expect(report.tried).toBe('ok');
+  },
+);
 
 it('still finds every row with a property when no value is named', async () => {
   const report = await tryApp(
