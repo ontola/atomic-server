@@ -19433,3 +19433,7 @@ msgstr "Esta carpeta también tiene drives que guardó una versión más recient
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
 msgstr "<0/> La última copia de seguridad no funcionó, así que en esta carpeta pueden faltar tus cambios más recientes. Atomic lo sigue intentando."
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Esta unidad no está en un servidor, así que otras personas no pueden abrir un enlace público"

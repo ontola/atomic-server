@@ -19439,3 +19439,7 @@ msgstr "In deze map staan ook drives waarvan een nieuwere versie van Atomic de b
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
 msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen in deze map ontbreken. Atomic blijft het proberen."
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Deze drive staat niet op een server, dus andere mensen kunnen een openbare link niet openen"
