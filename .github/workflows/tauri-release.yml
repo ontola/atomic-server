@@ -57,7 +57,7 @@ env:
   VITE_MANAGED_PORTAL_URL: https://atomic.place
   VITE_ATOMIC_HOSTED_DISTRIBUTION: 'true'
   # Official packaged apps have no server-injected browser config.
-  VITE_SENTRY_DSN: https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136
+  VITE_SENTRY_DSN: https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432
   VITE_SENTRY_ENVIRONMENT: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.ref, 'v')) && 'production' || 'staging' }}
 
 jobs:

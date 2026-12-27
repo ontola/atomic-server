@@ -16,7 +16,11 @@ export interface DocTaskHandlers {
   /** Open the picker for this item in `editor`. */
   assign: (editor: Editor, item: AssignableItem) => void;
   /** Assign it to `person` at once. */
-  assignTo: (editor: Editor, item: AssignableItem, person: string) => void;
+  assignTo: (
+    editor: Editor,
+    item: AssignableItem,
+    person: string,
+  ) => Promise<void>;
   /** An assigned item was checked or unchecked here: its task follows. */
   checkedChanged: (editor: Editor, task: string, checked: boolean) => void;
   /** Whether a press on the item opens something: it is a practice task. */

@@ -547,6 +547,8 @@ export class ViewStore {
 }
 
 let forwardingKeys = false;
+/** Well inside the time after which the host takes a tab for unused. */
+const ACTIVE_EVERY_MS = 30_000;
 
 /**
  * Keys this view did not handle go up to the host, so its shortcuts (search,
@@ -582,6 +584,19 @@ export function forwardUnhandledKeys(): void {
       '*',
     );
   });
+
+  // Input in here never reaches the host; tell it now and then that somebody
+  // is using this view, so they stay visible to others as present.
+  let told = -Infinity;
+
+  const tell = () => {
+    if (Date.now() - told < ACTIVE_EVERY_MS) return;
+    told = Date.now();
+    window.parent.postMessage({ type: 'atomic.view.active', version: 1 }, '*');
+  };
+
+  for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+    window.addEventListener(type, tell, { capture: true, passive: true });
 }
 
 export function toPoint(at: MenuPoint): { x: number; y: number } {

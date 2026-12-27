@@ -166,6 +166,34 @@ describe('viewClient host transport', () => {
     expect(typing()).toBe(true);
   });
 
+  it('tells the host now and then that somebody is using it', async () => {
+    vi.useFakeTimers();
+    const win = fakeWindow();
+    const sent = [];
+    win.parent.postMessage = message => sent.push(message);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', undefined);
+    vi.stubGlobal('__atomicHostPort', undefined);
+
+    try {
+      await import('./viewClient.js');
+
+      const move = () => {
+        for (const { type, listener } of win.listeners)
+          if (type === 'pointermove') listener({});
+      };
+
+      move();
+      move();
+      expect(sent).toEqual([{ type: 'atomic.view.active', version: 1 }]);
+      vi.advanceTimersByTime(30_000);
+      move();
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens the host resource menu on a right-click on a row', async () => {
     const win = fakeWindow();
     const sent = [];

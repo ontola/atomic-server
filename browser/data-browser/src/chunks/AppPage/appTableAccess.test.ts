@@ -40,6 +40,7 @@ function fakeStore(records: Records, person: string | undefined = ME) {
     getAgent: () => (person ? { subject: person } : undefined),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
+    wasReadFromServer: () => true,
     getResource: async (subject: string) => {
       const props = (records[subject] ??= {});
 
@@ -101,6 +102,27 @@ describe('grantAppTable', () => {
       table: 'did:ad:table',
     });
     expect(saved).toEqual(['did:ad:table']);
+  });
+
+  it('adds to the rights the server has, not to an older copy of them', async () => {
+    const records: Records = {
+      [DRIVE]: { [core.properties.write]: [ME] },
+      'did:ad:table': { [core.properties.parent]: DRIVE },
+    };
+    const { store } = fakeStore(records);
+    store.wasReadFromServer = () => false;
+    store.fetchResourceFromServer = (async (subject: string) => {
+      records[subject][core.properties.write] = [ME];
+
+      return store.getResource(subject);
+    }) as Store['fetchResourceFromServer'];
+    await grantAppTable(store, {
+      drive: DRIVE,
+      app: APP,
+      table: 'did:ad:table',
+    });
+
+    expect(records['did:ad:table'][core.properties.write]).toEqual([ME, AGENT]);
   });
 
   it('grants nothing on a table the app already holds', async () => {

@@ -515,7 +515,7 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
 /// `agent`, in every drive: one indexed property/value lookup per spelling,
 /// as the web asks its local database. Trashed ones are left out. Done ones are
 /// among them and the order says nothing, so any limit could hide an open task.
-async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
+pub(super) async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for value in agent_spellings(agent) {

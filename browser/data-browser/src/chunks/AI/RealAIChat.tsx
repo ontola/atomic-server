@@ -850,6 +850,10 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     item => item.type !== 'skill',
   );
 
+  const quoteCount = externalContextItems.filter(
+    item => item.type === 'quote',
+  ).length;
+
   const handleSubmit = async (inputOverride?: string) => {
     if (liveActive) return;
     const text = inputOverride || userInput;
@@ -1319,7 +1323,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                   <AIChatInput
                     prefill={handoffDraft}
                     large={isEmptyChat && fullView}
-                    focusSignal={inputFocusSignal}
+                    // A quote was attached: the person types their question now.
+                    focusSignal={inputFocusSignal + quoteCount}
                     // Never block typing — only the SEND is gated on an available
                     // provider (the notice above the input explains why).
                     disabled={false}

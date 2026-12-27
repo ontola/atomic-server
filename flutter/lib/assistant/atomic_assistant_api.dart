@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -13,6 +14,7 @@ import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/invite_link.dart';
 import '../atomic/new_drive_server.dart';
+import '../atomic/notifications.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../atomic/session.dart';
@@ -72,13 +74,16 @@ class AtomicAssistantApi extends StoreAssistantApi {
           {String? resource,
           String? following,
           String? session,
-          Map<String, Object?>? extra}) =>
-      write(() => AtomicClient.setPresence(drive, {
-            ...?extra,
-            'resource': resource,
-            'following': following,
-            'session': session,
-          }));
+          Map<String, Object?>? extra}) {
+    unawaited(Notifications.instance.opened(resource));
+    return write(() => AtomicClient.setPresence(drive, {
+          ...?extra,
+          'resource': resource,
+          'following': following,
+          'session': session,
+        }));
+  }
+
   @override
   Future<void> clearPresence(String drive) =>
       write(() => AtomicClient.clearPresence(drive));
@@ -87,6 +92,12 @@ class AtomicAssistantApi extends StoreAssistantApi {
       AtomicClient.resourceChanges.stream;
   @override
   Future<Uint8List?> fileBytes(String file) => AtomicClient.readFileBytes(file);
+  @override
+  void noteOpened(String drive, String subject) {
+    unawaited(Notifications.instance.opened(subject));
+    super.noteOpened(drive, subject);
+  }
+
   @override
   Future<String?> agentName() async =>
       (await AtomicClient.getActiveAgent())?.name;
@@ -179,6 +190,26 @@ class AtomicAssistantApi extends StoreAssistantApi {
     if (dsn == null) throw StateError('Feedback is not set up in this build');
     return postSentryFeedback(dsn,
         message: message, email: email, source: 'flutter-$source');
+  }
+
+  @override
+  Future<ChatPage<ChatRoomMessage>> chatRoomMessagesPage(String subject,
+          {String? before, int limit = 50}) =>
+      _opened(subject, before,
+          super.chatRoomMessagesPage(subject, before: before, limit: limit));
+  @override
+  Future<ChatPage<ConversationMessage>> conversationMessagesPage(String subject,
+          {String? before, int limit = 50}) =>
+      _opened(
+          subject,
+          before,
+          super.conversationMessagesPage(subject,
+              before: before, limit: limit));
+
+  /// Reading the newest messages takes the notification about them away.
+  Future<T> _opened<T>(String subject, String? before, Future<T> page) {
+    if (before == null) unawaited(Notifications.instance.opened(subject));
+    return page;
   }
 
   @override

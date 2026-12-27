@@ -1397,6 +1397,7 @@ msgstr "Este dispositivo"
 msgid "Add"
 msgstr "Añadir"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -2441,6 +2442,7 @@ msgid "Open tag page"
 msgstr "Abrir página de etiquetas"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Enlace copiado al portapapeles"
@@ -13008,6 +13010,7 @@ msgstr "No hay contexto de aplicación instalada y cuenta"
 msgid "Open external link"
 msgstr "Abrir enlace externo"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Abrir enlace"
@@ -13075,6 +13078,7 @@ msgid "The active collection changed."
 msgstr "La colección activa ha cambiado."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Copy link"
 msgstr "Copiar enlace"
 
@@ -13427,6 +13431,7 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -13529,6 +13534,7 @@ msgstr "Tus cambios se quedan en este dispositivo con la identidad que los firm�
 msgid "{0} assigned you a comment on {1}"
 msgstr "{0} te asignó un comentario en {1}"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
@@ -19503,6 +19509,77 @@ msgstr "Ayuda a los dispositivos de los miembros a encontrarse para que puedan s
 msgid "Direct sync server"
 msgstr "Servidor de sincronización directa"
 
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Esta unidad no está en un servidor, así que otras personas no pueden abrir un enlace público"
+
+#: ../data-browser/src/routes/ShortcutsRoute.tsx
+msgid "Documents"
+msgstr "Documentos"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "right-click"
+msgstr "clic derecho"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "Open the menu of your browser, with spelling suggestions"
+msgstr "Abrir el menú de tu navegador, con sugerencias ortográficas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Cut"
+msgstr "Cortar"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste"
+msgstr "Pegar"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste without formatting"
+msgstr "Pegar sin formato"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Ask AI…"
+msgstr "Preguntar a la IA…"
+
+#. 0: newTasks
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create {0} tasks"
+msgstr "Crear {0} tareas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create task"
+msgstr "Crear tarea"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Assigned to you, so you find it in My tasks"
+msgstr "Asignada a ti, así que la encuentras en Mis tareas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Open task"
+msgstr "Abrir tarea"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Edit link"
+msgstr "Editar enlace"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Remove link"
+msgstr "Quitar enlace"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Add link"
+msgstr "Añadir enlace"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Clear formatting"
+msgstr "Borrar formato"
+
+#. 0: keys
+#: ../data-browser/src/chunks/RTE/editorClipboard.ts
+msgid "Your browser does not let this menu paste. Press {0} instead."
+msgstr "Tu navegador no permite pegar desde este menú. Pulsa {0} en su lugar."
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Delete"
+msgstr "Eliminar"

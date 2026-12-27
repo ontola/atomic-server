@@ -5,6 +5,7 @@ import {
   collections,
   core,
   dataBrowser,
+  Datatype,
   forms,
   NativeClientDb,
   Resource,
@@ -564,11 +565,183 @@ describe.each([false, true])('another server, unhosted: %s', without => {
     },
   );
 
-  it('saves a link without a question, as that is only stored', async () => {
+  const column = (datatype: string) => {
+    const subject = `atomic:column-${datatype.split('/').pop()}`;
+    add(subject, {
+      [parent]: APP,
+      [isA]: [core.classes.property],
+      [core.properties.shortname]: 'column',
+      [core.properties.description]: 'A column',
+      [core.properties.datatype]: datatype,
+    });
+
+    return subject;
+  };
+
+  const IMAGE = `![a](${API}/a.png)`;
+
+  it.each<[string, string | undefined, unknown]>([
+    ['a relation', Datatype.ATOMIC_URL, `${API}/a`],
+    ['a relation without a scheme', Datatype.ATOMIC_URL, '//api.example.com/a'],
+    [
+      'a relation to an endpoint that looks it up',
+      Datatype.ATOMIC_URL,
+      `/path?path=${API}/a`,
+    ],
+    // Sent as JSON, this is text again.
+    ['a boxed text', Datatype.ATOMIC_URL, new String(`${API}/a`)],
+    ['a list', Datatype.RESOURCEARRAY, [MINE, `${API}/a`]],
+    ['a list as JSON', Datatype.RESOURCEARRAY, `["${API}/a"]`],
+    [
+      'a list as JSON with escapes',
+      Datatype.RESOURCEARRAY,
+      '["https:\\u002f/api.example.com/a"]',
+    ],
+    ['a picture', Datatype.MARKDOWN, `Look: ${IMAGE}`],
+    ['a picture in HTML', Datatype.MARKDOWN, `<p><img src="${API}/a.png"></p>`],
+    [
+      'a mention',
+      Datatype.MARKDOWN,
+      `[@id="https:/api.example.com/a" label="a"]`,
+    ],
+    ['a link in an unknown property', undefined, `${API}/a`],
+    ['a nested link in an unknown property', undefined, { a: [`${API}/a`] }],
+    ['a picture in an unknown property', undefined, IMAGE],
+  ])('asks before it saves %s, and saves nothing', async (_, type, value) => {
+    const values = { [type ? column(type) : 'atomic:unknown']: value };
+    const made = vi.spyOn(store, 'newResource');
+    const set = vi.spyOn(store.resources.get(MINE)!, 'set');
+
+    for (const [op, args] of [
+      ['create', { propVals: values }],
+      ['save', { subject: MINE, propVals: values }],
+      ['apply', { intents: [{ op: 'create', set: values }] }],
+      // Whichever of the two the write is made from.
+      ['apply', { intents: [{ op: 'set', set: {}, propVals: values }] }],
+      ['apply', { intents: [{ op: 'set', set: values, propVals: {} }] }],
+    ] as const) {
+      const { consent, asked } = person();
+
+      await expect(run(op, args, consent)).rejects.toMatchObject({
+        code: 'forbidden',
+      });
+      expect(asked).toEqual([expect.stringMatching(/\/\/api\.example\.com$/)]);
+    }
+
+    expect(requested()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(made).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('asks before it saves a document with a picture', async () => {
+    const { consent, asked } = person();
+
+    await expect(
+      run('setMarkdown', { subject: MINE, markdown: IMAGE }, consent),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual([API]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('takes a boxed address for text, as it is once sent', async () => {
+    const { consent, asked } = person();
+    const address = new String(`${API}/a.png`);
+
+    await expect(
+      run(
+        'create',
+        { propVals: { [server.properties.downloadUrl]: address } },
+        consent,
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual([API]);
+  });
+
+  it('asks before it saves a collection of a class', async () => {
+    const { consent, asked } = person();
+
+    await expect(
+      run(
+        'create',
+        { propVals: { [collections.properties.value]: `${API}/a` } },
+        consent,
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual([API]);
+  });
+
+  it('asks once for each server that the values of a write name', async () => {
+    const { consent, asked } = person([API]);
+
+    await run(
+      'apply',
+      {
+        intents: [
+          { op: 'create', set: { [column(Datatype.ATOMIC_URL)]: `${API}/a` } },
+          { op: 'create', set: { [column(Datatype.MARKDOWN)]: IMAGE } },
+          {
+            op: 'create',
+            set: { [column(Datatype.ATOMIC_URL)]: 'https://two.example.com/a' },
+          },
+        ],
+      },
+      consent,
+    ).catch(() => {});
+    expect(asked).toEqual([API, 'https://two.example.com']);
+  });
+
+  it('asks nothing for values that need no other server', async () => {
+    const { consent, asked } = person();
+    add(`${API}/stored`, { [parent]: APP });
+    const relation = column(Datatype.ATOMIC_URL);
+    const text = column(Datatype.MARKDOWN);
+
+    for (const values of [
+      { [relation]: `did:ad:gone?drive=${API}/drive` },
+      { [relation]: 'local:other' },
+      { [relation]: 'http://localhost:9883/a' },
+      { [relation]: `${API}/stored` },
+      // Terms in this build: a new column, a right, how a number looks.
+      { [core.properties.datatype]: Datatype.STRING },
+      { [read]: [urls.instances.publicAgent] },
+      { [relation]: urls.instances.numberFormats.percentage },
+      { [text]: '![a](/download/a.png) ![b](data:image/png;base64,AAAA)' },
+    ])
+      await run(
+        'apply',
+        { intents: [{ op: 'create', set: values }] },
+        consent,
+      ).then(undefined, e => expect(e.code).toBeUndefined());
+    expect(asked).toEqual([]);
+  });
+
+  it('looks up no property when its value names no other server', async () => {
+    const getProperty = vi.spyOn(store, 'getProperty');
+
+    await run('apply', {
+      intents: [
+        {
+          op: 'create',
+          set: {
+            'atomic:a': 'Hello, a 3 / 4 cup',
+            'atomic:b': 12,
+            'atomic:c': [ROW, MINE],
+            'atomic:d': null,
+          },
+        },
+      ],
+    }).catch(() => {});
+    expect(getProperty).not.toHaveBeenCalled();
+  });
+
+  it('saves a link without a question, as that is only shown', async () => {
     const { consent, asked } = person();
     const link = {
-      [core.properties.description]: `${API}/a`,
-      'atomic:link': `${API}/a`,
+      [core.properties.description]: `[a](${API}/a) ${API}/b <${API}/c>`,
+      [column(Datatype.STRING)]: IMAGE,
+      [column(Datatype.URI)]: `${API}/a`,
+      [column(Datatype.JSON)]: { a: `${API}/a` },
     };
 
     await run('create', { propVals: link }, consent).catch(() => {});

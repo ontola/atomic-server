@@ -350,7 +350,7 @@ const AgentForm = ({ agent, isDefaultAgent, onChange }: AgentFormProps) => {
       >
         {isDefaultAgent ? (
           <SystemPromptPreview id='agent-system-prompt'>
-            <Markdown text={agent.systemPrompt} maxLength={Infinity} />
+            <Markdown text={agent.systemPrompt} maxLength={null} />
           </SystemPromptPreview>
         ) : (
           <MarkdownInput

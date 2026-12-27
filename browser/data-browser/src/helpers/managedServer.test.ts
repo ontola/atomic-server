@@ -10,6 +10,7 @@ import {
   EMPTY_NODE_INFO,
   type ManagedInfo,
 } from './managedServer';
+import { serverProps } from './serverOntology';
 
 // The real one needs a keypair and WebCrypto; what matters here is that the
 // exact URL being fetched is what gets signed, since the server rebuilds that
@@ -28,6 +29,55 @@ describe('public node metadata', () => {
     vi.stubGlobal('fetch', fetcher);
     await fetchManagedInfo('http://localhost:9894');
     expect(fetcher).toHaveBeenCalledWith('http://localhost:9894/server', {
+      headers: { Accept: 'application/ad+json' },
+      credentials: 'omit',
+    });
+  });
+});
+
+describe('the probe as a person', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('signs the exact URL fetched when an agent is given', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+    const AGENT = { subject: 'did:ad:agent:abc' } as never;
+
+    await fetchManagedInfo('https://node1.example', AGENT);
+
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('https://node1.example/server');
+    // Signed over the URL being fetched: the node rebuilds it to verify.
+    expect(init?.headers).toEqual({
+      Accept: 'application/ad+json',
+      'x-atomic-signed-url': url,
+    });
+    // Who is asking is said by the signature, not by a cookie.
+    expect(init?.credentials).toBe('omit');
+  });
+
+  it('asks once more without a signature when that is refused', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
+      'x-atomic-signed-url' in (init?.headers ?? {})
+        ? new Response('{}', { status: 401 })
+        : new Response(JSON.stringify({ [serverProps.version]: '0.42.6' })),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const AGENT = { subject: 'did:ad:agent:abc' } as never;
+
+    const info = await fetchManagedInfo('https://node1.example', AGENT);
+
+    expect(info.version).toBe('0.42.6');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays anonymous without an agent, headers and all', async () => {
+    const fetcher = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+
+    await fetchManagedInfo('https://node1.example');
+
+    expect(fetcher).toHaveBeenCalledWith('https://node1.example/server', {
       headers: { Accept: 'application/ad+json' },
       credentials: 'omit',
     });

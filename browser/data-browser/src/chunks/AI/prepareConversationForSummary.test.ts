@@ -96,6 +96,12 @@ describe('prepareConversationForSummary', () => {
               id: '1',
               subject: 'https://example.com/resource',
             },
+            {
+              type: 'quote',
+              id: '2',
+              subject: 'https://example.com/resource',
+              text: 'The passage',
+            },
           ],
           serverContext: 'RAG snippet about the drive',
         },
@@ -106,6 +112,9 @@ describe('prepareConversationForSummary', () => {
     expect(contextPart).toContain('<message-context>');
     expect(contextPart).toContain(
       'atomic-resource: https://example.com/resource',
+    );
+    expect(contextPart).toContain(
+      'quote from https://example.com/resource: The passage',
     );
     expect(contextPart).toContain('rag-context:\nRAG snippet about the drive');
     expect(prepared[0]?.parts[1]?.text).toBe('What is this?');

@@ -226,6 +226,22 @@ window.addEventListener('keydown', event => {
 });
 
 /**
+ * Input in here never reaches the host. Tell it now and then that somebody is
+ * using this view, so they stay visible to others as present.
+ */
+const ACTIVE_EVERY_MS = 30_000;
+let toldActive = -Infinity;
+
+function tellActive() {
+  if (Date.now() - toldActive < ACTIVE_EVERY_MS) return;
+  toldActive = Date.now();
+  post({ type: 'atomic.view.active', version: 1 });
+}
+
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+  window.addEventListener(type, tellActive, { capture: true, passive: true });
+
+/**
  * The sandbox of a frame blocks forms, so a browser never tells the app that
  * one was submitted. This does what comes before that: checks the fields and
  * sends `submit`. Nothing is sent anywhere, with or without `preventDefault()`.

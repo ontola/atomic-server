@@ -3131,7 +3131,7 @@ export class Store {
   }
 
   /** Whether `subject` is an Agent resource, and not that of `agent`. */
-  private isOtherAgent(subject: string, agent?: Agent): boolean {
+  public isOtherAgent(subject: string, agent?: Agent): boolean {
     return (
       isAgentSubject(subject) &&
       !!agent?.subject &&

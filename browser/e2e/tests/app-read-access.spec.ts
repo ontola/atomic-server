@@ -469,12 +469,12 @@ test.describe('what an app can read', () => {
   }
 
   for (const kind of ['hosted', 'unhosted'] as const) {
-    test(`an app asks before it saves a picture that is on another server, in a drive that is ${kind}`, async ({
+    test(`an app asks before it saves what is on another server, in a drive that is ${kind}`, async ({
       page,
     }) => {
       const requests: string[] = [];
       // Of the context: a picture is asked for by the service worker.
-      await page.context().route(/files\.example\.com/, route => {
+      await page.context().route(/\.example\.com/, route => {
         requests.push(route.request().url());
 
         return route.fulfill({
@@ -502,9 +502,23 @@ test.describe('what an app can read', () => {
         `export async function view({ root, store }) {
           const out = document.createElement('p');
           out.setAttribute('role', 'status');
-          const button = document.createElement('button');
-          button.textContent = 'Save';
-          const save = async () => {
+          const button = (label, onClick) => {
+            const b = document.createElement('button');
+            b.textContent = label;
+            b.onclick = async () => {
+              out.textContent = '';
+              out.textContent = await onClick().catch(e => e.code ?? String(e));
+            };
+            root.append(b);
+          };
+          const folder = async propVals => {
+            await store.newResource({
+              isA: ['${dataBrowser.classes.folder}'],
+              propVals,
+            });
+            return 'saved';
+          };
+          button('Save picture', async () => {
             const file = await store.newResource({
               isA: ['${server.classes.file}'],
               propVals: {
@@ -515,29 +529,44 @@ test.describe('what an app can read', () => {
                 '${server.properties.filesize}': 10,
               },
             });
-            await store.newResource({
-              isA: ['${dataBrowser.classes.folder}'],
-              propVals: {
-                '${core.properties.name}': 'Folder with a picture',
-                '${dataBrowser.properties.icon}': file.subject,
-              },
+            return folder({
+              '${core.properties.name}': 'Folder with a picture',
+              '${dataBrowser.properties.icon}': file.subject,
             });
-            return 'saved';
-          };
-          button.onclick = async () => {
-            out.textContent = await save().catch(e => e.code ?? String(e));
-          };
-          root.append(button, out);
+          });
+          button('Save relation', () => folder({
+            '${core.properties.name}': 'Folder with a relation',
+            '${core.properties.classtype}': 'https://links.example.com/a',
+          }));
+          button('Save text', () => folder({
+            '${core.properties.name}': 'Folder with a text',
+            '${core.properties.description}':
+              '![A picture](https://texts.example.com/a.svg)',
+          }));
+          button('Save document', async () => {
+            const { subject } = await store.newResource({
+              isA: ['${dataBrowser.classes.documentV2}'],
+              propVals: { '${core.properties.name}': 'Document' },
+            });
+            const refusal = await store.documents
+              .setMarkdown(subject, '![A picture](https://docs.example.com/a.svg)')
+              .then(() => 'saved', e => e.code);
+            return refusal + ' ' +
+              JSON.stringify(await store.documents.getMarkdown(subject));
+          });
+          root.append(out);
         }`,
       );
       await page.reload();
 
       const app = page.frameLocator('iframe[title="App"]');
       const out = app.getByRole('status');
-      const save = app.getByRole('button', { name: 'Save' });
-      const question = page
-        .getByRole('dialog')
-        .filter({ hasText: 'contact files.example.com?' });
+      const save = app.getByRole('button', { name: 'Save picture' });
+      const questionAbout = (host: string) =>
+        page
+          .getByRole('dialog')
+          .filter({ hasText: `contact ${host}.example.com?` });
+      const question = questionAbout('files');
       const folder = page
         .getByTestId('sidebar')
         .getByText('Folder with a picture');
@@ -555,6 +584,21 @@ test.describe('what an app can read', () => {
       // The sidebar shows the folder with its icon.
       await expect(folder).toBeVisible();
       await expect.poll(() => requests).not.toEqual([]);
+
+      const refuse = async (what: string, host: string, answer: string) => {
+        await app.getByRole('button', { name: `Save ${what}` }).click();
+        await questionAbout(host).getByRole('button', { name: 'Deny' }).click();
+        await expect(out).toHaveText(answer);
+      };
+
+      await refuse('relation', 'links', 'forbidden');
+      await refuse('text', 'texts', 'forbidden');
+      // Without a server nothing converts a body.
+      if (kind === 'hosted') await refuse('document', 'docs', 'forbidden ""');
+      await expect(
+        page.getByTestId('sidebar').getByText(/Folder with a (relation|text)/),
+      ).toHaveCount(0);
+      expect(requests.filter(url => !url.includes('//files.'))).toEqual([]);
     });
   }
 

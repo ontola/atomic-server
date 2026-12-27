@@ -42,6 +42,24 @@ curl -H "Accept: application/ad+json" "https://atomicdata.dev/atomic:{genesis}"
 The response's `@id` is the DID, and a `Link: <atomic:…>; rel="canonical"` header names it too, so a client that arrived through this server's address can remember the location-independent identity.
 Writes never go through a resource URL: they are signed commits, sent over the [sync](../sync.md) connection or to `/commit`.
 
+## Waking a phone
+
+An app that is closed cannot hear that something arrived. It can register a push endpoint, a URL from Firebase Cloud Messaging or a UnifiedPush distributor, on every server it syncs with:
+
+```http
+POST /push-devices
+{"endpoint": "https://push.example/device"}
+```
+
+The request is [signed](../authentication.md) by the person's Agent (version 1 or 2). The answer is `204`, also when the device was registered already. `DELETE /push-devices` with the same body removes it.
+
+When a chat message, a direct message, a comment for this person or a task given to them reaches the server, it POSTs `{"wake":"sync"}` to the endpoint. That is all it says: the app syncs, and decides itself what to show. An Agent gets the first wake-up at once and after that at most one per ten seconds.
+
+- An Agent has at most ten devices; one more drops the one that was registered longest ago.
+- An endpoint belongs to one Agent. Registering it for another one moves it.
+- An endpoint has to be `https` on a public address. An operator can allow one private push service with `--notify-private-push-origin`.
+- A device whose push service answers `404` or `410` is forgotten.
+
 ## Libraries or API?
 
 You can use the REST API if you want, but it's recommended to use one of our [libraries](../tooling.md).

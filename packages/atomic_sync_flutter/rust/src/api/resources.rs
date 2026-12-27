@@ -320,6 +320,7 @@ pub struct AtomicStore {
     pub(crate) conversations: std::sync::Arc<Conversations>,
     pub(crate) chat_rooms: std::sync::Arc<ChatRooms>,
     pub(crate) profiles: AgentProfiles,
+    pub(crate) news: std::sync::Arc<atomic_lib::host::news::News>,
     /// A run of `follow_conversations` is going.
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The store file is encrypted at rest.
@@ -348,6 +349,7 @@ impl AtomicStore {
             conversations: Conversations::new(profiles.clone()).into(),
             chat_rooms: ChatRooms::new(profiles.clone()).into(),
             profiles,
+            news: Default::default(),
             following: Default::default(),
             encrypted: open.encrypted,
             editing: Default::default(),
@@ -429,6 +431,7 @@ impl AtomicStore {
             conversations: store.conversations.clone(),
             chat_rooms: store.chat_rooms.clone(),
             profiles: store.profiles.clone(),
+            news: store.news.clone(),
             following: store.following.clone(),
             encrypted: store.encrypted,
             editing: store.editing.clone(),
@@ -1008,10 +1011,22 @@ impl AtomicStore {
         server_origin: String,
         chosen: bool,
     ) -> Result<(), AtomicError> {
+        self.open_session(&server_origin, chosen, None).await
+    }
+
+    /// [`Self::open_ws_sync`], for a background run when `run` is given
+    /// ([`SyncSession::open`]).
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) async fn open_session(
+        &self,
+        server_origin: &str,
+        chosen: bool,
+        run: Option<u32>,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
         let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin, chosen)
+            .open(&self.db, drive.clone(), server_origin, chosen, run)
             .await;
         self.sync.note_undelivered(&self.db).await;
         let served = served.map_err(AtomicError::network)?;

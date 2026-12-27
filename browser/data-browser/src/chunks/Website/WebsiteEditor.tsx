@@ -629,9 +629,11 @@ function DocumentEditor({
       ref={host}
       style={box}
       data-website-document={id}
-      onKeyDownCapture={() => {
-        // Escape first closes the menu of a `/` or `@`.
-        inMenu.current = !!host.current?.querySelector('.suggestion');
+      onKeyDownCapture={event => {
+        // Escape first closes the menu of a `/` or `@`, or the context menu.
+        inMenu.current =
+          !!host.current?.querySelector('.suggestion') ||
+          !!(event.target as Element).closest('[role="menu"]');
       }}
       onKeyDown={event => {
         if (event.key === 'Escape' && !inMenu.current) onClose();

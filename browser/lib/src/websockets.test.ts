@@ -14,6 +14,7 @@ import {
   Flags,
   encodeBlobResponse,
   encodeSyncPush,
+  decodeSyncPush,
 } from './ws-v2.js';
 import {
   decodeHelloCaps,
@@ -2355,6 +2356,51 @@ describe('WSClient SYNC_DIFF and the outbox', () => {
 
     expect(exported).toEqual(['atomic:clean']);
     expect(framesWithTag(socket, Tag.SYNC_PUSH)).toHaveLength(1);
+    client.close();
+  });
+
+  it("leaves out another agent's profile the server does not have", async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const own = store.getAgent()!.subject!;
+    const [lacking, behind, unsaid] = ['A', 'B', 'C'].map(
+      letter => `atomic:agent:${letter.repeat(42)}A`,
+    );
+    const pull = [own, lacking, behind, unsaid, 'atomic:doc'];
+    vi.spyOn(store.resources, 'get').mockReturnValue({
+      getLoroDoc: () => ({}),
+    } as unknown as Resource);
+    vi.spyOn(Resource, 'exportLoroBytesForSync').mockReturnValue(
+      new Uint8Array([1]),
+    );
+
+    await (
+      client as unknown as {
+        handleSyncDiff: (d: unknown, sync: DriveSyncSession) => Promise<void>;
+      }
+    ).handleSyncDiff(
+      {
+        drive: 'atomic:drive',
+        pull,
+        push: [],
+        // An older server does not say what it has.
+        pullFrom: {
+          [own]: {},
+          [lacking]: {},
+          [behind]: { '1': 2 },
+          'atomic:doc': {},
+        },
+      },
+      store.startDriveSync('atomic:drive'),
+    );
+
+    const [frame] = framesWithTag(socket, Tag.SYNC_PUSH);
+    const sent = decodeSyncPush(frame.subarray(1))!.entries;
+    const same = (subject: string) => store.normalizeSubject(subject);
+    expect(sent.map(e => same(e.subject))).toEqual(
+      pull.filter(subject => subject !== lacking).map(same),
+    );
     client.close();
   });
 });

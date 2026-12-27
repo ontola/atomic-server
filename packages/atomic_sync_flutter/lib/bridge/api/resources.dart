@@ -13,7 +13,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -93,6 +93,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// or the directory cannot be reached.
   Future<AcceptedInvite> acceptInviteVia(
       {required String token, required List<String> nodes});
+
+  /// The news of `token` was shown; it is not told again.
+  Future<void> acknowledgeNews({required int token});
 
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
@@ -374,6 +377,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
+
+  /// What is new for the person since they were last told, for system
+  /// notifications: `atomic_lib::host::news::News::list`, as JSON. Hand its
+  /// `token` to [`Self::acknowledge_news`] once shown.
+  Future<String> listNews();
 
   /// The notifications in the Inbox of the person's private drive (what the web
   /// app recorded there), newest first, one per source, as JSON `[{subject,
@@ -773,6 +781,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// (the data stays in the store; keep the secret to sign in again). Closes
   /// the server session.
   Future<void> signOut();
+
+  /// Everything on this device counts as told: the person has the app open.
+  Future<void> skipNews();
 
   /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
   /// names the tap, so it counts once. False when there was nothing to write.

@@ -2927,6 +2927,15 @@ export class WSClient {
 
       let loroBytes: Uint8Array | undefined;
       const serverVv = diff.pullFrom?.[remoteSubject];
+      // The first state of an agent's profile is taken from that agent alone,
+      // as a signed commit. A server without it skips it here every time.
+      if (
+        serverVv &&
+        Object.keys(serverVv).length === 0 &&
+        this.store.isOtherAgent(subject, this.store.getAgent())
+      )
+        continue;
+
       const memDoc = this.store.resources.get(subject)?.getLoroDoc?.();
 
       if (memDoc) {

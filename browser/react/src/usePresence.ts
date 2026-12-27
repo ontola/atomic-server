@@ -106,7 +106,8 @@ function usePresenceChannels(subject?: string): {
 /**
  * Presence of all *other* sessions in the current drive — for drive-wide
  * UI like sidebar dots or a top-bar avatar row. Ephemeral, non-persisted;
- * sessions disappear ~30s after their tab closes or goes offline.
+ * sessions disappear ~30s after their tab closes or goes offline, and when
+ * nobody is using the tab (see `DrivePresenceManager`).
  *
  * Note: one agent with two tabs open appears twice (presence is
  * per-session); dedupe by `agent` where that's unwanted.
@@ -203,7 +204,7 @@ const TYPING_IDLE_MS = 4000;
  * announcement fresh, auto-clearing after {@link TYPING_IDLE_MS} of silence.
  * Call `stopTyping()` when the composer sends, blurs, empties or unmounts.
  * (Clearing matters: the presence heartbeat would otherwise keep a stale
- * `typing` alive for the whole session — the 30s TTL is only a backstop.)
+ * `typing` alive for as long as the tab is in use.)
  *
  * `typers` excludes our own session and collapses an agent's multiple tabs to
  * one entry.

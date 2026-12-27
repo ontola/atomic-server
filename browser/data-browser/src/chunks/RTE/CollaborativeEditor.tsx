@@ -50,7 +50,7 @@ import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { constructURL } from '../../helpers/navigation';
 import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
 import { paths } from '../../routes/paths';
-import { FullBubbleMenu } from './FullBubbleMenu';
+import { EditorContextMenu, useEditorContextMenu } from './EditorContextMenu';
 import { FormattingToolbar } from './FormattingToolbar';
 import { IsInRTEContex } from '@tomic/resource-ui/hooks/useIsInRTE';
 import {
@@ -192,13 +192,15 @@ export default function CollaborativeEditor({
       },
       assignTo: (target, item, person) => {
         const task = liveTask(item);
-        (task
-          ? store
-              .getResource(task)
-              .then(r =>
-                assignAgent(r, taskSchema.properties.assignees, person),
-              )
-          : assignNew(target, item, person)
+
+        return (
+          task
+            ? store
+                .getResource(task)
+                .then(r =>
+                  assignAgent(r, taskSchema.properties.assignees, person),
+                )
+            : assignNew(target, item, person)
         ).catch(error => store.notifyError(error as Error));
       },
       opens: task =>
@@ -493,6 +495,8 @@ export default function CollaborativeEditor({
   }, [editor]);
 
   useFocusedDocItem(editor, editorReady);
+  const { contextMenu, closeContextMenu, contextMenuTrigger } =
+    useEditorContextMenu(editor);
 
   useEffect(() => {
     if (editor && editor.isEditable !== canWrite) {
@@ -567,7 +571,11 @@ export default function CollaborativeEditor({
   return (
     <IsInRTEContex value={true}>
       <TiptapContextProvider editor={editor}>
-        <StyledEditorWrapper hideEditor={false} $embedded={embedded}>
+        <StyledEditorWrapper
+          hideEditor={false}
+          $embedded={embedded}
+          {...contextMenuTrigger}
+        >
           {toolbar && canWrite && editorReady && <FormattingToolbar />}
           <DragHandle editor={editor}>
             <FaGripVertical />
@@ -576,7 +584,12 @@ export default function CollaborativeEditor({
             <FloatingHint editor={editor}>
               Type &apos;/&apos; for options or &apos;@&apos; for resources
             </FloatingHint>
-            <FullBubbleMenu />
+            <EditorContextMenu
+              menu={contextMenu}
+              onClose={closeContextMenu}
+              resource={resource}
+              canWrite={canWrite}
+            />
             <EditorEvents onChange={save} />
           </EditorContent>
           {!embedded && (
