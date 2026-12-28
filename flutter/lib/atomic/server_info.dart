@@ -3,7 +3,9 @@
 /// Plain HTTP against two endpoints every atomic-server has, so this works
 /// against any node — self-hosted included — with no bridge call:
 ///
-///   GET /server       → a `Server` resource (JSON-AD). Public.
+///   GET /server       → a `Server` resource (JSON-AD). Public; a server with
+///                       an owner answers the new-drive question per asker
+///                       when the probe is signed.
 ///   GET /drive-usage  → a drive's resource count + bytes. Signed; the server
 ///                       checks read access to the drive.
 library;
@@ -20,20 +22,34 @@ export 'package:atomic_sync_ui/atomic_sync_ui.dart'
 
 /// Asks `serverUrl` what it is. Returns [ServerInfo.unknown] when the node is
 /// unreachable, or too old to describe itself.
+///
+/// Pass [agent] to have the probe signed: a server with an owner answers
+/// whether it takes new Drives per asker, and only a signed probe can be
+/// answered as its owner. A server that refuses the signature — an open one
+/// behind a proxy that rebuilds the signed URL — is asked once more without
+/// it, and keeps answering as before.
 Future<ServerInfo> fetchServerInfo(String serverUrl,
-    {http.Client? client}) async {
+    {http.Client? client, AtomicAgent? agent}) async {
   if (serverUrl.isEmpty) {
     return ServerInfo.unknown;
   }
 
+  final url = Uri.parse('$serverUrl/server');
   final http.Client httpClient = client ?? http.Client();
 
-  try {
-    final response = await httpClient.get(
-      Uri.parse('$serverUrl/server'),
-      headers: const {'Accept': 'application/ad+json'},
-    );
+  Future<http.Response> ask(Map<String, String> headers) => httpClient.get(
+        url,
+        headers: {...headers, 'Accept': 'application/ad+json'},
+      );
 
+  try {
+    var response = await ask(
+        agent == null ? const {} : signedHeaders(url.toString(), agent));
+    if (agent != null && response.statusCode == 401) {
+      // The signature was refused. The server may not be able to check it
+      // (a proxy that rebuilds the URL signs another message); ask as before.
+      response = await ask(const {});
+    }
     if (response.statusCode != 200) {
       return ServerInfo.unknown;
     }
