@@ -265,7 +265,7 @@ it('counts distinct remote browsers, not their tabs', () => {
   socket.message({ type: 'joined', peers: peerIds });
 
   for (const id of peerIds) markReady(counted, id);
-  expect(statuses.at(-1)).toBe('Connected to 2 browsers');
+  expect(statuses.at(-1)).toBe('Connected to 2 devices');
   counted.close();
 });
 
@@ -282,7 +282,7 @@ it('keeps the last failure in the waiting status', async () => {
   );
   await vi.advanceTimersByTimeAsync(3000);
   markReady(failing, ids[0]);
-  expect(statuses.at(-1)).toBe('Connected to 1 browser');
+  expect(statuses.at(-1)).toBe('Connected to 1 device');
   failing.close();
 });
 

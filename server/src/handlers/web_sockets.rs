@@ -58,7 +58,7 @@ static CONNECTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn new_connection_id() -> String {
     let n = CONNECTION_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("ws-{n}")
+    format!("{}{n}", atomic_lib::sync::engine::CLIENT_SOURCE_PREFIX)
 }
 
 /// Upgrade an HTTP request to a WebSocket connection.

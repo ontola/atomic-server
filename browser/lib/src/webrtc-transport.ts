@@ -1,5 +1,17 @@
 import { asError } from './error.js';
 
+/** The largest frame, both ways. As in `lib/src/sync/webrtc/framing.rs`. */
+const MAX_FRAME = 16 * 1024 * 1024;
+
+/** The largest frame a peer has to send before it is authenticated (its
+ * `AUTH`). As in `framing.rs`. */
+const MAX_FRAME_BEFORE_AUTH = 8192;
+
+/** How many of the largest frames may wait to be handled. A page cannot leave
+ * a data channel unread, as a native node does to slow the peer down, and a
+ * first copy with photos is several times the largest frame. */
+const FRAMES_WAITING = 4;
+
 /** Reliable, ordered Atomic frame transport. Authentication belongs to the sync
  * session: an open data channel is never evidence of drive access. */
 export class WebRtcTransport {
@@ -12,6 +24,9 @@ export class WebRtcTransport {
   private sendingBytes = 0;
   private partial?: Uint8Array;
   private offset = 0;
+  /** Bytes still to come of a frame that is left out. */
+  private skipping = 0;
+  private authenticated = false;
   private ended = false;
   private failure?: Error;
   private sending: Promise<void> = Promise.resolve();
@@ -20,7 +35,8 @@ export class WebRtcTransport {
   constructor(
     private readonly channel: RTCDataChannel,
     private readonly maxMessageSize: () => number = () => 16 * 1024,
-    private readonly maxFrameBytes: number = 16 * 1024 * 1024,
+    private readonly maxFrameBytes: number = MAX_FRAME,
+    private readonly maxWaitingBytes: number = FRAMES_WAITING * maxFrameBytes,
   ) {
     if (
       !channel.ordered ||
@@ -41,10 +57,24 @@ export class WebRtcTransport {
     channel.addEventListener('error', this.onError);
   }
 
-  /** Frames are length-prefixed and fragmented below SCTP's negotiated limit. */
+  /** Accept frames of the full size from now on. Call it before the peer hears
+   * that it is authenticated: it sends nothing large until then. */
+  peerAuthenticated(): void {
+    this.authenticated = true;
+  }
+
+  /** Frames are length-prefixed and fragmented below SCTP's negotiated limit.
+   * One that no peer accepts is left out, so that a single huge resource does
+   * not end the sync of the rest of the drive. */
   send(frame: Uint8Array): Promise<void> {
-    if (frame.length === 0 || frame.length > this.maxFrameBytes) {
+    if (frame.length === 0) {
       return Promise.reject(new Error('Invalid Atomic frame size'));
+    }
+
+    if (frame.length > this.maxFrameBytes) {
+      this.warnSkipped('not sent', frame.length);
+
+      return Promise.resolve();
     }
 
     if (this.ended)
@@ -52,7 +82,7 @@ export class WebRtcTransport {
         this.failure ?? new Error('WebRTC transport closed'),
       );
 
-    if (this.sendingBytes + frame.length > this.maxFrameBytes) {
+    if (this.sendingBytes + frame.length > this.maxWaitingBytes) {
       return Promise.reject(new Error('Atomic send queue full'));
     }
 
@@ -145,6 +175,31 @@ export class WebRtcTransport {
     });
   }
 
+  private warnSkipped(what: string, bytes: number): void {
+    console.warn(`[webrtc] a frame of ${bytes} bytes was ${what}`);
+  }
+
+  /** Whether to take in a frame of `length` bytes. One that is left out after
+   * authentication is made up for by the next reconcile. */
+  private admits(length: number): boolean {
+    if (!length) throw new Error('Invalid Atomic frame size');
+    const waiting = length + this.queuedBytes;
+
+    if (!this.authenticated) {
+      const maxFrame = Math.min(this.maxFrameBytes, MAX_FRAME_BEFORE_AUTH);
+      if (length > maxFrame) throw new Error('Invalid Atomic frame size');
+      if (
+        waiting >
+        Math.min(this.maxWaitingBytes, FRAMES_WAITING * MAX_FRAME_BEFORE_AUTH)
+      )
+        throw new Error('Atomic receive queue full');
+
+      return true;
+    }
+
+    return length <= this.maxFrameBytes && waiting <= this.maxWaitingBytes;
+  }
+
   private readonly onMessage = (event: MessageEvent): void => {
     if (this.ended) return;
 
@@ -154,13 +209,27 @@ export class WebRtcTransport {
       const bytes = new Uint8Array(event.data);
       let start = 0;
 
+      if (this.skipping) {
+        if (bytes.length > this.skipping)
+          throw new Error('Atomic frame overflow');
+        this.skipping -= bytes.length;
+
+        return;
+      }
+
       if (!this.partial) {
         if (bytes.length < 4) throw new Error('Missing Atomic frame length');
         const length = new DataView(bytes.buffer).getUint32(0);
-        if (!length || length > this.maxFrameBytes)
-          throw new Error('Invalid Atomic frame size');
-        if (length + this.queuedBytes > this.maxFrameBytes)
-          throw new Error('Atomic receive queue full');
+
+        if (!this.admits(length)) {
+          if (bytes.length - 4 > length)
+            throw new Error('Atomic frame overflow');
+          this.warnSkipped('left out', length);
+          this.skipping = length - (bytes.length - 4);
+
+          return;
+        }
+
         this.partial = new Uint8Array(length);
         this.offset = 0;
         start = 4;
@@ -188,7 +257,11 @@ export class WebRtcTransport {
   };
 
   private readonly onClose = (): void => {
-    this.finish(this.partial ? new Error('Truncated Atomic frame') : undefined);
+    this.finish(
+      this.partial || this.skipping
+        ? new Error('Truncated Atomic frame')
+        : undefined,
+    );
   };
   private readonly onError = (): void => {
     this.finish(new Error('WebRTC data channel failed'));

@@ -34,7 +34,6 @@ import {
   BrowserPeerPanel,
   usePeerLinkStatus,
 } from '../../components/BrowserPeerPanel';
-import { parseConnectedPeers } from '../../helpers/browserPeerSync';
 import { useSyncStatus } from '../SideBar/syncStatus';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
@@ -1267,14 +1266,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     ? connectedUnpaired(localInfo.peers, knownPeers, serverNodeId)
     : [];
   const reportedPeers = [...serverPeers, ...foundPeers];
-  const browserPeers = parseConnectedPeers(
-    usePeerLinkStatus(status.drive ?? undefined),
-  );
+  const directPeers =
+    usePeerLinkStatus(status.drive ?? undefined)?.connected ?? 0;
   const connectionCount =
     (showServerConn ? 1 : 0) +
     pairedPeers.length +
     reportedPeers.length +
-    (browserPeers ? 1 : 0);
+    (directPeers ? 1 : 0);
 
   // Every known server, in one stable list — the active one is *styled*, not
   // moved. Rendering the active server as its own card above the rest made the
@@ -1381,7 +1379,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     // A drive made local keeps a copy on the node it came from.
     onlyHere:
       !hasPairedDevice &&
-      !browserPeers &&
+      !directPeers &&
       isOriginWithoutNode(store.getServerUrl()),
     // The provider's node may refuse a drive before the app marks it unhosted.
     onServer: !unhostedDrive && !(refusedByServer && unhostedOnProvider),
@@ -2299,7 +2297,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         !driveMissing &&
         !showCloudBackup &&
         !hasPairedDevice &&
-        !browserPeers && (
+        !directPeers && (
           <LocalDriveNotice>
             {/* Nothing is synced yet, which is the whole point of the notice,
                 so the glyph stays neutral. The button carries the invitation. */}
@@ -2401,16 +2399,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
             ),
           )}
 
-        {/* Other browsers linked over WebRTC, counted as one card. */}
-        {browserPeers && (
+        {/* Browsers and apps linked over WebRTC, counted as one card. */}
+        {directPeers > 0 && (
           <SyncCard
             icon={<FaLaptop />}
-            title='Other browsers'
+            title='Other devices'
             status={{ tone: 'synced', label: 'Connected' }}
             subtitle={
-              browserPeers.browsers === 1
-                ? 'Connected to 1 browser'
-                : `Connected to ${browserPeers.browsers} browsers`
+              directPeers === 1
+                ? 'Connected to 1 device'
+                : `Connected to ${directPeers} devices`
             }
           />
         )}
