@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
+- Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.

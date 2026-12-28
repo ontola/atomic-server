@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildTheme } from '../../styling';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
 import { DropdownContainer } from '../Dropdown/DropdownContainer';
+import { TaskDateInput } from '../TaskDateInput';
 import { TaskSchedule } from './TaskSchedule';
 
 const theme = buildTheme(false, '#1b50d8');
@@ -92,6 +93,19 @@ it('allows changing or clearing the same deadline', async () => {
   );
   fireEvent.click(screen.getByText('Remove due date'));
   expect(onChange).toHaveBeenLastCalledWith(undefined);
+});
+
+it('keeps a date that someone else set while the input was open', () => {
+  const onChange = vi.fn();
+  const view = (value: string) => (
+    <ThemeProvider theme={theme}>
+      <TaskDateInput value={value} onChange={onChange} onClose={vi.fn()} />
+    </ThemeProvider>
+  );
+  const { rerender } = render(view('2026-12-23'));
+  rerender(view('2026-12-30'));
+  fireEvent.blur(screen.getByLabelText('Due date'));
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it('keeps repeat options behind one entry and goes back without changing the date', () => {

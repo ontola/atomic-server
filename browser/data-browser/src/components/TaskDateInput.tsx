@@ -17,6 +17,8 @@ export function TaskDateInput({
   onClose,
 }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  // Someone else can change the date while the input is open.
+  const start = useRef(value);
   const typing = useRef(false);
   const finished = useRef(false);
   const pending = useRef<number | undefined>(undefined);
@@ -38,7 +40,12 @@ export function TaskDateInput({
     if (!field || finished.current) return;
     finished.current = true;
 
-    if (save && field.value && field.validity.valid && field.value !== value) {
+    if (
+      save &&
+      field.value &&
+      field.validity.valid &&
+      field.value !== start.current
+    ) {
       onChange(field.value);
     }
 
