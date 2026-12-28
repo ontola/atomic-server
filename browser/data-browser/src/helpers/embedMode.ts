@@ -46,3 +46,23 @@ export function setHostColorScheme(scheme: HostColorScheme | undefined): void {
 export function getHostColorScheme(): HostColorScheme | undefined {
   return hostColorScheme;
 }
+
+/** Fired on `window` when the host says whether this page is in front. */
+export const HOST_IN_FRONT_EVENT = 'atomic-embed-in-front';
+
+let hostInFront: boolean | undefined;
+
+/** The host shows this page on top, or covered it or went to the background. */
+export function setHostInFront(inFront: boolean): void {
+  hostInFront = inFront;
+  window.dispatchEvent(new Event(HOST_IN_FRONT_EVENT));
+}
+
+/**
+ * Whether the person is looking at this page. A web view in the Flutter app
+ * has no focus until someone taps in it, and a page under another one of the
+ * app can still count as visible, so there the host tells.
+ */
+export function isInFront(): boolean {
+  return !document.hidden && (hostInFront ?? document.hasFocus());
+}

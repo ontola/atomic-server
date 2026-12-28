@@ -13,7 +13,11 @@ import {
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useFollow } from '../Presence/FollowContext';
-import { isEmbedded } from '../../helpers/embedMode';
+import {
+  HOST_IN_FRONT_EVENT,
+  isEmbedded,
+  isInFront,
+} from '../../helpers/embedMode';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useOpenNotification } from './useOpenNotification';
 import { notificationHeadline } from './notificationHeadline';
@@ -153,13 +157,15 @@ export function MessageNotifier(): null {
     readAbout(currentSubject);
 
     const onReturn = () => {
-      if (!document.hidden && document.hasFocus()) readAbout(currentSubject);
+      if (isInFront()) readAbout(currentSubject);
     };
 
     window.addEventListener('focus', onReturn);
+    window.addEventListener(HOST_IN_FRONT_EVENT, onReturn);
     document.addEventListener('visibilitychange', onReturn);
 
     return () => {
+      window.removeEventListener(HOST_IN_FRONT_EVENT, onReturn);
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
@@ -225,7 +231,7 @@ export function MessageNotifier(): null {
   }, []);
 
   const isLookingAt = useEffectEvent((n: MessageNotification) => {
-    if (document.hidden || !document.hasFocus()) return false;
+    if (!isInFront()) return false;
 
     // The meeting chat is open beside the page: its messages are on screen
     // whatever the page is.

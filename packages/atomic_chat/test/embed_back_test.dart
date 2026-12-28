@@ -258,4 +258,34 @@ void main() {
     expect(server.asked.single!['back'], '1');
     await tester.pump(const Duration(seconds: 6));
   });
+
+  testWidgets('the page hears whether it is what the person looks at',
+      (tester) async {
+    bool? last() => page.scripts
+        .where((s) => s.contains('setInFront'))
+        .map((s) => s.contains('(true)'))
+        .lastOrNull;
+    await open(tester, resource);
+    page.scripts.clear();
+    page.post({'method': 'header', 'subject': 's'});
+    expect(last(), isTrue);
+
+    // Another page of the app on top of it, and back.
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('x'))));
+    await tester.pump(const Duration(seconds: 1));
+    expect(last(), isFalse);
+    navigator.pop();
+    await tester.pump(const Duration(seconds: 1));
+    expect(last(), isTrue);
+
+    addTearDown(() => tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    expect(last(), isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(last(), isTrue);
+    await close(tester);
+  });
 }

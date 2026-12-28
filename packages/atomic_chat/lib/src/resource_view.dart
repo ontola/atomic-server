@@ -662,6 +662,7 @@ class _ResourceViewState extends State<ResourceView>
     // this one may never be shown again, so its edits go now.
     if (_sheetOpen) return;
     final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_wasCurrent != current) _tellInFront(current);
     if (_wasCurrent && !current && !_leaving) unawaited(_flush());
     if (_wasCurrent && !current) {
       _hidePresence();
@@ -671,6 +672,17 @@ class _ResourceViewState extends State<ResourceView>
       _showPresence();
     }
     _wasCurrent = current;
+  }
+
+  /// Tells the page whether it is what the person looks at, which it cannot
+  /// see itself: what arrives on it then counts as read.
+  void _tellInFront(bool current) {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final inFront =
+        current && (state == null || state == AppLifecycleState.resumed);
+    unawaited(_page
+        ?.runJavaScript('window.atomicEmbed?.setInFront?.($inFront)')
+        .catchError((Object _) {}));
   }
 
   /// Whether this is a resource page others can see us on (not the resource's
@@ -935,6 +947,7 @@ class _ResourceViewState extends State<ResourceView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _tellInFront(_wasCurrent);
     // The app going to the background may be the last the page gets to run.
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
@@ -1087,6 +1100,7 @@ class _ResourceViewState extends State<ResourceView>
       // The page is up: what the app knows of presence and following was
       // pushed before it could listen.
       _pushPresence(force: true);
+      _tellInFront(_wasCurrent);
       // A page of the app's own names no subject. Once nothing covers the
       // page, the header of whatever it went on to counts too.
       final subject = request['subject'];
