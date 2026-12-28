@@ -14,6 +14,15 @@ test('account drives appear without local pointers and removals reconcile after 
     undefined,
     { optional: true },
   );
+  // A backup that is due in that time fails too, and is tried again later.
+  browserDiagnostics.expect(
+    'warning',
+    /^\[cloud-vault\] backup failed TypeError: Failed to fetch/,
+    'This test cuts the page off from the account service.',
+    5,
+    undefined,
+    { optional: true },
+  );
   await before({ page });
   const agent = await page.evaluate(() => window.store.getAgent()!.subject);
   const local = await page.evaluate(() => window.store.getDrive()!);
