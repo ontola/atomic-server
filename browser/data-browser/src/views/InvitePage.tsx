@@ -200,7 +200,7 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
         });
 
         if (hostDrive !== privateDriveSubject) hostDriveSubject = hostDrive;
-        await listShared(driveResource, destination, hostDrive);
+        await listShared(store, driveResource, destination, hostDrive);
       }
     } catch (e) {
       store.notifyError(

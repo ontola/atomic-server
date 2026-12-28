@@ -1984,6 +1984,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "No se pudo quitar «{name}» de la lista."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "No se pudo volver a añadir «{name}» a la lista."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Quitadas de tu lista"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Volver a añadir"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "Volver a añadir {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Unidad actual, {name}"
 

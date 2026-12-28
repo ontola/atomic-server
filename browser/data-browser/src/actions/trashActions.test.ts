@@ -1,4 +1,4 @@
-import { conversations } from '@tomic/react';
+import { conversations, server } from '@tomic/react';
 import { describe, expect, it } from 'vitest';
 import { resourceActions } from './resourceActions';
 import type { ActionContext } from './types';
@@ -10,6 +10,7 @@ const make = (
   subject: string,
   parent?: string,
   classes: string[] = [],
+  creator?: string,
 ): ActionContext =>
   ({
     canWrite: true,
@@ -17,8 +18,11 @@ const make = (
     subject,
     parent,
     trashFolder: TRASH,
+    privateDrive: 'did:ad:home',
+    store: { getAgent: () => ({ subject: 'atomic:agent:me' }) },
     resource: {
       getClasses: () => classes,
+      getCreatedBy: () => creator,
     },
   }) as unknown as ActionContext;
 
@@ -60,6 +64,25 @@ describe('trash and delete availability', () => {
       expect(available('trash', ctx)).toBe(false);
       expect(available('delete', ctx)).toBe(true);
     }
+  });
+
+  it('deletes a drive that is not open for good, never the personal one or somebody else’s', () => {
+    const drive = (subject: string, creator?: string) =>
+      make(subject, undefined, [server.classes.drive], creator);
+
+    const deletable = (ctx: ActionContext) => {
+      expect(available('trash', ctx)).toBe(false);
+
+      return available('delete', ctx);
+    };
+
+    expect(deletable(drive('atomic:other', 'did:ad:agent:me'))).toBe(true);
+    expect(deletable(drive('atomic:other'))).toBe(true);
+    expect(deletable(drive('atomic:other', 'atomic:agent:them'))).toBe(false);
+    expect(deletable(drive('atomic:home', 'atomic:agent:me'))).toBe(false);
+    expect(
+      deletable({ ...drive('atomic:other'), privateDrive: undefined }),
+    ).toBe(false);
   });
 
   it('never offers trash or delete for a conversation', () => {
