@@ -4,7 +4,9 @@ import 'package:atomic_app/atomic/accounts.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/main.dart';
 import 'package:atomic_app/screens/login_screen.dart';
-import 'package:atomic_chat/atomic_chat.dart' show AppShell;
+import 'package:atomic_app/screens/needs_sync_view.dart';
+import 'package:atomic_app/screens/sync_screen.dart' show addAccount;
+import 'package:atomic_chat/atomic_chat.dart' show AppBottomBar, AppShell;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' show AtomicStore;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart';
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
@@ -18,6 +20,7 @@ import 'accounts_fakes.dart';
 final _a = testSecret(1);
 final _b = testSecret(2);
 final _c = testSecret(3);
+final _d = testSecret(4);
 String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
 
 /// The handle of the store: empty lists, and it refuses the rest.
@@ -38,6 +41,9 @@ class _Bridge implements RustLibApi {
   String? drive;
 
   String? failFor;
+
+  /// The drive is not on this device yet.
+  bool driveMissing = false;
 
   /// Set: signing in waits for it.
   Completer<void>? slow;
@@ -75,7 +81,10 @@ class _Bridge implements RustLibApi {
       case #crateApiSimpleDriveListDrives:
         return Future.value(<String>[]);
       case #crateApiSimpleResourceGetProperty:
-        return Future.value(args[#subject] == drive ? 'Drive' : '');
+        return Future.value(
+            args[#subject] == drive && !driveMissing ? 'Drive' : '');
+      case #crateApiSimpleSyncSyncConnectivityNow:
+        return Future.value('{"message": "No other device answered"}');
       case #crateApiSimpleSyncCloseWsSync:
       case #crateApiSimpleStoreFlushDb:
       case #crateApiAssistantWarmSearch:
@@ -210,6 +219,32 @@ void main() {
     expect(find.text('Added to your account: "My drive" and "Shared".'),
         findsOneWidget);
 
+    // Added from a page inside the shell, and its drive is not here yet: only
+    // the waiting screen can be used, not the shell of the account before.
+    before = shell();
+    final bar = find.byType(AppBottomBar);
+    expect(bar.hitTestable(), findsOneWidget);
+    bridge.driveMissing = true;
+    unawaited(addAccount(tester.element(find
+        .descendant(of: find.byType(Navigator), matching: find.byType(Overlay))
+        .last)));
+    await settle();
+    await tester.tap(find.text('Sign in with a secret'));
+    await settle();
+    await tester.enterText(find.byKey(const ValueKey('signin-secret')), _d);
+    await tester.tap(find.text('Sign in'));
+    await settle();
+    expect(bridge.active, _d);
+    expect(find.byType(NeedsSyncView), findsOneWidget);
+    expect(bar.hitTestable(), findsNothing);
+    bridge.driveMissing = false;
+    tester.widget<NeedsSyncView>(find.byType(NeedsSyncView)).onRetry();
+    await settle();
+    expect(find.byType(NeedsSyncView), findsNothing);
+    expect(shell().key, isNot(before.key));
+    await expectLater(
+        shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
+
     // Signed out, from a page that may be gone by then.
     open(const Text('a page of c'));
     await settle();
@@ -220,7 +255,7 @@ void main() {
     expect(bridge.active, isNull);
     await tester.tap(row.first);
     await settle();
-    expect(bridge.active, anyOf(_a, _b));
+    expect(bridge.active, anyOf(_a, _b, _c));
     expect(find.byType(AppShell), findsOneWidget);
     // It can write: the bridge refuses here, not the account check.
     await expectLater(
