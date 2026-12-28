@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { fireEvent, cleanup, render, screen } from '@testing-library/react';
+import {
+  fireEvent,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildTheme } from '../../styling';
@@ -71,13 +77,16 @@ it.each([
   },
 );
 
-it('allows changing or clearing the same deadline', () => {
+it('allows changing or clearing the same deadline', async () => {
   const onChange = openCalendar('2026-12-16', '2026-12-23');
   fireEvent.click(screen.getByText('Choose date'));
   const input = screen.getByLabelText('Due date') as HTMLInputElement;
   expect(input.value).toBe('2026-12-23');
   fireEvent.change(input, { target: { value: '2026-12-18' } });
-  expect(onChange).toHaveBeenCalledWith('2026-12-18');
+  expect(input.isConnected).toBe(true);
+  await waitFor(() =>
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-12-18'),
+  );
   fireEvent.click(
     screen.getByRole('button', { name: 'Set due date for Call' }),
   );
@@ -202,5 +211,31 @@ it('shows the chosen weekday and allows returning to a flexible week', async () 
   fireEvent.change(input, { target: { value: '2026-12-01' } });
   expect(onRepeat).toHaveBeenCalledTimes(1);
   fireEvent.change(input, { target: { value: '2026-12-31' } });
-  expect(onRepeat).toHaveBeenLastCalledWith('monthly', '2026-12-31');
+  await waitFor(() =>
+    expect(onRepeat).toHaveBeenLastCalledWith('monthly', '2026-12-31'),
+  );
 });
+
+it.each(['Enter', 'Escape', 'blur'])(
+  'keeps keyboard edits local until %s',
+  async action => {
+    const change = openCalendar('2026-12-16', '2026-12-23');
+    fireEvent.click(screen.getByText('Choose date'));
+    const field = screen.getByLabelText('Due date');
+
+    for (const date of ['2026-12-24', '2026-12-25']) {
+      fireEvent.keyDown(field, { key: 'ArrowUp' });
+      fireEvent.change(field, { target: { value: date } });
+      fireEvent.keyUp(field, { key: 'ArrowUp' });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(field.isConnected).toBe(true);
+      expect(change).not.toHaveBeenCalled();
+    }
+
+    if (action === 'blur') fireEvent.blur(field);
+    else fireEvent.keyDown(field, { key: action });
+    expect(field.isConnected).toBe(false);
+    if (action === 'Escape') expect(change).not.toHaveBeenCalled();
+    else expect(change).toHaveBeenCalledExactlyOnceWith('2026-12-25');
+  },
+);
