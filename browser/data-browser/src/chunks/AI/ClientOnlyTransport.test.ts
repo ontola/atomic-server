@@ -184,7 +184,10 @@ describe('Ollama in a chat', () => {
     ).finally(() => now.mockRestore());
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(errors).toEqual([]);
+    // The second time it has nothing to say either.
+    expect(errors).toEqual([
+      expect.stringContaining('stopped after only thinking, twice'),
+    ]);
     expect(text.trim()).toBe('');
     expect(bodies).toHaveLength(4);
     expect(bodies.map(body => body.includes('no tool call arrived'))).toEqual([

@@ -269,8 +269,16 @@ export function ollamaModel(
                   if (done) return;
                   hear(value);
 
-                  if (value.type === 'finish' && error && !called)
-                    controller.enqueue(failure());
+                  if (value.type === 'finish' && !called) {
+                    if (error) controller.enqueue(failure());
+                    else if (onlyThought && !said)
+                      controller.enqueue({
+                        type: 'error',
+                        error: new Error(
+                          'The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step.',
+                        ),
+                      });
+                  }
 
                   // The step has begun already.
                   if (value.type !== 'stream-start') controller.enqueue(value);

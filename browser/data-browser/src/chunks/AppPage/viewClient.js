@@ -1628,7 +1628,7 @@ export const store = {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
     const table = subjectOf(of?.table ?? of);
     const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
-    rowClasses.set(table, rowClass);
+    if (!rowClasses.has(table)) rowClasses.set(table, rowClass);
     const rows = [];
 
     // In pages: a query without one stops at 500.
