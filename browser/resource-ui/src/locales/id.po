@@ -3182,6 +3182,7 @@ msgid "Could not restore your account."
 msgstr "Tidak dapat memulihkan akun Anda."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Memulihkan…"
 
@@ -10526,7 +10527,7 @@ msgstr "Masuk ke akun {0} Anda belum membuka identitas ini: cadangan ini dibuat 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Masuk ke akun {0} Anda belum membuka identitas ini: cadangan ini dibuat sebelum hal itu memungkinkan. Konfirmasi sekali dengan kode pemulihan Anda untuk mengaktifkannya."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Properti tidak dapat dipindahkan ke ontologi lain."
 
@@ -19572,3 +19573,23 @@ msgstr "Ini dapat menghubungi {0}, untuk menyalin file dan menampilkan apa yang 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Ini tidak menyimpan apa pun yang dimuat dari server lain."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Beberapa baris tidak dapat diubah."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "Pengaturan kolom tabel ini tidak ada. Kolom ini berasal dari barisnya."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Beberapa baris masih memakai pengaturan kolom lama."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Pulihkan kolom"
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Model berhenti dua kali setelah hanya berpikir dan tidak memberi jawaban. Minta untuk melanjutkan, atau minta langkah yang lebih kecil."

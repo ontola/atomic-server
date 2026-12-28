@@ -675,6 +675,14 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+A row class that is gone: `table-page/src/TablePage/missingClass.test.tsx`
+covers the columns taken from rows, views and row defaults, the class arriving
+after all, who is offered **Restore columns**, a restore that fails at each
+step and is repeated, and rows the person may not change.
+`table-missing-class.spec.ts` restores a Household chores table on a drive
+without a server. No test covers two people restoring at the same time, or
+rows left over outside the table page (dashboards).
+
 System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
 what is new (first look silent, a new phone that gets its drives later, a drive
 that arrives whole, late lines, own and blocked authors, answered chats,

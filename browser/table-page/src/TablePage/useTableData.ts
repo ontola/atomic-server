@@ -21,6 +21,10 @@ import { toAggregation } from './tableAggregates.js';
 import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { compileViewPredicates } from './viewQuery.js';
 import { quantizedNow } from './tableFiltering.js';
+import {
+  useInferredColumns,
+  useRowsOfReplacedClass,
+} from './useMissingClass.js';
 
 const PAGE_SIZE = 30;
 
@@ -44,6 +48,8 @@ type UseTableDataResult = {
    * Until then the grid has no columns and the tabs have no names.
    */
   schemaLoading: boolean;
+  /** Rows still carry the class that `restoreRowClass` replaced. */
+  hasRowsOfOldClass: boolean;
 } & UseCollectionResult &
   UseTableViewResult &
   ReturnType<typeof useTableColumns>;
@@ -61,11 +67,25 @@ export function useTableData(
   const [classSubject] = useSubject(resource, core.properties.classtype);
   const tableClass = useResource(classSubject);
 
+  // The tabs read each view's name and kind off its own resource.
+  const schemaKey = [classSubject ?? '', ...tableView.views].join('\n');
+  const schemaSubjects = useMemo(
+    () => schemaKey.split('\n').filter(Boolean),
+    [schemaKey],
+  );
+  const schema = useResources(schemaSubjects);
+
+  const inferred = useInferredColumns(
+    resource,
+    tableClass,
+    tableView.views.flatMap(subject => schema.get(subject) ?? []),
+  );
   const columnState = useTableColumns(
     tableClass,
     tableView.viewColumns,
     tableView.setViewColumns,
     tableView.viewSplitLanguages,
+    inferred,
   );
   const {
     viewKind,
@@ -93,15 +113,9 @@ export function useTableData(
       viewEndProp,
     ],
   );
-  // The tabs read each view's name and kind off its own resource.
-  const schemaKey = [classSubject ?? '', ...tableView.views].join('\n');
-  const schemaSubjects = useMemo(
-    () => schemaKey.split('\n').filter(Boolean),
-    [schemaKey],
-  );
-  const schema = useResources(schemaSubjects);
   const schemaLoading =
     columnState.columnsLoading ||
+    (!!tableClass.error && !inferred) ||
     [...schema.values()].some(
       // A read that failed is done: show the table rather than wait.
       schemaResource => schemaResource.loading && !schemaResource.error,
@@ -142,14 +156,21 @@ export function useTableData(
     drive: loadedOwningDrive(store, resource),
   };
 
-  const { collection, ready, invalidateCollection, mapAll } = useCollection(
+  const {
+    collection: ownRows,
+    ready,
+    invalidateCollection,
+    mapAll,
+  } = useCollection(queryFilter, {
+    pageSize: PAGE_SIZE,
+    server: resource.subject.startsWith('http')
+      ? new URL(resource.subject).origin
+      : store.getServerUrl(),
+  });
+  const { collection, found: hasRowsOfOldClass } = useRowsOfReplacedClass(
+    ownRows,
     queryFilter,
-    {
-      pageSize: PAGE_SIZE,
-      server: resource.subject.startsWith('http')
-        ? new URL(resource.subject).origin
-        : store.getServerUrl(),
-    },
+    tableClass,
   );
 
   return {
@@ -164,6 +185,7 @@ export function useTableData(
     queryFilters: queryFilter.filters,
     queryExpressionFilters: predicates.expressionFilters,
     schemaLoading,
+    hasRowsOfOldClass,
     collection,
     ready: !!queryValue && ready,
     invalidateCollection,

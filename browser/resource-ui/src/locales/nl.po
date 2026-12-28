@@ -3184,6 +3184,7 @@ msgid "Could not restore your account."
 msgstr "Kan je account niet herstellen."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Herstellen…"
 
@@ -10529,7 +10530,7 @@ msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up is gemaakt voordat dat mogelijk was. Bevestig één keer met je herstelcode om het in te schakelen."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Een eigenschap kan niet naar een andere ontologie worden verplaatst."
 
@@ -19592,3 +19593,23 @@ msgstr "Het kan verbinding maken met {0}, om bestanden te kopiëren en te tonen 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Het bewaart niets dat van andere servers wordt geladen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Sommige rijen konden niet worden gewijzigd."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "De kolominstellingen van deze tabel ontbreken. Deze kolommen komen uit de rijen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Sommige rijen hebben nog de oude kolominstellingen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Kolommen herstellen"
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Het model stopte twee keer na alleen nadenken en gaf geen antwoord. Vraag het om door te gaan, of vraag om een kleinere stap."
