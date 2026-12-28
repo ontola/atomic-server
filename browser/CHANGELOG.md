@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- An open folder shows items right away when you drag them into it in the sidebar, and lets go of items you drag out. The sidebar changed, but the folder could keep its old list until you reloaded the page.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.
