@@ -228,6 +228,7 @@ it('fits the input again once the page has a width', async () => {
     expect(input.style.height).toBe('400px');
     width = 300;
     await layOut();
+    await wait(20);
     expect(input.style.height).toBe('40px');
   } finally {
     Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'offsetWidth');

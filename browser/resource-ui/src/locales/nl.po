@@ -19338,6 +19338,22 @@ msgstr "{0} kan {1} niet wijzigen"
 msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
 msgstr "{0} wil rijen wijzigen in {1} ({2}), maar je mag die tabel zelf niet bewerken. Vraag iemand die dat wel mag om je toegang te geven."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Nog niet gedaan"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Toegewezen personen wijzigen"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Details"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Timer starten"
+
 #. 0: app; 1: title; 2: place
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
@@ -19601,19 +19617,3 @@ msgstr "Wie je via een Atomic-ID toevoegt, krijgt een melding in de app, geen e-
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "Het model stopte twee keer na alleen nadenken en gaf geen antwoord. Vraag het om verder te gaan, of vraag een kleinere stap."
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-msgid "Not done yet"
-msgstr "Nog niet gedaan"
-
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Edit assignees"
-msgstr "Toegewezen personen wijzigen"
-
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "<0/> Details"
-msgstr "<0/> Details"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "<0/> Start timer"
-msgstr "<0/> Timer starten"

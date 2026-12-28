@@ -540,14 +540,21 @@ export function ChatView({
     const input = inputRef.current;
     if (!input) return;
     let width = input.offsetWidth;
+    let frame = 0;
+    // Not in the callback itself: that would resize what it observes, which the
+    // browser reports as an error, for example when a dialog around it opens.
     const observer = new ResizeObserver(() => {
       if (input.offsetWidth === width) return;
       width = input.offsetWidth;
-      fitToText(input);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitToText(input));
     });
     observer.observe(input);
 
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [canCompose, inputRef]);
 
   return (
