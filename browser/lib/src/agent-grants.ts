@@ -108,6 +108,8 @@ export async function grantAgent(
         throw resource.error;
       }
 
+      await resource.loadRights();
+
       for (const property of LEVEL_PROPERTIES[level]) {
         resource.push(property, [agent], true);
       }

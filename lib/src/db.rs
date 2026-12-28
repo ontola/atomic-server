@@ -509,6 +509,8 @@ pub struct Db {
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
     /// Only on a private handle for a local save. Never shared with nested writes.
     local_signer: Option<Arc<crate::agents::Agent>>,
+    /// See [`Db::fetching_only_vocabulary`].
+    fetches_only_vocabulary: bool,
     /// The key this node wraps stored secrets with, set once at startup.
     ///
     /// Held here rather than passed to each call so it cannot be forgotten at
@@ -731,6 +733,7 @@ impl Db {
             probe_cache: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
             local_signer: None,
+            fetches_only_vocabulary: false,
             node_key: Arc::new(std::sync::OnceLock::new()),
             endpoints: vec![],
             class_extenders: Arc::new(RwLock::new(vec![])),
@@ -1929,6 +1932,18 @@ impl Db {
         let mut clone = self.clone();
         clone.base_domain = Some(base_domain);
         clone
+    }
+
+    /// A handle that reads what this node holds and contacts no other server
+    /// for a subject that is not here, whatever asks for it: a lookup, a
+    /// property or class while a commit is checked, an endpoint. Only the
+    /// vocabulary published on atomicdata.dev is still fetched
+    /// ([`Subject::is_published_vocabulary`]). For work nobody is present at.
+    pub fn fetching_only_vocabulary(&self) -> Db {
+        Db {
+            fetches_only_vocabulary: true,
+            ..self.clone()
+        }
     }
 
     /// Create a temporary Db backed by ReDB. Useful for testing.
@@ -7024,6 +7039,12 @@ impl Storelike for Db {
                     .await;
             }
 
+            if self.fetches_only_vocabulary && !Subject::is_published_vocabulary(&resolved_url) {
+                return Err(AtomicError::not_found(format!(
+                    "{resolved_url} is not on this server, and is not fetched from another one here"
+                )));
+            }
+
             if self.is_remote_not_found(&resolved_url) {
                 return Err(AtomicError::not_found(format!(
                     "{} was not found on its server earlier this session",
@@ -8041,6 +8062,40 @@ mod remote_not_found_tests {
         }
 
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_handle_that_fetches_only_vocabulary_contacts_no_other_server() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
+        let db = Db::init_temp("fetches_only_vocabulary").await.unwrap();
+        let (server, hits) = serve("404 Not Found");
+        let quiet = db.fetching_only_vocabulary();
+        let property = format!("{server}/properties/speaker");
+
+        assert!(quiet.get_property(&property).await.is_err());
+        assert!(quiet.get_class(&property).await.is_err());
+        let error = quiet
+            .get_resource(&property.as_str().into())
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("is not on this server"), "{error}");
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+        // What is here is read, and the handle it came from still fetches.
+        assert!(quiet.get_property(crate::urls::NAME).await.is_ok());
+        assert!(db.get_property(&property).await.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        for (url, published) in [
+            ("https://atomicdata.dev/properties/name", true),
+            ("https://atomicdata.dev/Folder/x/y", true),
+            ("https://atomicdata.dev/search?q=x", false),
+            ("https://atomicdata.dev.example/properties/name", false),
+            ("https://atomicdata.dev@example.com/properties/name", false),
+            ("https://sub.atomicdata.dev/properties/name", false),
+            ("http://atomicdata.dev/properties/name", false),
+        ] {
+            assert_eq!(Subject::is_published_vocabulary(url), published, "{url}");
+        }
     }
 
     #[tokio::test]

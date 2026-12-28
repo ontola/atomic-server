@@ -224,6 +224,7 @@ impl Test {
             for_agent: account,
             signing_as: None,
             installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         Self {
@@ -725,6 +726,7 @@ async fn hard_restart_stops_uncertain_create_then_resumes_from_verified_receipt(
             for_agent: account,
             signing_as: None,
             installation: None,
+            servers: None,
             refusal_code: Default::default(),
         },
     };

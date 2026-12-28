@@ -18,7 +18,11 @@ const ME = 'did:ad:agent:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 type Records = Record<string, Record<string, unknown>>;
 
 /** A store over plain records: `set` and `save` edit them in place. */
-function fakeStore(records: Records, person: string | undefined = ME) {
+function fakeStore(
+  records: Records,
+  person: string | undefined = ME,
+  loadRights: (subject: string) => void = () => undefined,
+) {
   const saved: string[] = [];
   /** What the next saves fail with. */
   const refusals: Error[] = [];
@@ -40,7 +44,6 @@ function fakeStore(records: Records, person: string | undefined = ME) {
     getAgent: () => (person ? { subject: person } : undefined),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
-    wasReadFromServer: () => true,
     getResource: async (subject: string) => {
       const props = (records[subject] ??= {});
 
@@ -54,6 +57,7 @@ function fakeStore(records: Records, person: string | undefined = ME) {
           classes.every(c =>
             (props[core.properties.isA] as string[] | undefined)?.includes(c),
           ),
+        loadRights: async () => loadRights(subject),
         canWrite: async (agent: string) => [
           canWrite(subject, agent),
           undefined,
@@ -109,13 +113,9 @@ describe('grantAppTable', () => {
       [DRIVE]: { [core.properties.write]: [ME] },
       'did:ad:table': { [core.properties.parent]: DRIVE },
     };
-    const { store } = fakeStore(records);
-    store.wasReadFromServer = () => false;
-    store.fetchResourceFromServer = (async (subject: string) => {
-      records[subject][core.properties.write] = [ME];
-
-      return store.getResource(subject);
-    }) as Store['fetchResourceFromServer'];
+    const { store } = fakeStore(records, ME, subject => {
+      records[subject][core.properties.write] ??= [ME];
+    });
     await grantAppTable(store, {
       drive: DRIVE,
       app: APP,
@@ -286,5 +286,64 @@ describe('isWithinApp', () => {
       false,
     );
     expect(appAgentOf).not.toHaveBeenCalled();
+  });
+
+  describe('for an Installation whose copy here has no pluginAgent', () => {
+    // The server adds it when it serves the Installation; a copy from this
+    // device's own database lacks it, such as after Connect's round trip.
+    const setup = (installation: string) =>
+      fakeStore({
+        [DRIVE]: { [core.properties.write]: [ME] },
+        [installation]: {
+          [core.properties.isA]: [server.classes.installation],
+          [core.properties.parent]: DRIVE,
+        },
+        'did:ad:platform': {
+          [core.properties.parent]: DRIVE,
+          [core.properties.write]: [AGENT, ME],
+        },
+      }).store;
+
+    it('asks the server for its agent', async () => {
+      appAgentOf.mockResolvedValue(AGENT);
+      const app = 'did:ad:copy-1';
+
+      expect(await isWithinApp(setup(app), 'did:ad:platform', app, DRIVE)).toBe(
+        true,
+      );
+    });
+
+    it('refuses when the server names nobody, or the person', async () => {
+      appAgentOf.mockRejectedValueOnce(new NoAppAgentError('none'));
+      expect(
+        await isWithinApp(
+          setup('did:ad:copy-2'),
+          'did:ad:platform',
+          'did:ad:copy-2',
+          DRIVE,
+        ),
+      ).toBe(false);
+
+      appAgentOf.mockResolvedValue(ME);
+      expect(
+        await isWithinApp(
+          setup('did:ad:copy-3'),
+          'did:ad:platform',
+          'did:ad:copy-3',
+          DRIVE,
+        ),
+      ).toBe(false);
+    });
+
+    it('does not ask for a drive that no server hosts', async () => {
+      appAgentOf.mockClear();
+      const store = setup('did:ad:copy-4');
+      store.isUnhostedDrive = () => true;
+
+      expect(
+        await isWithinApp(store, 'did:ad:platform', 'did:ad:copy-4', DRIVE),
+      ).toBe(false);
+      expect(appAgentOf).not.toHaveBeenCalled();
+    });
   });
 });

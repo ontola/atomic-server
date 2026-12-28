@@ -241,7 +241,7 @@ export class TrySteps {
       this.#couldNotTell.add('What is drawn on a canvas.');
 
       return {
-        said: 'could not tell, as the check cannot read a canvas',
+        said: `not in the text of the app. Could not tell for sure, as the check cannot read a canvas. ${this.#looks++ < MOST_LOOKS ? `The text it shows: ${brief(now.text, NOTE_CHARS) || 'none'}` : ''}`.trim(),
         now,
       };
     }

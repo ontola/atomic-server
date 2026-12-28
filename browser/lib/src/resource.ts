@@ -1974,6 +1974,28 @@ export class Resource<C extends OptionalClass = any> {
       : undefined;
   }
 
+  /**
+   * Call this before changing who may read or write this resource. The server
+   * adds the creator to `write` itself, and right after a page load the copy on
+   * this device can lack that. A list made here and the one the server made
+   * exclude each other, so one of the two would be lost without an error. A
+   * copy that has a `write` merges, and needs no request. Without a connection
+   * there is only the copy on this device, and this resolves all the same.
+   */
+  public async loadRights(): Promise<void> {
+    if (
+      this.get(core.properties.write) !== undefined ||
+      this.new ||
+      this.store.wasReadFromServer(this.subject) ||
+      // The server does not have it yet, or not all of it.
+      this.hasPendingCommits
+    )
+      return;
+
+    const { error } = await this.store.fetchResourceFromServer(this.subject);
+    if (error) throw error;
+  }
+
   /** Checks if the agent has write rights by traversing the graph. Recursive function. */
   public async canWrite(
     agent?: string,

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:atomic_app/atomic/atomic_auth.dart';
 import 'package:atomic_app/atomic/server_info.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 /// A secret in the shape `setup()` hands out: base64 of {privateKey, subject}.
 String _secret(String privateKeyB64, String subject) => base64Encode(
@@ -80,6 +82,79 @@ void main() {
       final b = signedHeaders('http://localhost:9883/b', agent);
 
       expect(a['x-atomic-signature'], isNot(b['x-atomic-signature']));
+    });
+  });
+
+  group('fetchServerInfo', () {
+    final agent = AtomicAgent.fromSecret(
+      _secret(base64Encode(List<int>.filled(32, 7)), 'atomic:agent:owner'),
+    );
+
+    http.Response answer(String body) => http.Response(body, 200,
+        headers: {'content-type': 'application/ad+json'});
+
+    test('an unsigned probe carries no signature headers', () async {
+      final requests = <http.Request>[];
+      final info = await fetchServerInfo(
+        'https://s.example',
+        client: MockClient((request) async {
+          requests.add(request);
+          return answer(jsonEncode({ServerProps.version: '0.42.6'}));
+        }),
+      );
+
+      expect(info.version, '0.42.6');
+      expect(requests.single.url.toString(), 'https://s.example/server');
+      expect(
+        requests.single.headers.keys.where((h) => h.startsWith('x-atomic')),
+        isEmpty,
+      );
+    });
+
+    test('a probe with an agent is signed as that agent', () async {
+      late http.Request seen;
+      await fetchServerInfo(
+        'https://s.example',
+        agent: agent,
+        client: MockClient((request) async {
+          seen = request;
+          return answer(jsonEncode({ServerProps.version: '1'}));
+        }),
+      );
+
+      expect(seen.headers['x-atomic-agent'], agent.subject);
+      expect(seen.headers['x-atomic-public-key'], agent.publicKeyB64);
+      expect(seen.headers.containsKey('x-atomic-signature'), isTrue);
+      expect(seen.headers.containsKey('x-atomic-timestamp'), isTrue);
+    });
+
+    test('a server that refuses the signature is asked again without it',
+        () async {
+      var asked = 0;
+      final info = await fetchServerInfo(
+        'https://s.example',
+        agent: agent,
+        client: MockClient((request) async {
+          asked++;
+          if (request.headers.containsKey('x-atomic-signature')) {
+            return http.Response('', 401);
+          }
+          return answer(jsonEncode({ServerProps.version: '1'}));
+        }),
+      );
+
+      expect(asked, 2);
+      expect(info.version, '1');
+    });
+
+    test('a server that gives no answer is unknown', () async {
+      final info = await fetchServerInfo(
+        'https://s.example',
+        client: MockClient((request) async => http.Response('no', 500)),
+      );
+
+      expect(info.version, isNull);
+      expect(info.nodeId, isNull);
     });
   });
 

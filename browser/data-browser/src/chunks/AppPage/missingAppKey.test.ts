@@ -103,7 +103,6 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
     getAgent: () => me,
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
-    wasReadFromServer: () => true,
     isUnhostedSubject: () => false,
     resources: new Map(),
     normalizeSubject: (subject: string) => subject,
@@ -122,6 +121,7 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
           ? APP
           : undefined,
       getPropVals: () => ({}),
+      loadRights: async () => undefined,
       hasClasses: (...classes: string[]) => classes.includes(isA),
       canWrite: async () => [mayWrite, undefined],
       save: async () => {
