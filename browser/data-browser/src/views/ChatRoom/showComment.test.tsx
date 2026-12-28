@@ -210,3 +210,28 @@ it('opens at the newest message when it was opened for none', async () => {
   expect(isInView(ids(20, 21)[0])).toBe(true);
   expect(screen.getByLabelText('Chat input')).toBeTruthy();
 });
+
+it('fits the input again once the page has a width', async () => {
+  let width = 0;
+  const size = { configurable: true, get: () => width };
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEW);
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'offsetWidth', size);
+  // The placeholder wraps at every letter without a width.
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get: () => (width ? 40 : 400),
+  });
+
+  try {
+    render(chat([]));
+    const input = screen.getByRole('textbox');
+    expect(input.style.height).toBe('400px');
+    width = 300;
+    await layOut();
+    expect(input.style.height).toBe('40px');
+  } finally {
+    Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'offsetWidth');
+    Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
+    vi.restoreAllMocks();
+  }
+});

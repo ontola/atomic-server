@@ -12,6 +12,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Flutter app: a page opened from a notification about a comment shows its comments, at that comment.
+- Flutter app: the message box no longer fills half the screen when you open a comment from a system notification.
 - A comment or chat message that you open from a notification or My tasks stays in view, also when it is an older one. The list went back to the newest message.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - You can move a drive with an app in it from your device to a server or to Cloud Server. It stopped with "The server is still missing 1 item(s)", and the drive stayed on your device only.
