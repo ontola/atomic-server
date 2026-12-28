@@ -555,7 +555,7 @@ fn a_caller_can_give_variables() {
 fn a_syntax_error_says_where_it_is() {
     // A script may run to the tool's 64 KiB and an agent writes it in one
     // go; an error that names only the construct leaves the script to be
-    // bisected by hand. Every syntax error says the line and column.
+    // bisected by hand. The ones for unclosed text say the line and column.
     let result = run("echo one\necho \"two\n");
     assert_eq!(result.exit_code, 2);
     assert!(
@@ -605,6 +605,41 @@ fn an_unclosed_here_document_says_where() {
         "{}",
         result.stderr
     );
+}
+
+#[test]
+fn a_position_counts_the_here_documents_before_it() {
+    let says = |script: &str, position: &str| {
+        let result = run(script);
+        assert_eq!(result.exit_code, 2, "{script}");
+        assert!(
+            result.stderr.contains(position),
+            "{script}: {}",
+            result.stderr
+        );
+    };
+    says("cat <<EOF\na\nEOF\necho \"x", "(line 4, column 6)");
+    says(
+        "cat <<EOF\na\nb\nc\nEOF\necho one\necho two\n)",
+        "(line 8, column 1)",
+    );
+    // Two on one line, and text within a here-document.
+    says("cat <<A <<B\na\nA\nb\nB\necho 'x", "(line 6, column 6)");
+    says("cat <<A <<B\na\nA\n$(echo \"x)\nB\n", "(line 4, column 8)");
+    says("cat <<EOF\na\nEOF\necho ${x", "(line 4, column 6)");
+}
+
+#[test]
+fn text_with_other_lines_or_columns_names_no_position() {
+    for script in ["echo\necho `echo 'x`", "cat <<-EOF\n\t$(echo 'x)\n\tEOF\n"] {
+        let result = run(script);
+        assert_eq!(result.exit_code, 2, "{script}");
+        assert!(
+            result.stderr.contains("is not closed") && !result.stderr.contains("(line"),
+            "{script}: {}",
+            result.stderr
+        );
+    }
 }
 
 #[test]
