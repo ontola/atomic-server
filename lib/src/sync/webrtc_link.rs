@@ -1,4 +1,5 @@
-//! One end of a WebRTC peer link, for a native node (the Flutter app).
+//! One end of a WebRTC peer link, for a native node such as the desktop app or a
+//! phone app. [`super::webrtc`] opens the connections and moves the frames.
 //!
 //! The browser drives its side of a link from TypeScript (`BrowserPeerSync`):
 //! it opens an ordered data channel, exchanges a channel-bound `CHALLENGE`,
@@ -44,6 +45,9 @@ const MAX_CHALLENGE_FRAME: usize = 256;
 /// An `AUTH`, with or without an invite in it. The session has the same cap.
 const MAX_AUTH_PAYLOAD: usize = 8191;
 
+/// Where an `AUTH` carries an invite.
+const INVITE_FIELD: &str = "browserInvite";
+
 /// What handling one inbound frame produced.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PeerLinkOutput {
@@ -64,6 +68,8 @@ struct LinkState {
     /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
     send_schema: bool,
     authenticated: bool,
+    /// Our `AUTH` with the invite in it, until the peer proved who it is.
+    held_auth: Option<Vec<u8>>,
 }
 
 impl LinkState {
@@ -92,6 +98,8 @@ pub struct WebRtcPeerLink {
     ephemeral: Mutex<broadcast::Receiver<EphemeralEvent>>,
     /// Wakes a pending [`Self::next_live_frames`] when the host closes the link.
     closed: Notify,
+    /// Sent to the peer that made it, to be let into the drive.
+    invitation: Option<String>,
 }
 
 impl WebRtcPeerLink {
@@ -117,7 +125,8 @@ impl WebRtcPeerLink {
             return Err("Peer links need an agent with its private key".into());
         }
         let challenge = format!("{binding}:{}", protocol::new_challenge_nonce());
-        let session = BrowserPeerSession::new(drive.clone(), expected_peer, challenge.clone())?;
+        let session = BrowserPeerSession::new(drive.clone(), expected_peer, challenge.clone())?
+            .with_own_agent(Some(agent.subject.to_string()));
         let events = Mutex::new(db.subscribe_events());
         let ephemeral = Mutex::new(db.subscribe_ephemeral());
         let source = format!("webrtc:{}", &challenge[64..80]);
@@ -135,13 +144,23 @@ impl WebRtcPeerLink {
                     accepted: false,
                     send_schema: false,
                     authenticated: false,
+                    held_auth: None,
                 }),
                 events,
                 ephemeral,
                 closed: Notify::new(),
+                invitation: None,
             },
             protocol::encode_challenge(&challenge),
         ))
+    }
+
+    /// Asks to be let in with this invite. Only for a link whose
+    /// `expected_peer` is the invite's issuer: whoever holds the invite can use
+    /// it, so nobody else may see it.
+    pub fn with_invitation(mut self, invitation: Option<String>) -> Self {
+        self.invitation = invitation;
+        self
     }
 
     /// End the link: nothing more is forwarded, and a pending
@@ -180,10 +199,17 @@ impl WebRtcPeerLink {
                     return Err("Invalid peer challenge".into());
                 }
                 state.challenged = true;
-                out.frames.push(protocol::encode_auth(
-                    &self.agent,
-                    &format!("{}#{remote}", self.drive),
-                )?);
+                let auth = protocol::encode_auth(&self.agent, &format!("{}#{remote}", self.drive))?;
+                match &self.invitation {
+                    None => out.frames.push(auth),
+                    Some(invitation) => {
+                        let mut proof: serde_json::Value = serde_json::from_slice(&auth[1..])?;
+                        proof[INVITE_FIELD] = invitation.as_str().into();
+                        let mut auth = vec![protocol::tag::AUTH];
+                        serde_json::to_writer(&mut auth, &proof)?;
+                        state.held_auth = Some(auth);
+                    }
+                }
             }
             protocol::tag::AUTH_OK => {
                 if !state.challenged || state.accepted {
@@ -206,8 +232,9 @@ impl WebRtcPeerLink {
                 self.db.flush()?;
                 if tag == protocol::tag::AUTH {
                     state.authenticated = true;
+                    out.frames.extend(state.held_auth.take());
                 }
-                out.frames = result.frames;
+                out.frames.extend(result.frames);
                 out.changed = result.changed;
                 if joined {
                     // The drive's access list grew: what shows it reads again.
@@ -248,26 +275,23 @@ impl WebRtcPeerLink {
         session: &BrowserPeerSession,
         payload: &[u8],
     ) -> AtomicResult<bool> {
-        #[derive(serde::Deserialize)]
-        struct Invited {
-            #[serde(rename = "browserInvite")]
-            token: Option<String>,
-        }
         if payload.len() > MAX_AUTH_PAYLOAD {
             return Err("Peer authentication is too large".into());
         }
-        let Some(token) = serde_json::from_slice::<Invited>(payload)?.token else {
-            return Ok(false);
+        let proof: serde_json::Value = serde_json::from_slice(payload)?;
+        let token = match &proof[INVITE_FIELD] {
+            serde_json::Value::Null => return Ok(false),
+            token => token.as_str().ok_or("Invalid browser invite")?,
         };
         // Prove who asks before anything is granted to them.
         let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload).await? else {
             return Err("An invite needs a signed-in peer".into());
         };
-        let target = InviteToken::decode(&token)?.target;
+        let target = InviteToken::decode(token)?.target;
         if crate::identifiers::canonicalize_scheme(target.as_str()) != self.drive {
             return Err("This invite is for another drive".into());
         }
-        super::invite_grant::redeem_here(&token, &self.db, &invitee.to_string()).await?;
+        super::invite_grant::redeem_here(token, &self.db, &invitee.to_string()).await?;
         Ok(true)
     }
 
@@ -275,6 +299,12 @@ impl WebRtcPeerLink {
     /// built as the browser's `computeDriveSyncState` does. Send it right
     /// after the link is ready and then about every two seconds: it is the
     /// catch-up path for everything the live frames miss. `None` before ready.
+    ///
+    /// It carries no drive hash, so the peer always compares the vectors, which
+    /// are in the frame anyway. The hash that goes with this form of the frame
+    /// lists counters by position, without saying whose they are: two devices
+    /// that each made one edit apart hash the same when their new Loro peers
+    /// sort into the same place, and would be told they are level for good.
     pub async fn reconcile_frame(&self) -> AtomicResult<Option<Vec<u8>>> {
         let state = self.state.lock().await;
         if !state.ready() {
@@ -287,11 +317,13 @@ impl WebRtcPeerLink {
         if !vvs.is_empty() && !state.session.can_send(&self.db, &self.drive).await {
             return Err("Peer access removed".into());
         }
-        Ok(Some(engine::encode_dense_sync(&self.drive, &vvs, None)))
+        Ok(Some(engine::encode_catch_up(&self.drive, &vvs)))
     }
 
     /// Waits for a local write, or presence announced on this node, that the
-    /// peer may read and returns the frames that carry it. Writes that arrived
+    /// peer may read and returns the frames that carry it. A write by a client
+    /// of this node's own server, such as the window of the desktop app, is a
+    /// local one ([`engine::is_own_client`]). Writes that arrived
     /// from a peer (this link or another) are not forwarded: the next reconcile
     /// carries them, as in the browser. Presence has no reconcile, so it is
     /// relayed instead, except back to where it came from and except between
@@ -352,29 +384,37 @@ impl WebRtcPeerLink {
     }
 
     async fn frames_for(&self, event: &DbEvent) -> Vec<Vec<u8>> {
-        let state = self.state.lock().await;
-        if !state.ready() {
+        let mut state = self.state.lock().await;
+        // A peer without the drive itself cannot check a write in it, and ends
+        // the link over one. It gets the drive from the reconcile first.
+        if !state.ready() || !state.session.peer_holds(&self.drive) {
             return vec![];
         }
         match event {
             DbEvent::Changed {
                 subject,
                 delta,
-                source_id: None,
+                source_id,
                 is_new,
                 ..
-            } => {
+            } if is_local(source_id) => {
                 let subject = subject.pure_id().to_string();
                 if !state.session.can_send(&self.db, &subject).await {
                     return vec![];
                 }
                 // A delta is enough for a resource the peer already holds;
-                // a new one travels whole. If the peer lacks the base, the
-                // reconcile repairs it.
+                // any other travels whole.
                 let bytes = match delta {
-                    Some(delta) if !delta.is_empty() && !is_new => delta.clone(),
+                    Some(delta)
+                        if !delta.is_empty() && !is_new && state.session.peer_holds(&subject) =>
+                    {
+                        delta.clone()
+                    }
                     _ => match self.db.get_loro_snapshot_bytes(&subject) {
-                        Some(bytes) if !bytes.is_empty() => bytes,
+                        Some(bytes) if !bytes.is_empty() => {
+                            state.session.sent_whole(&subject);
+                            bytes
+                        }
                         _ => return vec![],
                     },
                 };
@@ -388,13 +428,18 @@ impl WebRtcPeerLink {
             // A deletion crosses as the signed commit that caused it. The
             // resource is gone, so the drive's remaining read grant decides.
             DbEvent::Destroyed {
+                subject,
                 drive: Some(drive),
-                source_id: None,
+                source_id,
                 commit_json: Some(json),
                 ..
-            } => {
+            } if is_local(source_id) => {
                 let drive = crate::identifiers::canonicalize_scheme(&drive.pure_id());
-                if drive == self.drive && state.session.can_send(&self.db, &self.drive).await {
+                // One the peer does not have yet: the reconcile tells it.
+                if drive == self.drive
+                    && state.session.peer_holds(&subject.pure_id())
+                    && state.session.can_send(&self.db, &self.drive).await
+                {
                     vec![protocol::encode_commit(0, json)]
                 } else {
                     vec![]
@@ -403,6 +448,11 @@ impl WebRtcPeerLink {
             _ => vec![],
         }
     }
+}
+
+/// Whether a write was made on this node, not received from a peer.
+fn is_local(source: &Option<String>) -> bool {
+    source.as_deref().is_none_or(engine::is_own_client)
 }
 
 fn is_lower_hex(byte: u8) -> bool {
@@ -523,6 +573,45 @@ mod tests {
         assert!(db_b.get_resource(&drive.as_str().into()).await.is_err());
         settle(&a, &b, (challenge_a, challenge_b)).await;
         assert!(db_b.get_resource(&drive.as_str().into()).await.is_ok());
+    }
+
+    /// Two devices that each edit once while apart hold different vectors that
+    /// can still hash the same (see `reconcile_frame`); they must exchange the
+    /// edits regardless.
+    #[tokio::test]
+    async fn edits_made_apart_are_exchanged_when_the_drive_hashes_collide() {
+        let (db_a, agent, drive) = node(None).await;
+        let (db_b, _, _) = node(Some(&agent)).await;
+        let edit = |db: Db, property: &'static str, value: String| {
+            let subject = crate::Subject::from(drive.as_str());
+            async move {
+                let mut resource = db.get_resource(&subject).await.unwrap();
+                resource
+                    .set_unsafe(property.into(), crate::Value::String(value))
+                    .unwrap();
+                resource.save_locally(&db).await.unwrap();
+            }
+        };
+        let vvs = |db: &Db| engine::build_drive_vvs(db, &[drive.clone()].into());
+        let mut collided = false;
+        for round in 0..100 {
+            let binding = "ab".repeat(32);
+            let peer = Some(agent.subject.to_string());
+            let (a, challenge_a) =
+                WebRtcPeerLink::new(db_a.clone(), &drive, &binding, peer.clone()).unwrap();
+            let (b, challenge_b) =
+                WebRtcPeerLink::new(db_b.clone(), &drive, &binding, peer).unwrap();
+            settle(&a, &b, (challenge_a, challenge_b)).await;
+            assert_eq!(vvs(&db_a), vvs(&db_b), "level after round {round}");
+            if collided {
+                return;
+            }
+            edit(db_a.clone(), crate::urls::NAME, format!("A {round}")).await;
+            edit(db_b.clone(), crate::urls::DESCRIPTION, format!("B {round}")).await;
+            collided =
+                engine::compute_drive_hash(&vvs(&db_a)) == engine::compute_drive_hash(&vvs(&db_b));
+        }
+        panic!("the hashes never collided");
     }
 
     /// After the link is up, a local edit reaches the peer as a live frame,
@@ -693,6 +782,24 @@ mod tests {
         assert!(link.handle(&protocol::encode_auth_ok()).await.is_err());
     }
 
+    /// The window of the desktop app writes through the server in the same
+    /// process, which names the connection as the source.
+    #[tokio::test]
+    async fn an_edit_by_a_client_of_this_nodes_server_is_forwarded_live() {
+        let (a, _b, db_a, _, _) = ready_pair().await;
+        let mut resource = db_a.get_resource(&a.drive().into()).await.unwrap();
+        for (source, forwarded) in [("webrtc:other", false), ("ws-1", true)] {
+            let name = crate::Value::String(source.into());
+            resource.set_unsafe(crate::urls::NAME.into(), name).unwrap();
+            ws_apply::import_scope(Some(source.into()), db_a.add_resource(&resource))
+                .await
+                .unwrap();
+            let wait = std::time::Duration::from_millis(300);
+            let sent = tokio::time::timeout(wait, a.next_live_frames()).await;
+            assert_eq!(sent.is_ok(), forwarded, "{source}");
+        }
+    }
+
     /// Alice's device holds a drive only she may read; Bob has nothing.
     struct Invited {
         alice_db: Db,
@@ -796,6 +903,68 @@ mod tests {
             .get_resource(&s.drive.as_str().into())
             .await
             .is_ok());
+    }
+
+    /// Accepting the invite writes the drive, and so do edits made before the
+    /// guest has its copy. None of that may reach a guest without the drive as
+    /// a change to it: a released browser ends the link over one.
+    #[tokio::test]
+    async fn an_invited_empty_node_first_gets_the_drive_whole() {
+        let s = invited().await;
+        // A guest who has access already: accepting changes nothing, and the
+        // change says so with an empty document.
+        for round in 0..2 {
+            let token = s.token(&s.alice, &s.drive);
+            let (a, b, _) = s.dial(Some(&token), |_| {}).await.unwrap();
+            let folder = s
+                .alice_db
+                .create_resource(crate::urls::FOLDER, &s.drive, "Early", None)
+                .await
+                .unwrap();
+            let live = |a| async move {
+                let wait = std::time::Duration::from_millis(300);
+                let frames = WebRtcPeerLink::next_live_frames(a);
+                tokio::time::timeout(wait, frames).await
+            };
+            if round == 0 {
+                assert!(live(&a).await.is_err(), "nothing before the drive");
+            }
+
+            // Both ways, as the two sides do every two seconds.
+            for _ in 0..2 {
+                let from_a = a.reconcile_frame().await.unwrap().unwrap();
+                let from_b = b.reconcile_frame().await.unwrap().unwrap();
+                let to_a = deliver(&b, vec![from_a]).await;
+                let to_b = deliver(&a, vec![from_b]).await;
+                let to_a = [to_a, deliver(&b, to_b).await].concat();
+                let to_b = deliver(&a, to_a).await;
+                deliver(&b, to_b).await;
+            }
+            for subject in [&s.drive, &folder] {
+                let subject = subject.as_str().into();
+                assert!(s.bob_db.get_resource(&subject).await.is_ok());
+            }
+
+            // From here on edits go live, as changes.
+            let mut resource = s
+                .alice_db
+                .get_resource(&s.drive.as_str().into())
+                .await
+                .unwrap();
+            let name = crate::Value::String(format!("Round {round}"));
+            resource
+                .set_unsafe(crate::urls::NAME.into(), name.clone())
+                .unwrap();
+            resource.save_locally(&s.alice_db).await.unwrap();
+            while let Ok(frames) = live(&a).await {
+                deliver(&b, frames.unwrap()).await;
+            }
+            let arrived = s.bob_db.get_resource(&s.drive.as_str().into()).await;
+            assert_eq!(
+                arrived.unwrap().get(crate::urls::NAME).unwrap().to_string(),
+                name.to_string()
+            );
+        }
     }
 
     #[tokio::test]

@@ -15,9 +15,12 @@ export 'src/agent_secrets.dart'
         sameAgent;
 export 'src/atomic_flutter.dart' show AtomicFlutter, AtomicNode, AtomicParts;
 export 'src/app_streams.dart' show AppStreams;
+export 'src/browser_sync.dart' show BrowserSync;
 export 'src/log.dart' show AtomicLog;
 export 'src/shared_vault.dart' show SharedVault;
 export 'bridge/api/app_stream.dart' show AppStream;
+export 'bridge/api/browser_sync.dart'
+    show BrowserSyncIceServer, BrowserSyncStatus;
 export 'bridge/api/shared_vault.dart' show SharedVaultInfo, SharedVaultReport;
 export 'src/drives.dart' show Drives, DriveInfo, DroppedDrives, BridgeDrives, drivesFromBridge;
 export 'src/identity.dart' show Identity, DeviceAccount, Profile, SignIn, BridgeIdentity;

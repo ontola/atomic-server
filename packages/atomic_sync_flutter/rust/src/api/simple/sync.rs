@@ -17,11 +17,14 @@ pub async fn open_ws_sync(server_url: String, chosen: bool) -> Result<(), String
 
 /// The person removed this server: edits stop waiting for it.
 pub fn forget_server(server_url: String) -> Result<(), String> {
+    let store = db()?;
     atomic_lib::sync::outbox::Outbox::forget_server(
-        db()?.as_ref(),
+        store.as_ref(),
         &ws_sync::canonical_origin(&server_url),
     )
-    .map_err(err)
+    .map_err(err)?;
+    crate::api::browser_sync::server_changed(store.as_ref());
+    Ok(())
 }
 
 /// The server the edits of `drive` go to, for the signed-in account. Null when
@@ -120,6 +123,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
     let account = store.with_own_agent(Some(agent.clone()));
     atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
         .await.map_err(err)?;
+    crate::api::browser_sync::server_changed(&account);
     if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
         let session = &state::default_store()?.sync;
         if session.is_open()
@@ -389,7 +393,7 @@ pub(crate) async fn sync_connectivity_inner(
     }
 
     let live_ids = peer::live_peer_ids_for_drive(store, &drive);
-    let live = live_ids.len() as u32;
+    let live = live_ids.len().max(browser_sync::linked_to(store, &drive)) as u32;
     let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))

@@ -103,7 +103,7 @@ import pluginGuide from './skills/plugins/SKILL.md?raw';
 import { codeContext } from './codeMode';
 import { deleteForAssistant, mayRemoveForGood } from './deleteForAssistant';
 import { MadeInChat } from './madeInChat';
-import { columnsForModel, placeTable } from './placeTable';
+import { columnsForModel, isRowName, placeTable } from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
 export const TOOL_NAMES = {
@@ -1310,13 +1310,14 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             const fields = await addTableColumns(store, {
               table: await store.getResource(created.data),
               tableClass: await store.getResource(created.rowClass),
-              columns: (columns ?? []).filter(
-                column => column.name.toLowerCase() !== 'name',
-              ),
-            }).then(columnsForModel, e => ({
-              // The app is there, so what failed is a thing to repair.
-              columns: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
-            }));
+              columns: (columns ?? []).filter(column => !isRowName(column)),
+            }).then(
+              added => columnsForModel(added, columns),
+              e => ({
+                // The app is there, so what failed is a thing to repair.
+                columns: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
+              }),
+            );
 
             return {
               app: shortenSubject(created.app),

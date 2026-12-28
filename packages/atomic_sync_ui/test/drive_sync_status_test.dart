@@ -75,6 +75,8 @@ void main() {
             retrying: true, lastOkMs: minutes)),
         'Syncing with MacBook did not finish · trying again · '
         'last synced 2m ago');
+    expect(line(_status(DriveSyncState.connected, side: null)),
+        'Connected to another device');
     expect(line(_status(DriveSyncState.waiting, side: null)),
         'Waiting for a device that has this drive');
     expect(

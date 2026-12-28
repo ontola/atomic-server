@@ -156,6 +156,8 @@ export class AppTry extends CheckedFrame {
       this.taker.dismisses(String(data.what));
     if (data.__atomic === true && DISMISSED.includes(String(data.op)))
       this.taker.dismisses(`store.ui.${data.op}()`);
+    if (data.__atomic === true && data.op === 'confirm')
+      this.taker.agrees(String(data.title));
   }
 
   protected rendered(_children: number, session: FrameSession): void {

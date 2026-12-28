@@ -1,5 +1,6 @@
 import {
   Resource,
+  type Constraint,
   useStore,
   urls,
   useArray,
@@ -13,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { reorderArray } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { useDeclaredLanguages } from '@tomic/resource-ui/hooks/useDeclaredLanguages';
 import type { DerivedColumnSpec } from './derivedColumns.js';
+import { inferredConstraint, type InferredColumns } from './missingClass.js';
 import type { RowActionSpec } from './rowActions.js';
 import { withConstraint } from './useColumnConstraint.js';
 
@@ -69,6 +71,9 @@ type UseTableColumnsReturnType = {
   /** Why columns may be missing: the class or a property is still being read,
    *  or could not be. A late arrival is picked up by itself. */
   columnsState: 'loading' | 'failed' | 'ready';
+  /** The options of select columns, when the class that listed them is missing:
+   *  see `inferColumns`. */
+  inferredConstraints: Record<string, Constraint> | undefined;
   /** Reads the class and properties that failed again. */
   retryColumns: () => Promise<void>;
   reorderColumns: (
@@ -98,6 +103,8 @@ export function useTableColumns(
   viewColumns: string[],
   setViewColumns: (columns: string[]) => void,
   splitLanguages: string[],
+  /** Used instead of the class while that could not be loaded. */
+  inferred?: InferredColumns,
 ): UseTableColumnsReturnType {
   const store = useStore();
   const declaredLanguages = useDeclaredLanguages();
@@ -118,11 +125,17 @@ export function useTableColumns(
   const [classConstraints] = useValue(tableClass, core.properties.constraints);
   const constraintsKey = JSON.stringify(classConstraints ?? null);
 
-  const propsKey = [...requiredProps, ...recommendedProps].join('\n');
+  const standIn = tableClass.error ? inferred : undefined;
+  const classProps = useMemo(
+    () => standIn?.subjects ?? [...requiredProps, ...recommendedProps],
+    [standIn, requiredProps, recommendedProps],
+  );
+  const propsKey = classProps.join('\n');
   const [loaded, setLoaded] = useState<{
     subject: string;
     propsKey: string;
     properties: Property[];
+    inferredConstraints?: Record<string, Constraint>;
     failed: string[];
   }>();
   // Bumped when a property that could not be loaded comes in after all.
@@ -131,7 +144,7 @@ export function useTableColumns(
     loaded?.subject === tableClass.subject ? loaded.properties : NO_COLUMNS;
 
   useEffect(() => {
-    const props = [...requiredProps, ...recommendedProps];
+    const props = classProps;
     let cancelled = false;
 
     // Settled, not all: `getProperty` throws for a property that will not
@@ -155,20 +168,31 @@ export function useTableColumns(
           );
         }
 
+        const inferredConstraints: Record<string, Constraint> = {};
+
+        for (const result of results) {
+          if (!standIn || result.status === 'rejected') continue;
+          const constraint = inferredConstraint(result.value, standIn);
+          if (constraint)
+            inferredConstraints[result.value.subject] = constraint;
+        }
+
         setLoaded({
           subject: tableClass.subject,
           propsKey: props.join('\n'),
           failed: failed.map(f => f.subject),
+          inferredConstraints: standIn && inferredConstraints,
           properties: results
             .filter(result => result.status === 'fulfilled')
             .map(result =>
               withConstraint(
                 result.value,
-                getEffectiveConstraint(
-                  store,
-                  [tableClass.subject],
-                  result.value.subject,
-                ),
+                inferredConstraints[result.value.subject] ??
+                  getEffectiveConstraint(
+                    store,
+                    [tableClass.subject],
+                    result.value.subject,
+                  ),
               ),
             ),
         });
@@ -178,14 +202,7 @@ export function useTableColumns(
     return () => {
       cancelled = true;
     };
-  }, [
-    requiredProps,
-    recommendedProps,
-    store,
-    tableClass,
-    constraintsKey,
-    arrivals,
-  ]);
+  }, [classProps, standIn, store, tableClass, constraintsKey, arrivals]);
 
   const failed =
     loaded?.subject === tableClass.subject ? loaded.failed : NO_SUBJECTS;
@@ -316,6 +333,10 @@ export function useTableColumns(
         : tableClass.loading || columnsLoading
           ? 'loading'
           : 'ready',
+    inferredConstraints:
+      loaded?.subject === tableClass.subject
+        ? loaded.inferredConstraints
+        : undefined,
     retryColumns,
     reorderColumns,
     hideColumn,

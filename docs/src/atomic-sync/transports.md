@@ -10,11 +10,12 @@ The transport only decides how two devices reach each other. The frames, the sig
 <div class="atomic-diagram">
 <svg viewBox="0 0 420 380" width="100%" style="max-width:520px;height:auto;display:block;margin:1.5em auto" font-family="inherit" font-size="15" fill="currentColor" role="img" aria-labelledby="tr-t tr-d">
   <title id="tr-t">One protocol, four transports</title>
-  <desc id="tr-d">Every app is a node running the same sync engine. An AtomicServer is reached by a web app over WebSocket and by a script over HTTP. A desktop app reaches it over Iroh and a phone app reaches the desktop app over Iroh. Two web apps connect over WebRTC.</desc>
+  <desc id="tr-d">Every app is a node running the same sync engine. An AtomicServer is reached by a web app over WebSocket and by a script over HTTP. A desktop app reaches it over Iroh and a phone app reaches the desktop app over Iroh. A web app connects to another web app, to the desktop app and to the phone app over WebRTC.</desc>
   <g text-anchor="middle" stroke="currentColor" stroke-width="1.5">
     <g fill="none">
       <path d="M355 140V38H122"/><path d="M65 66V140"/>
       <path d="M200 140L100 66"/><path d="M210 190V270"/><path d="M65 190V270"/>
+      <path d="M116 272L178 190"/><path d="M120 295H155"/>
     </g>
     <g stroke="none">
       <rect x="10" y="10" width="110" height="56" rx="12" fill="#906CAF" fill-opacity=".4"/>
@@ -44,7 +45,7 @@ The transport only decides how two devices reach each other. The frames, the sig
 | --- | --- | --- |
 | WebSocket | A client (browser, CLI, app) to an AtomicServer, which accepts these connections | The server's URL |
 | Iroh (QUIC) | Two native nodes running `atomic_lib`, for example a phone and a laptop, or a phone and an AtomicServer | The other node's id, usually from a QR code |
-| WebRTC | Browser tabs, up to eight (an implementation limit) | A peer link made on the Sync page |
+| WebRTC | Browser tabs and native apps, up to eight per Drive (an implementation limit) | None on your own devices: devices of the same Agent find each other. For someone else, an invite link |
 | HTTP `POST /commit` | Any client to an AtomicServer | The server's URL |
 
 ## WebSocket
@@ -65,16 +66,25 @@ An AtomicServer starts Iroh on boot and logs its node id (`Iroh transport ready 
 A person with write rights on a Drive can also make a server dial a node with `POST /iroh-sync`, with the body `{"nodeId": "...", "drive": "..."}`.
 
 A node id says _where_ to connect. It does not grant any access. See [permissions and identity](permissions-and-identity.md).
-A browser tab can't accept incoming connections, so it can't be dialed over Iroh.
+A browser tab can't accept incoming connections, so it can't be dialed over Iroh. A native app and a browser use [WebRTC](#webrtc-with-a-browser) instead.
 
 Servers can also announce which Drives they hold through the pkarr relay network, so a client that only knows a Drive's identifier can find a node to dial. See [resolution](../identifiers.md#resolution).
 
-## WebRTC between browsers
+## WebRTC with a browser
 
-Two browser tabs on two machines can't reach each other on their own.
-With WebRTC they can sync through an encrypted data channel, with no server holding the data.
-A small signaling service introduces the tabs and never sees Drive data.
-Some networks also need a TURN relay, and everyone must have the app open to exchange changes. See [browser peer sync](../browser-peer-sync.md).
+Nothing can dial a browser tab, so another device can't simply connect to it.
+WebRTC solves this: both sides contact a small signaling service, which introduces them, and then they open an encrypted data channel to each other.
+The signaling service never sees Drive data, and no server holds a copy.
+
+The other side can be a second browser or a native app.
+In `atomic_lib` this is the `webrtc` feature. The desktop app and the Flutter SDK use it, next to Iroh.
+
+Two things to know before you rely on it:
+
+- Both devices must be open at the same time. Edits made while they are apart wait, and cross when they meet again.
+- On some networks a direct connection is impossible. Then the data goes through a TURN relay, which only sees encrypted traffic, and someone has to run that relay.
+
+See [browser peer sync](../browser-peer-sync.md) for the details.
 
 A mesh transport over [Reticulum](https://reticulum.network/) is planned but not built.
 
@@ -89,11 +99,11 @@ This is the fallback when no socket is open, and a simple way for scripts to wri
 | --- | --- |
 | A web app with a server you run | WebSocket, with local persistence in the browser |
 | Phones or desktops that should sync without a server | Iroh, paired with a QR code |
-| A mix of browsers and native apps | An always-on node such as AtomicServer that browsers reach over WebSocket. Browsers cannot speak Iroh. |
-| Browsers sharing without any server, while all are open | WebRTC |
+| Browsers that should sync with each other or with native apps, without a server and while both are open | WebRTC |
+| Browsers and native apps that are not open at the same time | An always-on node such as AtomicServer, which browsers reach over WebSocket and native apps over WebSocket or Iroh |
 | A script or integration that writes data | HTTP `POST /commit` |
 
-Most setups combine them: WebSocket to a server for reach and availability, Iroh for direct device-to-device sync.
+Most setups combine them: WebSocket to a server for reach and availability, Iroh between your native devices, and WebRTC between those devices and a browser.
 Be honest with yourself about one limit, though.
 None of the peer-to-peer transports keeps data available when every device that holds it is off. For that you need an always-on node.
 The [design decisions page](../local-first-guide/7-design-decisions.md) covers these choices in more depth.

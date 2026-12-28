@@ -257,7 +257,12 @@ export interface ClientDbRpc {
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
-    { drive: string; expectedPeer?: string; challenge: string },
+    {
+      drive: string;
+      expectedPeer?: string;
+      challenge: string;
+      ownAgent?: string;
+    },
     number,
   ];
   handlePeerFrame: [
@@ -471,7 +476,7 @@ const handlers: Handlers = {
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
   createPeerSession: m =>
-    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
+    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge, m.ownAgent),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),
   closePeerSession: m => db!.closePeerSession(m.session),
   getResource: m => db!.getResource(m.subject),

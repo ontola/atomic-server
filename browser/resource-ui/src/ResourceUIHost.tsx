@@ -107,8 +107,9 @@ export interface ResourceUIHost {
   TaskFields?: ComponentType<{
     resource: Resource;
     except?: readonly string[];
-    assigneesInComments?: boolean;
   }>;
+  /** A task's title, with the circle that completes it. */
+  TaskTitle?: ComponentType<{ resource: Resource; children: ReactNode }>;
   /** The same discussion as the host's comments panel, inside an open row. */
   RowComments?: ComponentType<{ subject: string }>;
   /** Return true when the host handled a guided task in place. */

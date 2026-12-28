@@ -1,5 +1,16 @@
 ## Unreleased
 
+* `AtomicStore.openNotification` marks a notification read and, when it tells that
+  something was shared, adds that to the person's lists. The look for conversations
+  also asks the server for new shares (`GET /shared-with-me`).
+* `node.browserSync`: direct sync with web browsers over WebRTC, also for the
+  first copy on a new device. Off until you `start` it with the address of a
+  signalling service, which is told a hash of each drive and the device's network
+  address. **Changed:** connected browsers count in `node.peers.searchStatus`
+  and in the drive statuses, where `DriveSyncStatus.state` can be `connected`.
+  A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
+  `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
+  opens the connections itself.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

@@ -17,7 +17,7 @@ use super::simple::ws_sync::SyncSession;
 use crate::host::ShortWaitPusher;
 use crate::readable::Readable;
 use atomic_lib::host::news::Sources;
-use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks};
+use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks, Lookup};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -209,6 +209,45 @@ impl AtomicStore {
         .await
         .map(|_| ())
         .map_err(AtomicError::from)
+    }
+
+    /// The person opens a notification: it is read
+    /// ([`Self::mark_notification_read`]), and what it says was shared with them
+    /// goes on their lists, as an invite they accept does. Not when it cannot be
+    /// read (any more). Also for one that was read before.
+    pub async fn open_notification(&self, subject: String) -> Result<(), AtomicError> {
+        use atomic_lib::Storelike;
+
+        self.mark_notification_read(subject.clone()).await?;
+        let Some(target) = notifications::shared_by(&self.db, &subject).await else {
+            return Ok(());
+        };
+        // Tapping a system notification can be what starts the app.
+        let mut waits = 0;
+        while self.sync.origin().is_none() && waits < 20 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            waits += 1;
+        }
+        match self.sync.fetch_missing(&self.db, &target, None).await {
+            Lookup::NotFound | Lookup::Refused | Lookup::Deleted => return Ok(()),
+            // Offline, what this device holds counts.
+            _ if !self.db.has_stored_resource(&target.as_str().into()) => return Ok(()),
+            _ => {}
+        }
+        self.list_shared(&target).await?;
+        // The rest of it, now rather than at the next start.
+        if let Err(e) = self.sync.follow_and_catch_up(&self.db, &target).await {
+            tracing::debug!("[shared] {target} is not followed yet: {e}");
+        }
+        Ok(())
+    }
+
+    /// Puts what was shared with the person on their lists.
+    #[frb(ignore)]
+    pub(crate) async fn list_shared(&self, target: &str) -> Result<(), AtomicError> {
+        lists::list_shared(&self.node(), self.pusher().as_ref(), target)
+            .await
+            .map_err(AtomicError::from)
     }
 
     /// What is new for the person since they were last told, for system
@@ -1169,25 +1208,52 @@ impl AtomicStore {
 /// one the connected server finds the person in (`GET /conversations`, as the
 /// web app asks), fetch it when missing, subscribe, and ask for what was said
 /// while this device was away. Errors (no session, no endpoint) are left for
-/// the next run.
+/// the next run. The same server is asked what others shared with the person
+/// (`GET /shared-with-me`), for their Inbox.
 pub(crate) fn follow_conversations_in_background(store: &AtomicStore) {
     use std::sync::atomic::Ordering;
     if store.following.swap(true, Ordering::SeqCst) {
         return;
     }
-    let (db, sync, running) = (
-        store.db.clone(),
-        store.sync.clone(),
-        store.following.clone(),
-    );
+    let store = store.another();
     tokio::spawn(async move {
         let _busy = atomic_lib::host::activity_status::begin(
             atomic_lib::host::activity_status::Kind::Drives,
         );
-        let followed = follow_conversations(&db, &sync).await;
+        let followed = follow_conversations(&store.db, &store.sync).await;
         tracing::info!("[conversations] followed {followed}");
-        running.store(false, Ordering::SeqCst);
+        if let Err(e) = store.record_shares().await {
+            tracing::debug!("[shared] not asked: {e}");
+        }
+        store.following.store(false, Ordering::SeqCst);
     });
+}
+
+impl AtomicStore {
+    /// Puts what the connected server says was shared with the person in their
+    /// Inbox.
+    #[frb(ignore)]
+    async fn record_shares(&self) -> Result<(), String> {
+        let Some(origin) = self.sync.origin() else {
+            return Ok(());
+        };
+        let agent = atomic_lib::Storelike::get_default_agent(self.db.as_ref()).ok();
+        let url = format!("{}/shared-with-me", origin.trim_end_matches('/'));
+        let answer = atomic_lib::client::fetch_body(&url, "application/json", agent.as_ref())
+            .await
+            .map_err(|e| e.to_string())?;
+        // The person changed while the server answered.
+        if atomic_lib::Storelike::get_default_agent(self.db.as_ref()).ok().map(|a| a.subject)
+            != agent.map(|a| a.subject)
+        {
+            return Ok(());
+        }
+        let (node, pusher) = (self.node(), ShortWaitPusher(self.pusher()));
+        self.news
+            .record_shares(self.news_sources(&node, &pusher), &answer)
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 async fn follow_conversations(store: &Arc<atomic_lib::Db>, sync: &SyncSession) -> usize {
@@ -1264,6 +1330,11 @@ pub async fn list_notifications(limit: u32) -> Result<String, String> {
 /// [`AtomicStore::mark_notification_read`] on the default store.
 pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::open_notification`] on the default store.
+pub async fn open_notification(subject: String) -> Result<(), String> {
+    store()?.open_notification(subject).await.map_err(msg)
 }
 
 /// [`AtomicStore::list_news`] on the default store.

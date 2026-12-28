@@ -40,13 +40,13 @@ vi.mock('@tomic/resource-ui/components/AtomicLink', () => ({
 vi.mock('@tomic/table-page/TablePage/TaskAssignees', () => ({
   TaskAssignees: () => null,
 }));
-vi.mock('./Subtasks', () => ({ Subtasks: () => null }));
+vi.mock('./Subtasks', async importOriginal => ({
+  ...(await importOriginal<typeof import('./Subtasks')>()),
+  Subtasks: () => null,
+}));
 vi.mock('./TaskActions', () => ({ TaskDeadline: () => null }));
 vi.mock('./TaskWork', () => ({ TaskHistoryButton: () => null }));
 vi.mock('./TaskTimerControl', () => ({ TaskTimerButton: () => null }));
-vi.mock('./useTaskCompletion', () => ({
-  useTaskCompletion: () => ({ toggle: vi.fn(), saving: false }),
-}));
 
 const { assignees } = taskSchema.properties;
 const me = 'did:ad:agent:me';

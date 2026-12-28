@@ -38,6 +38,8 @@
 //!   a status a screen can show.
 //! - `shell`: one script of the assistant in the agent shell, as this
 //!   device's agent (feature `shell`).
+//! - [`shares`]: on a server: who was given access to what, for their apps to
+//!   ask; on a device: that answer as notifications.
 //! - [`shared_vault`]: experimental encrypted sync between trusted drive writers.
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
 //! - [`tasks`]: My tasks: what is assigned to this agent in every drive; mark done.
@@ -89,6 +91,7 @@ pub mod profiles;
 pub mod recents;
 pub mod rows;
 pub mod shared_vault;
+pub mod shares;
 #[cfg(feature = "shell")]
 pub mod shell;
 pub mod store_stats;

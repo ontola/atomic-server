@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { WebRtcTransport } from './webrtc-transport.js';
 class Channel extends EventTarget {
   ordered = true;
@@ -109,6 +109,7 @@ it('bounds queued outbound frames while backpressured', async () => {
     channel as unknown as RTCDataChannel,
     () => 16,
     4,
+    4,
   );
   const pending = pipe.send(new Uint8Array([1, 2, 3]));
   const rejected = expect(pending).rejects.toThrow('closed');
@@ -122,6 +123,7 @@ it('bounds the receive queue and rejects frame overflow', async () => {
   const pipe = new WebRtcTransport(
     channel as unknown as RTCDataChannel,
     () => 16,
+    4,
     4,
   );
 
@@ -139,4 +141,80 @@ it('bounds the receive queue and rejects frame overflow', async () => {
   const bytes = new Uint8Array([0, 0, 0, 1, 2, 3]);
   other.b.dispatchEvent(new MessageEvent('message', { data: bytes.buffer }));
   await expect(other.receiver.recv()).rejects.toThrow('overflow');
+});
+
+const MIB = 1024 * 1024;
+
+/** What the other side sends, in messages of 16 KiB. */
+function arrive(channel: Channel, frame: Uint8Array, declared = frame.length) {
+  const wire = new Uint8Array(frame.length + 4);
+  new DataView(wire.buffer).setUint32(0, declared);
+  wire.set(frame, 4);
+
+  for (let at = 0; at < wire.length; at += 16 * 1024) {
+    const data = wire.slice(at, at + 16 * 1024).buffer;
+    channel.dispatchEvent(new MessageEvent('message', { data }));
+  }
+}
+
+it('takes no more than an AUTH until the peer is authenticated', async () => {
+  const { b, receiver } = pair();
+  arrive(b, new Uint8Array(8192));
+  expect(await receiver.recv()).toHaveLength(8192);
+  // The peer hears it is authenticated after this, so what it sends next fits.
+  receiver.peerAuthenticated();
+  arrive(b, new Uint8Array(8193));
+  expect(await receiver.recv()).toHaveLength(8193);
+
+  const other = pair();
+  arrive(other.b, new Uint8Array(8193));
+  await expect(other.receiver.recv()).rejects.toThrow('size');
+
+  // Nor many small ones that nobody handles.
+  const flood = pair();
+  for (let i = 0; i < 5; i++) arrive(flood.b, new Uint8Array(8192));
+  await expect(flood.receiver.recv()).rejects.toThrow('queue full');
+});
+
+it('lets a first copy with several photos wait', async () => {
+  const { b, receiver } = pair();
+  receiver.peerAuthenticated();
+  const photos = [6, 6, 6, 6, 16].map((size, i) =>
+    new Uint8Array(size * MIB).fill(i + 1),
+  );
+  for (const photo of photos) arrive(b, photo);
+
+  for (const photo of photos) {
+    const got = await receiver.recv();
+    expect(got).toHaveLength(photo.length);
+    expect(got![photo.length - 1]).toBe(photo[0]);
+  }
+
+  expect(b.readyState).toBe('open');
+});
+
+it('leaves out what is too large or too much, and goes on', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { a, b, sender, receiver } = pair();
+  receiver.peerAuthenticated();
+  const next = new Uint8Array([7]);
+  arrive(b, new Uint8Array(16 * MIB + 1));
+  arrive(b, next);
+  expect(await receiver.recv()).toEqual(next);
+
+  for (let i = 0; i < 5; i++) arrive(b, new Uint8Array(16 * MIB).fill(i + 1));
+  for (let i = 0; i < 4; i++) expect((await receiver.recv())![0]).toBe(i + 1);
+  arrive(b, next);
+  expect(await receiver.recv()).toEqual(next);
+
+  await sender.send(new Uint8Array(16 * MIB + 1));
+  expect(a.sent).toHaveLength(0);
+  expect(warn).toHaveBeenCalledTimes(3);
+  expect(b.readyState).toBe('open');
+
+  // The end of the channel halfway such a frame is not a clean one.
+  arrive(b, new Uint8Array(3), 17 * MIB);
+  b.close();
+  await expect(receiver.recv()).rejects.toThrow('Truncated');
+  warn.mockRestore();
 });

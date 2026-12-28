@@ -3,8 +3,10 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { core, dataBrowser, StoreEvents } from '@tomic/react';
 import toast from 'react-hot-toast';
+import { ThemeProvider } from 'styled-components';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setHostInFront } from '../../helpers/embedMode';
+import { buildTheme } from '../../styling';
 import { MessageNotifier } from './MessageNotifier';
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +18,11 @@ const mocks = vi.hoisted(() => ({
   readAbout: vi.fn(async (..._args: unknown[]) => undefined),
   offer: vi.fn(() => true),
   showOs: vi.fn(),
+  shares: [] as unknown[],
+  openShared: vi.fn(async (..._args: unknown[]) => undefined),
+  openTarget: vi.fn((_target: string, opts: { onOpen: () => void }) =>
+    opts.onOpen(),
+  ),
 }));
 
 const ME = 'did:ad:agent:me';
@@ -46,7 +53,7 @@ vi.mock('../RightPanel/RightPanelContext', () => ({
 vi.mock('../Presence/FollowContext', () => ({ useFollow: () => ({}) }));
 vi.mock('../Presence/AgentAvatar', () => ({ AgentAvatar: () => null }));
 vi.mock('./useOpenNotification', () => ({
-  useOpenNotification: () => vi.fn(),
+  useOpenNotification: () => mocks.openTarget,
 }));
 vi.mock('../../hooks/usePrivateDrive', () => ({
   usePrivateDrive: () => ({ privateDrive: 'did:ad:home' }),
@@ -54,7 +61,14 @@ vi.mock('../../hooks/usePrivateDrive', () => ({
 vi.mock('../../hooks/usePrivateDriveList', () => ({
   usePrivateDriveList: () => [[]],
 }));
+vi.mock('../../helpers/notifications/shares', () => ({
+  fetchShares: async () => mocks.shares,
+}));
+vi.mock('../../helpers/inviteHostDrive', () => ({
+  openShared: mocks.openShared,
+}));
 vi.mock('../../helpers/notifications/inbox', () => ({
+  ACCESS_GRANTED: 'access-granted',
   markReadAbout: mocks.readAbout,
   recordNotification: mocks.record,
 }));
@@ -121,6 +135,7 @@ afterEach(() => {
   mocks.embedded = false;
   mocks.panel = undefined;
   mocks.current = 'did:ad:doc';
+  mocks.shares = [];
 });
 
 it('tells about a chat message in the web app, and keeps it in the Inbox', async () => {
@@ -182,6 +197,61 @@ it('does not keep a chat message that you see arrive', async () => {
   await bobWrites({ parent: ROOM });
   expect(mocks.record).not.toHaveBeenCalled();
   expect(toasts.mock.calls).toHaveLength(0);
+});
+
+const share = (commit: string, at: number) => ({
+  subject: 'did:ad:household',
+  name: 'Household',
+  by: BOB,
+  at,
+  commit,
+});
+
+it('tells what was shared, once, and lists it only when opened', async () => {
+  mocks.shares = [share('atomic:commit:1', Date.now() + 1000)];
+  render(<MessageNotifier />);
+  await act(() => vi.advanceTimersByTimeAsync(130_000));
+
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+  expect(mocks.record.mock.calls[0][2]).toMatchObject({
+    source: 'atomic:commit:1',
+    about: 'did:ad:household',
+    kind: 'access-granted',
+    actor: BOB,
+    title: 'Someone shared Household with you',
+    body: 'Household',
+  });
+  expect(toasts.mock.calls).toHaveLength(1);
+  // Neither being told nor having the thing open is opening the notification.
+  mocks.current = 'did:ad:household';
+  act(() => void window.dispatchEvent(new Event('focus')));
+  expect(mocks.openShared).not.toHaveBeenCalled();
+
+  const draw = toasts.mock.calls[0][0] as (t: object) => React.ReactNode;
+  render(
+    <ThemeProvider theme={buildTheme(false, '#4C6FA5')}>
+      {draw({ id: 'id' })}
+    </ThemeProvider>,
+  )
+    .getByRole('button')
+    .click();
+  expect(mocks.openShared).toHaveBeenCalledWith(fakeStore, 'did:ad:household');
+});
+
+it('puts what was shared while the app was closed in the Inbox alone', async () => {
+  mocks.shares = [share('atomic:commit:2', 1000)];
+  render(<MessageNotifier />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+  expect(toasts.mock.calls).toHaveLength(0);
+});
+
+it('leaves shares to the Flutter app inside it', async () => {
+  mocks.embedded = true;
+  mocks.shares = [share('atomic:commit:3', Date.now() + 1000)];
+  render(<MessageNotifier />);
+  await act(() => vi.advanceTimersByTimeAsync(130_000));
+  expect(mocks.record).not.toHaveBeenCalled();
 });
 
 // Last: a host that spoke once goes before the focus for good.

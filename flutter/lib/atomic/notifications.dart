@@ -63,7 +63,8 @@ abstract class NotificationTray {
 }
 
 /// Tells the person what is new while they are not looking at the app: direct
-/// messages, chats, comments addressed to them and tasks others gave them.
+/// messages, chats, comments addressed to them, tasks others gave them and what
+/// others shared with them.
 ///
 /// The host decides what is new and remembers what was told
 /// (`atomic_lib::host::news`); this shows it. [lookForNews] is the one way in,
@@ -297,6 +298,9 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
     'comment' => who.isEmpty
         ? t('New comment')
         : t('{name} commented', {'name': who}),
+    'access-granted' => who.isEmpty
+        ? t('Someone shared something with you')
+        : t('{name} shared something with you', {'name': who}),
     // A chat or a group by its name, a direct message by its sender's.
     _ => [place, who, t('New message')].firstWhere((s) => s.isNotEmpty),
   };
@@ -307,7 +311,11 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
     list: switch (kind) {
       'task' => HomeSection.tasks,
       'message' => HomeSection.messages,
-      'mention' || 'reply' || 'comment' => HomeSection.notifications,
+      'mention' ||
+      'reply' ||
+      'comment' ||
+      'access-granted' =>
+        HomeSection.notifications,
       _ => null,
     },
     channel: kind == 'task' ? NewsChannel.tasks : NewsChannel.messages,
@@ -315,7 +323,7 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
     body: isGroup && who.isNotEmpty ? '$who: $text' : text,
     note: count > 1
         ? t('{n} new messages', {'n': count})
-        : isGroup || place == title
+        : isGroup || place == title || place == text
             ? ''
             : place,
     at: item['at'] as int? ?? 0,
@@ -324,7 +332,8 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
       'open': field('open'),
       'drive': field('drive'),
       'class': field('class_url'),
-      'title': place,
+      // A direct message has no name of its own: who it is with.
+      'title': place.isEmpty && kind == 'message' ? who : place,
       if (item['task'] != null) 'task': item['task'],
       if (item['comment'] != null) 'comment': item['comment'],
       if (item['inbox'] != null) 'inbox': item['inbox'],

@@ -203,9 +203,11 @@ test('a restored session can initialize its missing private home from a direct l
   browserDiagnostics.expect(
     'error',
     /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
-    'The missing home is asked from the server before it is made.',
-    2,
-    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(home)}$`),
+    'The missing home, and its genesis certificate, are asked from the server before it is made.',
+    3,
+    new RegExp(
+      `/(?:did|resource|genesis)\\?subject=${encodeURIComponent(home)}$`,
+    ),
     { optional: true },
   );
   browserDiagnostics.expect(
@@ -298,9 +300,11 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
   browserDiagnostics.expect(
     'error',
     /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
-    'The deliberately nonexistent drive is asked from the server over HTTP.',
-    2,
-    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(missing)}$`),
+    'The deliberately nonexistent drive, and its genesis certificate, are asked from the server over HTTP.',
+    3,
+    new RegExp(
+      `/(?:did|resource|genesis)\\?subject=${encodeURIComponent(missing)}$`,
+    ),
     { optional: true },
   );
   browserDiagnostics.expect(

@@ -75,6 +75,19 @@ export function driveCheck({
     return this.checkValidity();
   };
 
+  // The browser takes its time for this in a frame that is out of sight, and
+  // nothing here would know that the app is still waiting for it.
+  if (globalThis.HTMLCanvasElement?.prototype.toBlob)
+    HTMLCanvasElement.prototype.toBlob = function (hear, ...as) {
+      const [head, data] = this.toDataURL(...as).split(',');
+      const bytes = Uint8Array.from(atob(data ?? ''), each =>
+        each.charCodeAt(0),
+      );
+      const type = /^data:([^;]+)/.exec(head)?.[1];
+      const blob = bytes.length > 0 ? new Blob([bytes], { type }) : null;
+      void Promise.resolve().then(() => hear(blob));
+    };
+
   let presses = 0;
   /** The values that were set on a resource, and at which press. */
   const staged = new Map();
@@ -221,6 +234,30 @@ export function driveCheck({
     };
   }
 
+  /** Variables of the theme that it does not have: such a colour is none. */
+  function themeMistake() {
+    const theme = document.getElementById('__atomic_theme')?.textContent ?? '';
+    if (!theme.includes('--t-')) return undefined;
+
+    const own = [
+      ...document.querySelectorAll('style:not(#__atomic_theme), [style]'),
+    ]
+      .map(each => each.getAttribute('style') ?? each.textContent)
+      .join('\n');
+    const unknown = new Set(
+      // One with a second value after a comma has something to fall back on.
+      [...own.matchAll(/var\(\s*(--t-[\w-]+)\s*\)/g)]
+        .map(([, name]) => name)
+        .filter(name => !`${theme}${own}`.includes(`${name}:`)),
+    );
+    if (unknown.size === 0) return undefined;
+    const colors = [...new Set(theme.match(/--t-color-[\w-]+(?=:)/g))];
+
+    return {
+      message: `The theme has no ${[...unknown].slice(0, 8).join(', ')}, so what uses that has no colour or size. ${listed('Its colours:', colors)}`,
+    };
+  }
+
   /**
    * A canvas of which most is cut off and cannot be scrolled to, as the column
    * around it is not as high as what is in it: a drawing board in a window that
@@ -328,7 +365,7 @@ export function driveCheck({
       left: left().length,
       hidden: inState(0),
       disabled: inState(1),
-      style: cutOff ?? styleMistake(),
+      style: cutOff ?? styleMistake() ?? themeMistake(),
       id,
       unsaved: unsaved(),
     });
@@ -439,8 +476,8 @@ function isOfSomething(selector) {
   }
 }
 
-/** An id where a person expects a name. */
-const idIn = text => /(atomic|did|internal):[\w:/.-]{8,}/.exec(text)?.[0];
+/** An id where a person expects a name. A style can show it in capitals. */
+const idIn = text => /\b(atomic|did|internal):[\w:/.-]{8,}/i.exec(text)?.[0];
 
 function isUsable(element) {
   return (
@@ -899,6 +936,15 @@ const DELETES =
 
 /** A button, or else anything that is called or says exactly that. */
 function findPressable(label) {
+  // The drawing itself, and no button that has the word in it.
+  const canvas = pick(
+    label,
+    [...within().querySelectorAll('canvas')]
+      .filter(isShown)
+      .map(element => ({ element, names: ['canvas'], label: 'canvas' })),
+  );
+  if (canvas) return canvas;
+
   const buttons = [...within().querySelectorAll(BUTTONS)]
     .filter(isShown)
     .map(element => ({

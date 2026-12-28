@@ -153,3 +153,60 @@ it('omits empty assignments', () => {
   expect(screen.queryByRole('group')).toBeNull();
   expect(screen.queryByText('Assignees')).toBeNull();
 });
+
+it('shows when a repeating task is due, not the date it had before', () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 28, 12), toFake: ['Date'] });
+  const { dueDate, repeat, repeatOn } = taskSchema.properties;
+  const store = new Store({ serverUrl: 'https://example.com', connect: false });
+  const field: Property = {
+    subject: dueDate,
+    shortname: 'due-date',
+    datatype: Datatype.DATE,
+    description: '',
+  };
+  const column = new Resource(dueDate);
+  column.applyHydratedValues([
+    [core.properties.shortname, field.shortname],
+    [core.properties.datatype, field.datatype],
+  ]);
+  store.addResource(column);
+  const weekly = [
+    [repeat, [taskSchema.intervals.weekly]],
+    [repeatOn, '2026-12-27'],
+  ] as const;
+
+  const card = (
+    id: string,
+    values: readonly (readonly [string, unknown])[],
+  ) => {
+    const row = new Resource(`https://example.com/${id}`);
+    row.applyHydratedValues(values as never);
+    store.addResource(row);
+
+    return (
+      <div data-testid={id}>
+        <KanbanCard subject={row.subject} fields={[field]} readOnly />
+      </div>
+    );
+  };
+
+  try {
+    render(
+      <StoreContext value={store}>
+        <ThemeProvider theme={buildTheme()}>
+          {card('stale', [[dueDate, '2026-12-28'], ...weekly])}
+          {card('unset', weekly)}
+          {card('once', [[dueDate, '2026-12-28']])}
+        </ThemeProvider>
+      </StoreContext>,
+    );
+    const next = new Date(2027, 0, 3).toLocaleDateString();
+    const stored = new Date(2026, 11, 28).toLocaleDateString();
+    expect(screen.getByTestId('stale').textContent).toContain(next);
+    expect(screen.getByTestId('stale').textContent).not.toContain(stored);
+    expect(screen.getByTestId('unset').textContent).toContain(next);
+    expect(screen.getByTestId('once').textContent).toContain(stored);
+  } finally {
+    vi.useRealTimers();
+  }
+});

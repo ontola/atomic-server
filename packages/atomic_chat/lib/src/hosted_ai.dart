@@ -450,12 +450,13 @@ class HostedAi {
   /// Credits left, in the provider's unit; null when it does not say.
   int? get remaining => (status['remaining_micros'] as num?)?.toInt();
 
-  /// Where more credits are bought (the portal's dashboard, as the web app
-  /// links it); null when the portal is not known or this app may not link to
-  /// it ([mayLinkToPurchases]). Offered even when
+  /// Where more credits are bought (a tab of the portal's dashboard, as the
+  /// web app links it); null when the portal is not known or this app may not
+  /// link to it ([mayLinkToPurchases]). Offered even when
   /// `purchases_enabled` is false: the dashboard then explains why.
-  Uri? get creditsUrl =>
-      mayLinkToPurchases ? portal?.replace(path: '/dashboard') : null;
+  Uri? get creditsUrl => mayLinkToPurchases
+      ? portal?.replace(path: '/dashboard', query: 'tab=ai')
+      : null;
 
   /// Whether [error] says the account has no credits left (the portal's own
   /// words, as the web app matches them).

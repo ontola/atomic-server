@@ -1748,8 +1748,14 @@ export class ClientDbWorker {
     drive: string,
     expectedPeer: string | undefined,
     challenge: string,
+    ownAgent?: string,
   ): Promise<number> {
-    return this.call('createPeerSession', { drive, expectedPeer, challenge });
+    return this.call('createPeerSession', {
+      drive,
+      expectedPeer,
+      challenge,
+      ownAgent,
+    });
   }
 
   handlePeerFrame(session: number, frame: Uint8Array) {

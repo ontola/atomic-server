@@ -21,7 +21,10 @@ import {
   issueKeptAppKey,
   subscribeAppKeyHandover,
 } from '../AppPage/appKeyHandover';
-import { addToOntology, driveOntology } from '../../hooks/useAddToOntology';
+import {
+  addToOntology,
+  driveOntology,
+} from '@tomic/resource-ui/helpers/addToOntology';
 import type {
   AppPart,
   DashboardPart,

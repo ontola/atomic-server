@@ -1,5 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { LuListChecks, LuPencil, LuPlus } from 'react-icons/lu';
+import {
+  LuChevronRight,
+  LuPencil,
+  LuPlus,
+  LuUserRoundPlus,
+} from 'react-icons/lu';
 import { styled } from 'styled-components';
 import {
   taskSchema,
@@ -20,19 +25,16 @@ import {
   useParentTask,
   useTaskProgress,
 } from '@tomic/resource-ui/hooks/useTaskDone';
-import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
-import { Button } from '@tomic/ui/components/Button';
 import { Details } from '@tomic/ui/components/Details';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useToday } from '@tomic/ui/hooks/useToday';
-import { useTaskCompletion } from './useTaskCompletion';
 import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { frequencyLabel, historyPeriods } from '../../helpers/tasks/routines';
-import { paths } from '../../routes/paths';
-import { DueDateChip } from '../DueDateChip';
-import { Subtasks } from './Subtasks';
+import { openAssignDialog } from '../Assign/assignDialogState';
+import { DueDateChip, shortDueLabel } from '../DueDateChip';
+import { MutedRow, Subtasks } from './Subtasks';
 import { HistoryRow, RoutineCheckIns } from './RoutineCheckIns';
 import { TaskDeadline } from './TaskActions';
 import { TaskHistoryButton } from './TaskWork';
@@ -49,19 +51,18 @@ const shown = [
   props.completedAt,
 ];
 
-/** Shared by a task's own page and its open row. The table still owns
- * any additional columns, including estimates and custom workflow fields. */
+/** Below the title (`TaskTitle`) on a task's own page and in its open row. The
+ * table still owns any additional columns, including estimates and custom
+ * workflow fields. */
 export default function TaskFields({
   resource,
   except = [],
   children,
-  assigneesInComments,
   partOf,
 }: {
   resource: Resource;
   except?: readonly string[];
   children?: ReactNode;
-  assigneesInComments?: boolean;
   /** A link to the document or comment this task stands for a part of. */
   partOf?: ReactNode;
 }) {
@@ -82,43 +83,12 @@ export default function TaskFields({
   const today = useToday();
   const { state, progress, done, again } = useTaskProgress(resource);
   const repeat = state?.plan?.rule;
-  const { toggle, saving, notice } = useTaskCompletion(
-    resource,
-    done,
-    canWrite,
-  );
   const deadline = progress ? progress.due : dueDateKey(due);
   const history = state ? historyPeriods(state, today, me ?? '', 3) : [];
 
   return (
     <Fields data-testid='task-details' gap='1.25rem'>
-      <Summary data-testid='task-bar' aria-label='Task'>
-        <Row align='center' justify='space-between' wrapItems gap='0.5rem'>
-          <Row align='center' gap='0.75rem'>
-            <TaskCheckbox
-              title={title}
-              closed={done}
-              onChange={toggle}
-              readOnly={!canWrite}
-            />
-            <strong>
-              {done ? 'Done' : progress?.skipped ? 'Skipped' : 'Still to do'}
-            </strong>
-          </Row>
-          {me && (
-            <Row align='center' gap='0.5rem'>
-              <TasksLink clean path={paths.myTasks}>
-                <LuListChecks aria-hidden /> My tasks
-              </TasksLink>
-              {!done && (
-                <TaskTimerButton resource={resource} me={me} title={title} />
-              )}
-              <TaskHistoryButton resource={resource} title={title} />
-            </Row>
-          )}
-        </Row>
-
-        {notice}
+      <Properties>
         {(partOf || parent) && (
           <Line>
             <span>Part of</span>
@@ -145,45 +115,88 @@ export default function TaskFields({
             )}
           </Line>
         )}
-        {(canWrite || people.length > 0) &&
-          (editingPeople || !people.length || !assigneesInComments) && (
-            <Line data-editing={editingPeople || undefined}>
-              <span>Assignees</span>
-              {editingPeople && canWrite ? (
-                <ValueForm
-                  resource={resource}
-                  propertyURL={props.assignees}
-                  defaultEditState
-                  onStateChange={setEditingPeople}
-                />
-              ) : (
-                <Row align='center' wrapItems gap='0.5rem'>
-                  <TaskAssignees resource={resource} label='Assignees' />
-                  {canWrite && (
-                    <IconButton
-                      title='Assignees'
-                      color='textLight'
-                      onClick={() => setEditingPeople(true)}
-                    >
-                      {people.length ? (
-                        <LuPencil aria-hidden />
-                      ) : (
-                        <LuPlus aria-hidden />
-                      )}
-                    </IconButton>
-                  )}
-                  {canWrite && (
+        {(canWrite || people.length > 0) && (
+          <Line data-editing={editingPeople || undefined}>
+            <span>Assignees</span>
+            {editingPeople && canWrite ? (
+              <ValueForm
+                resource={resource}
+                propertyURL={props.assignees}
+                defaultEditState
+                onStateChange={setEditingPeople}
+              />
+            ) : (
+              <Row align='center' wrapItems gap='0.25rem 0.5rem'>
+                <TaskAssignees resource={resource} label='Assignees' />
+                {canWrite && (
+                  <>
                     <AssignMeButton
                       resource={resource}
                       property={assigneesProperty}
                       me={me}
                     />
-                  )}
-                </Row>
+                    <IconButton
+                      title='Assign…'
+                      color='textLight'
+                      onClick={() => openAssignDialog(resource.subject)}
+                    >
+                      <LuUserRoundPlus aria-hidden />
+                    </IconButton>
+                    {people.length > 0 && (
+                      <IconButton
+                        title='Edit assignees'
+                        color='textLight'
+                        onClick={() => setEditingPeople(true)}
+                      >
+                        <LuPencil aria-hidden />
+                      </IconButton>
+                    )}
+                  </>
+                )}
+              </Row>
+            )}
+          </Line>
+        )}
+        {me && (
+          <Line>
+            <span>Time</span>
+            <Row align='center' gap='0.5rem'>
+              {!done && (
+                <TaskTimerButton
+                  showLabel
+                  resource={resource}
+                  me={me}
+                  title={title}
+                />
               )}
-            </Line>
-          )}
-      </Summary>
+              <TaskHistoryButton resource={resource} title={title} />
+            </Row>
+          </Line>
+        )}
+      </Properties>
+
+      {body || addingBody ? (
+        <Column gap='0.5rem'>
+          <strong>Description</strong>
+          <ValueForm
+            resource={resource}
+            propertyURL={props.body}
+            defaultEditState={addingBody}
+            onStateChange={setAddingBody}
+          />
+        </Column>
+      ) : (
+        canWrite && (
+          <MutedRow
+            as='button'
+            type='button'
+            onClick={() => setAddingBody(true)}
+          >
+            <LuPlus aria-hidden />
+            Add description
+          </MutedRow>
+        )
+      )}
 
       <Subtasks resource={resource} heading />
 
@@ -203,42 +216,33 @@ export default function TaskFields({
             )}
           </Row>
           {history.map(period => (
-            <HistoryRow key={period.id} period={period} saving={saving} />
+            <HistoryRow key={period.id} period={period} saving={false} />
           ))}
           {!history.length && <small>No check-ins yet</small>}
         </Column>
       )}
 
-      {body || addingBody ? (
-        <Column gap='0.5rem'>
-          <strong>Description</strong>
-          <ValueForm
+      <div>
+        <Details
+          titleButton={
+            <MutedRow as='span'>
+              <LuChevronRight aria-hidden />
+              Details
+            </MutedRow>
+          }
+          noIndent
+          subtle
+        >
+          {children}
+          <AllProps
             resource={resource}
-            propertyURL={props.body}
-            defaultEditState={addingBody}
-            onStateChange={setAddingBody}
+            editable={canWrite}
+            columns
+            labelByName
+            except={[...shown, ...except, ...(legacy ? [] : [props.assignee])]}
           />
-        </Column>
-      ) : (
-        canWrite && (
-          <Row>
-            <Button type='button' clean onClick={() => setAddingBody(true)}>
-              <LuPlus aria-hidden /> Add description
-            </Button>
-          </Row>
-        )
-      )}
-
-      <Details title='Details' noIndent subtle>
-        {children}
-        <AllProps
-          resource={resource}
-          editable={canWrite}
-          columns
-          labelByName
-          except={[...shown, ...except, ...(legacy ? [] : [props.assignee])]}
-        />
-      </Details>
+        </Details>
+      </div>
     </Fields>
   );
 }
@@ -252,33 +256,25 @@ const Fields = styled(Column)`
   }
 `;
 
-const Summary = styled.section`
+const Properties = styled.div`
   display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
-  border: 1px solid ${p => p.theme.colors.bg2};
-  border-radius: ${p => p.theme.radius};
-  & > :first-child {
-    border-bottom: 1px solid ${p => p.theme.colors.bg2};
-    padding-bottom: 0.75rem;
-  }
+  gap: 0.25rem;
 `;
 
-const TasksLink = styled(AtomicLink)`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.875rem;
-`;
-
+/* Every value starts at the same place: the buttons lose the room that is
+   left of their icon. */
 const Line = styled.div`
   display: grid;
-  grid-template-columns: minmax(7.5rem, 26%) minmax(0, 1fr);
+  grid-template-columns: minmax(8rem, 22%) minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
+  min-height: 2rem;
   font-size: 0.925rem;
   & > span:first-child {
     color: ${p => p.theme.colors.textLight};
+  }
+  &:has(> div:empty) {
+    display: none;
   }
   &[data-editing] {
     grid-template-columns: minmax(0, 1fr);
@@ -290,10 +286,29 @@ const Line = styled.div`
     justify-self: start;
     max-width: 100%;
     white-space: normal;
+    font-size: inherit;
+    margin-inline-start: -0.4rem;
   }
-  & > button:not([data-due='overdue']) {
-    color: ${p => p.theme.colors.main};
-    background: ${p => p.theme.colors.mainSelectedBg};
+  /* The label already says it is the due date. */
+  ${shortDueLabel}
+  [data-date]::after {
+    font-size: 0.925rem;
+  }
+  & > button:not([data-due='overdue'], :hover) {
+    color: ${p => p.theme.colors.text};
+  }
+  & > div > button:first-child {
+    margin-inline-start: -0.5rem;
+  }
+  & > div > button {
+    font-size: inherit;
+    font-weight: normal;
+  }
+  [role='group'] {
+    font-size: inherit;
+    a {
+      color: inherit;
+    }
   }
   @container (max-width: 19rem) {
     grid-template-columns: minmax(0, 1fr);
