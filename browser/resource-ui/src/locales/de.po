@@ -19496,11 +19496,14 @@ msgid "Other devices"
 msgstr "Andere Geräte"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to 1 device"
 msgstr "Mit 1 Gerät verbunden"
 
 #. 0: directPeers
+#. 0: directPeers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to {0} devices"
 msgstr "Mit {0} Geräten verbunden"
 

@@ -148,12 +148,17 @@ it('authenticates to a browser peer with the canonical agent subject', async () 
  */
 it('sends its version vectors without a drive hash', async () => {
   const agent = await Agent.generateNonExtractable();
+  const handled: number[] = [];
   const db = {
     getResourceWithSnapshot: async () => ({ snapshot: undefined }),
     createPeerSession: async () => 1,
     closePeerSession: async () => {},
     canSendPeerFrame: async () => true,
-    handlePeerFrame: async () => ({ frames: [], changed: [] }),
+    handlePeerFrame: async (_session: number, frame: Uint8Array) => {
+      handled.push(frame[0]);
+
+      return { frames: [], changed: [] };
+    },
   };
   const store = {
     getAgent: () => agent,
@@ -191,6 +196,8 @@ it('sends its version vectors without a drive hash', async () => {
   expect(frame).toContain('atomic:drive');
   expect(frame).toContain('{"peers":["1","2"],"resources"');
   expect(frame).not.toContain('the-same-on-both-sides');
+  // It says there that it takes the person's own profile.
+  expect(handled).toEqual([Tag.AUTH, Tag.AUTH_OK]);
 });
 
 it('starts nothing for a connection that closed during its last setup step', async () => {

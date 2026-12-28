@@ -216,6 +216,7 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
+                state.session.accepted(&frame[1..]);
                 state.send_schema = protocol::decode_auth_ok(&frame[1..])
                     .iter()
                     .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);

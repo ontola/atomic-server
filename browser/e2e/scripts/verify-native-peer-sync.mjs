@@ -475,6 +475,7 @@ try {
   // the key, and has nothing.
   const home = await native.run('home');
   await native.run('list', drive);
+  await native.run('set', nativeAgent, NAME, 'Pelican');
   const own2 = await native.run('folder', drive, 'Before');
   await native.run('stop');
   const fresh = await open('new browser', await native.run('secret'));
@@ -489,6 +490,23 @@ try {
     () => native.run('start'),
     () => fresh.has(home, NAME, 'My drive'),
   );
+  await timed(
+    'the name of the person comes along with the first copy',
+    () => undefined,
+    () => fresh.has(nativeAgent, NAME, 'Pelican'),
+  );
+  await timed(
+    'a name changed on the new browser reaches the native node',
+    () => fresh.set(nativeAgent, NAME, 'Heron'),
+    () => native.run('wait', nativeAgent, NAME, 'Heron'),
+  );
+  if (
+    (await stranger.page.evaluate(
+      ([agent, name]) => window.state.store.resources.get(agent)?.get(name),
+      [nativeAgent, NAME],
+    )) !== undefined
+  )
+    throw new Error('A stranger got the name');
   const listed = await fresh.page.evaluate(
     ([home, drives]) => window.state.store.resources.get(home).get(drives),
     [home, DRIVES],
@@ -551,6 +569,7 @@ try {
     return [subject, listed].map(id => id.replace(/^did:ad:/, 'atomic:'));
   }, DRIVES);
   const [personHome, personDrive] = personal;
+  await person.set(person.agent, NAME, 'Kestrel');
   second = startNative();
   await second.run('sign-in', person.secret);
   await stranger.connect(personHome, person.agent);
@@ -571,6 +590,7 @@ try {
     async () => {
       await second.run('wait', personHome, NAME, 'Home');
       await second.run('wait', personDrive, NAME, 'Peer workspace');
+      await second.run('wait', person.agent, NAME, 'Kestrel');
     },
   );
   const first = await second.run('folder', personDrive, 'From-new-native');
