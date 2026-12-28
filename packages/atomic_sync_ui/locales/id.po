@@ -617,22 +617,48 @@ msgid "Drive not synced yet. Try again."
 msgstr "Drive belum disinkronkan. Coba lagi."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Not a node ID"
-msgstr "Bukan ID node"
-
-#: ../../../flutter/lib/screens/login_screen.dart
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Paste node ID"
 msgstr "Tempel ID node"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "Bukan ID node"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../lib/src/server_settings_section.dart
-msgid "Connect"
-msgstr "Hubungkan"
+msgid "Connect by address"
+msgstr "Hubungkan lewat alamat"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not an address"
+msgstr "Bukan alamat"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Connecting to {server}…"
+msgstr "Menghubungkan ke {server}…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from {server}"
+msgstr "Tidak dapat mengambil drive-mu dari {server}"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "This server does not have the drive of this account."
+msgstr "Server ini tidak memiliki drive akun ini."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Check the address, and whether the server is on."
+msgstr "Periksa alamatnya, dan apakah server menyala."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
 msgstr "Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Hubungkan"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../atomic_chat/lib/src/search_screen.dart
@@ -3973,10 +3999,6 @@ msgstr "Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive puny
 #: ../lib/src/server_settings_section.dart
 msgid "Switching copies this drive to the new server."
 msgstr "Saat beralih, drive ini disalin ke server baru."
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Hubungkan lewat alamat"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Your devices"

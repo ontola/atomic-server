@@ -53,6 +53,7 @@ Future<void> _pump(
       onRetry: onRetry ?? () {},
       onPair: () {},
       onPaste: () {},
+      onAddress: () {},
       onBack: onBack ?? () {},
     ),
   ));
@@ -72,7 +73,7 @@ void main() {
         expect(hero.height, greaterThanOrEqualTo(96));
         expect(find.text('Looking for your devices'), findsOneWidget);
         expect(find.text('Checking devices on your network…'), findsOneWidget);
-        for (final k in ['pair', 'paste']) {
+        for (final k in ['pair', 'paste', 'address']) {
           final s = tester.getSize(find.byKey(ValueKey('needsSync-$k')));
           expect(s.height, lessThanOrEqualTo(44));
           expect(s.width, lessThan(w - 48));

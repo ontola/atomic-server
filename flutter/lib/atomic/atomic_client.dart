@@ -406,8 +406,7 @@ class AtomicClient {
     discoveryLog.clear();
     try {
       return await discovery.discover(drive,
-          connect: connect ?? (origin) => _connect(origin, chosen: false),
-          maxOrigins: maxOrigins);
+          connect: connect ?? connectFound, maxOrigins: maxOrigins);
     } finally {
       discoveryLog.addAll(discovery.log);
     }
@@ -440,6 +439,10 @@ class AtomicClient {
       ffi.resolveDriveOrigins(drive: drive);
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
+
+  /// Connects to a server the app found by itself for the active drive.
+  static Future<void> connectFound(String origin) =>
+      _connect(origin, chosen: false);
   static Future<void> _connect(String origin, {required bool chosen}) =>
       ffi.connectHomeServer(origin: origin, chosen: chosen);
 
