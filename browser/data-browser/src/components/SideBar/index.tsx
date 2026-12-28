@@ -119,13 +119,11 @@ export function SideBar(): JSX.Element {
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
             sensors={sensors}
-            // `closestCenter` lets the 3-pixel `DropEdge` strips between
-            // siblings win over the much-taller "drop onto folder row"
-            // targets when the dragged item is over a sibling gap. With the
-            // default `rectIntersection` the bigger row always swallowed
-            // every drop and inter-sibling reordering became unreachable. The
-            // Favorites / Trash zones take priority while the pointer is on
-            // them.
+            // Picks the row or `DropEdge` nearest to the pointer's height, so
+            // both "into this folder" and "between these items" are
+            // reachable. With the default `rectIntersection` the bigger row
+            // always swallowed every drop. The Favorites / Trash zones take
+            // priority while the pointer is on them.
             collisionDetection={sidebarCollisionDetection}
             accessibility={{
               announcements,
