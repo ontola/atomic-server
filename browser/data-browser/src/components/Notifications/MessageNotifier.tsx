@@ -518,12 +518,16 @@ export function MessageNotifier(): null {
     const timer = setInterval(refresh, ASK_SHARES_MS);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
+    const offConnection = store.on(StoreEvents.ConnectionChanged, connected => {
+      if (connected) void refresh();
+    });
     void refresh();
 
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
+      offConnection();
     };
   }, [store, privateDrive]);
 

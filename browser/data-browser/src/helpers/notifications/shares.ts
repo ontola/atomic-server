@@ -44,7 +44,8 @@ export async function fetchShares(
 
   const others = desktopServers(store);
   const origins = new Set([
-    store.getServerUrl(),
+    // Only once it accepted this account: it would answer with an error.
+    ...(store.serverConnected ? [store.getServerUrl()] : []),
     ...(others?.known ?? []),
     ...((await others?.account.catch(() => [])) ?? []),
   ]);

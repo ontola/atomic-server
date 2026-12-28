@@ -28,6 +28,7 @@ const answer = (body: unknown, status = 200, type = 'application/json') =>
 let origins = 0;
 let lists: Record<string, string[]>;
 let guest: boolean;
+let connected: boolean;
 
 const makeStore = () => {
   const agent = { subject: 'atomic:agent:me' };
@@ -36,6 +37,7 @@ const makeStore = () => {
   return {
     getAgent: () => agent,
     getServerUrl: () => origin,
+    serverConnected: connected,
     isUnhostedDrive: () => guest,
     getResource: async () => ({ get: (list: string) => lists[list] }),
   } as unknown as Store;
@@ -46,6 +48,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   lists = {};
   guest = false;
+  connected = true;
   vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -95,5 +98,12 @@ it('asks again after an error, and never for a guest', async () => {
   guest = true;
   fetchMock.mockClear();
   expect(await fetchShares(store, 'atomic:home')).toEqual([]);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('does not ask a server that has not accepted this account', async () => {
+  connected = false;
+
+  expect(await fetchShares(makeStore(), 'atomic:home')).toEqual([]);
   expect(fetchMock).not.toHaveBeenCalled();
 });
