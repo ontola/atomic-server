@@ -88,11 +88,11 @@ impl Db {
         self.flush()?;
 
         // The listed ones that are not here count too: something of them may be.
+        // One taken off the list stays, as this may be its last copy.
         let listed: Vec<String> = self
-            .list_drives()
+            .listed_drives()
             .await?
             .into_iter()
-            .map(|d| d.subject)
             .filter(|d| !self.keeps_drive(d))
             .collect();
         self.drop_local_drives(&listed).await
@@ -107,10 +107,10 @@ impl Db {
             return Ok(Vec::new());
         }
         let listed: HashSet<String> = self
-            .list_drives()
+            .listed_drives()
             .await?
             .iter()
-            .map(|d| key_of(&d.subject))
+            .map(|d| key_of(d))
             .collect();
         let mut unlisted = Vec::new();
         for subject in self.drive_subjects().await {
@@ -504,6 +504,40 @@ mod tests {
         assert!(!db.has_resource_locally("internal:/files/x"));
         assert!(db.has_resource_locally(&baby));
         assert!(db.unlisted_drives().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_drive_taken_off_the_list_goes_only_when_asked() {
+        let db = Db::init_temp("keep_only_drives_removed").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let removed = db.create_drive("Removed").await.unwrap();
+        let open = db.create_drive("Open").await.unwrap();
+        let baby = db.create_drive("Baby").await.unwrap();
+        db.set_active_drive(&open).unwrap();
+        db.set_active_drive(&baby).unwrap();
+        let node = crate::runtime::AtomicNode::from_db(db.clone());
+        for drive in [&removed, &open] {
+            crate::host::lists::forget_drive(&node, &crate::host::NoPush, drive)
+                .await
+                .unwrap();
+        }
+        // Opened again: treated as any other drive.
+        db.set_active_drive(&open).unwrap();
+        db.set_active_drive(&baby).unwrap();
+        deliver_all(&db);
+        let synced = db.list_drives().await.unwrap();
+        assert!(synced.iter().any(|d| d.subject == removed));
+
+        let report = db.keep_only_drives(&[baby]).await.unwrap();
+        assert_eq!(report.drives, 1, "{report:?}");
+        assert!(!db.has_resource_locally(&open));
+        assert!(db.has_resource_locally(&removed));
+        let unlisted = db.unlisted_drives().await.unwrap();
+        assert_eq!(unlisted.len(), 1);
+        assert_eq!(
+            (unlisted[0].subject.as_str(), unlisted[0].name.as_str()),
+            (removed.as_str(), "Removed")
+        );
     }
 
     #[tokio::test]

@@ -2399,7 +2399,34 @@ impl Db {
 
     /// List drives belonging to the current agent.
     /// Falls back to the active drive if the agent resource has no `drives` property.
+    ///
+    /// Also names the drives taken off the list that this device still holds:
+    /// they go on syncing.
     pub async fn list_drives(&self) -> AtomicResult<Vec<DriveInfo>> {
+        let mut subjects = self.listed_drives().await?;
+        subjects.extend(self.held_removed_drives());
+        // `did:ad:` and `atomic:` name one drive: the first spelling stays.
+        let mut seen = HashSet::new();
+        subjects.retain(|s| seen.insert(kept_drives::key_of(s)));
+
+        let mut drives = Vec::with_capacity(subjects.len());
+        for subject in subjects {
+            // Stored state only: `get_resource` would go and fetch every drive
+            // this device does not hold (the agent lists dozens of old ones),
+            // one after the other, before the list could be shown.
+            let name = match self.get_resource_shallow(&subject.as_str().into()) {
+                Ok(r) => r.get(urls::NAME).map(|v| v.to_string()).unwrap_or_default(),
+                Err(_) => String::new(),
+            };
+            drives.push(DriveInfo { subject, name });
+        }
+
+        Ok(drives)
+    }
+
+    /// The drives that a list names or that were opened here, with repeats.
+    /// Not one that is here only because it was taken off the list.
+    async fn listed_drives(&self) -> AtomicResult<Vec<String>> {
         let agent = self.get_default_agent()?;
         // A device signed in with the secret of another one may not hold the
         // agent yet; the private home below still lists the drives then.
@@ -2426,25 +2453,7 @@ impl Db {
         subjects.extend(self.get_active_drive());
         // Drives opened here that no list names (the Welcome drive).
         subjects.extend(self.opened_drives());
-        // Taken off the list, not off this device: they go on syncing.
-        subjects.extend(self.held_removed_drives());
-        // `did:ad:` and `atomic:` name one drive: the first spelling stays.
-        let mut seen = HashSet::new();
-        subjects.retain(|s| seen.insert(kept_drives::key_of(s)));
-
-        let mut drives = Vec::with_capacity(subjects.len());
-        for subject in subjects {
-            // Stored state only: `get_resource` would go and fetch every drive
-            // this device does not hold (the agent lists dozens of old ones),
-            // one after the other, before the list could be shown.
-            let name = match self.get_resource_shallow(&subject.as_str().into()) {
-                Ok(r) => r.get(urls::NAME).map(|v| v.to_string()).unwrap_or_default(),
-                Err(_) => String::new(),
-            };
-            drives.push(DriveInfo { subject, name });
-        }
-
-        Ok(drives)
+        Ok(subjects)
     }
 
     /// Every Drive this node stores.

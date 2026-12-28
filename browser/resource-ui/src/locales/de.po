@@ -13564,11 +13564,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Fällig {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -16949,7 +16948,7 @@ msgid "Day of week"
 msgstr "Wochentag"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Erster Fälligkeitstermin"
 
@@ -19684,3 +19683,7 @@ msgstr "Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffent
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server und ein eventuelles Abo für dieses Laufwerk laufen weiter, bis du sie in deinem atomic.place-Konto beendest."

@@ -17,6 +17,7 @@ import type { DriveEntry } from './DriveRow';
 
 const mocks = vi.hoisted(() => ({
   unhosted: new Set<string>(),
+  hosting: 'local',
   backedUp: false as boolean | null | undefined,
   paired: false,
   nodeless: true,
@@ -52,7 +53,7 @@ vi.mock('../../hooks/useDeletedDrives', () => ({
 }));
 vi.mock('../../hooks/useDriveHostingStates', () => ({
   useDriveHostingStates: () => ({
-    state: () => ({ kind: 'local', label: '', hint: '', known: true }),
+    state: () => ({ kind: mocks.hosting, label: '', hint: '', known: true }),
   }),
 }));
 vi.mock('../../helpers/managed/useVaultBackedUp', () => ({
@@ -78,13 +79,28 @@ const entry = (
 });
 // A drive's creator; the other spelling of this agent still counts as it.
 const createdBy = (agent: string) =>
-  ({ getCreatedBy: () => agent }) as unknown as DriveEntry['resource'];
+  ({
+    getCreatedBy: () => agent,
+    get: () => undefined,
+  }) as unknown as DriveEntry['resource'];
+// An old drive, that does not say who made it.
+const writtenBy = (...agents: string[]) =>
+  ({
+    getCreatedBy: () => undefined,
+    get: () => agents,
+  }) as unknown as DriveEntry['resource'];
 
 const entries = [
   entry('did:ad:home', { isPrivate: true }),
   entry('did:ad:recent'),
   entry('did:ad:local', { resource: createdBy('atomic:agent:me') }),
   entry('did:ad:joined', { resource: createdBy('did:ad:agent:owner') }),
+  entry('did:ad:old', {
+    resource: writtenBy('atomic:agent:me', 'atomic:agent:them'),
+  }),
+  entry('did:ad:old-joined', {
+    resource: writtenBy('atomic:agent:them', 'atomic:agent:me'),
+  }),
   entry('did:ad:broken', { unavailable: true }),
 ];
 const mine = entry('did:ad:mine', {
@@ -137,6 +153,7 @@ HTMLDialogElement.prototype.close = function close() {
 afterEach(() => {
   cleanup();
   mocks.unhosted.clear();
+  mocks.hosting = 'local';
   mocks.backedUp = false;
   mocks.paired = false;
   mocks.nodeless = true;
@@ -214,6 +231,36 @@ describe('drive menu', () => {
     expect(mocks.forgetPeerLink).not.toHaveBeenCalled();
     expect(mocks.destroy).not.toHaveBeenCalled();
   });
+
+  it('offers Delete for an old drive only to who comes first in its rights', async () => {
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:old'));
+    expect(await screen.findByText('Delete drive')).toBeTruthy();
+    cleanup();
+
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:old-joined'));
+    expect(await screen.findByText('Remove from my list')).toBeTruthy();
+    expect(screen.queryByText('Delete drive')).toBeNull();
+  });
+
+  it.each([
+    ['server', true],
+    ['problem', true],
+    // A server of their own, or one that somebody else pays for.
+    ['remote', false],
+    ['local', false],
+  ])(
+    'says that Cloud Server stays on only when this account has it (%s)',
+    async (kind, says) => {
+      mocks.hosting = kind;
+      show();
+      fireEvent.contextMenu(screen.getByText('did:ad:local'));
+      fireEvent.click(await screen.findByText('Delete drive'));
+
+      expect(!!screen.queryByTestId('delete-drive-cloud-server')).toBe(says);
+    },
+  );
 
   it('says that deleting a hosted drive deletes it for everybody, and keeps it on the list when that fails', async () => {
     mocks.destroy.mockRejectedValueOnce(new Error('refused'));

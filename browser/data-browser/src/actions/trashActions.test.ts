@@ -11,6 +11,7 @@ const make = (
   parent?: string,
   classes: string[] = [],
   creator?: string,
+  writers?: string[],
 ): ActionContext =>
   ({
     canWrite: true,
@@ -23,6 +24,7 @@ const make = (
     resource: {
       getClasses: () => classes,
       getCreatedBy: () => creator,
+      get: () => writers,
     },
   }) as unknown as ActionContext;
 
@@ -67,8 +69,8 @@ describe('trash and delete availability', () => {
   });
 
   it('deletes a drive that is not open for good, never the personal one or somebody else’s', () => {
-    const drive = (subject: string, creator?: string) =>
-      make(subject, undefined, [server.classes.drive], creator);
+    const drive = (subject: string, creator?: string, writers?: string[]) =>
+      make(subject, undefined, [server.classes.drive], creator, writers);
 
     const deletable = (ctx: ActionContext) => {
       expect(available('trash', ctx)).toBe(false);
@@ -77,11 +79,19 @@ describe('trash and delete availability', () => {
     };
 
     expect(deletable(drive('atomic:other', 'did:ad:agent:me'))).toBe(true);
-    expect(deletable(drive('atomic:other'))).toBe(true);
+    // An old drive names no creator: whoever comes first in its write rights.
+    const old = (...writers: string[]) =>
+      deletable(drive('atomic:other', undefined, writers));
+    expect(old('did:ad:agent:me', 'atomic:agent:them')).toBe(true);
+    expect(old('atomic:agent:them', 'atomic:agent:me')).toBe(false);
+    expect(old()).toBe(false);
     expect(deletable(drive('atomic:other', 'atomic:agent:them'))).toBe(false);
     expect(deletable(drive('atomic:home', 'atomic:agent:me'))).toBe(false);
     expect(
-      deletable({ ...drive('atomic:other'), privateDrive: undefined }),
+      deletable({
+        ...drive('atomic:other', 'atomic:agent:me'),
+        privateDrive: undefined,
+      }),
     ).toBe(false);
   });
 
