@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
