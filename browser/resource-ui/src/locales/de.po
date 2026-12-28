@@ -3185,6 +3185,7 @@ msgid "Could not restore your account."
 msgstr "Dein Konto konnte nicht wiederhergestellt werden."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt …"
 
@@ -10525,7 +10526,7 @@ msgstr "Die Anmeldung bei deinem {0}-Konto öffnet diese Identität noch nicht: 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Die Anmeldung bei deinem {0}-Konto öffnet diese Identität noch nicht: Diese Sicherung wurde erstellt, bevor das möglich war. Bestätige einmal mit deinem Wiederherstellungscode, um dies zu aktivieren."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Eine Eigenschaft kann nicht in eine andere Ontologie verschoben werden."
 
@@ -19640,3 +19641,19 @@ msgstr "Auf {0} öffnen"
 #: ../data-browser/src/helpers/managed/reconcile.ts
 msgid "This drive could not be opened on {0}."
 msgstr "Dieses Laufwerk konnte auf {0} nicht geöffnet werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Einige Zeilen konnten nicht geändert werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "Die Spalteneinstellungen dieser Tabelle fehlen. Diese Spalten stammen aus ihren Zeilen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Einige Zeilen haben noch die alten Spalteneinstellungen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Spalten wiederherstellen"

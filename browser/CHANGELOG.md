@@ -38,6 +38,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
 - When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
+- A table whose column setup is missing shows its rows again, in every view, with columns taken from those rows. **Restore columns** makes the setup again. Such a table showed no rows at all.
 - For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.

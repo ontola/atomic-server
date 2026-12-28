@@ -3185,6 +3185,7 @@ msgid "Could not restore your account."
 msgstr "Impossible de restaurer votre compte."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Restauration…"
 
@@ -10522,7 +10523,7 @@ msgstr "Vous connecter à votre compte {0} n’ouvre pas encore cette identité 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Vous connecter à votre compte {0} n’ouvre pas encore cette identité : cette sauvegarde a été créée avant que cela soit possible. Confirmez une fois avec votre code de récupération pour l’activer."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Une propriété ne peut pas être déplacée vers une autre ontologie."
 
@@ -19637,3 +19638,19 @@ msgstr "Ouvrir sur {0}"
 #: ../data-browser/src/helpers/managed/reconcile.ts
 msgid "This drive could not be opened on {0}."
 msgstr "Ce lecteur n’a pas pu être ouvert sur {0}."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Certaines lignes n’ont pas pu être modifiées."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Restaurer les colonnes"

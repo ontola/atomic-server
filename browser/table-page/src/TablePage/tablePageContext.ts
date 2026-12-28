@@ -2,6 +2,7 @@ import {
   unknownSubject,
   type AggregateFunction,
   type Collection,
+  type Constraint,
   type Property,
   type Resource,
 } from '@tomic/react';
@@ -58,6 +59,8 @@ export interface TablePageContextType {
   toggleSplitLanguages: (property: string) => void;
   /** Every property of the row class — what a computed column's arguments pick from. */
   classProperties: Property[];
+  /** See `useTableColumns`. */
+  inferredConstraints?: Record<string, Constraint>;
   /** Skip the row avatar when the view already shows the assignees. */
   assigneesVisible?: boolean;
   /** The statistics this view shows, as configured. */
