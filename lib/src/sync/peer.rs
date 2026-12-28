@@ -16,6 +16,7 @@
 
 use crate::{agents::ForAgent, host::drive_sync, Db, Storelike};
 use iroh::{protocol::Router, Endpoint, EndpointId as NodeId, Watcher};
+use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 use tokio::io::AsyncReadExt;
 
@@ -2872,7 +2873,7 @@ async fn dial_and_sync(
     // a page of it. That one says who may change the drive.
     let rights_known = fetching
         && store.has_stored_resource(&drive_subject)
-        && !super::first_transfer::is_cut_off(store, drive);
+        && super::first_transfer::root_came_first(store, drive);
     let mut refused_push = false;
     // The changes of the peer that this device leaves out and does not have.
     let mut not_taken: Vec<drive_sync::Change> = Vec::new();
@@ -2882,6 +2883,8 @@ async fn dial_and_sync(
     let mut deleted_here: Vec<String> = Vec::new();
     // Whether the peer lacks the drive's own resource.
     let mut drive_not_at_peer = false;
+    // Whether the peer offered the drive's own resource.
+    let mut root_offered = false;
     let is_drive = |subject: &str| same_drive(store, subject, drive);
     let drive_subjects = super::engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = super::engine::build_drive_vvs(store, &drive_subjects);
@@ -2900,6 +2903,7 @@ async fn dial_and_sync(
         subjects: drive_subjects,
         vvs,
         chosen: asked || is_chosen_for(store, &remote_key, drive),
+        root_left_out: false.into(),
     };
     let mut full_sync_sent = !probed;
     // Our side of the exchange opens at once with a device that somebody chose.
@@ -3051,6 +3055,7 @@ async fn dial_and_sync(
                         .filter(|s| super::tombstones::is_tombstoned(store, s))
                         .cloned()
                         .collect();
+                    root_offered = diff.push.iter().any(|s| is_drive(s));
                     drive_not_at_peer = super::first_transfer::sender_lacks_drive(
                         is_drive,
                         &diff.pull,
@@ -3404,12 +3409,19 @@ async fn dial_and_sync(
         } else {
             progress.done();
         }
+        // A peer that was not told of the drive's own resource can't ask for it,
+        // so it says nothing about having the drive unless it offers it.
+        let peer_has_said = root_offered || !offer.root_left_out.load(Ordering::Relaxed);
         // Who may not supply the drive does not say that all of it is here.
-        if offer.chosen || !rights_known || may_supply(store, &drive_subject, &remote_agent).await {
+        if peer_has_said
+            && (offer.chosen
+                || !rights_known
+                || may_supply(store, &drive_subject, &remote_agent).await)
+        {
             super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
         }
         if let Ok(home) = store.private_drive_subject() {
-            if same_drive(store, &home, drive) {
+            if peer_has_said && same_drive(store, &home, drive) {
                 if drive_not_at_peer {
                     store.private_drive_given_to(&home, &remote_key)?;
                 } else if !store.private_drive_was_given_to(&home, &remote_key) {
@@ -3498,6 +3510,8 @@ struct Offer<'a> {
     /// drive. For a device that the app picked by itself, the rights of the
     /// agent it proved decide what it is told.
     chosen: bool,
+    /// The full `SYNC` went out without the drive's own resource.
+    root_left_out: std::sync::atomic::AtomicBool,
 }
 
 impl Offer<'_> {
@@ -3561,6 +3575,8 @@ impl Offer<'_> {
             readable = self.readable(agent).await;
             &readable
         };
+        let has_root = vvs.keys().any(|s| same_drive(self.store, s, self.drive));
+        self.root_left_out.store(!has_root, Ordering::Relaxed);
         if self.sparse {
             let wire_vvs = self.wire_vvs(vvs);
             let hash = engine::compute_drive_hash_v2(&wire_vvs);

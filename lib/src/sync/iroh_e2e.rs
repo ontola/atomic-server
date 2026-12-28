@@ -2800,6 +2800,64 @@ async fn e2e_the_rest_of_a_known_drive_comes_from_who_may_change_it() {
     }
 }
 
+/// A page in `drive` that anyone may read.
+async fn public_page(db: &Db, drive: &str) -> String {
+    let page = db
+        .create_resource(CANVAS_CLASS, drive, "Public page", None)
+        .await
+        .unwrap();
+    let mut resource = db.get_resource(&page.as_str().into()).await.unwrap();
+    let readers = vec![crate::urls::PUBLIC_AGENT.to_string()];
+    resource
+        .set(crate::urls::READ.into(), readers.into(), db)
+        .await
+        .unwrap();
+    resource.save_locally(db).await.unwrap();
+    page
+}
+
+/// The node has nothing of the drive and may read one page of it. Being given
+/// that page does not make it a device that had the drive: the transfer that
+/// was cut off is not finished, the first time nor once both have the page.
+#[tokio::test]
+async fn e2e_a_reader_of_one_page_does_not_finish_a_first_transfer() {
+    use crate::sync::first_transfer;
+    let link = dialed_link("page_unfinished").await;
+    let drive = link.db_bob.create_drive("Half").await.unwrap();
+    let page = public_page(&link.db_bob, &drive).await;
+    first_transfer::started(&link.db_bob, &drive).unwrap();
+    for _ in 0..2 {
+        link.dial_automatically(&drive).await;
+        let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+            link.db_node.has_resource_locally(&page)
+        })
+        .await;
+        assert!(has_page);
+        assert!(!link.db_node.has_resource_locally(&drive));
+        assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+        crate::sync::peer::remove_live_peer_any(&link.node_id);
+    }
+}
+
+/// The same for a private drive that was made on this device while the real one
+/// had not arrived.
+#[tokio::test]
+async fn e2e_a_reader_of_one_page_does_not_vouch_for_a_private_drive() {
+    let mut link = dialed_link("page_home").await;
+    let home = link.home.clone();
+    let db = Db::init_temp("page_home_phone").await.unwrap();
+    db.set_default_agent(link.bob.clone());
+    db.ensure_private_drive().await.unwrap();
+    public_page(&db, &home).await;
+    link.db_bob = db;
+    for _ in 0..2 {
+        link.dial_automatically(&home).await;
+        assert!(!link.db_node.has_resource_locally(&home));
+        assert!(!link.db_bob.holds_private_drive(&home));
+        crate::sync::peer::remove_live_peer_any(&link.node_id);
+    }
+}
+
 /// A public drive syncs with any device: the first time, the rest of one that
 /// is known here, and what came later.
 #[tokio::test]
