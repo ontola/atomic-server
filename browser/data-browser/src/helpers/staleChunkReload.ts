@@ -38,6 +38,24 @@ export function handleStaleChunk(
   reload();
 }
 
+/** Set by `index.html` when it reloads because the app's script did not load. */
+const BOOT_RETRY_KEY = 'atomic.bootRetryAt';
+
+/**
+ * The app's script runs, so the retry in `index.html` did its work. Without
+ * this a second reload within 30 seconds could not be retried, and the page
+ * stayed on "Loading AtomicServer…".
+ */
+export function forgetBootRetry(
+  storage: () => Storage = () => sessionStorage,
+): void {
+  try {
+    storage().removeItem(BOOT_RETRY_KEY);
+  } catch {
+    // Without storage there is no retry to forget.
+  }
+}
+
 export function reloadOnStaleChunk(): void {
   window.addEventListener('vite:preloadError', event =>
     handleStaleChunk(event),

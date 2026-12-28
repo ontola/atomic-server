@@ -148,12 +148,7 @@ pub async fn resolve(db: &Db, drive: &str, entrypoint: &str) -> Result<Installat
                     if let Some(agent) =
                         app_identity_without_key(db, drive, &current, &mut identities).await
                     {
-                        return Err(format!(
-                            "{} writes as its own agent {agent}, but this node holds no key \
-                             for it; connect the app's identity on this node before running \
-                             it here",
-                            current.get_subject()
-                        ));
+                        return Err(key_not_here(&current, &agent));
                     }
                 }
             }
@@ -174,6 +169,27 @@ pub async fn resolve(db: &Db, drive: &str, entrypoint: &str) -> Result<Installat
             .await
             .map_err(|_| "the plugin has no owning drive".to_string())?;
     }
+}
+
+fn key_not_here(app: &Resource, agent: &str) -> String {
+    format!(
+        "{} writes as its own agent {agent}, but this node holds no key for it; connect \
+         the app's identity on this node before running it here",
+        app.get_subject()
+    )
+}
+
+/// For an app this node holds no key for: the agent it was issued, if this node
+/// knows one, and the refusal its writes get then (see [`resolve`]).
+pub(crate) async fn known_agent_without_key(
+    db: &Db,
+    drive: &str,
+    app: &str,
+) -> Option<(String, String)> {
+    let app = db.get_resource(&app.into()).await.ok()?;
+    let agent = app_identity_without_key(db, drive, &app, &mut None).await?;
+    let refusal = key_not_here(&app, &agent);
+    Some((agent, refusal))
 }
 
 /// The app agent this resource was issued, when this node cannot sign as it.

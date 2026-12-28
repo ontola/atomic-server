@@ -12,5 +12,5 @@ type Props = Omit<React.ComponentProps<typeof Markdown>, 'maxLength'> & {
  */
 export const StreamedMarkdown = ({ text, streaming, ...props }: Props) =>
   (streaming ? streamedBlocks(text) : [text]).map((block, index) => (
-    <Markdown key={index} {...props} text={block} maxLength={Infinity} />
+    <Markdown key={index} {...props} text={block} maxLength={null} />
   ));

@@ -1376,6 +1376,16 @@ pub async fn post_commit(commit: &crate::Commit, store: &impl Storelike) -> Atom
     post_commit_custom_endpoint(&endpoint, commit, store).await
 }
 
+/// Posts a Commit to the server `origin`, whatever its subject says.
+pub async fn post_commit_to(
+    origin: &str,
+    commit: &crate::Commit,
+    store: &impl Storelike,
+) -> AtomicResult<()> {
+    let endpoint = format!("{}/commit", origin.trim_end_matches('/'));
+    post_commit_custom_endpoint(&endpoint, commit, store).await
+}
+
 /// Accepts an invite `token` at the server `origin` as `agent`: an
 /// authenticated `POST {origin}/invites?token=…`. The server checks the
 /// token and adds `agent` to the target's `read` (and `write`) list. This is

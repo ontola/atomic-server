@@ -24,7 +24,7 @@ export const UserMessage: React.FC<UserMessageProps> = ({ message }) => {
       )}
       {message.parts.map((part, index) => {
         if (part.type === 'text') {
-          return <Markdown key={index} text={part.text} maxLength={Infinity} />;
+          return <Markdown key={index} text={part.text} maxLength={null} />;
         } else if (part.type === 'file') {
           return <FileContent key={index} part={part} />;
         } else {

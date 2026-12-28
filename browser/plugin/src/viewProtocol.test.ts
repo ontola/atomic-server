@@ -1,7 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RPCClient } from './rpc';
-import { isViewKeyEvent, isViewRequest, viewRequest } from './viewProtocol';
+import {
+  isViewActiveEvent,
+  isViewKeyEvent,
+  isViewRequest,
+  viewRequest,
+} from './viewProtocol';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,6 +28,13 @@ function frame() {
 
   return { window, reply, parent };
 }
+
+/** What a view asked of the host. A drive app's client also asks for the
+ *  person's language before its first resource; that is left out. */
+const requests = (f: ReturnType<typeof frame>) =>
+  f.parent.postMessage.mock.calls
+    .map(([message]) => message)
+    .filter(message => message.op !== 'environment');
 
 it('validates version, correlation id, operation and argument envelope', () => {
   const valid = viewRequest('one', 'get', { subject: 'row' });
@@ -67,7 +79,7 @@ it.each(['packaged', 'generated'])(
     }
 
     const pending = getResource('row');
-    const request = f.parent.postMessage.mock.calls[0][0];
+    const [request] = requests(f);
     expect(isViewRequest(request)).toBe(true);
     expect(request).toMatchObject({ op: 'get', args: { subject: 'row' } });
     const result = {
@@ -449,11 +461,14 @@ it('passes up only the keys the host may act on, and none the view handled', () 
   press({});
   press({ ctrlKey: true, defaultPrevented: true });
   press({ metaKey: true, isComposing: true });
-  expect(f.parent.postMessage).not.toHaveBeenCalled();
+  const messages = () => f.parent.postMessage.mock.calls.map(call => call[0]);
+  // Only that somebody is using the view, once for all of them.
+  expect(messages()).toHaveLength(1);
+  expect(isViewActiveEvent(messages()[0])).toBe(true);
 
   press({ ctrlKey: true });
   press({ key: 'Escape', code: 'Escape' });
-  const sent = f.parent.postMessage.mock.calls.map(call => call[0]);
+  const sent = messages().slice(1);
   expect(sent).toHaveLength(2);
   expect(sent.every(isViewKeyEvent)).toBe(true);
   expect(sent[0]).toMatchObject({ key: 'k', ctrlKey: true });
@@ -506,8 +521,8 @@ it('reads many resources in one round trip, with errors in place', async () => {
   const store = generatedStore(f);
 
   const pending = store.getMany(['did:ad:a', 'did:ad:secret']);
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
-  const ask = f.parent.postMessage.mock.calls[0][0];
+  expect(requests(f)).toHaveLength(1);
+  const [ask] = requests(f);
   expect(ask).toMatchObject({
     op: 'getMany',
     args: { subjects: ['did:ad:a', 'did:ad:secret'] },
@@ -533,7 +548,7 @@ it('reads many resources in one round trip, with errors in place', async () => {
   await expect(
     store.getMany(Array.from({ length: 101 }, (_, i) => `did:ad:${i}`)),
   ).rejects.toThrow('at most 100');
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
+  expect(requests(f)).toHaveLength(1);
 });
 
 it('keeps a value set while an earlier save is on its way for the next save', async () => {

@@ -58,6 +58,8 @@ pub struct AppState {
     /// In-flight commit counter and load signal, shared by `POST /commit`
     /// and the WebSocket `COMMIT` frame. See `crate::write_load`.
     pub write_load: Arc<crate::write_load::WriteLoad>,
+    /// The registered phones and the queue that wakes them (`crate::wake`).
+    pub wakes: Arc<crate::wake::Wakes>,
 }
 
 impl AppState {
@@ -262,10 +264,14 @@ impl AppState {
         );
 
         let commit_monitor_clone = commit_monitor.clone();
+        let push_devices = crate::push_devices::PushDevices::open(store.clone())?;
+        let wakes = Arc::new(crate::wake::Wakes::new(push_devices));
+        let wakes_clone = wakes.clone();
 
         // This closure is called every time a Commit is created
         let send_commit = move |commit_response: &CommitResponse| {
             commit_monitor_clone.do_send(crate::commit_monitor::commit_message(commit_response));
+            wakes_clone.commit(commit_response);
         };
         store.set_handle_commit(Box::new(send_commit));
 
@@ -297,6 +303,7 @@ impl AppState {
             config,
             write_rate_limiter,
             write_load,
+            wakes,
             commit_monitor,
             captcha,
             vector_search_state,

@@ -38,6 +38,7 @@ import '../atomic/vault_backup_host.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
+import 'notifications_row.dart';
 
 /// Where the Storage row's expanded state is kept.
 const _storageExpandedKey = 'sync_storage_expanded';
@@ -69,49 +70,6 @@ class _BackgroundActivityRow extends StatelessWidget {
   String _shown(shared.Translate t) => [
         for (final part in text.split(' · ')) shared.shownError(t, part),
       ].join(' · ');
-}
-
-/// The switch for syncing while the app is closed (Android and iOS).
-class _BackgroundSyncRow extends StatefulWidget {
-  const _BackgroundSyncRow({BackgroundSync? sync}) : _sync = sync;
-
-  final BackgroundSync? _sync;
-
-  @override
-  State<_BackgroundSyncRow> createState() => _BackgroundSyncRowState();
-}
-
-class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
-  late final BackgroundSync _sync = widget._sync ?? BackgroundSync();
-  bool _enabled = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _sync.isEnabled().then((on) {
-      if (mounted) setState(() => _enabled = on);
-    });
-  }
-
-  void _set(bool on) {
-    setState(() => _enabled = on);
-    _sync.setEnabled(on);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = shared.tOf(context);
-    return shared.KeyValueRow(
-      key: const Key('background-sync-row'),
-      label: t('Sync in the background'),
-      subtitle: t('Keeps this device up to date when the app is closed. '
-          'Your phone decides when it runs.'),
-      stacked: true,
-      icon: Icons.sync,
-      onTap: () => _set(!_enabled),
-      trailing: Switch(value: _enabled, onChanged: _set),
-    );
-  }
 }
 
 /// In the system browser: it is where the emailed sign-in link will open, and
@@ -504,7 +462,7 @@ class _SyncScreenState extends State<SyncScreen> {
                   extraRows: [
                     if (_work case final work?)
                       _BackgroundActivityRow(work, problem: _problem),
-                    if (BackgroundSync.supported) const _BackgroundSyncRow(),
+                    if (BackgroundSync.supported) const BackgroundRows(),
                   ],
                   loadExpanded: () async =>
                       (await SharedPreferences.getInstance())

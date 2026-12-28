@@ -75,8 +75,10 @@ describe('Unhosted drives', () => {
       }),
     } as never);
 
+    // Shorter than the wait between two attempts: exactly one attempt, also
+    // on a machine that is busy.
     const copied = await store
-      .syncDriveToServerAndVerify(drive, 1)
+      .syncDriveToServerAndVerify(drive, 1_000)
       .then(() => 'copied')
       .catch(String);
 

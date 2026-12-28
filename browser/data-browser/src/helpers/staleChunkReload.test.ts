@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleStaleChunk } from './staleChunkReload';
+import { forgetBootRetry, handleStaleChunk } from './staleChunkReload';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -7,6 +7,7 @@ function memoryStorage(): Storage {
   return {
     getItem: key => data.get(key) ?? null,
     setItem: (key, value) => void data.set(key, value),
+    removeItem: key => void data.delete(key),
   } as Storage;
 }
 
@@ -65,5 +66,24 @@ describe('handleStaleChunk', () => {
 
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('forgetBootRetry', () => {
+  it('lets the next page load that fails try once more', () => {
+    const storage = memoryStorage();
+    storage.setItem('atomic.bootRetryAt', String(Date.now()));
+
+    forgetBootRetry(() => storage);
+
+    expect(storage.getItem('atomic.bootRetryAt')).toBeNull();
+  });
+
+  it('does nothing without storage', () => {
+    expect(() =>
+      forgetBootRetry(() => {
+        throw new Error('blocked');
+      }),
+    ).not.toThrow();
   });
 });

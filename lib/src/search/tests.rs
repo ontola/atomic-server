@@ -646,6 +646,15 @@ fn plain(store: &Db, drive: &str, subject: &str, name: &str, description: &str) 
     resource
 }
 
+/// [`plain`], but below `parent` instead of directly in the drive.
+fn nested(store: &Db, drive: &str, parent: &str, subject: &str, name: &str) -> Resource {
+    let mut resource = plain(store, drive, subject, name, "");
+    resource
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+        .unwrap();
+    resource
+}
+
 async fn apply_index(store: &Db, resource: &Resource) -> crate::db::trees::Transaction {
     // The row too: a search entry whose resource is gone is not listed.
     // Editing an indexed resource again finds its row already there.
@@ -964,7 +973,129 @@ async fn entry_without_a_resource_is_not_listed() {
     );
 }
 
-/// Timing probe for short queries on a big multi-drive store. Run with
+/// A project directly in the drive comes before what is named after it deeper
+/// down, also when only the project has a long description.
+#[tokio::test]
+#[timeout(120000)]
+async fn top_of_the_hierarchy_ranks_above_its_children() {
+    let (store, drive) = setup_store("depth").await;
+    let description = "Lessons, exercises and progress for schools, in one place. \
+        Teachers put a course together from skills, follow how far every student \
+        is and see at a glance who needs help. Students practise at their own \
+        pace, on a phone or a computer, and pick up where they left off. The \
+        driving theory course is the first one that is complete; physics and \
+        piano follow. Everything is stored in your own drive, so a school \
+        decides who may read it and can take it along. This page collects the \
+        plan, the open questions, the notes of the talks with teachers and the \
+        links to the designs. Start with the roadmap when you are new here.";
+    for r in [
+        plain(
+            &store,
+            &drive,
+            "atomic:project",
+            "Atomic Education",
+            description,
+        ),
+        plain(&store, &drive, "atomic:identities", "App identities", ""),
+        nested(
+            &store,
+            &drive,
+            "atomic:identities",
+            "atomic:agent",
+            "Atomic Education (app)",
+        ),
+        nested(
+            &store,
+            &drive,
+            "atomic:project",
+            "atomic:schema",
+            "Atomic Education schema",
+        ),
+        nested(
+            &store,
+            &drive,
+            "atomic:project",
+            "atomic:view",
+            "Atomic Education view",
+        ),
+    ] {
+        apply_index(&store, &r).await;
+    }
+    let hits = subjects(&query(&store, "atomic educ", &opts_parents(&drive)).unwrap());
+    assert_eq!(hits.len(), 4, "{hits:?}");
+    assert_eq!(hits[0], "atomic:project", "{hits:?}");
+}
+
+/// Depth only decides between similar matches.
+#[tokio::test]
+#[timeout(120000)]
+async fn depth_orders_equal_titles_but_not_better_ones() {
+    let (store, drive) = setup_store("depth_exact").await;
+    let mut parent = drive.clone();
+    for level in 0..5 {
+        let folder = format!("atomic:level-{level}");
+        apply_index(&store, &nested(&store, &drive, &parent, &folder, "Map")).await;
+        parent = folder;
+    }
+    for r in [
+        nested(&store, &drive, &parent, "atomic:a-deep", "Zebra"),
+        nested(
+            &store,
+            &drive,
+            "atomic:level-0",
+            "atomic:b-second",
+            "Zebras",
+        ),
+        nested(&store, &drive, &drive, "atomic:c-top", "Zebras"),
+    ] {
+        apply_index(&store, &r).await;
+    }
+    let hits = query(&store, "zebra", &opts_parents(&drive)).unwrap();
+    assert_eq!(
+        subjects(&hits),
+        ["atomic:a-deep", "atomic:c-top", "atomic:b-second"]
+    );
+}
+
+/// Without a complete chain to the drive there is no telling how deep a
+/// document is, so it is found but not moved up.
+#[tokio::test]
+#[timeout(120000)]
+async fn unknown_depth_is_not_boosted() {
+    let (store, drive) = setup_store("depth_unknown").await;
+    for r in [
+        nested(&store, &drive, "atomic:not-here", "atomic:lost", "Walrus"),
+        nested(&store, &drive, "atomic:lost", "atomic:below-lost", "Walrus"),
+        nested(&store, &drive, "atomic:loop-b", "atomic:loop-a", "Walrus"),
+        nested(&store, &drive, "atomic:loop-a", "atomic:loop-b", "Walrus"),
+        nested(&store, &drive, "atomic:self", "atomic:self", "Walrus"),
+        nested(
+            &store,
+            &drive,
+            "atomic:loop-a",
+            "atomic:below-loop",
+            "Walrus",
+        ),
+        nested(&store, &drive, &drive, "atomic:top", "Walrus"),
+        nested(&store, &drive, "atomic:top", "atomic:under-top", "Walrus"),
+    ] {
+        apply_index(&store, &r).await;
+    }
+    let hits = query(&store, "walrus", &opts_parents(&drive)).unwrap();
+    assert_eq!(hits.len(), 8, "{hits:?}");
+    assert_eq!(
+        subjects(&hits)[..2],
+        ["atomic:top", "atomic:under-top"],
+        "{hits:?}"
+    );
+    let unboosted = hits[2].score;
+    assert!(hits[2..].iter().all(|h| h.score == unboosted), "{hits:?}");
+    assert!((hits[0].score / unboosted - 1.5).abs() < 0.001, "{hits:?}");
+    assert!((hits[1].score / unboosted - 1.25).abs() < 0.001, "{hits:?}");
+}
+
+/// Timing probe for short queries on a big multi-drive store. Items sit in
+/// each other, ten to a folder, so most of 10000 are four levels deep. Run with
 /// `BENCH_DOCS=10000 cargo test -p atomic_lib --features db-redb --lib --release -- --ignored --nocapture bench_short_query`.
 #[tokio::test]
 #[ignore]
@@ -981,6 +1112,11 @@ async fn bench_short_query_scoped_to_one_drive() {
     ];
     let mut resources = Vec::new();
     for (d, drv) in drives.iter().enumerate() {
+        let mut root = Resource::new(drv.as_str().into());
+        root.set_unsafe(urls::NAME.into(), Value::String(format!("Workspace {d}")))
+            .unwrap();
+        let _ = store.add_resource_opts(&root, false, false, false).await;
+        resources.push(root);
         for i in 0..per_drive {
             let name = format!(
                 "{} {} {}",
@@ -990,7 +1126,12 @@ async fn bench_short_query_scoped_to_one_drive() {
             );
             let desc = format!("{} item {}", words[(i + d) % words.len()], i);
             let subject = format!("atomic:bench-{d}-{i}");
-            let r = plain(&store, drv, &subject, &name, &desc);
+            let mut r = plain(&store, drv, &subject, &name, &desc);
+            if i >= 10 {
+                let folder = format!("atomic:bench-{d}-{}", i / 10 - 1);
+                r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(folder.into()))
+                    .unwrap();
+            }
             let _ = store.add_resource_opts(&r, false, false, false).await;
             resources.push(r);
         }
@@ -1022,6 +1163,8 @@ async fn bench_short_query_scoped_to_one_drive() {
             n = query(&store, q, &opts).unwrap().len();
         }
         println!("BENCH q={q:?} ({label}) hits={n} avg={:?}", t.elapsed() / 3);
+        let (_, timings) = super::query_timed(&store, q, &opts).unwrap();
+        println!("  {timings:?}");
     }
 }
 

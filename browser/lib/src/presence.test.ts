@@ -1,7 +1,20 @@
-import { describe, it, beforeAll, vi } from 'vitest';
+import {
+  describe,
+  it,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { enableLoro } from './loro-loader.js';
 import { testStore } from './test-store.js';
-import type { PresenceItem } from './presence.js';
+import {
+  PRESENCE_ACTIVITY_EVENT,
+  PRESENCE_HIDDEN_MS,
+  PRESENCE_IDLE_MS,
+  type PresenceItem,
+} from './presence.js';
 
 describe('DrivePresenceManager.injectEntry', () => {
   beforeAll(async () => {
@@ -334,5 +347,174 @@ describe('relaying presence through a host', () => {
       ],
       [drive, undefined],
     ]);
+  });
+});
+
+/**
+ * A tab that stays open is not someone looking at it. The heartbeat used to
+ * keep every open tab present, so a person's avatar stayed for hours on each
+ * page they had left open somewhere.
+ */
+describe('a session nobody is using', () => {
+  const doc = 'did:ad:a-doc';
+  let page: EventTarget & { hidden: boolean };
+  let count = 0;
+
+  beforeAll(async () => {
+    await enableLoro();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', page);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** Our session and a peer that only knows what we put on the wire. */
+  const session = async () => {
+    const drive = `did:ad:test-drive-idle-${count++}`;
+    const [{ store, agentDID }, { store: peerStore }] = await Promise.all([
+      testStore(),
+      testStore(),
+    ]);
+    const manager = store.getPresence(drive);
+    const peer = peerStore.getPresence(drive);
+    const sent = vi
+      .spyOn(store, 'broadcastPresenceUpdate')
+      .mockImplementation((_drive, bytes) =>
+        peerStore.__handlePresenceMessage(drive, bytes),
+      );
+    vi.spyOn(peerStore, 'broadcastPresenceUpdate').mockImplementation(() => {});
+    const stops = [manager.subscribe(() => {}), peer.subscribe(() => {})];
+    onTestFinished(() => stops.forEach(stop => stop()));
+    manager.setLocal({ resource: doc });
+
+    return {
+      manager,
+      sent,
+      agentDID,
+      seen: () =>
+        peer.getSnapshot().find(item => item.sessionId === manager.sessionId),
+    };
+  };
+
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const input = (type = 'pointermove') => window.dispatchEvent(new Event(type));
+
+  const show = (visible: boolean) => {
+    page.hidden = !visible;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('leaves after a while without input and returns on the first', async ({
+    expect,
+  }) => {
+    const { seen } = await session();
+
+    await pass(PRESENCE_IDLE_MS - 20_000);
+    input();
+    await pass(PRESENCE_IDLE_MS - 20_000);
+    expect(seen()?.resource).toBe(doc);
+
+    // Gone with one message, not after the peer's own time-out.
+    await pass(30_000);
+    expect(seen()).toBeUndefined();
+    await pass(60_000);
+    expect(seen()).toBeUndefined();
+
+    input();
+    expect(seen()?.resource).toBe(doc);
+    expect(seen()?.updatedAt).toBe(Date.now());
+    await pass(60_000);
+    expect(seen()?.resource).toBe(doc);
+  });
+
+  it('counts input inside an app’s frame', async ({ expect }) => {
+    const { seen } = await session();
+
+    await pass(PRESENCE_IDLE_MS - 20_000);
+    input(PRESENCE_ACTIVITY_EVENT);
+    await pass(60_000);
+    expect(seen()?.resource).toBe(doc);
+  });
+
+  it('leaves sooner when the tab is hidden, and returns when it shows', async ({
+    expect,
+  }) => {
+    const { seen } = await session();
+
+    show(false);
+    await pass(PRESENCE_HIDDEN_MS - 20_000);
+    expect(seen()?.resource).toBe(doc);
+    await pass(30_000);
+    expect(seen()).toBeUndefined();
+
+    show(true);
+    expect(seen()?.resource).toBe(doc);
+  });
+
+  it('leaves when the tab was hidden from the start', async ({ expect }) => {
+    page.hidden = true;
+    const { seen } = await session();
+
+    expect(seen()?.resource).toBe(doc);
+    await pass(PRESENCE_HIDDEN_MS + 10_000);
+    expect(seen()).toBeUndefined();
+  });
+
+  it('stays away over writes and reconnects, and returns with the latest', async ({
+    expect,
+  }) => {
+    const { manager, sent, seen } = await session();
+
+    show(false);
+    await pass(PRESENCE_HIDDEN_MS + 10_000);
+    sent.mockClear();
+    manager.patchLocal({ resource: 'did:ad:another' });
+    manager.rebroadcast();
+    await pass(60_000);
+    expect(sent).not.toHaveBeenCalled();
+
+    show(true);
+    expect(seen()?.resource).toBe('did:ad:another');
+  });
+
+  it('keeps whoever leads a meeting or follows its leader', async ({
+    expect,
+  }) => {
+    const leading = await session();
+    const following = await session();
+
+    leading.manager.patchLocal({ session: 'did:ad:meeting' });
+    following.manager.patchLocal({ following: 'did:ad:agent:leader' });
+
+    const lead = (meeting?: string) =>
+      following.manager.injectEntry('leader', {
+        agent: 'did:ad:agent:leader',
+        session: meeting,
+        updatedAt: 1,
+      });
+    show(false);
+
+    for (let i = 0; i < 40; i++) {
+      lead('did:ad:meeting');
+      await pass(10_000);
+    }
+
+    expect(leading.seen()).toBeDefined();
+    expect(following.seen()).toBeDefined();
+
+    // The meeting is over; following someone around is not a reason to stay.
+    leading.manager.patchLocal({ session: undefined });
+    lead();
+    await pass(10_000);
+    expect(leading.seen()).toBeUndefined();
+    expect(following.seen()).toBeUndefined();
   });
 });

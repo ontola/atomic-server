@@ -15,7 +15,7 @@ use actix_web::{
 use atomic_lib::{agents::Agent, db::app_agent::AppAgentKey, urls, Storelike, Value};
 
 use crate::appstate::AppState;
-use crate::plugins::test_fixture::{fixture, genesis, Fixture};
+use crate::plugins::test_fixture::{fixture, genesis, issue_app_identity, Fixture};
 
 /// An interrupted browser install must be repeatable without changing identity,
 /// overwriting a replacement, or undoing revocation.
@@ -66,6 +66,7 @@ async fn app_key_handover_initializes_once_and_never_revives_a_key() {
     let probe: serde_json::Value = serde_json::from_str(&body_of(probe)).unwrap();
     assert_eq!(probe["handover"], "initialize-only-v1");
     assert_eq!(probe["state"], "missing");
+    assert!(probe.get("knownAgent").is_none());
 
     let body = payload(&agent);
     let first = test::call_service(&service, post(&body)).await;
@@ -112,6 +113,57 @@ async fn app_key_handover_initializes_once_and_never_revives_a_key() {
     .await;
     let probe: serde_json::Value = serde_json::from_str(&body_of(probe)).unwrap();
     assert_eq!(probe["state"], "revoked");
+}
+
+/// The key of an agent this node knows may be on another node. The answer says
+/// so, with the refusal the app's writes get, so nobody gives it another one.
+#[actix_rt::test]
+async fn a_missing_key_names_the_agent_this_node_knows() {
+    use actix_web::http::Method;
+    let fixture = fixture("app_key_known_agent").await;
+    let app_agent = issue_app_identity(&fixture).await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let query = format!(
+        "/app-agent?drive={}&app={}&handover=true",
+        urlencoding::encode(&fixture.drive),
+        urlencoding::encode(&fixture.plugin)
+    );
+    let probe = || async {
+        let request = signed_v2(&query, &fixture.appstate, Method::GET, "", "").to_request();
+        let answer = body_of(test::call_service(&service, request).await);
+        serde_json::from_str::<serde_json::Value>(&answer).unwrap()
+    };
+
+    let missing = probe().await;
+    assert_eq!(missing["state"], "missing");
+    assert_eq!(missing["knownAgent"], app_agent.subject.to_string());
+    let refused = crate::plugins::installation::resolve(
+        &fixture.appstate.store,
+        &fixture.drive,
+        &fixture.plugin,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(missing["refusal"], refused);
+
+    let secret = app_agent.build_secret().unwrap();
+    fixture
+        .appstate
+        .store
+        .set_app_agent(
+            &AppAgentKey::new(&fixture.drive, &fixture.plugin),
+            &atomic_lib::db::app_agent::AppAgent::new(app_agent.subject.to_string(), secret, 1),
+        )
+        .unwrap();
+    let active = probe().await;
+    assert_eq!(active["state"], "active");
+    assert!(active.get("knownAgent").is_none());
 }
 
 /// Signs as the store's default agent, the way every other server test does.

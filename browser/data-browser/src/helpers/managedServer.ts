@@ -44,6 +44,10 @@ export type ManagedInfo = {
    * Defaults to `true`, and must: a node that predates host mode says nothing
    * here, and that node does accept new Drives. Guessing the safe-looking
    * `false` would hide account creation on every server currently running.
+   *
+   * On a node with an owner this is answered per requester: {@link
+   * fetchManagedInfo} signs the probe when given an agent, and the node
+   * tells its owner and members yes while strangers still hear no.
    */
   acceptsNewDrives?: boolean;
   /**
@@ -97,8 +101,14 @@ export function knownServerName(serverUrl: string | undefined): string | null {
   return (key ? serverNames.get(key) : undefined) ?? null;
 }
 
+/**
+ * Reads a node's `/server` description. Pass `agent` to have the probe
+ * signed: a node with an owner answers "will you take a new Drive?" per
+ * requester, and only a signed probe can be answered as the owner or a member.
+ */
 export async function fetchManagedInfo(
   serverUrl: string,
+  agent?: Agent,
 ): Promise<ManagedInfo> {
   if (!serverUrl) return DEFAULT;
 
@@ -107,12 +117,28 @@ export async function fetchManagedInfo(
   if (isOriginWithoutNode(serverUrl)) return DEFAULT;
 
   try {
-    const res = await fetch(new URL('/server', serverUrl).toString(), {
-      headers: { Accept: 'application/ad+json' },
-      // Cookies are shared across localhost ports. This public request can
-      // ask a different node from the one the active auth cookie signs for.
+    const url = new URL('/server', serverUrl).toString();
+    const headers: Record<string, string> = { Accept: 'application/ad+json' };
+
+    // A gated node answers "will you take a new Drive?" per requester: yes
+    // to a probe signed by its owner or a member, no to everyone else. Signing
+    // is what lets the node tell them from a stranger. Without an agent the
+    // probe stays anonymous and gets the public answer, exactly as before.
+    if (agent?.subject) {
+      Object.assign(headers, await signRequest(url, agent, headers));
+    }
+
+    const res = await fetch(url, {
+      headers,
+      // Cookies are shared across localhost ports. This request can ask a
+      // different node from the one the active auth cookie signs for — and
+      // a signed one says who is asking by signature, not by cookie.
       credentials: 'omit',
     });
+
+    // A node refuses a signature it cannot verify, for example behind a proxy
+    // that does not say the page is https. The description itself is public.
+    if (res.status === 401 && agent) return fetchManagedInfo(serverUrl);
 
     if (!res.ok) return DEFAULT;
 
