@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
     notifyError: vi.fn(),
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
+    isUnhostedDrive: () => false,
     getAgent: () => state.agent,
     getDrive: () => state.drive,
     privateDriveSubject: async () => 'did:ad:home',
@@ -265,6 +266,7 @@ vi.mock('./chrome', () => ({
     <p role='status'>{caption}</p>
   ),
 }));
+import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { promptForPasskey } from '../../helpers/passkeyPrompt';
 import { logoutManagedSession } from '../../helpers/managed';
@@ -1221,6 +1223,13 @@ it('opens an existing local home without waiting for the account', async () => {
   await signInOnDesktop();
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(state.restoreVault).not.toHaveBeenCalled();
+});
+
+it('stays on the server they sign in on, also after one drive brought the app there', async () => {
+  const here = state.store.getServerUrl();
+  serverURLStorage.setBefore(here, 'https://earlier.example');
+  await signInOnDesktop();
+  expect(serverURLStorage.getBefore(here)).toBeUndefined();
 });
 
 it('offers recovery when the account check times out without creating a home', async () => {

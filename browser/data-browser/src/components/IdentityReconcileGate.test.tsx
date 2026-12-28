@@ -50,6 +50,9 @@ vi.mock('@tomic/react', () => ({
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: state.agent, setServer: state.setServer }),
 }));
+vi.mock('./DriveServerQuestion/DriveServerQuestionHost', () => ({
+  DriveServerQuestionHost: () => null,
+}));
 vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: state.pathname }),
   useNavigate: () => state.navigate,

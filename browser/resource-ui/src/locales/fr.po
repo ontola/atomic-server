@@ -2990,6 +2990,7 @@ msgstr "Rechercher"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Désactivé"
@@ -9176,6 +9177,7 @@ msgstr "Vous avez manqué {0} messages pendant votre absence"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -19586,3 +19588,31 @@ msgstr "Il peut contacter {0}, pour copier des fichiers et afficher ce qui s’y
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Il n’enregistre rien qui soit chargé depuis d’autres serveurs."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Le modèle s’est arrêté deux fois après avoir seulement réfléchi et n’a pas répondu. Demandez-lui de continuer, ou demandez une étape plus petite."
+
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "« {0} » ne peut pas être ouvert sur {1}. Son enregistrement public indique qu’il se trouve sur <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Ce serveur recevra ce lecteur et vos modifications. Ne continuez que si vous connaissez ce serveur."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Ouvrir ce lecteur sur {0} ?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Ouvrir sur {0}"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Ce lecteur n’a pas pu être ouvert sur {0}."

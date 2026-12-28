@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- A drive that is on another server than the one the web app is connected to opens there by itself, when the connected one refuses it. See the [browser changelog](browser/CHANGELOG.md).
+- A drive that is on another server than the one the web app is connected to opens there, when the connected one refuses it. For a server this device does not know, the app asks first. See the [browser changelog](browser/CHANGELOG.md).
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".

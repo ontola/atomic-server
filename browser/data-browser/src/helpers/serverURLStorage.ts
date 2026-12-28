@@ -23,6 +23,9 @@ const ServerURLExplicitKEY = 'serverUrlExplicit';
  * names a server for would then be asked of a server that never had it.
  */
 const ServerBeforeKEY = 'serverUrlBefore';
+/** `[agent, drive, server]` for each server the person did not want to open a
+ * drive on. */
+const DeclinedServersKEY = 'serverUrlDeclined';
 
 // Atomic-Server URLs must be fetchable over HTTP/HTTPS.
 // Anything else — notably `tauri://localhost` left over from earlier buggy builds —
@@ -36,6 +39,16 @@ function readServersBefore(): Record<string, unknown> {
     return JSON.parse(localStorage.getItem(ServerBeforeKEY) ?? '{}') ?? {};
   } catch {
     return {};
+  }
+}
+
+function readDeclinedServers(): [string, string, string][] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DeclinedServersKEY) ?? '[]');
+
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
   }
 }
 
@@ -111,6 +124,39 @@ export const serverURLStorage = {
     const before = readServersBefore()[url];
 
     return isValidServerUrl(before) ? before : undefined;
+  },
+  /** `url` is where the person works from now on, not only for one drive. */
+  forgetBefore(url: string) {
+    const { [url]: before, ...rest } = readServersBefore();
+    if (before) localStorage.setItem(ServerBeforeKEY, JSON.stringify(rest));
+  },
+  /** The person did not want to open `drive` on `url`. */
+  decline(agent: string, drive: string, url: string) {
+    localStorage.setItem(
+      DeclinedServersKEY,
+      JSON.stringify([
+        ...readDeclinedServers().filter(
+          ([a, d, u]) => a !== agent || d !== drive || u !== url,
+        ),
+        [agent, drive, url],
+      ]),
+    );
+  },
+  /** The servers that this person did not want to open `drive` on, the last
+   * one at the end. */
+  getDeclined(agent: string, drive: string): string[] {
+    return readDeclinedServers()
+      .filter(([a, d]) => a === agent && d === drive)
+      .map(([, , url]) => url)
+      .filter(isValidServerUrl);
+  },
+  forgetDeclined(agent: string, drive: string) {
+    localStorage.setItem(
+      DeclinedServersKEY,
+      JSON.stringify(
+        readDeclinedServers().filter(([a, d]) => a !== agent || d !== drive),
+      ),
+    );
   },
   get(): string | undefined {
     try {

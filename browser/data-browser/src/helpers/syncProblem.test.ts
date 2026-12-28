@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreSyncStatus } from '@tomic/react';
-import { describeChangesElsewhere, describeSyncProblem } from './syncProblem';
+import {
+  describeChangesElsewhere,
+  describeSyncProblem,
+  offerDeclinedServer,
+} from './syncProblem';
 
 const DRIVE = 'did:ad:drive';
 
@@ -343,5 +347,27 @@ describe('describeSyncProblem', () => {
     });
     expect(problem?.key).toBe('file-too-large');
     expect(problem?.cause).toBe('you');
+  });
+});
+
+describe('offerDeclinedServer', () => {
+  const found = 'https://found.example';
+
+  it('offers it only where the server in use refuses the drive', () => {
+    const refused = describeSyncProblem({ ...base, refusedByServer: true });
+    const offered = offerDeclinedServer(refused, found);
+    expect(offered?.actions[0]).toBe('switch-server');
+    expect(offered?.server).toBe(found);
+    expect(offerDeclinedServer(refused, undefined)).toBe(refused);
+    expect(offerDeclinedServer(null, found)).toBeNull();
+
+    const offline = describeSyncProblem({
+      ...base,
+      status: status({
+        serverConnected: false,
+        serverConnectionError: 'no answer',
+      }),
+    });
+    expect(offerDeclinedServer(offline, found)).toBe(offline);
   });
 });

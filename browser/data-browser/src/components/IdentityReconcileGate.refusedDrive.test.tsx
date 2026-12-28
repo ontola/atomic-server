@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import {
   Agent,
   core,
@@ -9,8 +16,10 @@ import {
   Resource,
   Store,
   StoreContext,
+  StoreEvents,
 } from '@tomic/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ThemeProvider } from 'styled-components';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The gate with a real Store and the real reconcile helpers: only the network,
  * the router and the backups are stand-ins. */
@@ -83,6 +92,8 @@ vi.mock('../hooks/useKeptAccounts', () => ({
 }));
 
 import { serverURLStorage } from '../helpers/serverURLStorage';
+import { buildTheme } from '../styling';
+import { DialogGlobalContextProvider } from './Dialog/DialogGlobalContextProvider';
 import { IdentityReconcileGate } from './IdentityReconcileGate';
 
 const D = 'atomic:drive-d';
@@ -96,12 +107,26 @@ let answers: Record<string, Record<string, number>>;
 let refuseUnsigned: boolean;
 let reads: { server: string; drive: string; signed: boolean }[];
 
+// jsdom has no modal <dialog>; opening one is all these tests need from it.
+HTMLDialogElement.prototype.showModal = function showModal() {
+  this.setAttribute('open', '');
+};
+
+HTMLDialogElement.prototype.close = function close() {
+  this.removeAttribute('open');
+};
+
+const theme = buildTheme(false, '#1b50d8');
 const view = () => (
-  <StoreContext.Provider value={store}>
-    <IdentityReconcileGate>
-      <div>Workspace</div>
-    </IdentityReconcileGate>
-  </StoreContext.Provider>
+  <ThemeProvider theme={theme}>
+    <StoreContext.Provider value={store}>
+      <DialogGlobalContextProvider>
+        <IdentityReconcileGate>
+          <div>Workspace</div>
+        </IdentityReconcileGate>
+      </DialogGlobalContextProvider>
+    </StoreContext.Provider>
+  </ThemeProvider>
 );
 const settle = () =>
   act(async () => {
@@ -161,6 +186,7 @@ beforeEach(async () => {
   store.setDrive(D);
   store.setServerConnected(true);
   serverURLStorage.set(node);
+  serverURLStorage.addKnownServer(home);
   state.agent = agent;
 });
 afterEach(() => {
@@ -387,4 +413,151 @@ it('shows a drive again that the refusing server had made unreadable', async () 
   expect(store.resources.get(D)?.error).toBeDefined();
   render(view());
   await waitFor(() => expect(store.resources.get(D)?.title).toBe('Root'));
+});
+
+describe('a server this device does not know', () => {
+  const yes = () => screen.findByRole('button', { name: /^Open on/ });
+  const asked = () => screen.queryByTestId('drive-server-question');
+
+  const click = async (name: RegExp) => {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await settle();
+    await settle();
+  };
+
+  const untouched = () => {
+    expect(store.getServerUrl()).toBe(node);
+    expect(store.getKnownDriveServer(D)).toBeUndefined();
+    expect(serverURLStorage.get()).toBe(node);
+    expect(serverURLStorage.getKnownServers()).toEqual([node]);
+    expect(serverURLStorage.getBefore(home)).toBeUndefined();
+  };
+
+  beforeEach(() => serverURLStorage.removeKnownServer(home));
+
+  it('gets nothing before the person says so, and the drive after', async () => {
+    // Also when they chose the server in use by hand.
+    serverURLStorage.set(node, true);
+    render(view());
+    await yes();
+    const text = asked()!.parentElement!.textContent;
+    expect(text).toContain('From the vault');
+    expect(text).toContain('node1.atomic.place');
+    expect(text).toContain('atomicdata.dev');
+    expect(reads.filter(read => read.server === home)).toEqual([]);
+    untouched();
+
+    await click(/^Open on atomicdata\.dev$/);
+    await waitFor(() => expect(store.getServerUrl()).toBe(home));
+    expect(store.getKnownDriveServer(D)).toBe(home);
+    expect(serverURLStorage.getKnownServers()).toEqual([node, home]);
+    expect(asked()).toBeNull();
+  });
+
+  it.each<[string, () => Promise<void> | void]>([
+    ['Not now', () => click(/^Not now$/)],
+    [
+      'Escape',
+      async () => {
+        fireEvent(
+          document.querySelector('dialog[open]')!,
+          new Event('cancel', { cancelable: true }),
+        );
+        await settle();
+        await settle();
+      },
+    ],
+  ])('changes nothing on %s, and does not ask again', async (_, decline) => {
+    const first = render(view());
+    await yes();
+    await decline();
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(reads.filter(read => read.server === home)).toEqual([]);
+    untouched();
+    first.unmount();
+    render(view());
+    await settle();
+    expect(state.verified).toHaveBeenCalledTimes(2);
+    expect(asked()).toBeNull();
+    untouched();
+
+    // It was about that server only.
+    state.verified.mockResolvedValue('https://xn--tomicdata-p5a.dev');
+    await act(async () => store.setDrive(E));
+    await settle();
+    await act(async () => store.setDrive(D));
+    expect((await yes()).textContent).toBe('Open on xn--tomicdata-p5a.dev');
+  });
+
+  it('is used without asking when it serves the app itself', async () => {
+    state.verified.mockResolvedValue(window.location.origin);
+    answers[window.location.origin] = { [D]: 200 };
+    render(view());
+    await waitFor(() =>
+      expect(store.getServerUrl()).toBe(window.location.origin),
+    );
+    expect(asked()).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ['another drive is opened', () => store.setDrive(E)],
+    [
+      'the app goes to another server',
+      () => store.setServerUrl('https://c.example'),
+    ],
+    [
+      'another person signs in',
+      () => {
+        state.agent = undefined;
+        store.setAgent(undefined);
+      },
+    ],
+  ])('is not asked about any more once %s', async (_, change) => {
+    const mounted = render(view());
+    await yes();
+    await act(async () => change());
+    mounted.rerender(view());
+    await waitFor(() => expect(asked()).toBeNull());
+    await settle();
+    expect(reads.filter(read => read.server === home)).toEqual([]);
+    expect(store.getServerUrl()).not.toBe(home);
+    expect(store.getKnownDriveServer(D)).toBeUndefined();
+  });
+
+  it('does not move the drive when it got a server while the question was open', async () => {
+    render(view());
+    await yes();
+    await act(async () => store.setDriveServer(D, node));
+    await click(/^Open on/);
+    expect(reads.filter(read => read.server === home)).toEqual([]);
+    expect(store.getServerUrl()).toBe(node);
+    expect(store.getKnownDriveServer(D)).toBe(node);
+  });
+
+  it('is not asked about over the sign-in screens', async () => {
+    const mounted = render(view());
+    await yes();
+    state.pathname = '/app/welcome';
+    mounted.rerender(view());
+    await settle();
+    expect(asked()).toBeNull();
+  });
+
+  it.each([401, 0])(
+    'leaves the drive where it is and says so when it answers %s after a yes',
+    async status => {
+      const errors: string[] = [];
+      store.on(StoreEvents.Error, error => errors.push(error.message));
+      answers[home][D] = status;
+      render(view());
+      await yes();
+      await click(/^Open on/);
+      await waitFor(() =>
+        expect(errors).toEqual([
+          'This drive could not be opened on atomicdata.dev.',
+        ]),
+      );
+      untouched();
+    },
+  );
 });

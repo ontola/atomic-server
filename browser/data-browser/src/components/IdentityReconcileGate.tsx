@@ -32,6 +32,7 @@ import { handOverFrom } from '../helpers/bringAlong';
 import { onManagedSessionChanged } from '../helpers/managed/session';
 import { useKeptAccounts } from '../hooks/useKeptAccounts';
 import { paths } from '../routes/paths';
+import { DriveServerQuestionHost } from './DriveServerQuestion/DriveServerQuestionHost';
 import { Button } from '@tomic/ui/components/Button';
 import {
   ErrorText,
@@ -681,5 +682,10 @@ export function IdentityReconcileGate({
     return <></>;
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <DriveServerQuestionHost />
+    </>
+  );
 }

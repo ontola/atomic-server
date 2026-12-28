@@ -12,6 +12,9 @@ import {
 } from '../discoverHomeServer';
 import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
+import { isOriginWithoutNode } from '../originNode';
+import { serverLabel } from '../serverUrl';
+import { askDriveServer } from '../../components/DriveServerQuestion/driveServerQuestionState';
 import { isRunningInTauri } from '../tauri';
 import { connectDesktopHome, rootErrorAt, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
@@ -398,14 +401,41 @@ async function hostedByNobody(drive: string): Promise<boolean> {
   return !(await sharedHost(getManagedApiBase(), drive));
 }
 
+/** What the copy on this device calls the drive. Read without loading it into
+ * the store, where the server's refusal may stand. */
+async function driveNameHere(
+  store: Pick<Store, 'resources' | 'normalizeSubject' | 'getClientDb'>,
+  drive: string,
+): Promise<string | undefined> {
+  const shown = store.resources
+    .get(store.normalizeSubject(drive))
+    ?.get(core.properties.name);
+  if (shown) return shown;
+
+  try {
+    const copy = await store.getClientDb()?.getResource(drive);
+    const name = copy && JSON.parse(copy)[core.properties.name];
+
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A server this device has used, or the one that serves the app. */
+const isKnownServer = (origin: string): boolean =>
+  serverURLStorage.getKnownServers().includes(origin) ||
+  (origin === window.location.origin && !isOriginWithoutNode(origin));
+
 /**
  * Route a drive to the server its public record names, when the server it is
  * asked from says no: it can hold a leftover under the same id, or the person
  * came to it for another drive. Resolves whether the drive moved.
  *
  * A refusal has to come from that server itself, now. The copy on this device
- * proves nothing about it, and silence is no refusal. The server found has to
- * give this person the drive: a verified genesis only proves that it holds it.
+ * proves nothing about it, and silence is no refusal. A server this device does
+ * not know is only used after the person says so: until then it gets no signed
+ * request. Then it has to give this person the drive.
  */
 export async function findRefusedDrive(
   store: Pick<
@@ -420,6 +450,8 @@ export async function findRefusedDrive(
     | 'setServerUrl'
     | 'resources'
     | 'normalizeSubject'
+    | 'notifyError'
+    | 'getClientDb'
   >,
   drive: string,
 ): Promise<boolean> {
@@ -455,14 +487,46 @@ export async function findRefusedDrive(
     if (!isUnauthorized(refusal) && !isNotFound(refusal)) return false;
     if (!(await hostedByNobody(drive)) || !mayMove()) return false;
     const origin = await verifiedDriveOrigin(drive, known ?? current);
-    if (!origin || (await rootErrorAt(store, origin, drive))) return false;
+    if (!origin || !agent || !mayMove()) return false;
+
+    const ask = !isKnownServer(origin);
+
+    if (ask) {
+      if (serverURLStorage.getDeclined(agent, drive).includes(origin))
+        return false;
+
+      const answer = await askDriveServer({
+        drive,
+        name: await driveNameHere(store, drive),
+        agent,
+        current,
+        refusedBy: known ?? current,
+        found: origin,
+      });
+      if (answer === 'no') serverURLStorage.decline(agent, drive, origin);
+      if (answer !== 'yes' || !mayMove()) return false;
+    }
+
+    const refused = await rootErrorAt(store, origin, drive);
     if (!mayMove()) return false;
+
+    if (refused) {
+      if (ask)
+        store.notifyError(
+          new Error(
+            `This drive could not be opened on ${serverLabel(origin)}.`,
+          ),
+        );
+
+      return false;
+    }
 
     // First the drive, so that its queued edits go along.
     store.setDriveServer(drive, origin);
     store.setServerUrl(origin);
     serverURLStorage.setBefore(origin, current);
     if (!serverURLStorage.wasExplicitlyChosen()) serverURLStorage.set(origin);
+    serverURLStorage.addKnownServer(origin);
 
     // A reconnect only repeats reads that got no answer, not refused ones.
     if (store.resources.get(store.normalizeSubject(drive))?.error)
