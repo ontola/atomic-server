@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Ships its bindings for wasm32-wasip2, so building needs no libclang.
-rquickjs = "0.12"
+rquickjs = "0.15"
 sha2 = "0.10"
 url = "2"
 wit-bindgen = "0.41"
