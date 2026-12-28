@@ -10,7 +10,7 @@ storage, identity, permissions, queries, search, and synchronization. It powers
 - Agents, `atomic:` identifiers and signing
 - Loro CRDT documents per Resource, with history
 - Commit validation and processing
-- The transport-agnostic [sync engine](sync.md), with WebSocket and Iroh peer transports behind feature flags
+- The transport-agnostic [sync engine](sync.md), with the WebSocket, Iroh and WebRTC transports behind feature flags
 - Full-text search index
 
 `AtomicNode`, inside `atomic_lib::runtime`, is a convenience facade for selected

@@ -161,7 +161,7 @@ pub struct BackgroundActivity {
 /// How the sync of one drive stands (`atomic_lib::host::drive_sync`).
 pub struct DriveSyncStatus {
     pub drive: String,
-    /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+    /// `connecting`, `syncing`, `done`, `connected`, `unreachable`, `stopped`, `not_taken` or
     /// `waiting`.
     pub state: String,
     /// The device's name or the server's host; null for a device without a
@@ -181,7 +181,7 @@ pub struct DriveSyncStatus {
 }
 
 fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
-    use atomic_lib::host::drive_sync::{settle, snapshot, Kind, Known, State, Status};
+    use atomic_lib::host::drive_sync::{add_linked, settle, snapshot, Kind, Known, State, Status};
     use atomic_lib::sync::peer;
     let Ok(default) = state::default_store() else {
         return Vec::new();
@@ -219,6 +219,7 @@ fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
             statuses.push(Status::waiting(active));
         }
     }
+    add_linked(&mut statuses, browser_sync::linked_drives(store));
     statuses
         .into_iter()
         // It may have arrived since the last look at what is missing.

@@ -19,7 +19,7 @@ Building with a coding agent? See [Build an app with a coding agent](build-with-
 - **Identity without a signup.** A user is an [Agent](../agents.md): a keypair made on the device. There is no account to register before the app works.
 - **Permissions on every node.** `read` and `write` rights sit on the [Drive hierarchy](../hierarchy.md), and every node that receives an edit checks the signature and the right. Not only your backend.
 - **Edits that merge.** Each Resource is a [Loro](https://loro.dev) CRDT document, so changes made apart come together without a coordinator.
-- **Sync over the transport that fits.** WebSocket to an always-on node, WebRTC between browsers, Iroh between native apps. See [transports](transports.md).
+- **Sync over the transport that fits.** WebSocket to an always-on node, Iroh between native apps, WebRTC between a browser and another browser or a native app. See [transports](transports.md).
 - **History.** Every change is a signed [Commit](../commits/intro.md), so you can show who changed what, and go back.
 
 The always-on node is an [AtomicServer](../atomic-server.md): one binary you run yourself.
@@ -62,7 +62,7 @@ Read [When (not) to use it](../when-to-use.md) before you commit, and [what the 
 ## In Rust: `atomic_lib`
 
 `atomic_lib` provides the store, the signed commits and the sync engine.
-The transports are Cargo features: `ws` for WebSocket clients, `iroh` for peer-to-peer, `discovery` for the pkarr lookup.
+The transports are Cargo features: `ws` for WebSocket clients, `iroh` for native peers, `webrtc` for direct sync with a browser, `discovery` for the pkarr lookup.
 `AtomicNode` is a convenience facade with local saves that go to the outbox and commit ingestion policies. See [atomic_lib](../rust-lib.md) and the [crate README](https://github.com/ontola/atomic-server/blob/develop/lib/README.md).
 The Flutter SDK wraps the same crate. See [Flutter / Dart](../flutter.md).
 

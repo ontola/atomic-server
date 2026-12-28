@@ -254,9 +254,14 @@ async fn exchange(
         .iter()
         .any(|c| c == protocol::CAP_MISSING_BLOBS);
 
+    let sparse = client
+        .server_capabilities()
+        .iter()
+        .any(|c| c == protocol::CAP_SPARSE_SYNC);
+
     // Round 1 — offer our version vector; the remote replies with what it wants.
     client
-        .send_binary(build_sync_frame(store, drive).await)
+        .send_binary(build_sync_frame(store, drive, sparse).await)
         .await?;
     let sent = drive_exchange(
         &client,
@@ -301,7 +306,7 @@ async fn exchange(
     loop {
         outcome.in_sync = false;
         client
-            .send_binary(build_sync_frame(store, drive).await)
+            .send_binary(build_sync_frame(store, drive, sparse).await)
             .await?;
         drive_exchange(
             &client,
@@ -561,12 +566,19 @@ async fn drive_exchange(
     Ok(sent_this_round)
 }
 
-/// Our version vector for the whole drive, in the shape `SYNC` expects: a
-/// deduplicated peer list plus per-subject counters indexed into it.
-async fn build_sync_frame(store: &Db, drive: &str) -> Vec<u8> {
+/// Our version vector for the whole drive, as `SYNC` expects it. `sparse` when
+/// the remote reads that: hash version 1, which the dense shape carries, names
+/// no Loro peers, so two edits made apart can hash the same and never travel.
+async fn build_sync_frame(store: &Db, drive: &str, sparse: bool) -> Vec<u8> {
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     let subjects = engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = engine::build_drive_vvs(store, &subjects);
+
+    if sparse {
+        let hash = engine::compute_drive_hash_v2(&vvs);
+        return protocol::encode_sync_sparse(drive, &hash, &vvs);
+    }
+
     engine::encode_dense_sync(drive, &vvs, None)
 }
 
@@ -683,6 +695,20 @@ mod tests {
         .unwrap();
         assert_eq!(outcome.pushed, 1);
         assert!(outcome.in_sync);
+    }
+
+    #[tokio::test]
+    async fn names_the_loro_peers_to_a_server_that_reads_them() {
+        let (db, drive) = source().await;
+        let decode = |frame: Vec<u8>| protocol::decode_sync(&frame[1..]).unwrap();
+
+        let sparse = decode(build_sync_frame(&db, &drive, true).await);
+        assert_eq!(sparse.hash_version, 2);
+        assert!(sparse.vvs.is_some_and(|vvs| !vvs.is_empty()));
+
+        let dense = decode(build_sync_frame(&db, &drive, false).await);
+        assert_eq!(dense.hash_version, 1);
+        assert!(dense.vvs.is_none() && !dense.peers.is_empty());
     }
 
     /// Two drives of the same person in one store.

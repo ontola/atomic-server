@@ -6,6 +6,7 @@
 import '../frb_generated.dart';
 import 'app_stream.dart';
 import 'assistant.dart';
+import 'browser_sync.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -147,6 +148,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Block `agent`: their DMs, messages and notifications are hidden on every
   /// device of this person. Nobody else can see it.
   Future<void> blockPerson({required String agent});
+
+  /// One status per drive that has a room, none while stopped.
+  List<BrowserSyncStatus> browserSyncStatuses();
 
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
@@ -607,6 +611,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// written, when it is open or was done after that.
   Future<bool> reopenTask({required String subject, required PlatformInt64 at});
 
+  /// Look at the drives now, and retry what waits to be retried: the network
+  /// is back, say.
+  void rescanBrowserSync();
+
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
   /// feed), read from the stored propvals like the other rows.
@@ -787,6 +795,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<bool> snoozeTask(
       {required String subject, required String from, required String to});
 
+  /// Start syncing this store's drives directly with browsers, and with
+  /// other apps that do the same. From now on `options.portal` is told a hash
+  /// of each drive and this device's network address. Follows a change of
+  /// agent by itself. Already running with these options: looks again now.
+  Future<void> startBrowserSync({required BrowserSyncOptions options});
+
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
   /// one; later handles on other stores get an `Other` error. Search for the
@@ -798,6 +812,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
   /// web task page creates it on its first Play. Synced like any other edit.
   Future<String> startTaskTimer({required String subject});
+
+  /// Close every connection of browser sync. When this returns nothing of it
+  /// runs any more.
+  Future<void> stopBrowserSync();
 
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
@@ -863,6 +881,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Read the search index once so the first keystroke is not cold. Call it
   /// after the first frame; it runs on a blocking thread and never fails.
   Future<void> warmSearch();
+
+  /// [`Self::browser_sync_statuses`] now and after every change, also
+  /// across a stop and a start.
+  Stream<List<BrowserSyncStatus>> watchBrowserSync();
 }
 
 /// A property value. `datatype` says which of the other fields carries it;

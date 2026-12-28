@@ -16,7 +16,7 @@ pub async fn start_peer() -> Result<String, String> {
 /// every other store handle is refused instead of being quietly left out.
 static PEER_STORE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
-fn store_key(store: &atomic_lib::Db) -> usize {
+pub(crate) fn store_key(store: &atomic_lib::Db) -> usize {
     std::sync::Arc::as_ptr(&store.kv) as *const () as usize
 }
 
@@ -101,14 +101,15 @@ pub async fn stop_peer() {
     peer_search::set_stopped(true);
 }
 
-/// What the search for this account's other devices is doing, as JSON:
+/// What the search for this account's other devices is doing, as JSON. Devices
+/// that browser sync is connected to count as connected:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,
 /// "devices"?, "reason"?, "last_checked_ms": …, "attempts": …}`.
 #[frb(sync)]
 pub fn peer_search_status() -> String {
-    let mut status =
-        serde_json::to_value(peer_search::PEER_SEARCH.status()).unwrap_or(serde_json::json!({}));
+    let status = peer_search::PEER_SEARCH.status().with_linked(browser_sync::linked_devices());
+    let mut status = serde_json::to_value(status).unwrap_or(serde_json::json!({}));
     if let Some(map) = status.as_object_mut() {
         // For the Sync page's "N directory lookups in the last hour", and
         // whether the search is paused (the app in the background).
@@ -257,11 +258,13 @@ pub fn get_known_peers_json() -> String {
 
 /// Devices connected to us right now that are not paired, as JSON
 /// `[{"node_id":"...","name":"..."}]` (name empty when unknown). Display only.
+/// One that only browser sync is connected to has no node id.
 #[frb(sync)]
 pub fn live_unsaved_peers_json() -> String {
     let Ok(store) = db() else { return "[]".into() };
     let list: Vec<serde_json::Value> = atomic_lib::sync::peer::live_unsaved_peers(store.as_ref())
         .into_iter()
+        .chain(browser_sync::devices_without_id())
         .map(|(id, name)| serde_json::json!({"node_id": id, "name": name.unwrap_or_default()}))
         .collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())

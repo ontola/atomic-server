@@ -6,6 +6,7 @@ import {
   driveToPkarrKey,
   encodeZ32,
   parsePkarrPacket,
+  readDriveOrigins,
   resolveDriveOrigins,
   toPublicHttpsOrigin,
 } from './pkarr.js';
@@ -295,6 +296,23 @@ describe('resolveDriveOrigins', () => {
     vi.stubGlobal('fetch', fetchMock);
     expect(await resolveDriveOrigins('did:ad:agent:abc')).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('tells "nobody announced one" from "could not find out"', async () => {
+    const answer = (response: Promise<Response>) =>
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(response));
+
+    answer(Promise.resolve(new Response('', { status: 404 })));
+    expect(await readDriveOrigins(DID)).toEqual([]);
+
+    answer(Promise.resolve(new Response('', { status: 502 })));
+    await expect(readDriveOrigins(DID)).rejects.toThrow('502');
+
+    answer(Promise.resolve(new Response('garbage', { status: 200 })));
+    await expect(readDriveOrigins(DID)).rejects.toThrow('not valid');
+
+    answer(Promise.reject(new TypeError('offline')));
+    await expect(readDriveOrigins(DID)).rejects.toThrow('offline');
   });
 
   it('gives up after the timeout instead of hanging', async () => {
