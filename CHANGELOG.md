@@ -11,6 +11,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: pages of an account you just added open right away. When its drive was not on the phone yet and you left the waiting screen through the bottom bar, they said "This page could not be found" until you restarted the app. The waiting screen now covers the bottom bar and has "Connect by address" for a drive on your own server; the back arrow and Android's back button return to the account you came from, also while it is still searching.
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
+- A device that finds another one for a shared drive by itself shares what the other one's account may read. Devices you connected yourself, your own devices and public drives sync as before.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".
 - Connecting a service such as Notion works again. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.

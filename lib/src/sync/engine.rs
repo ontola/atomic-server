@@ -1455,7 +1455,8 @@ fn hash_sparse_rows<'a, S: Ord + AsRef<str>>(
     hex::encode(hasher.finalize())
 }
 
-type DriveVectors = std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
+pub(crate) type DriveVectors =
+    std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
 
 type DenseRows = Vec<(String, Vec<i32>)>;
 
@@ -1553,6 +1554,23 @@ pub fn build_drive_vvs(
     drive_subjects: &std::collections::HashSet<String>,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, i32>> {
     drive_vectors(store, drive_subjects).collect()
+}
+
+/// [`build_drive_vvs`] of what `agent` may read: per subject the rule that
+/// decides what a responder pushes to it.
+pub(crate) async fn build_readable_drive_vvs(
+    store: &Db,
+    drive: &str,
+    drive_subjects: &std::collections::HashSet<String>,
+    agent: &crate::agents::ForAgent,
+) -> DriveVectors {
+    let root_readable = agent_may_read_drive(store, drive, agent).await;
+    let mut rows = drive_rows(store, drive_subjects);
+    fill_access(store, &mut rows, agent, root_readable).await;
+    rows.into_iter()
+        .filter(|row| row.readable)
+        .map(|row| (row.subject, row.vv))
+        .collect()
 }
 
 // The sender needs a map. The receiver can build its sorted walk directly.
