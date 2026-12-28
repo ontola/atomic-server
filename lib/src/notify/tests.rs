@@ -1013,6 +1013,26 @@ fn mentions_are_read_from_the_composer_markup() {
     );
 }
 
+#[test]
+fn one_space_shows_after_a_mention() {
+    // The composer puts a space behind a picked name; people type their own.
+    let anna = "[@ id=\"did:ad:agent:a\" label=\"Anna\"]";
+    for (after, shown) in [
+        ("  hoi  daar", " hoi  daar"),
+        ("   hoi", " hoi"),
+        (" hoi", " hoi"),
+        (", hoi", ", hoi"),
+        // Line breaks and what is indented on purpose stay.
+        ("  \n    code", "  \n    code"),
+        ("\n\n  - item", "\n\n  - item"),
+    ] {
+        assert_eq!(
+            plain_text(&format!("  {anna}{after}")),
+            format!("  @Anna{shown}")
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_mention_in_a_comment_tells_the_mentioned_agent_once() {
     let w = World::new().await;

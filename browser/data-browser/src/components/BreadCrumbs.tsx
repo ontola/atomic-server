@@ -20,6 +20,9 @@ export type CrumbHint = {
   /** The task this was opened for: its bar shows above the resource. It can be
    * the resource itself, or what the task is about (a commented document). */
   task?: string;
+  /** The comment on it (`<page>#<key>`) this was opened for: the Comments
+   * panel shows at it. */
+  comment?: string;
   /** Opened to share it: the Share dialog shows over it. */
   share?: string;
 };

@@ -1,6 +1,7 @@
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'unimplemented_api.dart';
@@ -50,6 +51,7 @@ class _Api extends UnimplementedApi {
             authorName: name,
             mine: false,
             text: 'Rude words from $name',
+            shown: 'Rude words from $name',
             createdAt: _t0,
             blocked:
                 blockedAgents.contains('did:ad:agent:${name.toLowerCase()}'),
@@ -60,6 +62,7 @@ class _Api extends UnimplementedApi {
           authorName: 'Me',
           mine: true,
           text: 'My answer',
+          shown: 'My answer',
           createdAt: _t0 + 1000,
           blocked: false,
         ),
@@ -74,6 +77,7 @@ class _Api extends UnimplementedApi {
             authorName: m.authorName,
             mine: m.mine,
             text: m.text!,
+            shown: m.text!,
             createdAt: m.createdAt,
             about: null,
             aboutTitle: '',
@@ -107,7 +111,45 @@ Future<void> _block(WidgetTester tester) async {
   await _tap(tester, 'block-confirm');
 }
 
+const _mention = r'[@ id=\"did:ad:agent:rik\" label=\"Rik Test\"]';
+
+/// Its one message mentions someone, as the host sends it.
+class _MentionApi extends _Api {
+  @override
+  Future<List<ConversationMessage>> conversationMessages(String s) async =>
+      AssistantJson.parseConversationMessages('''[{"id": "did:ad:m",
+        "author": "$_bob", "author_name": "Bob", "c": $_t0,
+        "text": "Ask $_mention", "shown": "Ask @Rik Test"}]''');
+  @override
+  Future<List<ChatRoomMessage>> chatRoomMessages(String subject) async =>
+      AssistantJson.parseChatRoomMessages('''[{"id": "did:ad:m",
+        "author": "$_bob", "author_name": "Bob", "c": $_t0,
+        "text": "Ask $_mention", "shown": "Ask @Rik Test"}]''');
+}
+
 void main() {
+  for (final (name, screen) in [('a conversation', _dm), ('a room', _room)]) {
+    testWidgets('$name shows a mention by name and copies it as it was written',
+        (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      await _open(tester, screen(_MentionApi()));
+      expect(find.textContaining('[@'), findsNothing);
+      await tester.longPress(find.text('Ask @Rik Test'));
+      await tester.pumpAndSettle();
+      await _tap(tester, 'message-copy');
+      expect(copied, 'Ask [@ id="did:ad:agent:rik" label="Rik Test"]');
+    });
+  }
+
   for (final (name, screen) in [('a conversation', _dm), ('a room', _room)]) {
     testWidgets('a long press in $name reports the message', (tester) async {
       final api = _Api();

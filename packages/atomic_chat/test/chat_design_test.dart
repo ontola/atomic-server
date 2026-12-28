@@ -21,6 +21,7 @@ ConversationMessage _msg(String id, String who, String text, int at,
       authorName: who,
       mine: mine,
       text: text,
+      shown: text,
       createdAt: at,
     );
 
