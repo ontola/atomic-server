@@ -278,10 +278,37 @@ impl Parser {
     fn unexpected(&self) -> String {
         let rest: String = self.src[self.pos..].iter().take(20).collect();
         if rest.is_empty() {
-            "syntax error: unexpected end of script".into()
+            format!(
+                "syntax error: unexpected end of script{}",
+                self.at(self.pos)
+            )
         } else {
-            format!("syntax error near `{}`", rest.trim_end())
+            format!(
+                "syntax error near `{}`{}",
+                rest.trim_end(),
+                self.at(self.pos)
+            )
         }
+    }
+
+    /// " (line L, column C)" of a character position, appended to a syntax
+    /// error so a script of any size says where parsing failed. Columns
+    /// count characters, as the parser does. Two caveats: a here-document
+    /// body is cut out of the source while parsing, so a position after one
+    /// is relative to the cut script; and the text of `$(...)`, of
+    /// backticks and of a here-document parses on a Parser of its own, so
+    /// its errors name a line of that text, not of the whole script.
+    fn at(&self, pos: usize) -> String {
+        let pos = pos.min(self.src.len());
+        let mut line = 1;
+        let mut line_start = 0;
+        for (i, c) in self.src.iter().enumerate().take(pos) {
+            if *c == '\n' {
+                line += 1;
+                line_start = i + 1;
+            }
+        }
+        format!(" (line {}, column {})", line, pos - line_start + 1)
     }
 
     /// Spaces, tabs, line continuations and a comment.
@@ -897,6 +924,8 @@ impl Parser {
     /// goes on with the rest of the line.
     fn heredoc(&mut self, strip_tabs: bool) -> PResult<Word> {
         self.skip_space();
+        // The delimiter starts here; every error of this function points at it.
+        let open = self.pos;
         let mut delimiter = String::new();
         let mut quoted = false;
         while let Some(c) = self.peek() {
@@ -917,11 +946,15 @@ impl Parser {
             self.pos += 1;
         }
         if delimiter.is_empty() {
-            return Err("syntax error: `<<` needs a delimiter, like <<EOF".into());
+            return Err(format!(
+                "syntax error: `<<` needs a delimiter, like <<EOF{}",
+                self.at(open)
+            ));
         }
         let Some(line_end) = (self.pos..self.src.len()).find(|&i| self.src[i] == '\n') else {
             return Err(format!(
-                "syntax error: here-document `{delimiter}` has no body"
+                "syntax error: here-document `{delimiter}` has no body{}",
+                self.at(open)
             ));
         };
         let mut at = line_end + 1;
@@ -945,7 +978,8 @@ impl Parser {
         }
         if !closed {
             return Err(format!(
-                "syntax error: here-document `{delimiter}` is not closed: end it with a line that holds only {delimiter}"
+                "syntax error: here-document `{delimiter}` is not closed: end it with a line that holds only {delimiter}{}",
+                self.at(open)
             ));
         }
         // Keep the newline that ends the command line.
@@ -1002,7 +1036,10 @@ impl Parser {
                     let body = self.list()?;
                     self.skip_blank_lines();
                     if !self.eat(")") {
-                        return Err("syntax error: `<(` without `)`".into());
+                        return Err(format!(
+                            "syntax error: `<(` without `)`{}",
+                            self.at(self.pos)
+                        ));
                     }
                     parts.push(Part::ProcSub(Rc::new(body)));
                     continue;
@@ -1024,12 +1061,16 @@ impl Parser {
                 }
                 '\'' => {
                     self.pos += 1;
+                    let open = self.pos - 1;
                     let start = self.pos;
                     while self.peek().is_some_and(|c| c != '\'') {
                         self.pos += 1;
                     }
                     if self.peek().is_none() {
-                        return Err("syntax error: a single quote (') is not closed".into());
+                        return Err(format!(
+                            "syntax error: a single quote (') is not closed{}",
+                            self.at(open)
+                        ));
                     }
                     flush!();
                     parts.push(Part::Quoted(self.src[start..self.pos].iter().collect()));
@@ -1073,12 +1114,18 @@ impl Parser {
     /// The parts inside double quotes (or a here-document body, where a
     /// double quote is ordinary text and nothing closes it).
     fn dq_parts(&mut self, until_quote: bool) -> PResult<Vec<Part>> {
+        // With `until_quote` the source is positioned just past the opening
+        // double quote, so `open` names it.
+        let open = self.pos.saturating_sub(1);
         let mut parts = Vec::new();
         let mut text = String::new();
         loop {
             let Some(c) = self.peek() else {
                 if until_quote {
-                    return Err("syntax error: a double quote (\") is not closed".into());
+                    return Err(format!(
+                        "syntax error: a double quote (\") is not closed{}",
+                        self.at(open)
+                    ));
                 }
                 break;
             };
@@ -1132,10 +1179,17 @@ impl Parser {
 
     /// `` `command` ``: the text up to the closing backtick, parsed on its own.
     fn backticks(&mut self) -> PResult<Part> {
+        // Positioned just past the opening backtick.
+        let open = self.pos.saturating_sub(1);
         let mut text = String::new();
         loop {
             match self.peek() {
-                None => return Err("syntax error: a backtick (`) is not closed".into()),
+                None => {
+                    return Err(format!(
+                        "syntax error: a backtick (`) is not closed{}",
+                        self.at(open)
+                    ))
+                }
                 Some('`') => {
                     self.pos += 1;
                     break;
@@ -1161,10 +1215,17 @@ impl Parser {
 
     /// `$'...'` with its backslash escapes.
     fn ansi_c(&mut self) -> PResult<String> {
+        // Positioned just past the opening `$'`.
+        let open = self.pos.saturating_sub(2);
         let mut raw = String::new();
         loop {
             match self.peek() {
-                None => return Err("syntax error: $'...' is not closed".into()),
+                None => {
+                    return Err(format!(
+                        "syntax error: $'...' is not closed{}",
+                        self.at(open)
+                    ))
+                }
                 Some('\'') => {
                     self.pos += 1;
                     break;
