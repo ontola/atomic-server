@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollectionBuilder } from './collectionBuilder.js';
-import { ErrorType } from './error.js';
+import { AtomicError, ErrorType } from './error.js';
 import { collections } from './ontologies/collections.js';
 import { core } from './ontologies/core.js';
 import { Resource, SaveQueuedError } from './resource.js';
 import { Store, StoreEvents } from './store.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
 import { UNHOSTED_DRIVES_KEY } from './unhosted-drives-storage.js';
+import { ErrorCode } from './ws-v2.js';
 
 const A = 'atomic:drive-a';
 const B = 'atomic:drive-b';
@@ -566,6 +567,75 @@ describe('routing in a store with several drives', () => {
     expect(postCommitSpy.mock.calls.at(-1)?.[1]).toBe(cloud + '/commit');
   });
 
+  it.each([
+    ['remembered', true],
+    ['never remembered', false],
+  ])(
+    'sends a write the old server refused for good to the new one, when the old one was %s',
+    async (_, remembered) => {
+      const { store, posted, postCommitSpy } = await testStore({
+        serverUrl: own,
+      });
+      if (remembered) store.setDriveServer(A, own);
+      // The drive came from a backup. A leftover on the server refuses it.
+      store.hydrateResourceFromJsonAd(
+        A,
+        JSON.stringify({
+          '@id': A,
+          [core.properties.isA]: ['https://atomicdata.dev/classes/Drive'],
+        }),
+      );
+      postCommitSpy.mockRejectedValue(
+        new AtomicError(
+          `No ${core.properties.append} right has been found`,
+          ErrorType.Unauthorized,
+          ErrorCode.UNAUTHORIZED_WRITE,
+        ),
+      );
+      const task = await store.newResource({
+        parent: A,
+        propVals: { [core.properties.name]: 'Buy milk' },
+      });
+      await task.save().catch(() => undefined);
+      // Parked only once it was refused after every retry.
+      const now = vi.spyOn(Date, 'now');
+
+      for (let hour = 1; hour < 20; hour++) {
+        now.mockReturnValue(performance.timeOrigin + hour * 3_600_000);
+        await store.syncDirtyResources();
+      }
+
+      now.mockRestore();
+      expect(store.outbox.getEntry(task.subject)).toMatchObject({
+        blocked: true,
+        drive: A,
+        queuedFor: own,
+      });
+      expect(store.getKnownDriveServer(A)).toBe(remembered ? own : undefined);
+
+      postCommitSpy.mockReset();
+      postCommitSpy.mockImplementation(async commit => {
+        posted.push(commit);
+
+        return { ...commit, id: 'atomic:commit:' + commit.signature };
+      });
+      store.setDriveServer(A, cloud);
+      store.setServerUrl(cloud, { connect: false });
+      store.setServerConnected(true);
+      expect(store.outbox.getEntry(task.subject)?.blocked).toBeUndefined();
+      await store.syncDirtyResources();
+      expect(posted.map(c => c.subject)).toEqual([task.subject]);
+      expect(postCommitSpy.mock.calls[0][1]).toBe(cloud + '/commit');
+      expect(store.outbox.size).toBe(0);
+
+      // And a task made after the move goes there at once.
+      const next = await store.newResource({ parent: A });
+      await next.save();
+      expect(postCommitSpy.mock.calls.at(-1)?.[1]).toBe(cloud + '/commit');
+      expect(store.outbox.size).toBe(0);
+    },
+  );
+
   it('ignores a late refusal of the server a drive just left', async () => {
     const { store, postCommitSpy } = await testStore({ serverUrl: own });
     store.setDriveServer(A, own);
@@ -723,6 +793,28 @@ describe('routing in a store with several drives', () => {
     expect(store.getSyncStatus().pendingDirtyCount).toBe(0);
     expect(store.outbox.hasPending(A)).toBe(true);
   });
+});
+
+it('signs a query to atomicdata.dev like one to any other server', async () => {
+  const { store } = await testStore({ serverUrl: own });
+  const target = 'https://atomicdata.dev';
+  let signed = false;
+  store.injectFetch(async (input, init) => {
+    signed = 'x-atomic-signature' in (init?.headers ?? {});
+
+    return Response.json({
+      '@id': String(input),
+      [collections.properties.members]: [],
+      [collections.properties.totalMembers]: 0,
+    });
+  });
+  await new CollectionBuilder(store, target)
+    .setDrive(A)
+    .setProperty(core.properties.isA)
+    .setValue('atomic:class')
+    .build({ throwOnError: true, trustedServer: true })
+    .getAllMembers();
+  expect(signed).toBe(true);
 });
 
 describe('turning on server sync', () => {

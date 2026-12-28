@@ -843,6 +843,35 @@ it('asks again once after the sync of a failed drive, without looping when that 
   expect(requests.queries()).toHaveLength(4);
 });
 
+it('asks again once the drive got another server, before that one has synced', async () => {
+  // The root is here already, from a backup: loading it is no news.
+  store.hydrateResourceFromJsonAd(
+    home,
+    JSON.stringify({ '@id': home, [core.properties.name]: 'From the vault' }),
+  );
+  let moved = false;
+  const requests = serve(
+    () => (moved ? { [home]: ['atomic:task'] } : {}),
+    () => (moved ? [home] : []),
+  );
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  moved = true;
+  await act(async () => {
+    store.setDriveServer(home, cloud);
+    store.setServerUrl(cloud, { connect: false });
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  // Not before that server is connected.
+  expect(requests.queries()).toHaveLength(2);
+  await act(async () => store.setServerConnected(true));
+  await waitFor(() => expect(result.current.failed).toBe(false));
+  expect(result.current.subjects).toEqual(['atomic:task']);
+  expect(requests.queries().at(-1)?.url.origin).toBe(cloud);
+});
+
 it('does not loop when the drive loads but its query keeps failing', async () => {
   let queries = 0;
   store.injectFetch(async input => {

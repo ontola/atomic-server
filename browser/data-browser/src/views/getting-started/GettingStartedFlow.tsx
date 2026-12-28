@@ -978,6 +978,10 @@ export function GettingStartedFlow({
             deviceHasDriveData(store, subject),
           )));
 
+      // Their own home is on this server now: no going back to an earlier one.
+      if (target && !nextDrive && !store.isUnhostedDrive(target))
+        serverURLStorage.forgetBefore(store.getServerUrl());
+
       // Check for existing data before creating anything, so a newly writable
       // home is never mistaken for successful recovery of previous content.
       const canRead = (subject: string, reload = hosted || refresh) =>

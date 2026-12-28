@@ -33,6 +33,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The new-drive dialog asks servers as you are signed in, so a server that takes drives only from its owner and members is offered to them. It was hidden from the people it would accept a drive from.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
 - The check of an app the assistant made waits until the app has drawn its first screen. It called an app empty that was still reading its rows.
+- When the server you are connected to refuses your drive or does not have it, the web app looks up which server does, and opens the drive there if you may read it. A server this device does not know is only used after you say so. If you choose not to, the Sync page can ask you again. My tasks said that you had no access, and new tasks were refused. Changes that were refused before are sent to the right server.
+- `@tomic/lib`: HTTP queries to `https://atomicdata.dev` are signed, like those to any other server you use. They went out without your identity, so a private drive there looked empty.
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
 - When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.

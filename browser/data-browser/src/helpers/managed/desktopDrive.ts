@@ -170,6 +170,24 @@ function saveDriveServer(drive: string, origin?: string) {
 const isSilence = (error?: Error) =>
   !!error && !isNotFound(error) && !isUnauthorized(error);
 
+/** What `origin` itself answers about the drive: nothing when this person can
+ * read it there, else why not. Never a copy in the store, which may have come
+ * from another server. */
+export const rootErrorAt = (
+  store: Pick<Store, 'fetchResourceFromServer'>,
+  origin: string,
+  drive: string,
+): Promise<Error | undefined> =>
+  withinTime(
+    store.fetchResourceFromServer(drive, {
+      drive,
+      trustedServer: origin,
+      noWebSocket: true,
+      transient: true,
+    }),
+    HOLDER_DEADLINE_MS,
+  ).then(root => root.error, asError);
+
 type Route = {
   drive: string;
   origin?: string;
@@ -461,28 +479,10 @@ function desktopRouter(store: Store) {
     return true;
   }
 
-  /** Whether `origin` itself has the drive: what it answers now, never a copy
-   * in the store, which may have come from another server. */
-  async function readRootAt(origin: string, drive: string) {
-    const root = await withinTime(
-      store.fetchResourceFromServer(drive, {
-        drive,
-        trustedServer: origin,
-        noWebSocket: true,
-        transient: true,
-      }),
-      HOLDER_DEADLINE_MS,
-    );
-    if (root.error) throw root.error;
-  }
-
-  const rootErrorAt = (origin: string, drive: string) =>
-    readRootAt(origin, drive).then(() => undefined, asError);
-
   /** Whether this device's own node has the drive. Undefined when the node
    * gives no answer, such as while it is still starting. */
   async function copyHere(drive: string): Promise<boolean | undefined> {
-    const error = await rootErrorAt(home(), drive);
+    const error = await rootErrorAt(store, home(), drive);
 
     return isSilence(error) ? undefined : !error;
   }
@@ -525,11 +525,7 @@ function desktopRouter(store: Store) {
       if (!origin) return false;
 
       if (!asked.has(origin)) {
-        const error = await readRootAt(origin, drive).then(
-          () => undefined,
-          asError,
-        );
-        asked.set(origin, error);
+        asked.set(origin, await rootErrorAt(store, origin, drive));
       }
 
       return !asked.get(origin);
@@ -845,7 +841,8 @@ function desktopRouter(store: Store) {
       for (const wait of [...MERGE_RETRIES_MS, undefined]) {
         try {
           // An open server takes in a drive that it does not have.
-          await readRootAt(origin, drive);
+          const error = await rootErrorAt(store, origin, drive);
+          if (error) throw error;
           // Another agent or account session, or back on the copy.
           if (merged.get(key) !== merge) return;
           await mergeDriveCopy(drive, origin, agent);
@@ -888,7 +885,7 @@ function desktopRouter(store: Store) {
       return;
     }
 
-    const rootError = (at: string) => rootErrorAt(at, drive);
+    const rootError = (at: string) => rootErrorAt(store, at, drive);
 
     const goHome = () => {
       shared.delete(key);
