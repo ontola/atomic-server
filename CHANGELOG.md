@@ -20,6 +20,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - Tighten who may bind a host name to a drive.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
+- Updated dependencies to fix known vulnerabilities.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Avatars in the sidebar and at the top of a page go away when someone no longer uses that tab. See the [browser changelog](browser/CHANGELOG.md).
 - Search: among similar matches, what is directly in your drive or close to the top comes first, and a long description no longer pushes a page with a matching name down. Your search index is not rebuilt.
