@@ -1296,7 +1296,8 @@ Signing in with a key and the desktop app follow the same rule (`agreeToDriveSer
 goes on to Cloud Vault, and leaving or another person ending the question. `desktopDrive.test.ts` covers the desktop app, with a host saved
 earlier that is asked about once. Not covered: the question in a real desktop app.
 In Flutter, `flutter/test/screens/drive_server_question_test.dart` signs in on a fake bridge and network: known, asked, "Not now", the next
-start, "Try again", and the ways the question ends. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
+start, "Try again", which devices may supply the drive then, and the ways the question ends. `peer.rs`
+(`a_missing_drive_can_be_kept_to_own_devices`) covers that rule in the sync code. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
 package's `agree`, and `hosting_provider_test.dart` a found server on the Sync page. Not covered: a phone with a real server and pkarr relay.
 
 ## How to read this

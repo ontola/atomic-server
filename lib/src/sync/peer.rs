@@ -2947,7 +2947,7 @@ async fn dial_and_sync(
             early = tokio::time::timeout_at(until, &mut next).await.ok();
             if early.is_none() {
                 waits_for_auth = None;
-                if !fetching && !offer.may_know_any(&remote_agent).await {
+                if !offer.may_go_on(&remote_agent, fetching).await {
                     REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
                     return Err(NOTHING_TO_SHARE.into());
                 }
@@ -3234,7 +3234,7 @@ async fn dial_and_sync(
                                     );
                                     remote_agent = a;
                                     if waits_for_auth.take().is_some() {
-                                        if !fetching && !offer.may_know_any(&remote_agent).await {
+                                        if !offer.may_go_on(&remote_agent, fetching).await {
                                             REFUSED_DRIVES.record_failure(
                                                 &refusal_key,
                                                 std::time::Instant::now(),
@@ -3492,7 +3492,8 @@ async fn dial_and_sync(
     })
 }
 
-/// Why an automatic dial ends before the exchange, for a drive that is here.
+/// Why an automatic dial ends before the exchange: the drive is here and the
+/// other device may read nothing of it, or it may not supply the drive.
 const NOTHING_TO_SHARE: &str = "The other device has no rights on this drive";
 
 /// What this device sends to open an exchange about `drive`.
@@ -3528,6 +3529,17 @@ impl Offer<'_> {
     /// other one its whole copy, which is not taken from it either.
     async fn may_know_any(&self, agent: &ForAgent) -> bool {
         self.may_know_drive(agent).await || !self.readable(agent).await.is_empty()
+    }
+
+    /// Whether to open the exchange with a device that the app picked by itself.
+    async fn may_go_on(&self, agent: &ForAgent, fetching: bool) -> bool {
+        if fetching {
+            // What is not here can't say who may supply it.
+            is_own_agent(self.store, agent)
+                || !super::first_transfer::is_only_from_own(self.store, self.drive)
+        } else {
+            self.may_know_any(agent).await
+        }
     }
 
     /// The version vectors of what `agent` may read.
@@ -7029,6 +7041,45 @@ mod dialer_verdict_tests {
                 assert!(!told.opened, "not even a hash");
             }
         }
+    }
+
+    /// A drive that is not here comes from any device that has it, until the
+    /// person says that only their own may supply it. A device that somebody
+    /// chose still may.
+    #[tokio::test]
+    async fn a_missing_drive_can_be_kept_to_own_devices() {
+        let owner = Db::init_temp("own_only_owner").await.unwrap();
+        let (alice, _) = owner.setup("Alice").await.unwrap();
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        let phone = Db::init_temp("own_only_phone").await.unwrap();
+        phone.set_default_agent(alice.clone());
+        let drive = owner.create_drive("Home").await.unwrap();
+        let it = Drive {
+            db: phone,
+            alice,
+            drive,
+            page: String::new(),
+            ids: vec![],
+        };
+        let caps = protocol::CAPABILITIES;
+        assert!(it.told_automatically(Some(&stranger), caps).await.opened);
+
+        crate::sync::first_transfer::only_from_own(&it.db, &it.drive, true).unwrap();
+        for agent in [Some(&stranger), None] {
+            let told = it.told_automatically(agent, caps).await;
+            assert!(!told.opened);
+            assert_eq!(told.name, None);
+        }
+        assert!(it.told_automatically(Some(&it.alice), caps).await.opened);
+        let chosen = it.told_to(Some(&stranger), caps, async |ep, node| {
+            dial_and_sync(ep, node, &it.drive, &it.db, false, true)
+                .await
+                .unwrap();
+        });
+        assert!(chosen.await.opened);
+
+        crate::sync::first_transfer::only_from_own(&it.db, &it.drive, false).unwrap();
+        assert!(it.told_automatically(Some(&stranger), caps).await.opened);
     }
 
     /// Someone with rights on a part gets the ids of that part.

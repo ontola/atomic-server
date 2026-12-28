@@ -327,6 +327,15 @@ pub struct SyncConnectivityReport {
     pub kind: Option<String>,
 }
 
+/// Whether only the person's own devices, and the ones they paired, may supply
+/// `drive` while it is not on this device. For somebody who did not want the
+/// server that the public record of the drive names: the record names the
+/// devices of that server as well, without saying whose they are.
+#[frb(sync)]
+pub fn only_from_own_devices(drive: String, only: bool) -> Result<(), String> {
+    atomic_lib::sync::first_transfer::only_from_own(db()?.as_ref(), &drive, only).map_err(err)
+}
+
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 pub async fn sync_connectivity_now() -> Result<String, String> {
     serde_json::to_string(&sync_now_report().await?).map_err(|e| e.to_string())

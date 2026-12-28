@@ -448,6 +448,12 @@ class AtomicClient {
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
 
+  /// Whether only the person's own devices, and paired ones, may supply [drive]
+  /// while it is not here. The public record of a drive names the devices of a
+  /// server next to its address, without saying whose they are.
+  static void onlyFromOwnDevices(String drive, bool only) =>
+      ffi.onlyFromOwnDevices(drive: drive, only: only);
+
   /// Connects to a server the app found by itself for the active drive.
   static Future<void> connectFound(String origin) =>
       _connect(origin, chosen: false);

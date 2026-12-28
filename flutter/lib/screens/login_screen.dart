@@ -408,6 +408,8 @@ class LoginScreenState extends State<LoginScreen> {
         if (left()) return;
         setState(
             () => _status = t('Looking for the server your drive lives on…'));
+        // Until it is clear whether the person wants the server of the record.
+        AtomicClient.onlyFromOwnDevices(wanted, true);
         // The account knows where it hosts the drives; pkarr only names
         // servers that announced this one drive, so it is asked second.
         try {
@@ -447,6 +449,9 @@ class LoginScreenState extends State<LoginScreen> {
         }
         // Left, or somebody else signed in: nothing to look for anymore.
         if (left() || !identical(account, AtomicClient.account)) return;
+        AtomicClient.onlyFromOwnDevices(
+            wanted, await declinedServerFor(wanted));
+        if (left()) return;
         // Said on screen if the devices fail to help either: it is the answer
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');
@@ -823,6 +828,7 @@ class LoginScreenState extends State<LoginScreen> {
   }
 
   void _signedIn(bool ready, {bool savedSession = false}) {
+    if (mounted) _secretController.clear();
     if (ready || !mounted) return _done();
     _waitForDrive();
     setState(() {

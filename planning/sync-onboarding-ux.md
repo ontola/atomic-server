@@ -813,7 +813,8 @@ Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
 - Known is a server in `AtomicSession.knownServers`, or the one the account names.
   Lists from earlier versions can also hold servers that were only found; they
   cannot be told apart and stay known.
-- After "Not now" the device search goes on. A cold start does not ask again;
+- After "Not now" the device search goes on, among own and paired devices only
+  (`first_transfer::only_from_own`). A cold start does not ask again;
   signing in and "Try again" do, since that screen has no other way back.
 - The question ends when the screen is left or another account comes in.
 - The Sync page shows a server that the record names as "not in use", and

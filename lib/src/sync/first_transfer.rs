@@ -107,6 +107,29 @@ pub fn is_unfinished(store: &Db, drive: &str) -> bool {
     )
 }
 
+fn only_from_own_key(store: &Db, drive: &str) -> AtomicResult<Vec<u8>> {
+    let drive = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+    let person = store.get_default_agent()?.subject.pure_id();
+    Ok(format!("first_transfer_only_own:{person} {drive}").into_bytes())
+}
+
+/// Whether the signed-in person lets only their own devices, and the ones they
+/// chose for it, supply `drive` while it is not here. Kept in the store: the
+/// app looks for devices by itself after a restart too.
+pub fn only_from_own(store: &Db, drive: &str, only: bool) -> AtomicResult<()> {
+    let key = only_from_own_key(store, drive)?;
+    if only {
+        store.kv.insert(Tree::PluginMeta, &key, b"1")
+    } else {
+        store.kv.remove(Tree::PluginMeta, &key).map(|_| ())
+    }
+}
+
+pub(crate) fn is_only_from_own(store: &Db, drive: &str) -> bool {
+    only_from_own_key(store, drive)
+        .is_ok_and(|key| matches!(store.kv.get(Tree::PluginMeta, &key), Ok(Some(_))))
+}
+
 /// Whether the sender of a SYNC_DIFF lacks `drive` itself: it asks for the
 /// drive's own resource, sends none of it, and names nothing it has of it.
 pub(crate) fn sender_lacks_drive(

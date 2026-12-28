@@ -77,6 +77,14 @@ Future<String> resumeAppSession(
     RustLib.instance.api.crateApiSimpleSyncResumeAppSession(
         serverUrl: serverUrl, secret: secret, driveHint: driveHint, run: run);
 
+/// Whether only the person's own devices, and the ones they paired, may supply
+/// `drive` while it is not on this device. For somebody who did not want the
+/// server that the public record of the drive names: the record names the
+/// devices of that server as well, without saying whose they are.
+void onlyFromOwnDevices({required String drive, required bool only}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncOnlyFromOwnDevices(drive: drive, only: only);
+
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 Future<String> syncConnectivityNow() =>
     RustLib.instance.api.crateApiSimpleSyncSyncConnectivityNow();

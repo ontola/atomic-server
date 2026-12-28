@@ -49,8 +49,13 @@ Future<bool> agreeToDriveServer({
   final answer = await ask();
   if (answer == DriveServerAnswer.gone || !stillHere()) return false;
   if (answer == DriveServerAnswer.no) {
-    await prefs.setStringList(declinedServersKey, {...before, declined}.toList());
+    await prefs.setStringList(
+        declinedServersKey, {...before, declined}.toList());
     return false;
+  }
+  if (before.contains(declined)) {
+    await prefs.setStringList(
+        declinedServersKey, [...before]..remove(declined));
   }
   // Asked once, also when it does not answer now.
   await AtomicSession.addKnownServer(server);
@@ -59,6 +64,19 @@ Future<bool> agreeToDriveServer({
 
 /// The servers that the person did not want to open a drive on.
 const declinedServersKey = 'atomic_declined_servers';
+
+/// Whether the person said "Not now" to a server for [drive], and not yes to
+/// it since.
+Future<bool> declinedServerFor(String drive,
+    {Future<String?> Function()? person}) async {
+  final agent = await (person ?? _signedInPerson)();
+  if (agent == null) return false;
+  final prefs = await SharedPreferences.getInstance();
+  final start =
+      '${AtomicClient.driveKey(agent)} ${AtomicClient.driveKey(drive)} ';
+  return (prefs.getStringList(declinedServersKey) ?? const <String>[])
+      .any((declined) => declined.startsWith(start));
+}
 
 /// Agents and drives have two spellings.
 String _declined(String agent, String drive, String server) => [
