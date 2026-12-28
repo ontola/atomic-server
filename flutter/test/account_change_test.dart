@@ -13,6 +13,8 @@ import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' show MockClient;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'accounts_fakes.dart';
@@ -21,6 +23,7 @@ final _a = testSecret(1);
 final _b = testSecret(2);
 final _c = testSecret(3);
 final _d = testSecret(4);
+final _e = testSecret(5);
 String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
 
 /// The handle of the store: empty lists, and it refuses the rest.
@@ -44,6 +47,9 @@ class _Bridge implements RustLibApi {
 
   /// The drive is not on this device yet.
   bool driveMissing = false;
+
+  /// Set: the lookup of a drive's server waits for it, and then finds one.
+  Completer<void>? lookup;
 
   /// Set: signing in waits for it.
   Completer<void>? slow;
@@ -83,6 +89,15 @@ class _Bridge implements RustLibApi {
       case #crateApiSimpleResourceGetProperty:
         return Future.value(
             args[#subject] == drive && !driveMissing ? 'Drive' : '');
+      case #crateApiSimpleSyncResolveDriveOrigins:
+        return () async {
+          await lookup?.future;
+          return [if (lookup != null) 'https://other.example'];
+        }();
+      case #crateApiSimpleSyncGenesisAnswerVerifies:
+        return true;
+      case #crateApiSimpleSyncConnectHomeServer:
+        return Future<void>.value();
       case #crateApiSimpleSyncSyncConnectivityNow:
         return Future.value('{"message": "No other device answered"}');
       case #crateApiSimpleSyncCloseWsSync:
@@ -242,6 +257,39 @@ void main() {
     await settle();
     expect(find.byType(NeedsSyncView), findsNothing);
     expect(shell().key, isNot(before.key));
+    await expectLater(
+        shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
+
+    // Back while the search still runs: the account before goes on, and what
+    // the search finds later is not kept as its own.
+    before = shell();
+    final prefs = await SharedPreferences.getInstance();
+    final home = prefs.getString(AtomicSession.driveKey);
+    final server = prefs.getString(AtomicSession.serverUrlKey);
+    bridge
+      ..driveMissing = true
+      ..lookup = Completer<void>();
+    await http.runWithClient(() async {
+      unawaited(addAccount(root().context));
+      await settle();
+      await tester.tap(find.text('Sign in with a secret'));
+      await settle();
+      await tester.enterText(find.byKey(const ValueKey('signin-secret')), _e);
+      await tester.tap(find.text('Sign in'));
+      await settle();
+      expect(bridge.active, _e);
+      expect(find.byType(NeedsSyncView), findsOneWidget);
+      bridge.driveMissing = false;
+      await tester.binding.handlePopRoute();
+      await settle();
+      expect(bridge.active, _d);
+      expect(find.byType(NeedsSyncView), findsNothing);
+      expect(shell().key, isNot(before.key));
+      bridge.lookup!.complete();
+      await settle();
+    }, () => MockClient((_) async => http.Response('{}', 200)));
+    expect(prefs.getString(AtomicSession.driveKey), home);
+    expect(prefs.getString(AtomicSession.serverUrlKey), server);
     await expectLater(
         shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
 
