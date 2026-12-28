@@ -337,6 +337,53 @@ test.describe('kanban', () => {
     await expect(assignment).toBeVisible();
   });
 
+  // Two ways to the same mistake: the first board makes a property of its own,
+  // the second one finds the shared task status that an Issue Tracker brought.
+  for (const other of [undefined, /Issue Tracker/]) {
+    test(`the Done of a board added to a plain table completes a task${other ? ', next to an issue tracker' : ''}`, async ({
+      page,
+    }) => {
+      await openSubject(page, await useUnhostedDrive(page));
+
+      if (other) {
+        await createTableFromDialog(page, { template: other, name: 'Bugs' });
+      }
+
+      await createTableFromDialog(page, { name: 'Chores' });
+      await page.getByRole('button', { name: 'Add view' }).click();
+      await page.getByRole('menuitem', { name: 'Kanban', exact: true }).click();
+
+      const todo = column(page, 'Todo');
+      const done = column(page, 'Done');
+      await expect(done).toBeVisible();
+      await addCard(page, todo, 'Water plants', 'Chore');
+      const card = cardIn(todo, 'Water plants');
+      const subject = (await card.getAttribute('data-kanban-card-subject'))!;
+      const completedAt = () =>
+        page.evaluate(
+          id =>
+            window.store
+              .getResourceLoading(id)
+              .get('https://atomicdata.dev/task/v1/completed-at'),
+          subject,
+        );
+
+      const move = async (from: Locator, to: Locator) => {
+        await dndDrag(
+          page,
+          cardIn(from, 'Water plants'),
+          to.getByTestId('kanban-column-body'),
+        );
+        await waitForCardStatus(page, 'Water plants', to);
+      };
+
+      await move(todo, done);
+      await expect.poll(completedAt).toEqual(expect.any(Number));
+      await move(done, todo);
+      await expect.poll(completedAt).toBeUndefined();
+    });
+  }
+
   test('dragging a card never shows a "No status" column', async ({ page }) => {
     await createIssueTracker(page, 'Bugs');
 

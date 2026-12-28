@@ -61,6 +61,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - For app authors: reading or setting a column that a table does not have says so by name, with the columns there are and the table that does have it. In the check of the assistant it is an error: an app looked right while it never showed the number of seats of a table.
 - For app authors: a select column also takes the name of an option, and a column for several things also takes one. A form that began with one category opened with an error.
 - For app authors: `onChange` of `store.ui.list` is called again right after the app has started, so a total is right too in an app that begins with an empty screen.
+- Moving a card to Done marks the task as done on a board you add to a table without a status column. It only changed the column before, so the task stayed open in My tasks. Boards you already have do not change: for a status of the table's own, choose in the column menu which column completes a task.
 - The form for a row without a name is called after its table, such as "Edit Recipe", and not after its id.
 - When all styles of an app are for a class that nothing in it has, the check of the assistant fails and names that class. The app looked bare, and the check said it was fine. The assistant also hears when an app shows an id.
 - For app authors: `store.getData()` gives the `columns` of each table, and `tables` also for an app with one table of its own.
