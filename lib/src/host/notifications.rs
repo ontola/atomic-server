@@ -331,8 +331,13 @@ pub(super) async fn record(
         ] {
             builder.set(property.into(), value);
         }
-        let subject = create::create_and_push(node, pusher, &agent, builder).await?;
-        written.insert(n.source, subject);
+        // One that fails does not keep the others from being written and linked.
+        match create::create_and_push(node, pusher, &agent, builder).await {
+            Ok(subject) => {
+                written.insert(n.source, subject);
+            }
+            Err(e) => tracing::warn!("[notifications] not recorded: {e}"),
+        }
     }
     Ok(written)
 }

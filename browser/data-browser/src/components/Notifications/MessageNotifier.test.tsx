@@ -119,6 +119,7 @@ afterEach(() => {
   vi.clearAllMocks();
   mocks.embedded = false;
   mocks.panel = undefined;
+  mocks.current = 'did:ad:doc';
 });
 
 it('tells about a chat message in the web app, and keeps it in the Inbox', async () => {
@@ -158,11 +159,26 @@ it.each([false, true])(
     expect(mocks.readAbout).toHaveBeenCalledTimes(1);
     expect(mocks.readAbout.mock.calls[0][2]).toBe('did:ad:doc');
 
-    // A comment that arrives while it is on screen: another device, or the
-    // phone itself, still puts it in the Inbox.
+    // A comment that arrives while it is on screen is kept as read, so that a
+    // phone that looks later does not tell it. A copy of another device is
+    // read too.
     await bobWrites({ about: 'did:ad:doc' });
     await act(() => vi.advanceTimersByTimeAsync(3000));
     expect(mocks.readAbout).toHaveBeenCalledTimes(2);
-    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(mocks.record.mock.calls[0][2]).toMatchObject({
+      kind: 'comment',
+      about: 'did:ad:doc',
+      read: true,
+    });
+    expect(toasts.mock.calls).toHaveLength(0);
   },
 );
+
+it('does not keep a chat message that you see arrive', async () => {
+  mocks.current = ROOM;
+  render(<MessageNotifier />);
+  await bobWrites({ parent: ROOM });
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(toasts.mock.calls).toHaveLength(0);
+});
