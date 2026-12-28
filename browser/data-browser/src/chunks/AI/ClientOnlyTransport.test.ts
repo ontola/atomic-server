@@ -167,6 +167,37 @@ describe('Ollama in a chat', () => {
     expect(errors).toEqual([expect.stringContaining('stopped halfway')]);
   });
 
+  it('goes on when it stopped after only thinking, once', async () => {
+    const execute = vi.fn(async () => 'made');
+    const tools = { make: tool({ inputSchema: z.object({}), execute }) };
+    const ONLY_THOUGHT = [
+      says({ thinking: 'function view() {' }),
+      says({ content: '\n' }),
+      done,
+    ];
+    const now = vi.spyOn(Date, 'now');
+    let minutes = 0;
+    now.mockImplementation(() => (minutes += 4) * 60_000);
+    const { bodies, text, errors } = await reply(
+      [ONLY_THOUGHT, [calls('make', {}), done], ONLY_THOUGHT, ONLY_THOUGHT],
+      tools,
+    ).finally(() => now.mockRestore());
+
+    expect(execute).toHaveBeenCalledOnce();
+    // The second time it has nothing to say either.
+    expect(errors).toEqual([
+      expect.stringContaining('stopped after only thinking, twice'),
+    ]);
+    expect(text.trim()).toBe('');
+    expect(bodies).toHaveLength(4);
+    expect(bodies.map(body => body.includes('no tool call arrived'))).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
   it('never repeats a step that called a tool, but goes on from there', async () => {
     const execute = vi.fn(async () => 'made');
     const { bodies, text, errors } = await reply(

@@ -159,6 +159,21 @@ function driver() {
   };
 }
 
+it('does not press what deletes something for its name', async () => {
+  document.body.innerHTML = '<button>Bram verwijderen</button>';
+  const pressed = vi.fn();
+  document.body.addEventListener('click', pressed);
+
+  const { take } = driver();
+
+  expect((await take({ press: 'Bram' })).problem).toContain(
+    'What can be pressed: "Bram verwijderen"',
+  );
+  expect(pressed).not.toHaveBeenCalled();
+  expect((await take({ press: 'verwijderen' })).problem).toBeUndefined();
+  expect(pressed).toHaveBeenCalledOnce();
+});
+
 it('presses by label, also what is no button, and the second one of a name', async () => {
   document.body.innerHTML = `<button>Opslaan</button><button>Opslaan</button>
     <button disabled>Uit</button><div><span>Tafel 1</span></div><p>Kies Tafel 1 uit de lijst</p>`;

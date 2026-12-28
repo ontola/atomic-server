@@ -122,6 +122,14 @@ export async function ollamaLimits(url: string, modelId: string) {
   return { context: limits.num_ctx, answer: limits.num_predict };
 }
 
+/**
+ * What a model is told that ended its answer after only thinking. A small one
+ * can write a whole app in its thoughts, and stop there: nobody sees that, and
+ * the reply looked finished with nothing in it.
+ */
+const ONLY_THOUGHT =
+  'You stopped after thinking: no answer and no tool call arrived, and your thoughts are not kept. Go on with the task now, or if it is done, say so to the user. Think briefly, and write code only in the tool call itself.';
+
 type StreamPart =
   Awaited<
     ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
@@ -172,6 +180,9 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * first after a long wait: it may have been cut off for its length, and would
  * be again.
  *
+ * A step in which it only thought is asked for once more too, however long it
+ * took, and says so ({@link ONLY_THOUGHT}).
+ *
  * With `think` it thinks before it answers, if it can. Building an app goes much
  * better that way. Left out it does not, for what has to be quick.
  */
@@ -192,11 +203,19 @@ export function ollamaModel(
     model: provider(modelId),
     middleware: {
       specificationVersion: 'v3',
-      wrapStream: async ({ doStream }) => {
+      wrapStream: async ({ doStream, params, model }) => {
         error = undefined;
         const began = Date.now();
         const { stream, ...rest } = await doStream();
         let called = false;
+        let thought = false;
+        let said = false;
+
+        const hear = (part: StreamPart) => {
+          called ||= part.type === 'tool-call';
+          thought ||= part.type === 'reasoning-delta';
+          said ||= part.type === 'text-delta' && part.delta.trim() !== '';
+        };
 
         const failure = () => ({
           type: 'error' as const,
@@ -210,15 +229,20 @@ export function ollamaModel(
           stream: stream.pipeThrough<StreamPart>(
             new TransformStream({
               async transform(part, controller) {
-                called ||= part.type === 'tool-call';
+                hear(part);
+                const onlyThought = thought && !said && !error;
 
-                if (part.type !== 'finish' || !error || called) {
+                if (
+                  part.type !== 'finish' ||
+                  called ||
+                  !(error || onlyThought)
+                ) {
                   controller.enqueue(part);
 
                   return;
                 }
 
-                if (Date.now() - began > QUICK_MS) {
+                if (error && Date.now() - began > QUICK_MS) {
                   controller.enqueue(failure());
                   controller.enqueue(part);
 
@@ -226,15 +250,35 @@ export function ollamaModel(
                 }
 
                 error = undefined;
-                const reader = (await doStream()).stream.getReader();
+                const again = onlyThought
+                  ? model.doStream({
+                      ...params,
+                      prompt: [
+                        ...params.prompt,
+                        {
+                          role: 'user',
+                          content: [{ type: 'text', text: ONLY_THOUGHT }],
+                        },
+                      ],
+                    })
+                  : doStream();
+                const reader = (await again).stream.getReader();
 
                 for (;;) {
                   const { done, value } = await reader.read();
                   if (done) return;
-                  called ||= value.type === 'tool-call';
+                  hear(value);
 
-                  if (value.type === 'finish' && error && !called)
-                    controller.enqueue(failure());
+                  if (value.type === 'finish' && !called) {
+                    if (error) controller.enqueue(failure());
+                    else if (onlyThought && !said)
+                      controller.enqueue({
+                        type: 'error',
+                        error: new Error(
+                          'The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step.',
+                        ),
+                      });
+                  }
 
                   // The step has begun already.
                   if (value.type !== 'stream-start') controller.enqueue(value);
