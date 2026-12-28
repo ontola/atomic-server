@@ -1,6 +1,10 @@
-import { useEffect } from 'react';
-import { useDrive, useResource, useStore } from '@tomic/react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useCurrentAgent, useDrive, useResource, useStore } from '@tomic/react';
 import { driveHasServer } from '../helpers/driveData';
+import {
+  hasDriveTransfer,
+  onDriveTransfersChanged,
+} from '../helpers/driveTransfers';
 
 /**
  * Keeps an open page of another drive than the selected one live (#3357).
@@ -13,7 +17,12 @@ import { driveHasServer } from '../helpers/driveData';
  * shared out of a drive its reader cannot read is never subscribed through
  * that drive. Both are let go when the page closes or its drive is selected.
  *
- * A drive no server hosts has nothing to subscribe to.
+ * A drive no server hosts has nothing to subscribe to. Whether a server hosts
+ * a drive that is arriving from a Cloud Vault restore or another device is
+ * settled only when that transfer ends: the restore puts the drive in the
+ * store first, and registers it as one no server hosts afterwards
+ * (`keepUnhostedRestoreLocal`). Subscribing in between gets a refusal, so the
+ * drive waits for its transfer.
  *
  * @param subject The open page.
  * @param drive The drive the page belongs to, undefined while unknown.
@@ -24,9 +33,17 @@ export function useLiveOutsideSelectedDrive(
 ): void {
   const store = useStore();
   const [selected] = useDrive();
+  const [agent] = useCurrentAgent();
+  const readTransfer = () => !!drive && hasDriveTransfer(agent?.subject, drive);
+  const arriving = useSyncExternalStore(
+    onDriveTransfersChanged,
+    readTransfer,
+    readTransfer,
+  );
   const outside =
     !!subject &&
     !!drive &&
+    !arriving &&
     (!selected ||
       store.normalizeSubject(drive) !== store.normalizeSubject(selected)) &&
     driveHasServer(store, drive);

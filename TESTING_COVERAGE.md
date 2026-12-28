@@ -460,7 +460,10 @@ checks assignments, unknown notification kinds, missing targets and read status.
 `other-drive-live.spec.ts` opens a page of a public drive while the reader has
 their own drive selected, and checks that the owner's first and second comment
 and a rename of the page arrive live (#3357). `useLiveOutsideSelectedDrive.test.tsx`
-checks which drives and pages are held live and that they are let go. Not
+checks which drives and pages are held live and that they are let go, and
+that a drive still arriving from a Cloud Vault restore or another device is
+held only once its transfer settled whether a server hosts it
+(`vault-mocked.spec.ts` restores one on a second device). Not
 covered: a page shared out of a drive its reader cannot read, and a page of a
 drive on another server.
 
