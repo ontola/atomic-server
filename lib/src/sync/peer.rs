@@ -3974,14 +3974,18 @@ pub fn auth_subject_for(drive: &str, responder_node_id: &str) -> String {
     format!("{drive}#{}", normalize_node_id(responder_node_id))
 }
 
+fn is_web_address(subject: &str) -> bool {
+    url::Url::parse(subject).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
 /// One AUTH policy for every peer (Iroh) link: the handshake and the live
 /// loop, the side that dialed and the side that was dialed. A peer link
 /// carries no origin binding, so a proof is pinned by the node id in its
 /// `requestedSubject`. Only two shapes are honoured:
 ///
 ///  - `drive#thisNode`: the ordinary node-bound proof, held to this node's id
-///    by [`engine::AuthChallenge::Issued`]. Every dialer at v0.41.0 or later
-///    sends this; see [`auth_subject_for`].
+///    by [`engine::AuthChallenge::Issued`]. The drive is never a web address.
+///    Every dialer at v0.41.0 or later sends this; see [`auth_subject_for`].
 ///  - on the side that dialed, a fragment-less proof that names this node's
 ///    own id: the responder's best-effort auth-back, which it signs for the
 ///    node it is answering (us).
@@ -4003,7 +4007,9 @@ pub(super) async fn handle_peer_auth_frame(
         .map(super::protocol::split_challenge_fragment);
     let honoured = match parsed {
         // A fragment is present; `handle_auth_frame` holds it to this node's id.
-        Some((_, Some(_))) => true,
+        // The part before it names a drive. Drives with a web address do not
+        // sync between nodes.
+        Some((base, Some(_))) => !is_web_address(base),
         // Fragment-less: only the responder's auth-back, on the side we dialed.
         Some((base, None)) => initiated_by_us && normalize_node_id(base) == my_node_key,
         None => false,
@@ -5941,6 +5947,32 @@ mod accept_gate_tests {
             matches!(agent, ForAgent::Public),
             "an http-origin proof must not change the link's identity on a peer link"
         );
+    }
+
+    /// A web address is not a drive that nodes sync, whichever side dialed.
+    #[tokio::test]
+    async fn live_auth_refuses_a_web_address_as_drive() {
+        let db = Db::init_temp("gate_web_address").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"79".repeat(32));
+
+        for server in [
+            "https://other-server.example",
+            "http://localhost:9883",
+            "HTTPS://other-server.example/drive",
+            " https://other-server.example",
+        ] {
+            let proof = protocol::encode_auth(&alice, &auth_subject_for(server, &my_node)).unwrap();
+            for initiated_by_us in [false, true] {
+                let mut agent = ForAgent::Public;
+                let reply =
+                    handle_peer_auth_frame(&proof[1..], &db, &mut agent, &my_node, initiated_by_us)
+                        .await;
+
+                assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+                assert!(matches!(agent, ForAgent::Public), "{server}");
+            }
+        }
     }
 }
 

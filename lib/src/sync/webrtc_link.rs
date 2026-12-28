@@ -80,6 +80,8 @@ pub struct WebRtcPeerLink {
     agent: Agent,
     drive: String,
     binding: String,
+    /// The challenge this side sent; the peer has to bring its own.
+    challenge: String,
     /// Names this link as the source of what it imports, so the live loop
     /// does not echo it back.
     source: String,
@@ -125,6 +127,7 @@ impl WebRtcPeerLink {
                 agent,
                 drive,
                 binding: binding.to_string(),
+                challenge: challenge.clone(),
                 source,
                 state: Mutex::new(LinkState {
                     session,
@@ -172,7 +175,8 @@ impl WebRtcPeerLink {
                 if binding != self.binding {
                     return Err("WebRTC channel binding mismatch".into());
                 }
-                if nonce.len() != 64 || !nonce.bytes().all(is_lower_hex) {
+                if nonce.len() != 64 || !nonce.bytes().all(is_lower_hex) || remote == self.challenge
+                {
                     return Err("Invalid peer challenge".into());
                 }
                 state.challenged = true;
@@ -670,6 +674,15 @@ mod tests {
         let (link, _) = WebRtcPeerLink::new(db, &drive, &"ab".repeat(32), None).unwrap();
         let other = protocol::encode_challenge(&format!("{}:{}", "cd".repeat(32), "ef".repeat(32)));
         assert!(link.handle(&other).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_its_own_challenge() {
+        let (db, _, drive) = node(None).await;
+        let (link, own) = WebRtcPeerLink::new(db, &drive, &"ab".repeat(32), None).unwrap();
+        assert!(link.handle(&own).await.is_err());
+        // The link signs nothing after it, so there is nothing to acknowledge.
+        assert!(link.handle(&protocol::encode_auth_ok()).await.is_err());
     }
 
     #[tokio::test]
