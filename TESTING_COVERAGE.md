@@ -680,12 +680,24 @@ what is new (first look silent, a new phone that gets its drives later, a drive
 that arrives whole, late lines, own and blocked authors, answered chats,
 mentions, replies and comments, the Trash, sealed direct messages, who gave a
 task, a server that does not answer that, one item for an event that is in the
-Inbox too).
+Inbox too) and what goes in the Inbox (a reply, once per event also with the
+web app, another device or a second look; a mention only when no server writes
+it; muted kinds, blocked people, the Trash, answered lines and lines that were
+on the screen).
 `flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
-acknowledging only after showing, foreground and account rules and taps;
+acknowledging only after showing, foreground and account rules, taps, and the
+summary of a group with what a tap on it opens (over a fake of the plugin's
+channel); `packages/atomic_chat/test/notifications_section_test.dart` the live
+section and full list (on a phone also what is read under another page) and a
+comment's page; `useShowComment.test.tsx` the page opening its comments;
+`views/ChatRoom/showComment.test.tsx` a chat that stays at the message it was
+opened at while the rest loads (jsdom with made-up heights, no real layout);
+`MessageNotifier.test.tsx` that the page in the app reads the Inbox but leaves
+telling and writing to the phone, and that the web app does both;
 `flutter/test/screens/notifications_row_test.dart` the question, a refusal and
 the settings row; `background_sync_test.dart` the look at the end of a run.
-Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, a tap on
+a folded group, Doze),
 iOS, and a background run against a real server.
 
 Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
@@ -3978,7 +3990,7 @@ It does not benchmark the whole tool call against ten seconds: that interval
 also includes queueing and backend preparation under CI load. The separate
 deadline regression continues to check the real execution-time limit.
 
-`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
+`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host, and that a syntax error names the line and column where parsing stopped and that an escaped closing quote swallows up to the next one, as bash does; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
 
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as unhosted routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
 

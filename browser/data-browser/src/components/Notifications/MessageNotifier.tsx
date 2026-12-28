@@ -13,6 +13,11 @@ import {
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useFollow } from '../Presence/FollowContext';
+import {
+  HOST_IN_FRONT_EVENT,
+  isEmbedded,
+  isInFront,
+} from '../../helpers/embedMode';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useOpenNotification } from './useOpenNotification';
 import { notificationHeadline } from './notificationHeadline';
@@ -91,7 +96,8 @@ async function loadAll(store: Store, subjects: (string | undefined)[]) {
  * to you, while the app is open. A toast when you're looking at the app, an
  * OS notification when you aren't (another tab, window or app), and nothing
  * when you're already looking at the conversation. Only messages created
- * after the app started count: the backlog is not news. Renders nothing.
+ * after the app started count: the backlog is not news. In the page inside the
+ * Flutter app it only keeps what is on screen as read. Renders nothing.
  */
 export function MessageNotifier(): null {
   const store = useStore();
@@ -151,13 +157,15 @@ export function MessageNotifier(): null {
     readAbout(currentSubject);
 
     const onReturn = () => {
-      if (!document.hidden && document.hasFocus()) readAbout(currentSubject);
+      if (isInFront()) readAbout(currentSubject);
     };
 
     window.addEventListener('focus', onReturn);
+    window.addEventListener(HOST_IN_FRONT_EVENT, onReturn);
     document.addEventListener('visibilitychange', onReturn);
 
     return () => {
+      window.removeEventListener(HOST_IN_FRONT_EVENT, onReturn);
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
@@ -223,7 +231,7 @@ export function MessageNotifier(): null {
   }, []);
 
   const isLookingAt = useEffectEvent((n: MessageNotification) => {
-    if (document.hidden || !document.hasFocus()) return false;
+    if (!isInFront()) return false;
 
     // The meeting chat is open beside the page: its messages are on screen
     // whatever the page is.
@@ -275,13 +283,19 @@ export function MessageNotifier(): null {
 
       if (!n) return;
 
-      if (isLookingAt(n)) {
+      const seen = isLookingAt(n);
+
+      if (seen) {
         // Another open device may still record it; read that copy too.
         const seenAt = Date.now();
         setTimeout(() => readAbout(n.target, seenAt), 3000);
-
-        return;
       }
+
+      // What was addressed to you is recorded as read when you saw it, or a
+      // phone that looks later finds it missing and tells it as new. Else the
+      // Flutter app tells and keeps the news itself (`host/news.rs`), and
+      // leaves plain chat messages out of the Inbox.
+      if (seen ? n.kind === 'chat' : isEmbedded()) return;
 
       const authorName =
         actorName(related.get(n.author)?.title, n.author) ?? 'Someone';
@@ -303,6 +317,7 @@ export function MessageNotifier(): null {
           title,
           body,
           occurredAt: facts.createdAt ?? Date.now(),
+          read: seen,
         }).catch(e => console.error('Could not add to the inbox:', e));
         const all = Promise.all([before, record]);
         recording.current.set(n.target, all);
@@ -312,6 +327,8 @@ export function MessageNotifier(): null {
           }
         });
       }
+
+      if (seen) return;
 
       if (!document.hidden && document.hasFocus()) {
         // The meeting panel covers or crowds the page and has its own chat

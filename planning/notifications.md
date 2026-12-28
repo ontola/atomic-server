@@ -74,6 +74,17 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   look is not told. Of a drive that arrives whole, the tasks and mentions for
   the person are told when they are newer than that look, and its other chat
   lines are not. What is in the Trash is silent.
+  - The same look writes the mentions, replies and comments for the person in
+    the Inbox (`host/notifications.rs`), as an open web app does and with the
+    same `notificationSource`, so one event is one item in every list. Also
+    with the app open. Not written: plain chat lines (Messages and the chat
+    show those), tasks (My tasks), a muted kind, a line that was on the
+    screen, and a mention when the private drive and the drive of the mention
+    are on one server, whose notifier writes it. Two devices that look at the
+    same moment can both write; readers show one item per source.
+  - Android: the lines of a folded group are one button, so the app posts its
+    own group summary. A tap opens the page when all are about one, else the
+    Notifications, My tasks or Messages list, and takes nothing away.
   - Who assigned a task is read from the change that added the assignee: made
     with the task (then its creator), signed in a kept envelope, or asked from
     `/history-attribution`. A server sync sends no signers and a server keeps
@@ -84,6 +95,8 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     host decides both under the lock of the session (`SyncSession::begin_run`
     and `close_run`): an app that signs in, or comes to the foreground, during
     a run keeps its session.
+  - Opening a page by hand marks what the Inbox says about it read: the web
+    page in the app does it (`MessageNotifier`), and nothing else about news.
   - Not yet: drives on another server than the one signed in to, taking a
     notification away because it was read on another device, `created` and
     `changed` of what someone follows.

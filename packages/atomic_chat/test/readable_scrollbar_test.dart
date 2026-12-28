@@ -18,6 +18,7 @@ class _Api extends UnimplementedApi {
             authorName: 'Alice',
             mine: false,
             text: 'Message number $i',
+            shown: 'Message number $i',
             createdAt: 1700000000000 + i * 1000,
             about: null,
             aboutTitle: '',
