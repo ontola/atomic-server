@@ -12,7 +12,9 @@ import {
   JSONValue,
   Resource,
   Property,
+  taskSchema,
   unknownSubject,
+  useCurrentAgent,
   useResources,
 } from '@tomic/react';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
@@ -20,6 +22,7 @@ import { styled } from 'styled-components';
 import { FaChevronLeft, FaChevronRight } from 'react-icons/fa6';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
 import { useCalendarDateProp } from './useCalendarDateProp.js';
@@ -37,7 +40,7 @@ import {
 } from './calendarRows.js';
 import type { CalendarRowContext } from './CalendarRowFields.js';
 import { calendarRangeColumns } from './useTableCalendarRow.js';
-import { isAllDayOnDate, nextCalendarDate } from '@tomic/lib';
+import { isAllDayOnDate, nextCalendarDate, taskDue } from '@tomic/lib';
 import { dayInZone, viewerTimeZone } from '@tomic/lib/calendar-recurrence.js';
 
 interface CalendarViewProps {
@@ -141,6 +144,13 @@ export function CalendarView({
   }, [collection, totalMembers]);
 
   const rows = useResources(memberSubjects);
+  const [agent] = useCurrentAgent();
+  const todayKey = useToday();
+  // A repeating task is on the day it is due now.
+  const readRow = (row: Resource | undefined) => (prop: string) =>
+    row && prop === taskSchema.properties.dueDate
+      ? taskDue(row, todayKey, agent?.subject)
+      : row?.get(prop);
 
   // The month's grid: whole weeks (Monday-first) covering the cursor month.
   const gridDays = useMemo(() => {
@@ -208,7 +218,7 @@ export function CalendarView({
       // imported one only where the view is placed by the calendar's Day.
       if (isNativePayload(payload)) {
         const time = calendarRowTime(
-          prop => row?.get(prop),
+          readRow(row),
           columns,
           zone,
           payload.event.start?.timeZone,
@@ -264,7 +274,7 @@ export function CalendarView({
     for (const subject of memberSubjects) {
       if (recurringRows.has(subject)) continue;
       const resource = rows.get(subject);
-      const time = calendarRowTime(prop => resource?.get(prop), columns, zone);
+      const time = calendarRowTime(readRow(resource), columns, zone);
 
       if (!time) continue;
 
@@ -304,8 +314,6 @@ export function CalendarView({
 
     return map;
   })();
-
-  const todayKey = toDayKey(new Date());
 
   const rowContext: CalendarRowContext | undefined = columns && {
     ...columns,
