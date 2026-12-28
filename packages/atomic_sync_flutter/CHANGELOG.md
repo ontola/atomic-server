@@ -3,7 +3,8 @@
 * `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
   and the way back. `syncRemovedDrives(session)` keeps them the same as in the
   atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the
-  drives to sync, does not.
+  drives to sync, does not. They are still backed up (`VaultBackup`), and a drive
+  that the account does not back up by itself is `off`, no longer `failed`.
 * `AtomicStore.openNotification` marks a notification read and, when it tells that
   something was shared, adds that to the person's lists. The look for conversations
   also asks the server for new shares (`GET /shared-with-me`).

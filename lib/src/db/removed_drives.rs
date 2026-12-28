@@ -20,7 +20,14 @@ const KEY: &str = "removed_drives";
 /// The account service, so tests can stand in for it. `path` is below `/api/`.
 #[async_trait]
 pub trait AccountService: Send + Sync {
-    async fn call(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json>;
+    /// The answer, or the HTTP status it refused with. `Err` when there was no
+    /// answer at all.
+    async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Json>,
+    ) -> AtomicResult<Result<Json, u16>>;
 }
 
 /// A removed drive with the name it was known by, in the service's own words.
@@ -39,6 +46,15 @@ struct Waiting {
     drive: RemovedDrive,
     /// Taken off the list, else put back.
     removed: bool,
+    /// The account will not take it, as an older service that cannot put a
+    /// drive back. It counts on this device, and is not sent again.
+    #[serde(default)]
+    refused: bool,
+}
+
+/// Whether asking again later can help.
+fn is_final(status: u16) -> bool {
+    (400..500).contains(&status) && ![401, 408, 429].contains(&status)
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -62,7 +78,11 @@ impl Known {
     fn wait(&mut self, drive: RemovedDrive, removed: bool) {
         let key = key_of(&drive.subject);
         self.waiting.retain(|w| key_of(&w.drive.subject) != key);
-        self.waiting.push(Waiting { drive, removed });
+        self.waiting.push(Waiting {
+            drive,
+            removed,
+            refused: false,
+        });
     }
 
     /// The account took `item`.
@@ -73,6 +93,21 @@ impl Known {
         if item.removed {
             self.markers.push(item.drive.clone());
         }
+    }
+
+    fn refused(&mut self, item: &Waiting) {
+        if let Some(waiting) = self.waiting.iter_mut().find(|w| *w == item) {
+            waiting.refused = true;
+        }
+    }
+
+    /// What the account says now. A refused change ends once it agrees.
+    fn heard(&mut self, markers: Vec<RemovedDrive>) {
+        self.waiting.retain(|w| {
+            let key = key_of(&w.drive.subject);
+            !w.refused || markers.iter().any(|m| key_of(&m.subject) == key) != w.removed
+        });
+        self.markers = markers;
     }
 }
 
@@ -120,6 +155,14 @@ impl Db {
         removed
     }
 
+    /// The removed drives this device holds, also one that is open. They go on
+    /// syncing and being backed up: removing only changes the list.
+    pub(crate) fn held_removed_drives(&self) -> Vec<String> {
+        let removed = self.known_removed().removed();
+        let subjects = removed.iter().map(|d| key_of(&d.subject));
+        subjects.filter(|s| self.has_resource_locally(s)).collect()
+    }
+
     /// Remember that `drive` was taken off the list.
     pub fn note_drive_removed(&self, drive: RemovedDrive) -> AtomicResult<()> {
         self.change_removed(|known| known.wait(drive, true))
@@ -140,42 +183,49 @@ impl Db {
         self.change_removed(|known| known.wait(removed, false))
     }
 
-    /// Tell the account what it was not told yet and read its markers. What it
-    /// does not take waits for the next time. Returns whether the removed
+    /// Tell the account what it was not told yet and read its markers. Without
+    /// an answer a change waits for the next time. Returns whether the removed
     /// drives changed.
     pub async fn sync_removed_drives(&self, account: &dyn AccountService) -> AtomicResult<bool> {
         // Another account may sign in while this waits.
         let db = self.with_own_agent(Some(self.get_default_agent()?));
         let before = db.known_removed();
-        for item in &before.waiting {
+        for item in before.waiting.iter().filter(|w| !w.refused) {
             match tell(account, item).await {
-                Ok(()) => db.change_removed(|known| known.told(item))?,
+                Ok(Ok(())) => db.change_removed(|known| known.told(item))?,
+                Ok(Err(status)) if is_final(status) => {
+                    db.change_removed(|known| known.refused(item))?
+                }
+                Ok(Err(status)) => tracing::warn!("the account refused a removed drive: {status}"),
                 Err(e) => tracing::warn!("could not tell the account about a removed drive: {e}"),
             }
         }
         let catalog = account.call("GET", "drives/catalog", None).await?;
+        let catalog = catalog.map_err(|status| format!("Drive catalog refused ({status})"))?;
         let markers = markers_of(&catalog)?;
         db.change_removed(|known| {
-            known.markers = markers;
+            known.heard(markers);
             known.removed() != before.removed()
         })
     }
 }
 
-async fn tell(account: &dyn AccountService, item: &Waiting) -> AtomicResult<()> {
+async fn tell(account: &dyn AccountService, item: &Waiting) -> AtomicResult<Result<(), u16>> {
     let drive = &item.drive.subject;
     if !item.removed {
         let body = json!({ "drive_subject": drive });
-        account.call("POST", "drives/restore", Some(body)).await?;
-        return Ok(());
+        let answer = account.call("POST", "drives/restore", Some(body)).await?;
+        return Ok(answer.map(|_| ()));
     }
     // The account only removes a drive it knows, and keeps its name for later.
     let entry = json!([item.drive]);
-    account.call("POST", "drives/catalog", Some(entry)).await?;
+    if let Err(status) = account.call("POST", "drives/catalog", Some(entry)).await? {
+        return Ok(Err(status));
+    }
     // Without `forget_only` an older service deletes the backup.
     let body = json!({ "drive_subject": drive, "forget_only": true });
-    account.call("POST", "drives/remove", Some(body)).await?;
-    Ok(())
+    let answer = account.call("POST", "drives/remove", Some(body)).await?;
+    Ok(answer.map(|_| ()))
 }
 
 /// The markers in a catalog. An older service gives subjects without names.

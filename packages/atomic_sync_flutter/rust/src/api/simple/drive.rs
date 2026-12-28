@@ -62,7 +62,7 @@ pub async fn sync_removed_drives(session: String) -> Result<bool, String> {
 }
 
 /// The drives of the current agent that this device syncs, by use: also those
-/// taken off the list elsewhere ([`list_drives_with_names`] leaves them out).
+/// taken off the list ([`list_drives_with_names`] leaves them out).
 pub async fn list_drives() -> Result<Vec<String>, String> {
     let store = db()?;
     let drives = store.list_drives().await.map_err(err)?;

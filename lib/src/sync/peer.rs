@@ -1698,6 +1698,7 @@ fn paired_subscriptions(store: &Db, peer: &str, primary: &str, own_device: bool)
     store
         .opened_drives()
         .into_iter()
+        .chain(store.held_removed_drives())
         .map(|drive| crate::Subject::from(drive).pure_id())
         .filter(|drive| store.keeps_drive(drive))
         .filter(|drive| {

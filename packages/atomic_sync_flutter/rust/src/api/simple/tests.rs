@@ -41,7 +41,9 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(list_drives().await.unwrap().contains(&drive));
 
     forget_drive(drive.clone()).await.unwrap();
-    assert!(!list_drives().await.unwrap().contains(&drive));
+    assert!(!list_drives_with_names().await.unwrap().contains(&drive));
+    // It goes on syncing.
+    assert!(list_drives().await.unwrap().contains(&drive));
     assert!(db().unwrap().has_resource_locally(&drive));
     assert!(node().unwrap().outbox().has_pending(home));
 

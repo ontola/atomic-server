@@ -127,10 +127,11 @@ asked, in what order, how often, and where an edit then goes.
 `DriveLoadNotice.test.tsx` and `useForgetDrive.test.tsx` cover the remove button,
 its confirmation and removing several drives as one write.
 `useAccountDriveCatalog.test.tsx` covers what the account is told when a drive is
-removed or put back, also with an older service; `DriveMenu.test.tsx` and
-`DeleteDriveDialog.test.tsx` which of remove and delete is offered, and deleting a
-drive without a server. Gap: a removal made offline in the browser is not sent
-later.
+removed or put back, also later after being offline and with an older service that
+refuses; `DriveMenu.test.tsx` and `DeleteDriveDialog.test.tsx` which of remove and
+delete is offered, and deleting a drive without a server. That an own drive off the
+list is still backed up is in `vaultAutoBackup.test.ts` and
+`vault_backup_tests.rs`.
 Gap: a team drive that is not in the person's own account and was not opened
 since the restart is still named as not on this device, because the app does not
 send the list of drives to a public lookup.
@@ -3378,7 +3379,8 @@ The WebSocket unit suite also covers a socket closing while an asynchronous vers
 `helpers/managed/driveCatalog.test.ts` covers union/deduplication, removal precedence,
 offline retry/cache isolation, and stale results after logout or account switching.
 `e2e/tests/drive-catalog.spec.ts` renders an account-only drive without a local
-saved pointer, publishes the local drive, and applies a removal after reconnect
+saved pointer, publishes the local drive, applies a removal after reconnect, and
+sends one that was made while the account could not be reached
 (real app/node, mocked account API). Existing saved-drive tests remain separate.
 SaaS handler tests cover authenticated additive registration, account isolation,
 service-backed discovery and removal versus stale upload. Catalog entries confer

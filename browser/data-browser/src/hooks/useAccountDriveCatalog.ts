@@ -1,20 +1,32 @@
 import { useEffect, useState } from 'react';
 import { core, server, useStore, type Store } from '@tomic/react';
+import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { driveDisplayMetadata } from '../helpers/managed/driveDisplayMetadata';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import { evaluateIdentityReconciliation } from '../helpers/managed/reconcile';
 import { readManagedAccountBinding } from '../helpers/managed/binding';
-import { hasManagedSession, onManagedLogout } from '../helpers/managed/session';
+import { onManagedLogout } from '../helpers/managed/session';
 import {
   DriveCatalogSync,
   catalogCacheKey,
   readCatalogCache,
   catalogSubjects,
   shareCatalogReports,
-  withMarkers,
   type CatalogEntry,
   type CatalogSnapshot,
 } from '../helpers/managed/driveCatalog';
+import {
+  addDriveListChanges,
+  applyDriveListChanges,
+  driveListChangesKey,
+  readDriveListChanges,
+  RefusedError,
+  settleDriveListChanges,
+  tellDriveListChanges,
+  type DriveListChange,
+} from '../helpers/managed/driveListChanges';
+
+const NO_CHANGES: DriveListChange[] = [];
 
 async function post(path: string, body: string): Promise<Response> {
   const response = await managedFetch(`/drives/${path}`, {
@@ -22,7 +34,7 @@ async function post(path: string, body: string): Promise<Response> {
     headers: { 'Content-Type': 'application/json' },
     body,
   });
-  if (!response.ok) throw new Error(`/drives/${path}: ${response.status}`);
+  if (!response.ok) throw new RefusedError(`/drives/${path}`, response.status);
 
   return response;
 }
@@ -33,9 +45,6 @@ const catalogReports = shareCatalogReports(async body =>
 );
 
 const CATALOG_CHANGED = 'atomic:account-drives-changed';
-const MARKERS_CHANGED = 'atomic:account-drive-markers-changed';
-
-type Markers = { entries: CatalogEntry[]; removed: boolean };
 
 /** The account's list was changed here: ask for it again now, instead of
  * showing the old one until the next refresh. */
@@ -43,39 +52,45 @@ export function refreshAccountDrives() {
   window.dispatchEvent(new Event(CATALOG_CHANGED));
 }
 
-/** The account hears of changes in the order they were made. */
-let telling = Promise.resolve();
+/** One at a time, so the account hears of changes in the order they were made. */
+let telling: Promise<unknown> = Promise.resolve();
 
-/** Shows the change at once and tells the account. Best effort: without an
- * account, or when it cannot be reached, the change stays in this browser. */
-function changeMarkers(
-  markers: Markers,
-  tell: (entry: CatalogEntry) => Promise<unknown>,
-): Promise<void> {
-  if (!hasManagedApi()) return Promise.resolve();
+/**
+ * The account hears the name of a removed drive first: it refuses to mark a
+ * drive it does not know, and shows the name next to Put back. `forget_only`
+ * is load-bearing: without it an older service deletes the Cloud Vault backup.
+ */
+async function tell({ entry, removed }: DriveListChange) {
+  const { drive_subject } = entry;
 
-  window.dispatchEvent(new CustomEvent(MARKERS_CHANGED, { detail: markers }));
+  if (!removed) return post('restore', JSON.stringify({ drive_subject }));
+
+  await post('catalog', JSON.stringify([entry]));
+  await post('remove', JSON.stringify({ drive_subject, forget_only: true }));
+}
+
+/** Tells the account of `agent` what changed here. Only call this once the
+ * signed-in account is known to belong to it. */
+function tellAccount(agent: string): Promise<unknown> {
   telling = telling.then(async () => {
-    if (!(await hasManagedSession().catch(() => false))) return;
-
-    for (const entry of markers.entries) {
-      await tell(entry).catch(error =>
-        console.warn('Could not change the drive list of the account', error),
-      );
-    }
-
-    refreshAccountDrives();
+    // Answers from before this do not have the changes.
+    if (await tellDriveListChanges(agent, tell)) catalogReports.reset();
   });
 
   return telling;
 }
 
-/**
- * Marks drives as taken off this person's list, on every device. The account
- * hears their names first: it refuses to mark a drive it does not know, and
- * shows the name next to Put back. `forget_only` is load-bearing: without it
- * an older service deletes the Cloud Vault backup.
- */
+/** Counts at once in this browser. The account hears it with the next catalog
+ * refresh that reaches it, which this asks for. */
+function changeList(store: Store, entries: CatalogEntry[], removed: boolean) {
+  const agent = store.getAgent()?.subject;
+  if (!agent || !hasManagedApi()) return;
+
+  addDriveListChanges(agent, entries, removed);
+  refreshAccountDrives();
+}
+
+/** Takes drives off this person's list, on every device. */
 export async function removeFromAccountList(
   store: Store,
   subjects: string[],
@@ -85,23 +100,13 @@ export async function removeFromAccountList(
   const entries = await Promise.all(
     subjects.map(subject => catalogEntry(store, subject)),
   );
-
-  return changeMarkers({ entries, removed: true }, async entry => {
-    await post('catalog', JSON.stringify([entry]));
-    await post(
-      'remove',
-      JSON.stringify({ drive_subject: entry.drive_subject, forget_only: true }),
-    );
-  });
+  changeList(store, entries, true);
 }
 
 /** Takes the marker of a removed drive away: it was saved, joined or put back.
  * Does nothing for a drive without one. */
-export function restoreOnAccountList(subject: string): Promise<void> {
-  return changeMarkers(
-    { entries: [{ drive_subject: subject }], removed: false },
-    entry => post('restore', JSON.stringify(entry)),
-  );
+export function restoreOnAccountList(store: Store, subject: string) {
+  changeList(store, [{ drive_subject: subject }], false);
 }
 
 async function catalogEntry(
@@ -119,6 +124,7 @@ export function useAccountDriveCatalog(local: string[]) {
   const agent = store.getAgent()?.subject;
   const offered = hasManagedApi();
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
+  const [changes] = useLocalStorage(driveListChangesKey(agent), NO_CHANGES);
   // Only the first lookup can leave the list empty. Background refreshes
   // keep the previous results visible without flashing a loader every 30 s.
   const [settledAgent, setSettledAgent] = useState<string>();
@@ -128,6 +134,8 @@ export function useAccountDriveCatalog(local: string[]) {
     let stopped = false;
     let running = false;
     let again = false;
+    // What the account was told before the catalog was asked for.
+    let told: DriveListChange[] = [];
     const sync = new DriveCatalogSync({
       identity: async () => {
         const result = await evaluateIdentityReconciliation(agent);
@@ -139,7 +147,9 @@ export function useAccountDriveCatalog(local: string[]) {
           ? { agent, email: result.managedAccount.email }
           : null;
       },
-      send: entries => {
+      send: async entries => {
+        await tellAccount(agent);
+        told = readDriveListChanges(agent);
         const body = JSON.stringify(entries);
 
         return catalogReports.send(JSON.stringify([agent, body]), body);
@@ -149,6 +159,8 @@ export function useAccountDriveCatalog(local: string[]) {
           setSnapshot(next);
 
           if (next) {
+            settleDriveListChanges(agent, told, next);
+
             try {
               localStorage.setItem(catalogCacheKey(next), JSON.stringify(next));
             } catch {
@@ -213,12 +225,6 @@ export function useAccountDriveCatalog(local: string[]) {
       void refresh();
     };
 
-    const mark = (event: Event) => {
-      const { entries, removed } = (event as CustomEvent<Markers>).detail;
-      setSnapshot(prev => prev && withMarkers(prev, entries, removed));
-    };
-
-    window.addEventListener(MARKERS_CHANGED, mark);
     window.addEventListener('focus', refreshNow);
     window.addEventListener('online', refreshNow);
     window.addEventListener(CATALOG_CHANGED, refreshNow);
@@ -241,13 +247,15 @@ export function useAccountDriveCatalog(local: string[]) {
       sync.reset();
       logout();
       window.clearInterval(interval);
-      window.removeEventListener(MARKERS_CHANGED, mark);
       window.removeEventListener('focus', refreshNow);
       window.removeEventListener('online', refreshNow);
       window.removeEventListener(CATALOG_CHANGED, refreshNow);
     };
   }, [store, agent, key, offered]);
-  const current = snapshot?.agent === agent ? snapshot : null;
+  const current =
+    snapshot && snapshot.agent === agent
+      ? applyDriveListChanges(snapshot, changes)
+      : null;
 
   return {
     loading: !!agent && !current && settledAgent !== agent && offered,

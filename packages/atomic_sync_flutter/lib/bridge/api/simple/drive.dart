@@ -43,7 +43,7 @@ Future<bool> syncRemovedDrives({required String session}) =>
     RustLib.instance.api.crateApiSimpleDriveSyncRemovedDrives(session: session);
 
 /// The drives of the current agent that this device syncs, by use: also those
-/// taken off the list elsewhere ([`list_drives_with_names`] leaves them out).
+/// taken off the list ([`list_drives_with_names`] leaves them out).
 Future<List<String>> listDrives() =>
     RustLib.instance.api.crateApiSimpleDriveListDrives();
 

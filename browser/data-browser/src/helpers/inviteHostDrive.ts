@@ -37,6 +37,7 @@ export async function inviteHostDrive(
  * private drive: Shared with me, and its `drive` in the drive switcher.
  */
 export async function listShared(
+  store: Store,
   home: Resource,
   target: string,
   drive: string | undefined,
@@ -55,7 +56,7 @@ export async function listShared(
     if (!(e instanceof SaveQueuedError)) throw e;
   }
 
-  if (listed) void restoreOnAccountList(drive);
+  if (listed) restoreOnAccountList(store, drive);
 }
 
 /**
@@ -72,7 +73,7 @@ export async function openShared(store: Store, target: string): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
   if (home.error) throw home.error;
 
-  await listShared(home, target, drive);
+  await listShared(store, home, target, drive);
 }
 
 /**
@@ -116,5 +117,5 @@ export async function bookmarkDrive(
     await home.save();
   }
 
-  void restoreOnAccountList(drive);
+  restoreOnAccountList(store, drive);
 }

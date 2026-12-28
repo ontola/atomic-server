@@ -51,5 +51,8 @@ it('puts a saved drive back on the account list, also when it was saved already'
   result.current[2]('atomic:keep');
   expect(restore).not.toHaveBeenCalled();
   result.current[1]('atomic:keep');
-  expect(restore).toHaveBeenCalledExactlyOnceWith('atomic:keep');
+  expect(restore).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    'atomic:keep',
+  );
 });

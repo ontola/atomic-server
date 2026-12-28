@@ -2198,6 +2198,11 @@ export class Store {
     }
   }
 
+  /** The unhosted drives of this browser, whoever they belong to. */
+  public getUnhostedDrives(): string[] {
+    return [...this.unhostedDrives];
+  }
+
   public isUnhostedDrive(drive: string): boolean {
     // Normalized, like the write side: the set holds canonical keys, and a
     // caller may hold the `did:ad:` spelling or a trailing slash.

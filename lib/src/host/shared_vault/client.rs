@@ -743,7 +743,9 @@ impl HttpTransport {
         Ok(Self { http, origin, auth })
     }
 
-    async fn send(request: reqwest::RequestBuilder) -> AtomicResult<reqwest::Response> {
+    async fn ask(
+        request: reqwest::RequestBuilder,
+    ) -> AtomicResult<Result<reqwest::Response, Refusal>> {
         // The URL can hold a signature, so it stays out of the message.
         let answer = request
             .send()
@@ -751,7 +753,7 @@ impl HttpTransport {
             .map_err(|e| format!("Account service not reachable: {}", e.without_url()))?;
         let status = answer.status();
         if status.is_success() {
-            return Ok(answer);
+            return Ok(Ok(answer));
         }
         let reason = answer
             .json::<Json>()
@@ -759,14 +761,23 @@ impl HttpTransport {
             .ok()
             .and_then(|b| b.get("error").and_then(Json::as_str).map(str::to_owned))
             .unwrap_or_default();
-        Err(format!("Request refused ({}): {reason}", status.as_u16()).into())
+        Ok(Err(Refusal {
+            status: status.as_u16(),
+            reason,
+        }))
     }
-}
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
-impl AccountService for HttpTransport {
-    async fn call(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
+    async fn send(request: reqwest::RequestBuilder) -> AtomicResult<reqwest::Response> {
+        Ok(Self::ask(request).await??)
+    }
+
+    /// `path` is below `/api/`.
+    async fn ask_account(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Json>,
+    ) -> AtomicResult<Result<Json, Refusal>> {
         let url = self
             .origin
             .join(&format!("/api/{path}"))
@@ -784,15 +795,46 @@ impl AccountService for HttpTransport {
             Some(body) => request.json(&body),
             None => request,
         };
-        let answer = Self::send(request).await?;
+        let answer = match Self::ask(request).await? {
+            Ok(answer) => answer,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
         let bytes = answer
             .bytes()
             .await
             .map_err(|e| format!("Account service answer cut off: {}", e.without_url()))?;
         if bytes.is_empty() {
-            return Ok(Json::Null);
+            return Ok(Ok(Json::Null));
         }
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok(Ok(serde_json::from_slice(&bytes)?))
+    }
+}
+
+/// An answer that is not a success.
+#[cfg(not(target_arch = "wasm32"))]
+struct Refusal {
+    status: u16,
+    reason: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<Refusal> for crate::errors::AtomicError {
+    fn from(Refusal { status, reason }: Refusal) -> Self {
+        format!("Request refused ({status}): {reason}").into()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl AccountService for HttpTransport {
+    async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Json>,
+    ) -> AtomicResult<Result<Json, u16>> {
+        let answer = self.ask_account(method, path, body).await?;
+        Ok(answer.map_err(|refusal| refusal.status))
     }
 }
 
@@ -800,8 +842,8 @@ impl AccountService for HttpTransport {
 #[async_trait]
 impl Transport for HttpTransport {
     async fn api(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
-        self.call(method, &format!("cloud-vault/{path}"), body)
-            .await
+        let path = format!("cloud-vault/{path}");
+        Ok(self.ask_account(method, &path, body).await??)
     }
 
     async fn put(

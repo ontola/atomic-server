@@ -2426,6 +2426,8 @@ impl Db {
         subjects.extend(self.get_active_drive());
         // Drives opened here that no list names (the Welcome drive).
         subjects.extend(self.opened_drives());
+        // Taken off the list, not off this device: they go on syncing.
+        subjects.extend(self.held_removed_drives());
         // `did:ad:` and `atomic:` name one drive: the first spelling stays.
         let mut seen = HashSet::new();
         subjects.retain(|s| seen.insert(kept_drives::key_of(s)));

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { urls } from '@tomic/react';
+import { urls, useStore } from '@tomic/react';
 import { restoreOnAccountList } from './useAccountDriveCatalog';
 import { usePrivateDriveList } from './usePrivateDriveList';
 
@@ -13,12 +13,13 @@ export function useSavedDrives(): ReturnType<typeof usePrivateDriveList> {
   const [list, add, remove, status] = usePrivateDriveList(
     urls.properties.drives,
   );
+  const store = useStore();
   const save = useCallback(
     (subject: string) => {
       add(subject);
-      void restoreOnAccountList(subject);
+      restoreOnAccountList(store, subject);
     },
-    [add],
+    [add, store],
   );
 
   return [list, save, remove, status];

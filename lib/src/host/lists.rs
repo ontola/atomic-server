@@ -1110,12 +1110,13 @@ mod tests {
         forget_drive(&d.node, &NoPush, &format!("{alias}?hint=other"))
             .await
             .unwrap();
-        let listed = d.store.list_drives().await.unwrap();
-        assert!(listed
-            .iter()
-            .all(|d| drive_key(&d.subject) != drive_key(&removed)));
-        assert!(listed.iter().any(|d| d.subject == kept));
+        let shown = shown(&d).await;
+        assert!(!shown.contains(&drive_key(&removed)));
+        assert!(shown.contains(&drive_key(&kept)));
+        // Its data stays and goes on syncing.
         assert!(d.store.has_resource_locally(&removed));
+        let synced = d.store.list_drives().await.unwrap();
+        assert!(synced.iter().any(|s| s.subject == removed));
         assert!(d.node.outbox().has_pending(&d.drive));
         assert!(d.node.outbox().has_pending(&owner.to_string()));
         assert!(!d.node.outbox().has_pending(&removed));
@@ -1141,18 +1142,25 @@ mod tests {
     }
 
     /// An account service with the markers of one account. `down` answers
-    /// nothing; `old` cannot put back and gives subjects only.
+    /// nothing; `refuses` is the status for a change, when not 0; `old` gives
+    /// subjects only.
     #[derive(Default)]
     struct Account {
         markers: std::sync::Mutex<Vec<Json>>,
         calls: std::sync::Mutex<Vec<String>>,
         down: std::sync::atomic::AtomicBool,
+        refuses: std::sync::atomic::AtomicU16,
         old: bool,
     }
 
     #[async_trait::async_trait]
     impl crate::db::removed_drives::AccountService for Account {
-        async fn call(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
+        async fn call(
+            &self,
+            method: &str,
+            path: &str,
+            body: Option<Json>,
+        ) -> AtomicResult<Result<Json, u16>> {
             if self.down.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err("offline".into());
             }
@@ -1161,11 +1169,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("{method} {path}{sent}"));
+            let refused = self.refuses.load(std::sync::atomic::Ordering::SeqCst);
+            if refused > 0 && path != "drives/catalog" {
+                return Ok(Err(refused));
+            }
             let mut markers = self.markers.lock().unwrap();
             let subject = |b: &Json| drive_key(b["drive_subject"].as_str().unwrap());
             match path {
                 "drives/remove" => markers.push(body.unwrap()),
-                "drives/restore" if self.old => return Err("Request refused (404)".into()),
                 "drives/restore" => {
                     let wanted = subject(&body.unwrap());
                     markers.retain(|m| subject(m) != wanted);
@@ -1173,11 +1184,11 @@ mod tests {
                 _ => {}
             }
             let subjects: Vec<_> = markers.iter().map(|m| m["drive_subject"].clone()).collect();
-            Ok(if self.old {
+            Ok(Ok(if self.old {
                 json!({ "drives": [], "removed": subjects })
             } else {
                 json!({ "drives": [], "removed": subjects, "removed_drives": *markers })
-            })
+            }))
         }
     }
 
@@ -1284,7 +1295,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_older_account_service_does_not_undo_putting_back() {
+    async fn a_refused_change_stays_here_and_is_not_sent_again() {
         let d = Device::new().await;
         let garden = d.store.create_drive("Garden").await.unwrap();
         d.store.set_active_drive(&d.drive).unwrap();
@@ -1292,17 +1303,44 @@ mod tests {
             old: true,
             ..Default::default()
         };
+        let refuse = |status| {
+            account
+                .refuses
+                .store(status, std::sync::atomic::Ordering::SeqCst)
+        };
+        let sent = || {
+            let calls = std::mem::take(&mut *account.calls.lock().unwrap());
+            calls.iter().filter(|c| c.contains("drives/re")).count()
+        };
+        // Busy: later again.
+        refuse(429);
         forget_drive(&d.node, &NoPush, &garden).await.unwrap();
         d.store.sync_removed_drives(&account).await.unwrap();
-        assert_eq!(
-            find(&list_removed_drives(&d.store).await, &garden)["name"],
-            "Garden"
-        );
+        assert_eq!(sent(), 1);
+        refuse(0);
+        d.store.sync_removed_drives(&account).await.unwrap();
+        assert_eq!(sent(), 1);
+        let removed = list_removed_drives(&d.store).await;
+        assert_eq!(find(&removed, &garden)["name"], "Garden");
+
+        // An older service cannot put back.
+        refuse(404);
+        d.store.list_drive_in_home(&garden).await.unwrap();
+        for tries in [1, 0] {
+            d.store.sync_removed_drives(&account).await.unwrap();
+            assert_eq!(sent(), tries);
+            assert!(shown(&d).await.contains(&drive_key(&garden)));
+        }
+        // It is taken off again when the person says so, or, once the account
+        // agreed that it is back, when another device does.
+        forget_drive(&d.node, &NoPush, &garden).await.unwrap();
+        assert!(!shown(&d).await.contains(&drive_key(&garden)));
         d.store.list_drive_in_home(&garden).await.unwrap();
         d.store.sync_removed_drives(&account).await.unwrap();
-        assert!(shown(&d).await.contains(&drive_key(&garden)));
-        // And it is taken off again when the person says so.
-        forget_drive(&d.node, &NoPush, &garden).await.unwrap();
+        let marker = std::mem::take(&mut *account.markers.lock().unwrap());
+        d.store.sync_removed_drives(&account).await.unwrap();
+        *account.markers.lock().unwrap() = marker;
+        d.store.sync_removed_drives(&account).await.unwrap();
         assert!(!shown(&d).await.contains(&drive_key(&garden)));
     }
 
