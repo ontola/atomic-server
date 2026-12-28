@@ -337,8 +337,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                     icon: Icons.add_card_outlined,
                     title: t('Buy credits'),
                     onTap: () => launchUrl(
-                        _portal!.replace(
-                            path: '/dashboard', query: null, fragment: null),
+                        _portal!.replace(path: '/dashboard', query: 'tab=ai'),
                         mode: LaunchMode.externalApplication),
                   ),
                 if (credits != null)
