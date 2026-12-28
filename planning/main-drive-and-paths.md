@@ -23,8 +23,9 @@
   resolving. DID responses carry `Link: <did:…>; rel="canonical"`.
 - **`/bind-drive` endpoint** (`server/src/plugins/bind_drive.rs`,
   formerly `/setup`): POST binds the current host to a drive. Authz is
-  right (write on the target drive; rebinding additionally requires
-  write on the currently bound drive; `?reset` unbinds, dev-only). It
+  right (write on the target drive; an unbound host only by the server's
+  own agent or `ATOMIC_OWNER_AGENT`, who may also always rebind; others
+  rebind with write on the currently bound drive; `?reset` unbinds). It
   was a routing no-op until July 2026 — it relied on a "db layer picks
   this up" hook that never existed, and **nothing in production ever
   wrote the mapping**. Fixed + renamed in `b783b9a6`: the endpoint
