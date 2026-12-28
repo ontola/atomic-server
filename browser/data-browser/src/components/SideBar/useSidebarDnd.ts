@@ -72,18 +72,48 @@ export const isZoneData = (data: unknown): data is SideBarZoneData => {
 };
 
 /**
- * The zones sit far from the tree, so when the pointer is inside one it wins
- * outright. Everything else keeps using `closestCenter` (see SideBar).
+ * Picks the drop target:
+ *
+ * 1. A Favorites / Trash zone wins when the pointer is inside it.
+ * 2. With a pointer, the row or `DropEdge` whose vertical centre is nearest to
+ *    it wins: the middle half of a row means "into this folder", the outer
+ *    quarters mean "between the items". Horizontal distance does not count,
+ *    because rows and edges differ in left offset and width.
+ * 3. Without a pointer (keyboard dragging), `closestCenter` over everything.
  */
 export const sidebarCollisionDetection: CollisionDetection = args => {
+  const { droppableContainers, droppableRects, pointerCoordinates } = args;
+
+  if (!pointerCoordinates) {
+    return closestCenter(args);
+  }
+
   const zoneHits = pointerWithin({
     ...args,
-    droppableContainers: args.droppableContainers.filter(c =>
+    droppableContainers: droppableContainers.filter(c =>
       isZoneData(c.data.current),
     ),
   });
 
-  return zoneHits.length > 0 ? zoneHits : closestCenter(args);
+  if (zoneHits.length > 0) {
+    return zoneHits;
+  }
+
+  // Hidden edges are `display: none`, so their rect is empty and sits at 0,0.
+  const targets = droppableContainers.filter(
+    c => !isZoneData(c.data.current) && !!droppableRects.get(c.id)?.height,
+  );
+
+  // The sort is stable, so targets at the same height (the nested edges at the
+  // end of an expanded folder) stay in the order `closestCenter` gives them.
+  return closestCenter({ ...args, droppableContainers: targets })
+    .map(({ id, data }) => {
+      const { top, height } = droppableRects.get(id)!;
+      const value = Math.abs(top + height / 2 - pointerCoordinates.y);
+
+      return { id, data: { ...data, value } };
+    })
+    .sort((a, b) => a.data.value - b.data.value);
 };
 
 interface ZoneDropDeps {
