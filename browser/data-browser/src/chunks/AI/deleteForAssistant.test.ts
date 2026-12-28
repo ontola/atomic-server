@@ -239,6 +239,8 @@ describe('what the assistant deletes', () => {
     expect(await run([gone, row])).toBe(
       'You made this in this conversation, so the user was not asked. 1 resource is now in the Trash, where the user can restore them. 1 resource is in the Trash already, and left there: that is enough.',
     );
+    // Nor for good when the other one turns out not to go.
+    expect(await run([gone, drive])).toMatch(/^Nothing was deleted\./);
     expect(questions).toEqual([]);
     expect(store.isDestroyed(gone)).toBe(false);
   });

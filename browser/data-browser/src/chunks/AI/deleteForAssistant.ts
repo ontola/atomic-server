@@ -56,11 +56,12 @@ export async function deleteForAssistant({
     return `${NOTHING}: the user already said no to this. Do not ask again.`;
 
   const { found: all, refusals } = await whatMayGo(store, drive, asked);
-  // Together with something that still has to go there, what is in the Trash
+  // Together with something that still had to go there, what is in the Trash
   // already is where it was meant to go. Alone, it is meant to go for good.
-  const found = all.some(each => !each.inTrash)
-    ? all.filter(each => !each.inTrash)
-    : all;
+  const found =
+    refusals.length > 0 || all.some(each => !each.inTrash)
+      ? all.filter(each => !each.inTrash)
+      : all;
   const there = all.length - found.length;
   if (there > 0)
     refusals.push(

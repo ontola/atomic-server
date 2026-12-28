@@ -107,10 +107,10 @@ interface AskedColumn {
 }
 
 /** Whether a column is the name that every row has already, also in Dutch,
- *  French or Indonesian. A second one leaves all rows without a title. */
+ *  French, Spanish or Indonesian. A second one leaves all rows without a title. */
 export const isRowName = ({ name, type = 'text' }: AskedColumn): boolean =>
   /^name$/i.test(name.trim()) ||
-  (type === 'text' && /^(naam|nom|nama)$/i.test(name.trim()));
+  (type === 'text' && /^(naam|nom|nombre|nama)$/i.test(name.trim()));
 
 /**
  * A table's columns by name, as its app gets them from `store.getData()`: a

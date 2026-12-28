@@ -241,8 +241,11 @@ it('says that a row was taken for a table', async () => {
     { ...known(), rows: { 'atomic:oma': GUESTS } },
     async ({ root, store }: any) => {
       root.append('Open', document.createElement('p'));
-      await store.getRows({ table: 'atomic:oma', rowClass: GUESTS.rowClass });
+      const oma = { table: 'atomic:oma', rowClass: GUESTS.rowClass };
+      await store.getRows(oma);
       await store.getRows(GUESTS);
+      const under = await store.newResource({ parent: oma.table });
+      expect(under.getClasses()).toEqual([]);
     },
   );
 
@@ -251,4 +254,20 @@ it('says that a row was taken for a table', async () => {
   );
   expect(log.mock.calls.flat().join()).not.toContain('atomic:gasten is a row');
   log.mockRestore();
+});
+
+it('knows what goes in an empty table that is not of the app', async () => {
+  const elsewhere = { table: 'atomic:elders', rowClass: TABLES.rowClass };
+  const app = known();
+  app.resources[elsewhere.table] = {
+    [name]: 'Elders',
+    [classtype]: elsewhere.rowClass,
+  };
+
+  await checkViewTwice(app, async ({ root, store }: any) => {
+    root.append('Open', document.createElement('p'));
+    expect(await store.getRows(elsewhere)).toEqual([]);
+    const first = await store.newResource({ parent: elsewhere.table });
+    expect(first.getClasses()).toEqual([elsewhere.rowClass]);
+  });
 });
