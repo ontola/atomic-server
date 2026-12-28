@@ -96,9 +96,12 @@ describe('a column that another table has', () => {
 });
 
 /** Runs `use` with the store of an app that is checked. */
-const inApp = async (use: (store: any, data: any) => unknown) => {
+const inApp = async (
+  use: (store: any, data: any) => unknown,
+  app: CheckedApp = known(),
+) => {
   let failed: unknown;
-  await checkViewTwice(known(), async ({ root, store }: any) => {
+  await checkViewTwice(app, async ({ root, store }: any) => {
     root.append('Open', document.createElement('p'));
 
     try {
@@ -237,16 +240,13 @@ it('takes a whole table or row where its subject is meant', async () => {
 
 it('says that a row was taken for a table', async () => {
   const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
-  await checkViewTwice(
-    { ...known(), rows: { 'atomic:oma': GUESTS } },
-    async ({ root, store }: any) => {
-      root.append('Open', document.createElement('p'));
+  await inApp(
+    async store => {
       const oma = { table: 'atomic:oma', rowClass: GUESTS.rowClass };
       await store.getRows(oma);
       await store.getRows(GUESTS);
-      const under = await store.newResource({ parent: oma.table });
-      expect(under.getClasses()).toEqual([]);
     },
+    { ...known(), rows: { 'atomic:oma': GUESTS } },
   );
 
   expect(log.mock.calls.flat().map(String)).toContain(
@@ -263,11 +263,19 @@ it('knows what goes in an empty table that is not of the app', async () => {
     [name]: 'Elders',
     [classtype]: elsewhere.rowClass,
   };
+  const oma = { table: 'atomic:oma', rowClass: GUESTS.rowClass };
+  app.resources[oma.table] = {
+    [core.properties.parent]: GUESTS.table,
+    [core.properties.isA]: [oma.rowClass],
+  };
 
-  await checkViewTwice(app, async ({ root, store }: any) => {
-    root.append('Open', document.createElement('p'));
+  await inApp(async store => {
     expect(await store.getRows(elsewhere)).toEqual([]);
     const first = await store.newResource({ parent: elsewhere.table });
     expect(first.getClasses()).toEqual([elsewhere.rowClass]);
-  });
+    // Under a row it can be anything, so nothing is filled in.
+    expect(await store.getRows(oma)).toEqual([]);
+    const under = await store.newResource({ parent: oma.table });
+    expect(under.getClasses()).toEqual([]);
+  }, app);
 });
