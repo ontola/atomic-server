@@ -113,7 +113,8 @@ An existing plaintext database is not migrated and stays plaintext (`node.encryp
 
 For a second device of the same person, open with the same secret and a new path.
 `node.driveNeedsSync` is then `true`: the Drive arrives when you `connect` to a server that holds it, or `pair` with a device that has it.
-`node.sync.discover(drive)` looks up servers for a Drive through its public record, and each must prove it hosts the Drive.
+`node.sync.discover(drive, agree: ...)` looks up servers for a Drive through its public record, and each must prove it hosts the Drive.
+It connects once `agree` returns `true` for the server's origin: ask the person about a server your app has not used before, because it will receive their changes.
 
 The package also has a runnable [example app](https://github.com/ontola/atomic-server/tree/develop/packages/atomic_sync_flutter/example) of about 100 lines.
 
@@ -156,7 +157,7 @@ The package READMEs have recipes for testing streams and widgets.
 - Files and blobs, and history (time travel over a Resource's Loro oplog).
   They exist in the raw bridge (`package:atomic_sync_flutter/bridge/api/...`, generated and unstable) but have no typed Dart wrapper.
 - Which server to use and remembering it.
-  `sync.connect` takes an origin you choose and `sync.discover(drive)` finds one for a Drive.
+  `sync.connect` takes an origin you choose and `sync.discover(drive, agree: ...)` finds one for a Drive and leaves it to you whether it may be used.
   `open` remembers the agent secret in the OS keychain.
   Signing in with an account at a provider such as atomic.place is optional and off by default: pass `accountProvider` to `AtomicAccountButton`.
 

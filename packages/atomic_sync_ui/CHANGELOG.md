@@ -4,6 +4,9 @@
   it is up to date, such as a browser. A connected device without a node ID is
   shown as "Another device". **Changed:** a `switch` over all values needs a case
   for it.
+* **Changed:** `AtomicServerBackend.discoverServers` only returns the servers it
+  found, and no longer adds them to the known ones. `ServerSettingsSection` shows
+  them as not in use while it is open; choosing one is `moveDriveTo`.
 * `AtomicAccountClient.requestEmailCode` and `loginWithEmailCode`: sign in with
   the 6-digit code in the sign-in email, next to its link. `EmailCodeField` is
   the field for it. `requestEmailSignIn` still asks for an email with only the

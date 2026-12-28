@@ -471,6 +471,27 @@ msgstr "Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent,
 msgid "Close the app"
 msgstr "App sluiten"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "Deze drive openen op {server}?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Niet nu"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Openen op {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Foto wijzigen"
@@ -716,10 +737,6 @@ msgstr "Meldingen aanzetten?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Krijg een seintje als iemand je een bericht stuurt of een taak geeft."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Niet nu"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -4109,6 +4126,10 @@ msgstr "In gebruik"
 #: ../lib/src/server_settings_section.dart
 msgid "Self-hosted"
 msgstr "Zelf gehost"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Staat in het openbare adresrecord van deze drive, niet in gebruik"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not connected"

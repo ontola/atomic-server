@@ -243,8 +243,9 @@ abstract class AtomicServerBackend {
   Future<int> pushWorkspace(String url);
 
   /// Servers found for the active drive without being typed in (its pkarr
-  /// record's https origins whose genesis verified), already added to the
-  /// known list by the host. The section shows them when this returns.
+  /// record's https origins whose genesis verified). The host does not remember
+  /// or use them: the section shows them while it is open, and choosing one is
+  /// [moveDriveTo].
   Future<List<String>> discoverServers() async => const [];
 
   /// The https origin of the hosting service this app recommends. Its servers

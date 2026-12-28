@@ -98,6 +98,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
 
   /// Servers that proved they hold the active drive, and whether that lookup
   /// ended: a drive somebody else keeps at the provider is in no account here.
+  /// Kept only while the section is open: the person did not pick them.
   List<String> _holding = const [];
   bool _holdingKnown = false;
 
@@ -218,7 +219,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   }
 
   /// Servers the active drive's pkarr record names (verified by the host),
-  /// once per section: they join the list without being typed in.
+  /// once per section: they are shown without being typed in.
   Future<void> _discoverServers() async {
     final backend = widget.backend.servers;
     if (backend == null || _discovered) return;
@@ -230,9 +231,6 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           .whenComplete(() => _holdingKnown |= drive == _drive);
       if (!mounted || drive != _drive) return;
       setState(() => _holding = found);
-      if (found.any((url) => !_servers.any((s) => sameOrigin(s, url)))) {
-        await _load();
-      }
     } catch (_) {
       if (mounted) setState(() {});
     }
@@ -581,7 +579,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
 
     final devices = [
       for (final peer in _peers)
-        if (!_servers.any((s) => _isServerPeer(s, peer)) &&
+        if (![..._servers, ..._found].any((s) => _isServerPeer(s, peer)) &&
             !(provider != _ProviderState.none && _isProviderPeer(peer)))
           peer,
     ];
@@ -611,6 +609,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           if (provider != _ProviderState.none) _providerCard(c, provider),
           for (final server in _servers)
             if (!_ofProvider(server)) _serverCard(c, server),
+          for (final server in _found)
+            if (!_ofProvider(server)) _serverCard(c, server, found: true),
           const SizedBox(height: SyncGap.xs),
           if (_showAdd)
             _addField(c)
@@ -682,6 +682,12 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         (belongsToProvider(server, provider) ||
             sameOrigin(server, _hosting?.server));
   }
+
+  /// The servers that only the public record of the drive names.
+  List<String> get _found => [
+        for (final url in _holding)
+          if (!_servers.any((s) => sameOrigin(s, url))) url,
+      ];
 
   List<String> get _providerServers => _servers.where(_ofProvider).toList();
 
@@ -954,7 +960,9 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   }
 
   /// [provider]: this is the hosting provider's card, titled with that name.
-  Widget _serverCard(AppColors c, String server, {String? provider}) {
+  /// [found]: one of [_found].
+  Widget _serverCard(AppColors c, String server,
+      {String? provider, bool found = false}) {
     final peer = _peers
         .where((p) =>
             provider == null ? _isServerPeer(server, p) : _isProviderPeer(p))
@@ -994,6 +1002,9 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                       : server,
               peer,
               showId: !isActive),
+          if (found)
+            Text(t('Named in the public record of this drive, not in use'),
+                style: SyncText.caption(c)),
           if (isActive) ..._activeDetails(c),
           if (isOwn && !isActive)
             Text(t('Not connected'),
@@ -1027,7 +1038,9 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                             ? _switchTo(server)
                             : _moveDriveTo(server, serverLabel(server)),
                   ),
-                _removeButton(provider == null ? [server] : _providerServers),
+                // This device does not remember a server it only found.
+                if (!found)
+                  _removeButton(provider == null ? [server] : _providerServers),
               ],
             ),
           ),

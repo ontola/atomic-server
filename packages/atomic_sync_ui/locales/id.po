@@ -471,6 +471,27 @@ msgstr "Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lag
 msgid "Close the app"
 msgstr "Tutup aplikasi"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "Buka drive ini di {server}?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Jangan sekarang"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Buka di {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Ganti foto"
@@ -716,10 +737,6 @@ msgstr "Aktifkan notifikasi?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Jangan sekarang"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -4109,6 +4126,10 @@ msgstr "Sedang dipakai"
 #: ../lib/src/server_settings_section.dart
 msgid "Self-hosted"
 msgstr "Dihosting sendiri"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Tercantum di catatan publik drive ini, tidak sedang dipakai"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not connected"

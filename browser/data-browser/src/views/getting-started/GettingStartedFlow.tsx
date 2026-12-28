@@ -812,9 +812,12 @@ export function GettingStartedFlow({
   /** Finishes signing in once the missing drive arrived. */
   const finishWorkspace = useRef<(() => void) | null>(null);
   const [stepRestored, setStepRestored] = useState(false);
+  /** Ends the question which server to use, for the attempt that asked it. */
+  const serverQuestion = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       retryWorkspace.current = null;
+      serverQuestion.current?.abort();
     },
     [],
   );
@@ -895,6 +898,8 @@ export function GettingStartedFlow({
     arrived = false,
   ) {
     let target: string | undefined;
+    serverQuestion.current?.abort();
+    const { signal } = (serverQuestion.current = new AbortController());
     const current = () => store.getAgent()?.subject === newAgent.subject;
 
     const retry = () => {
@@ -974,8 +979,14 @@ export function GettingStartedFlow({
         hostedByAccount ||
         (!desktop &&
           !!target &&
-          (await discoverHomeServerForApp(store, target, setBaseURL, subject =>
-            deviceHasDriveData(store, subject),
+          (await discoverHomeServerForApp(
+            store,
+            target,
+            setBaseURL,
+            subject => deviceHasDriveData(store, subject),
+            // Signing in again asks again, also after an earlier "Not now". A
+            // retry of the same sign-in does not.
+            { askAgain: !refresh && !arrived, signal },
           )));
 
       // Their own home is on this server now: no going back to an earlier one.
