@@ -1,4 +1,5 @@
 import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
+import { TaskTitle } from './components/MyTasks/TaskTitle';
 import { RowComments } from './components/CommentsPanel/CommentsPanelContainer';
 import { openTaskGuide } from './helpers/tasks/onboardingGuide';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
@@ -167,6 +168,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       TaskTimerControl: KanbanTaskTimerControl,
       TaskListView,
       TaskFields,
+      TaskTitle,
       RowComments,
       openTaskGuide: row =>
         openTaskGuide(row, store, settings, navigateWithTransition),

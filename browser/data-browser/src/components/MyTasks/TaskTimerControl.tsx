@@ -340,7 +340,12 @@ export function useTaskTimerToggle(
 
 type TaskTimerButtonProps = { me: string } & (
   | { collapsed: true }
-  | { collapsed?: false; resource: Resource; title: string }
+  | {
+      collapsed?: false;
+      resource: Resource;
+      title: string;
+      showLabel?: boolean;
+    }
 );
 
 export function TaskTimerButton(options: TaskTimerButtonProps) {
@@ -383,6 +388,15 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
         {linked && <LuLink aria-hidden />}
         <Elapsed start={timer.startedAt} end={timer.endedAt} />
         {running ? <LuPause aria-hidden /> : <LuPlay aria-hidden />}
+      </ClockButton>
+    );
+  }
+
+  if (!collapsed && options.showLabel) {
+    return (
+      <ClockButton ghost {...props}>
+        <LuPlay aria-hidden />
+        Start timer
       </ClockButton>
     );
   }

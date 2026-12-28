@@ -28,6 +28,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Search lists what is near the top of your drive first among similar matches: "atomic educ" finds the project "Atomic Education" before the items inside it. A long description no longer pushes a page with a matching name down.
 - Right-click in a document for a menu: cut, copy and paste, ask the AI about the text, comment on it, make a task of a line (or of several lines at once), and add, open, change or remove a link. Shift + right-click opens the menu of your browser, with its spelling suggestions.
 - The assistant can get a piece of text from a document as context, next to whole resources. It shows as a quote above the chat box, where you can remove it.
+- An open task looks calmer: the circle that completes it is in front of its title, and the due date, assignees and time are plain lines below it. The assignees moved there from above the comments. The box to add a comment is no longer cut off.
+- The close button of a dialog is a plain icon, like the buttons beside it.
 - The new-drive dialog asks servers as you are signed in, so a server that takes drives only from its owner and members is offered to them. It was hidden from the people it would accept a drive from.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
 - The check of an app the assistant made waits until the app has drawn its first screen. It called an app empty that was still reading its rows.
