@@ -63,7 +63,10 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { PresenceAvatarMenu } from '../../components/Presence/PresenceAvatarMenu';
 import { Button } from '@tomic/ui/components/Button';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { ChatMessagesContainer } from '../../components/ChatMessagesContainer';
+import {
+  ChatMessagesContainer,
+  useShowMessage,
+} from '../../components/ChatMessagesContainer';
 import Markdown from '../../components/datatypes/Markdown';
 import { Detail } from '../../components/Detail';
 import { Spinner } from '../../components/Spinner';
@@ -798,15 +801,20 @@ function MessageView({
   const [showBlocked, setShowBlocked] = useState(false);
   const person = useCommentPersonItems(about, text, createdBy);
 
-  useEffect(() => {
-    if (!focused) return;
+  const showMessage = useShowMessage();
 
-    ref.current?.scrollIntoView({ block: 'center' });
+  useEffect(() => {
+    if (!focused || !ref.current) return;
+
+    const shown = showMessage(ref.current);
     // Highlighted once; the next open of the same comment scrolls again.
     const timeout = setTimeout(() => focusItem(undefined), 3000);
 
-    return () => clearTimeout(timeout);
-  }, [focused]);
+    return () => {
+      clearTimeout(timeout);
+      shown();
+    };
+  }, [focused, showMessage]);
 
   function handleCopyText() {
     navigator.clipboard.writeText(text || '');

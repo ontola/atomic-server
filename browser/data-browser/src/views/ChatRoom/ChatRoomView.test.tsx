@@ -26,6 +26,7 @@ const sentry = vi.hoisted(() => ({ enabled: false }));
 
 vi.mock('../../components/ChatMessagesContainer', () => ({
   ChatMessagesContainer: ({ children }: React.PropsWithChildren) => children,
+  useShowMessage: () => () => () => undefined,
 }));
 vi.mock('../../components/datatypes/Markdown', () => ({
   default: ({ text }: { text: string }) => <p>{text}</p>,

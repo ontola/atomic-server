@@ -30,6 +30,7 @@ use crate::{
     Storelike, Subject,
 };
 use serde_json::{json, Value as Json};
+use std::{collections::HashSet, sync::Mutex};
 
 /// The kind of an ordinary message.
 pub const KIND_TEXT: &str = "text";
@@ -51,17 +52,43 @@ pub(super) struct Line {
 /// device does not hold (looked up in the background, never waited for).
 pub struct ChatRooms {
     profiles: AgentProfiles,
+    /// The lines a screen was given, by a hash of their id: see
+    /// [`Self::was_shown`].
+    shown: Mutex<HashSet<u64>>,
 }
+
+/// At most this many ids are kept in [`ChatRooms::shown`]. Only the last few
+/// seconds matter.
+const MAX_SHOWN: usize = 10_000;
 
 impl ChatRooms {
     pub fn new(profiles: AgentProfiles) -> Self {
-        Self { profiles }
+        Self {
+            profiles,
+            shown: Default::default(),
+        }
+    }
+
+    /// Whether the line `id` was handed to a screen with this room open, since
+    /// the app started: the person has seen it.
+    pub(super) fn was_shown(&self, id: &str) -> bool {
+        let shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        shown.contains(&super::news::hash(id))
+    }
+
+    fn note_shown(&self, lines: &[Line]) {
+        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        if shown.len() > MAX_SHOWN {
+            shown.clear();
+        }
+        shown.extend(lines.iter().map(|l| super::news::hash(&l.id)));
     }
 
     /// The lines of `chat`, oldest first, as JSON `[{id, author, author_name,
     /// mine, kind, text, c, reply_to?, about?, about_title?, blocked?}]`
-    /// (`blocked`: by someone this person blocked, to hide). `kind` is
-    /// `text` or `event` (see the module docs), `author_name` the cached name
+    /// (`blocked`: by someone this person blocked, to hide). `text` is as it is
+    /// stored; one with mentions also has `shown`, with each as `@Name`. `kind`
+    /// is `text` or `event` (see the module docs), `author_name` the cached name
     /// or "Unknown member", `c` the time in ms. Read from the local store only.
     pub async fn read(&self, store: &Db, chat: &str) -> AtomicResult<Vec<Json>> {
         let lines = read_lines(store, chat).await?;
@@ -134,6 +161,9 @@ impl ChatRooms {
             None
         };
         let newest = window.entries.last().map(|(c, _)| c.encode());
+        if before.is_none() {
+            self.note_shown(&lines);
+        }
         Ok(json!({
             "messages": self.lines_json(store, lines).await?,
             "older": older.map(|c| c.encode()),
@@ -164,6 +194,7 @@ impl ChatRooms {
             .last()
             .map(|(c, _)| c.encode())
             .unwrap_or_else(|| after.to_string());
+        self.note_shown(&lines);
         Ok(json!({
             "messages": self.lines_json(store, lines).await?,
             "newest": newest,
@@ -193,6 +224,9 @@ impl ChatRooms {
                 "text": line.text,
                 "c": line.created_at,
             });
+            if let Some(shown) = with_names(&line.text) {
+                message["shown"] = json!(shown);
+            }
             if let Some(reply_to) = &line.reply_to {
                 message["reply_to"] = json!(reply_to);
             }
@@ -214,6 +248,13 @@ impl ChatRooms {
         }
         Ok(out)
     }
+}
+
+/// `text` as a person reads it, each mention as `@Name`; `None` when that is the
+/// text itself.
+pub(super) fn with_names(text: &str) -> Option<String> {
+    let shown = crate::notify::plain_text(text);
+    (shown != text).then_some(shown)
 }
 
 /// Post `text` in `chat` as this device's agent, as an entry of its log that
@@ -571,6 +612,20 @@ mod tests {
         assert_eq!(lines[3]["author_name"], "Test device");
         assert_eq!(lines[3]["reply_to"], "x#1-00000001");
         assert_eq!(lines[3]["c"], 4_000);
+    }
+
+    #[tokio::test]
+    async fn a_mention_is_shown_as_a_name_and_the_text_stays_as_it_was_written() {
+        let d = Device::new().await;
+        let room = d.new_chat("Party chat").await;
+        let text = r#"[@ id="atomic:agent:x" label="Rik &quot;R&quot; Test"] bring **cake**"#;
+        let plain = entry(&d, "[x] Fine", 2);
+        d.add_page(&room, &[("1", entry(&d, text, 1)), ("2", plain)])
+            .await;
+        let lines = rooms().read(&d.store, &room).await.unwrap();
+        assert_eq!(lines[0]["shown"], r#"@Rik "R" Test bring **cake**"#);
+        assert_eq!(lines[0]["text"], text);
+        assert!(lines[1].get("shown").is_none());
     }
 
     #[tokio::test]

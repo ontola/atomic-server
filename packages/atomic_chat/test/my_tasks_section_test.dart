@@ -676,13 +676,20 @@ void main() {
 
     testWidgets('a tapped notification opens its task, or else its page',
         (tester) async {
-      LinkedPage page(String subject, {String? task}) => (
+      LinkedPage page(String subject,
+              {String? task,
+              String? comment,
+              String? inbox,
+              HomeSection? list}) =>
+          (
             drive: 'did:ad:drive',
             subject: subject,
             title: '',
             classUrl: '',
             task: task,
-            inbox: null,
+            comment: comment,
+            inbox: inbox,
+            list: list,
           );
       final link =
           ValueNotifier<LinkedPage?>(page('did:ad:doc', task: 'b'));
@@ -703,6 +710,31 @@ void main() {
       link.value = page('did:ad:comments');
       await tester.pumpAndSettle();
       expect((view().subject, view().task), ('did:ad:comments', null));
+      link.value =
+          page('did:ad:page', comment: 'did:ad:log#1', inbox: 'did:ad:n1');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(api.markedRead, ['did:ad:n1']);
+      expect((view().subject, view().comment), ('did:ad:page', 'did:ad:log#1'));
+      // Several at once: their list, hidden on this home or not.
+      api.notificationList = [
+        (
+          subject: 'did:ad:n',
+          title: 'Bob replied to you',
+          body: '',
+          about: 'did:ad:page',
+          kind: 'reply',
+          occurredAt: 1,
+          read: false,
+          comment: null,
+          actor: null
+        )
+      ];
+      link.value = page('', list: HomeSection.notifications);
+      await tester.pumpAndSettle();
+      expect(link.value, isNull);
+      expect(find.widgetWithText(AppTopBar, 'Notifications'), findsOneWidget);
+      expect(find.text('Bob replied to you'), findsOneWidget);
       await _done(tester);
     });
 

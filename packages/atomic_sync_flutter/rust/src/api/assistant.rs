@@ -16,6 +16,7 @@ use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
 use crate::host::ShortWaitPusher;
 use crate::readable::Readable;
+use atomic_lib::host::news::Sources;
 use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
@@ -217,7 +218,7 @@ impl AtomicStore {
         json(
             &self
                 .news
-                .list(&self.db, &self.conversations, &self.profiles, local_clock())
+                .list(self.news_sources(&self.node(), &ShortWaitPusher(self.pusher())), local_clock())
                 .await
                 .map_err(AtomicError::from)?,
         )
@@ -231,9 +232,26 @@ impl AtomicStore {
     /// Everything on this device counts as told: the person has the app open.
     pub async fn skip_news(&self) -> Result<(), AtomicError> {
         self.news
-            .skip(&self.db, &self.conversations, &self.profiles, local_clock())
+            .skip(self.news_sources(&self.node(), &ShortWaitPusher(self.pusher())), local_clock())
             .await
             .map_err(AtomicError::from)
+    }
+
+    /// What a look for news reads. It puts comments addressed to the person in
+    /// their Inbox, like an open web app.
+    #[frb(ignore)]
+    fn news_sources<'a>(
+        &'a self,
+        node: &'a atomic_lib::runtime::AtomicNode,
+        pusher: &'a ShortWaitPusher,
+    ) -> Sources<'a> {
+        Sources {
+            node,
+            pusher,
+            conversations: &self.conversations,
+            chat_rooms: &self.chat_rooms,
+            profiles: &self.profiles,
+        }
     }
 
     /// My tasks: the open resources whose `task/v1/assignees` name this

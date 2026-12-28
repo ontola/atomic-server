@@ -167,6 +167,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       authorName: '',
       mine: true,
       text: text,
+      shown: text,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       blocked: false,
     );
@@ -400,11 +401,12 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   Widget _text(AppColors c, ConversationMessage m) {
     final styles = ChatTextStyles.of(context);
-    return m.text != null
+    final shown = m.shown;
+    return shown != null
         ? m.mine
-            ? SelectableText(m.text!, style: styles.bodyMine)
+            ? SelectableText(shown, style: styles.bodyMine)
             // A long press opens the message's menu (see [_menu]).
-            : Text(m.text!, style: styles.body)
+            : Text(shown, style: styles.body)
         : Text(
             t("This message can't be opened"),
             style: styles.body.copyWith(
