@@ -15,9 +15,14 @@ import { buildTheme } from '../../styling';
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({ showSidebarIcons: true }),
 }));
+const openShared = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('./useOpenNotification', () => ({
-  useOpenNotification: () => vi.fn(),
+  useOpenNotification:
+    () =>
+    (_target: string, { onOpen }: { onOpen: () => void }) =>
+      onOpen(),
 }));
+vi.mock('../../helpers/inviteHostDrive', () => ({ openShared }));
 vi.mock('../Presence/AgentAvatar', () => ({ AgentAvatar: () => null }));
 
 const { NotificationRows } = await import('./NotificationList');
@@ -29,10 +34,15 @@ beforeEach(() => vi.stubGlobal('WebSocket', undefined));
 
 afterEach(() => {
   cleanup();
+  openShared.mockClear();
   vi.unstubAllGlobals();
 });
 
-async function renderRow(targetLoaded: boolean, onPanelOpen?: () => void) {
+async function renderRow(
+  targetLoaded: boolean,
+  onPanelOpen?: () => void,
+  more: Record<string, string | number> = {},
+) {
   const store = new Store({
     serverUrl: 'http://localhost:9883',
     connect: false,
@@ -53,6 +63,7 @@ async function renderRow(targetLoaded: boolean, onPanelOpen?: () => void) {
     [dataBrowser.properties.about]: PLAN,
     [notifications.properties.notificationKind]: 'assigned',
     [notifications.properties.actor]: ADA,
+    ...more,
   };
 
   for (const [prop, value] of Object.entries(values)) {
@@ -89,4 +100,27 @@ it('does not title a target without a name by its id', async () => {
 it('shows the body on the page, also without ids', async () => {
   const row = await renderRow(false);
   expect(row.textContent).toContain('Someone: hello');
+});
+
+const shared = {
+  [core.properties.name]: `${ADA} shared Household with you`,
+  [core.properties.description]: 'Household',
+  [notifications.properties.notificationKind]: 'access-granted',
+};
+
+it('lists what was shared when its row is opened, also one read before', async () => {
+  const row = await renderRow(false, undefined, {
+    ...shared,
+    [notifications.properties.readAt]: 1,
+  });
+  expect(row.textContent).toBe('Someone shared Household with you');
+  expect(openShared).not.toHaveBeenCalled();
+  row.click();
+  expect(openShared).toHaveBeenCalledTimes(1);
+  expect(openShared).toHaveBeenCalledWith(expect.anything(), PLAN);
+});
+
+it('does not list what another notification is about', async () => {
+  (await renderRow(false)).click();
+  expect(openShared).not.toHaveBeenCalled();
 });

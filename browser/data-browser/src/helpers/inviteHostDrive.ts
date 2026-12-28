@@ -1,5 +1,12 @@
-import { server, type Store } from '@tomic/react';
+import {
+  core,
+  SaveQueuedError,
+  server,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { desktopServers } from './managed/desktopDrive';
 
 /**
  * The drive an accepted invite lands in: the invited resource's stamped
@@ -21,6 +28,47 @@ export async function inviteHostDrive(
   }
 
   return stampedDrive(target);
+}
+
+/**
+ * Put `target`, which was shared with the person, on the lists of `home`, their
+ * private drive: Shared with me, and its `drive` in the drive switcher.
+ */
+export async function listShared(
+  home: Resource,
+  target: string,
+  drive: string | undefined,
+): Promise<void> {
+  home.push(core.properties.sharedWithMe, [target], true);
+
+  if (drive && drive !== home.subject) {
+    home.push(server.properties.drives, [drive], true);
+  }
+
+  try {
+    await home.save();
+  } catch (e) {
+    // A private drive this server does not host waits for the app to
+    // keep it on this device; the lists are written and come along.
+    if (!(e instanceof SaveQueuedError)) throw e;
+  }
+}
+
+/**
+ * The person opened the notification that `target` was shared with them: list
+ * it, as accepting an invite does. Nothing when they can't read it (any more).
+ */
+export async function openShared(store: Store, target: string): Promise<void> {
+  const drive =
+    (await inviteHostDrive(store, target)) ??
+    // The desktop app can have read it from another server than the one in use.
+    (desktopServers(store) && (await knownInviteDrive(store, target)));
+  if (!drive) return;
+
+  const home = await store.getResource(await store.privateDriveSubject());
+  if (home.error) throw home.error;
+
+  await listShared(home, target, drive);
 }
 
 /**

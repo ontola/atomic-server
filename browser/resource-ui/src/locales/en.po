@@ -8094,6 +8094,7 @@ msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -13951,10 +13952,6 @@ msgstr "These people already have access."
 msgid "Access granted."
 msgstr "Access granted."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "People added by Atomic ID won't receive an email."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Comment on this row"
@@ -18982,6 +18979,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19592,3 +19590,25 @@ msgstr "It can contact {0}, to copy files and show what is there."
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "It saves nothing that is loaded from other servers."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Could not add this to Shared with me."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} shared {1} with you"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "People added by Atomic ID get a notification in the app, not an email."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."

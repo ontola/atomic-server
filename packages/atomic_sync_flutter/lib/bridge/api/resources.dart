@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These functions are ignored because they are not marked as `pub`: `another`, `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -453,6 +453,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
           agentSecret: agentSecret,
           drive: drive,
           storeKey: storeKey);
+
+  /// The person opens a notification: it is read
+  /// ([`Self::mark_notification_read`]), and what it says was shared with them
+  /// goes on their lists, as an invite they accept does. Not when it cannot be
+  /// read (any more). Also for one that was read before.
+  Future<void> openNotification({required String subject});
 
   /// Open the vault of `drive` with its wrapped key. Takes over from an
   /// earlier opening of the same vault.

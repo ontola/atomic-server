@@ -12,6 +12,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".
 - Connecting a service such as Notion works again. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.
+- When someone shares a drive or page with you by your Atomic ID, you get a notification: "Joep shared Household with you", also on your phone. Opening it adds it to your drives and to **Shared with me**. Until then nothing is added, so a stranger cannot fill your lists.
+- Servers answer `GET /shared-with-me` with what others shared with the signed-in Agent, and wake their phone for it. See the [docs](docs/src/atomicserver/API.md).
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.

@@ -129,6 +129,14 @@ msgid "{name} commented"
 msgstr "{name} berkomentar"
 
 #: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone shared something with you"
+msgstr "Seseorang membagikan sesuatu kepada Anda"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} shared something with you"
+msgstr "{name} membagikan sesuatu kepada Anda"
+
+#: ../../../flutter/lib/atomic/notifications.dart
 msgid "New message"
 msgstr "Pesan baru"
 

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `AtomicStore.openNotification` marks a notification read and, when it tells that
+  something was shared, adds that to the person's lists. The look for conversations
+  also asks the server for new shares (`GET /shared-with-me`).
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

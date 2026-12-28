@@ -8091,6 +8091,7 @@ msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -13948,10 +13949,6 @@ msgstr "Diese Personen haben bereits Zugriff."
 msgid "Access granted."
 msgstr "Zugriff gewährt."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Wer per Atomic-ID hinzugefügt wird, erhält keine E-Mail."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Diese Zeile kommentieren"
@@ -18979,6 +18976,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "Wir senden einen Link, der einmal und nur 24 Stunden lang funktioniert, und einen Code, den du dort eingibst, wo du die E-Mail angefordert hast. Der Code funktioniert einmal, 10 Minuten lang, und nirgendwo sonst. Wer dein Postfach lesen kann, kann sich anmelden. Die E-Mail wird über unseren Mailanbieter Postmark versendet."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19589,3 +19587,25 @@ msgstr "Es kann {0} kontaktieren, um Dateien zu kopieren und anzuzeigen, was dor
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Es speichert nichts, was von anderen Servern geladen wird."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Konnte nicht zu „Mit mir geteilt“ hinzugefügt werden."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} hat {1} mit dir geteilt"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Wer per Atomic-ID hinzugefügt wird, erfährt es nicht, weil dieses Drive keinen Server hat. Schick selbst einen Link."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Wer per Atomic-ID hinzugefügt wird, erhält eine Benachrichtigung in der App, keine E-Mail."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Das Modell hat zweimal nur nachgedacht und dann aufgehört, ohne zu antworten. Bitte es, weiterzumachen, oder bitte um einen kleineren Schritt."

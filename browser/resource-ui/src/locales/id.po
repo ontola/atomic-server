@@ -8091,6 +8091,7 @@ msgid "{0} in {1}"
 msgstr "{0} di {1}"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -13940,10 +13941,6 @@ msgstr "Orang-orang ini sudah memiliki akses."
 msgid "Access granted."
 msgstr "Akses diberikan."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Komentari baris ini"
@@ -18962,6 +18959,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode untuk diketik di tempat Anda meminta email. Kode berfungsi satu kali, selama 10 menit, dan tidak di tempat lain. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19572,3 +19570,25 @@ msgstr "Ini dapat menghubungi {0}, untuk menyalin file dan menampilkan apa yang 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Ini tidak menyimpan apa pun yang dimuat dari server lain."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Tidak dapat menambahkan ini ke Dibagikan kepada saya."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} membagikan {1} kepada Anda"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Orang yang ditambahkan lewat ID Atomic tidak diberi tahu, karena drive ini tidak punya server. Kirimi mereka tautan."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Orang yang ditambahkan lewat ID Atomic mendapat notifikasi di aplikasi, bukan email."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Model berhenti dua kali setelah hanya berpikir dan tidak memberi jawaban. Minta untuk melanjutkan, atau minta langkah yang lebih kecil."

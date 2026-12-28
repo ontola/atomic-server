@@ -80,6 +80,12 @@ abstract class AssistantApi {
   /// Marks a notification read, as the web app does.
   Future<void> markNotificationRead(String subject);
 
+  /// The person opens a notification: it is read, and what it says was shared
+  /// with them goes on their lists (Shared with me, and its drive). Only this
+  /// does that, never the notification itself.
+  Future<void> openNotification(String subject) =>
+      markNotificationRead(subject);
+
   /// My tasks: the open things assigned to this device's agent in every
   /// drive on the device, by due date (none last), then oldest first, as the
   /// web app lists them. A host without tasks lists none.

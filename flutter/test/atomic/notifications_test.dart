@@ -189,6 +189,13 @@ void main() {
     expect(words('reply').title, 'Alice replied to you');
     expect(words('comment').title, 'Alice commented');
     expect(words('announcement').title, 'Groceries');
+    final shared =
+        words('access-granted', {'place': '', 'text': 'Household'});
+    expect((shared.title, shared.body, shared.note),
+        ('Alice shared something with you', 'Household', ''));
+    expect(shared.list, HomeSection.notifications);
+    expect(words('access-granted', {'actor_name': ''}).title,
+        'Someone shared something with you');
   });
 
   test('a newer message of the same chat takes the place of the older', () {

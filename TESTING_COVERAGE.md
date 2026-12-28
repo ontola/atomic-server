@@ -710,6 +710,20 @@ empty wake-up for the other person, and a device forgotten after `410`. Not
 covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
 push to a phone that was woken.
 
+Being told about a share (`access-granted`): `lib/src/host/shares/tests.rs`
+decides who is told (not the sharer, the maker, someone named on a parent, a
+second right, a conversation, app agents, public), the limits, and that lost
+access takes the name away. `server/tests/it/shared_with_me.rs` runs a real
+server with two agents whose private drives are not on it: a drive, a page in a
+drive, access taken away, no signature, an accepted invite. `news.rs` tests that
+the phone tells each once and leaves out what is listed or blocked. That only
+opening the notification adds it to the lists: `inviteHostDrive.test.ts`,
+`NotificationList.test.tsx` and `share-by-atomic-id.spec.ts` (web),
+`a_share_is_listed_when_its_notification_is_opened` (Flutter bridge) and
+`packages/atomic_chat/test/assistant_screens_test.dart`. Not covered: the
+Android notification on a real phone, and a target on another server than the
+one the web app uses.
+
 Push messages of the Flutter app: `flutter/test/atomic/push_test.dart` covers
 which servers get the endpoint and when (off without a Firebase project, a new
 token, a new server, an older server, sign-out with and without a connection,
