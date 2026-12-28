@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- An app in a marketplace can have several tables, such as tasks, lists and workspaces. Installing it makes them under the app, and updating it adds the ones a new version needs. Your rows and your own columns stay. It works in a drive without a server too. [#3362](https://github.com/ontola/atomic-server/issues/3362)
+- For app authors: an app declares its tables in a manifest next to its module, which the catalog entry links to with `app-manifest` and `app-manifest-integrity`. Each table names a published class, so rows have the same types in every drive. `app-schema` in the entry, which made types in each drive, is no longer read. See `docs/src/plugins/publishing-apps.md`.
+- `@tomic/lib`: `createApp` and `createLocalFirstApp` take a `manifest` (`AppManifest`) instead of `rowSchema`. `planAppManifest` checks one, and `fetchCatalogAppManifest` downloads that of a `CatalogApp`, which has `manifest` instead of `rowSchema`.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.

@@ -791,12 +791,14 @@ download overlaps the vocabulary, that a refused module leaves no app, and that 
 install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
 
-Columns an app declares (`app-schema`): `app-columns.test.ts` (lib) covers which schemas
-are refused, that installing looks nothing up and delivers the properties, and that an
-update adds columns before the code, requires none, keeps a person's own and completes
-after being cut off at any save. `catalog-app-columns.spec.ts` installs such an app in a
-drive with and one without a server and reads its columns in the table, and checks that
-the server still takes a row from before an update.
+Tables an app declares in its manifest: `app-manifest.test.ts` (lib) covers which
+manifests are refused, that nothing is made while a type is not published, that
+installing makes every table with the published classes and changes none of those, and
+that an update adds tables and columns before the code, keeps the table it had and a
+person's own columns, and makes nothing twice after being cut off at any save.
+`catalog-app-tables.spec.ts` installs and updates such an app in a drive with and one
+without a server, with its types served by the test. Not covered: types read from the real
+atomicdata.dev, and updating one app on two devices at the same moment.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,

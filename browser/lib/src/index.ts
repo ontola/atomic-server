@@ -326,10 +326,16 @@ export {
   type ReissuedAppKey,
 } from './plugin-app.js';
 export {
+  planAppManifest,
+  type AppManifest,
+  type AppManifestTable,
+} from './app-manifest.js';
+export {
   catalogAppProperties,
   catalogAppSchema,
   catalogAppState,
   compareVersions,
+  fetchCatalogAppManifest,
   fetchCatalogAppModule,
   installCatalogApp,
   parseCatalogApp,

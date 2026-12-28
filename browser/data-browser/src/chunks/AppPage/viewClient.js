@@ -1616,8 +1616,8 @@ export const store = {
    * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
    * The name a column shows works too (`columns['Hourly rate']`), but is not
    * listed: going over the columns gives each of them once.
-   * Those an app declares in its catalog entry (`app-schema`) are among them,
-   * except on a host from before that, so check that a key is there.
+   * A host from before app manifests (`app.json`) makes one table without the
+   * columns of a published app, so check there that a key is there.
    */
   async getColumns(rowClass) {
     return (await columnsOf(await store.getResource(rowClass))).columns;

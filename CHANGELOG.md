@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An app in a marketplace can have several tables, such as tasks and lists. It declares them in a manifest that it publishes next to its code, with the URL of a published class for each, so its rows have the same types in every drive. This replaces `app-schema` in the catalog entry, which is no longer read. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`. [#3362](https://github.com/ontola/atomic-server/issues/3362)
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".
 - Connecting a service such as Notion works again. See the [browser changelog](browser/CHANGELOG.md).
