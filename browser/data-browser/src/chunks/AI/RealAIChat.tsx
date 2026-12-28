@@ -420,7 +420,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const creditPurchaseUrl =
     canPurchaseHostedAICredits(hostedAI) &&
     activeModel.provider === AIProvider.Hosted
-      ? `${new URL(getManagedApiBase(), window.location.origin).origin}/dashboard`
+      ? `${new URL(getManagedApiBase(), window.location.origin).origin}/dashboard?tab=ai`
       : undefined;
 
   const [userSelectedContextItems, setUserSelectedContextItems] = useState<

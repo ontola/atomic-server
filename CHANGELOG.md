@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".
@@ -57,7 +58,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Connected AI agents (MCP): `app try` says when an app shows an id where a person needs a name, and that rows of an earlier try are gone. See the [browser changelog](browser/CHANGELOG.md) for what an app can show and save by name.
 - `atomic_lib`: what the app makes by itself in a drive (Trash, Comments, the Inbox, the AI Chats folder and the table for a first task) can be a [slot](docs/src/schema/slot-ids.md). Two devices that both make one while offline then make the same one, instead of two. Making them is still off (`slot::set_minting`), so that a release that can read them goes out first.
 - A table whose column setup is missing shows its rows, and you can restore the columns. See the [browser changelog](browser/CHANGELOG.md).
-- Tighten who may bind a host name to a drive.
 - Desktop app: Cloud Vault now also backs up files over 4 MB that you saved in the virtual drive. It left them out and said they were missing. After a change it uploads only the parts of the file that changed.
 - `atomic_lib`: `vault::sync::drive_file_chunks` tells which files are stored in chunks, `blobs_to_back_up` what a backup stores of them, and `MissingFiles` keeps track of a restore. `drive_file_hashes` is gone: use the keys of `drive_file_chunks`. `DriveVault::file_hashes` lists chunks; `missing_files` and `import_file` still speak of whole files.
 - Backup folder: a file from the virtual drive that this device has as one blob, after a restore for example, is backed up too. It was listed as missing.
