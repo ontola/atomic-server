@@ -835,6 +835,16 @@ export function checkHost(known, { validate, changed } = {}) {
         return setPreference(request);
 
       case 'get':
+        if (request.unasked && known.rows?.[subject]) {
+          const { table, rowClass } = known.rows[subject];
+
+          return {
+            subject,
+            title: subject,
+            props: { [IS_A]: [rowClass], [PARENT]: table },
+          };
+        }
+
         if (request.unasked && !resources.has(subject))
           throw new Error(CHECK_NO_DATA_MESSAGE);
 

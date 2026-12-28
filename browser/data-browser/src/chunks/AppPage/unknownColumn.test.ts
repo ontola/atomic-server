@@ -234,3 +234,21 @@ it('takes a whole table or row where its subject is meant', async () => {
     ).rejects.toThrow('create needs a parent');
   });
 });
+
+it('says that a row was taken for a table', async () => {
+  const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  await checkViewTwice(
+    { ...known(), rows: { 'atomic:oma': GUESTS } },
+    async ({ root, store }: any) => {
+      root.append('Open', document.createElement('p'));
+      await store.getRows({ table: 'atomic:oma', rowClass: GUESTS.rowClass });
+      await store.getRows(GUESTS);
+    },
+  );
+
+  expect(log.mock.calls.flat().map(String)).toContain(
+    'store.getRows: atomic:oma is a row, not a table, and there are no rows under it. The table it is in is atomic:gasten.',
+  );
+  expect(log.mock.calls.flat().join()).not.toContain('atomic:gasten is a row');
+  log.mockRestore();
+});

@@ -700,6 +700,22 @@ function rowClassOf(table) {
   );
 }
 
+/** Says so when a list is empty because `table` is a row itself. Only that: a
+ *  row can have rows of its own, such as the subtasks of a task. */
+async function noteRowAsTable(table, rowClass) {
+  if (rowClasses.get(table) === rowClass || logged.has(table)) return;
+  const props = await send('get', { subject: table, unasked: true }).then(
+    found => found.props,
+    () => undefined,
+  );
+  const parent = props?.[`${PROPERTIES}parent`];
+  if (!parent || !props[`${PROPERTIES}isA`]?.includes(rowClass)) return;
+  logged.add(table);
+  console.error(
+    `store.getRows: ${table} is a row, not a table, and there are no rows under it. The table it is in is ${parent}.`,
+  );
+}
+
 /** What a new resource is. In a table without saying so it is a row of it: as
  *  anything else no list of rows would ever have it. */
 function classesOfNew(parent, isA) {
@@ -1628,7 +1644,6 @@ export const store = {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
     const table = subjectOf(of?.table ?? of);
     const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
-    if (!rowClasses.has(table)) rowClasses.set(table, rowClass);
     const rows = [];
 
     // In pages: a query without one stops at 500.
@@ -1644,6 +1659,9 @@ export const store = {
       rows.push(...(await readMany(subjects)));
       if (subjects.length < MAX_GET_MANY) break;
     }
+
+    if (rows.length === 0) await noteRowAsTable(table, rowClass);
+    else if (!rowClasses.has(table)) rowClasses.set(table, rowClass);
 
     return readable(rows.filter(row => row.hasClasses(rowClass)));
   },

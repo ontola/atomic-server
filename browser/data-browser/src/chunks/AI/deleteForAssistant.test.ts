@@ -229,6 +229,20 @@ describe('what the assistant deletes', () => {
     expect(store.isDestroyed(page)).toBe(false);
   });
 
+  it('leaves in the Trash what is there when it names more', async () => {
+    const gone = await add('Weg');
+    const row = await add('Ma');
+    made.add(gone);
+    made.add(row);
+    await run([gone]);
+
+    expect(await run([gone, row])).toBe(
+      'You made this in this conversation, so the user was not asked. 1 resource is now in the Trash, where the user can restore them. 1 resource is in the Trash already, and left there: that is enough.',
+    );
+    expect(questions).toEqual([]);
+    expect(store.isDestroyed(gone)).toBe(false);
+  });
+
   it('deletes nothing where nobody can answer, or once it was stopped', async () => {
     const row = await add('Ma');
     expect(await run([row])).toMatch(/^Nothing was deleted: nobody is here/);
