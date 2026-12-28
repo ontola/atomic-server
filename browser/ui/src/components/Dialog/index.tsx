@@ -5,7 +5,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { FaXmark } from 'react-icons/fa6';
 import { styled, keyframes } from 'styled-components';
 import * as CSS from 'csstype';
-import { Button } from '../Button.js';
+import { IconButton } from '../IconButton/IconButton.js';
 import { DropdownContainer } from '../Dropdown/DropdownContainer.js';
 import { PopoverContainer } from '../Popover.js';
 import { Slot } from '../Slot.js';
@@ -46,7 +46,7 @@ export const DIALOG_MEDIA_BREAK_POINT = '640px';
 export const VAR_DIALOG_INNER_WIDTH = '--dialog-inner-width';
 
 /** A phone, or any screen this short (a phone on its side, a keyboard). */
-const COMPACT_DIALOG = `(max-width: ${DIALOG_MEDIA_BREAK_POINT}), (max-height: 500px)`;
+export const COMPACT_DIALOG = `(max-width: ${DIALOG_MEDIA_BREAK_POINT}), (max-height: 500px)`;
 
 const ANIM_MS = 80;
 const ANIM_SPEED = `${ANIM_MS}ms`;
@@ -266,9 +266,14 @@ const InnerDialog: React.FC<React.PropsWithChildren<InternalDialogProps>> = ({
           <DropdownContainer>
             {!disableLightDismiss && (
               <CloseButtonSlot slot='close'>
-                <Button icon onClick={cancelDialog} aria-label='close'>
-                  <FaXmark />
-                </Button>
+                <IconButton
+                  type='button'
+                  title='close'
+                  edgeAlign='end'
+                  onClick={cancelDialog}
+                >
+                  <FaXmark aria-hidden />
+                </IconButton>
               </CloseButtonSlot>
             )}
             {children}
@@ -319,12 +324,11 @@ const DialogFeedback = styled.div`
 `;
 
 const CloseButtonSlot = styled(Slot)`
-  align-self: center;
-  justify-self: end;
+  /* At the first line of a title that wraps. */
+  align-self: start;
 
   @media ${COMPACT_DIALOG} {
-    /* At the first line of a title that wraps. */
-    align-self: start;
+    margin-block-start: -0.3rem;
   }
 `;
 
@@ -334,6 +338,12 @@ const DialogContentSlot = styled(Slot)`
   /* The main section should leave room for the footer */
   max-height: calc(80vh - 8rem);
   padding-bottom: ${p => uiTheme(p.theme).size()};
+
+  /* Without a footer the dialog's own padding is enough. */
+  &:not(:has(~ footer)) {
+    padding-bottom: 0.25rem;
+  }
+
   // Position the scrollbar against the side of the dialog without any spacing inbetween.
   // This also fixes ugly horizontal shadow cutoff.
   margin-inline: calc(-1 * var(--dialog-padding));
@@ -350,6 +360,8 @@ const DialogContentSlot = styled(Slot)`
 `;
 
 const DialogActionsSlot = styled(Slot)`
+  /* Not a named area: that would keep its gap in a dialog without a footer. */
+  grid-area: 3 / 1 / auto / -1;
   display: flex;
   gap: ${p => uiTheme(p.theme).size()};
   align-items: center;
@@ -364,19 +376,19 @@ const DialogActionsSlot = styled(Slot)`
 
 const StyledInnerDialog = styled.div`
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.25rem;
-  /* Title row auto height; main grows and scrolls; footer auto */
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  column-gap: ${p => uiTheme(p.theme).size()};
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* Title row auto height; main grows and scrolls; footer implicit */
+  grid-template-rows: auto minmax(0, 1fr);
+  /* The same as between buttons in the title. */
+  column-gap: 0.25rem;
   row-gap: ${p => uiTheme(p.theme).size()};
-  grid-template-areas: 'title close' 'content content' 'actions actions';
+  grid-template-areas: 'title close' 'content content';
   max-block-size: calc(var(--dialog-max-height) - 2 * var(--dialog-padding));
   /* Extra breathing room so the header matches side padding visually */
   padding-block-start: ${p => uiTheme(p.theme).size(2)};
 
   @media ${COMPACT_DIALOG} {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.75rem;
+    row-gap: 0.75rem;
     padding-block-start: 0;
   }
 `;

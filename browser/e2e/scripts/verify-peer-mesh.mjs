@@ -17,6 +17,7 @@ if (!signalingUrl)
   );
 const vite = await createServer({
   configFile: false,
+  appType: 'custom',
   define: {
     'import.meta.env.VITE_ATOMIC_SIGNALING_URL': JSON.stringify(signalingUrl),
   },
@@ -129,7 +130,7 @@ try {
         window.addEventListener('atomic-peer-link-changed', () => {
           window.peerStatus = window.discovery.peerLinkStatus(
             window.automaticDrive,
-          );
+          ).text;
         });
       }, drive);
     room = await pages[0].evaluate(
@@ -148,7 +149,7 @@ try {
 
   for (const page of pages)
     await page.waitForFunction(
-      () => window.peerStatus === 'Connected to 7 browsers',
+      () => window.peerStatus === 'Connected to 7 devices',
       undefined,
       { timeout: 45000 },
     );
@@ -310,7 +311,7 @@ try {
   await new Promise(resolve => setTimeout(resolve, 2500));
   for (const page of pages)
     await page.waitForFunction(
-      () => window.peerStatus === 'Connected to 7 browsers',
+      () => window.peerStatus === 'Connected to 7 devices',
       undefined,
       { timeout: 15000 },
     );

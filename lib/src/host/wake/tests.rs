@@ -9,18 +9,18 @@ use crate::{
 use std::sync::{Arc, Mutex};
 
 /// A server with a drive that Anna, Bert and Carol read, and Dora does not.
-struct World {
-    store: Db,
-    drive: String,
-    anna: Agent,
-    bert: Agent,
-    carol: Agent,
-    dora: Agent,
+pub(in crate::host) struct World {
+    pub(in crate::host) store: Db,
+    pub(in crate::host) drive: String,
+    pub(in crate::host) anna: Agent,
+    pub(in crate::host) bert: Agent,
+    pub(in crate::host) carol: Agent,
+    pub(in crate::host) dora: Agent,
     changes: Arc<Mutex<Vec<Change>>>,
     seen: Seen,
 }
 
-fn list(agents: &[&Agent]) -> Value {
+pub(in crate::host) fn list(agents: &[&Agent]) -> Value {
     Value::ResourceArray(
         agents
             .iter()
@@ -34,7 +34,7 @@ fn entry(author: &Agent, text: &str) -> Entry {
 }
 
 impl World {
-    async fn new() -> Self {
+    pub(in crate::host) async fn new() -> Self {
         let mut store = Db::init_redb(None).await.unwrap();
         store.setup("Server").await.unwrap();
         let changes = Arc::new(Mutex::new(Vec::new()));
@@ -76,7 +76,7 @@ impl World {
         subject
     }
 
-    async fn make(
+    pub(in crate::host) async fn make(
         &self,
         signer: &Agent,
         class: &str,
@@ -117,7 +117,13 @@ impl World {
         page.save_as(signer, &self.store).await.unwrap();
     }
 
-    async fn set(&self, subject: &str, property: &str, value: Value, signer: &Agent) {
+    pub(in crate::host) async fn set(
+        &self,
+        subject: &str,
+        property: &str,
+        value: Value,
+        signer: &Agent,
+    ) {
         let mut resource = self.store.get_resource(&subject.into()).await.unwrap();
         resource.set_unsafe(property.into(), value).unwrap();
         resource.save_as(signer, &self.store).await.unwrap();

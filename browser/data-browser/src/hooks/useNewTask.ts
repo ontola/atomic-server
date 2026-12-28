@@ -15,7 +15,10 @@ import {
 } from '@tomic/table-page/TablePage/newTask';
 import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
-import { addToOntology, driveOntology } from './useAddToOntology';
+import {
+  addToOntology,
+  driveOntology,
+} from '@tomic/resource-ui/helpers/addToOntology';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 async function createInPage(

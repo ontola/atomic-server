@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { useLocation } from '@tanstack/react-router';
 import { useInView } from 'react-intersection-observer';
 import { FaUserPlus } from 'react-icons/fa6';
-import { LuMessageCircle } from 'react-icons/lu';
 import {
   dataBrowser,
   taskSchema,
@@ -24,6 +23,7 @@ import { RightPanel } from '../RightPanel/RightPanel';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useContextualPanel } from '../RightPanel/useContextualPanel';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
+import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { useLastSeenComments } from '@tomic/resource-ui/hooks/useLastSeenComments';
 import { getResourcesDrive } from '../../helpers/getResourcesDrive';
 import { getOrCreateCommentsFolder } from '../../helpers/standardLocations';
@@ -96,9 +96,7 @@ export function RowComments({ subject }: { subject: string }) {
 
   return (
     <Discussion ref={ref} data-testid='row-comments'>
-      <PanelTitle>
-        <LuMessageCircle aria-hidden /> Comments
-      </PanelTitle>
+      <h2>Comments</h2>
       <Comments subject={subject} inline visible={inView} />
     </Discussion>
   );
@@ -121,6 +119,8 @@ function Comments({
   const [agent] = useCurrentAgent();
   const resource = useResource(subject);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
+  // An open task has them among its fields, above the comments.
+  const isTask = useIsTaskRow(resource);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
     subject,
     dataBrowser.properties.about,
@@ -155,7 +155,9 @@ function Comments({
 
   return (
     <>
-      {assignees.length > 0 && <CommentAssignees subject={subject} />}
+      {assignees.length > 0 && !(inline && isTask) && (
+        <CommentAssignees subject={subject} />
+      )}
       <CommentsAboutContext value={subject}>
         <ChatView
           key={draftKey}
@@ -222,15 +224,16 @@ const AssignmentStrip = styled.div`
 
 const Discussion = styled.section`
   margin-block-start: ${p => p.theme.size(3)};
-  padding-block-end: 0.25rem;
   textarea {
     scroll-margin-block-end: 0.25rem;
   }
   border-top: 1px solid ${p => p.theme.colors.bg2};
+  /* Like the headings of a task's other parts. */
   h2 {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    margin: 0;
+    padding-block: ${p => p.theme.size(3)} 0.5rem;
+    font: inherit;
+    font-weight: bold;
   }
 `;
 

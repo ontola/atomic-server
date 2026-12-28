@@ -8,6 +8,9 @@
 //! The write path only looks at the commit in hand and queues it; one task
 //! does the rest. An agent gets the first wake-up at once and then at most one
 //! per [`APART`], the last of them after the last change.
+//!
+//! The same task keeps what was shared with whom ([`atomic_lib::host::shares`]),
+//! also when nobody has a device here: that is work for off the write path too.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -17,7 +20,10 @@ use atomic_lib::{
     agents::agent_key,
     commit::CommitResponse,
     db::{write_log::LagCursor, DbEvent},
-    host::wake::{recipients, Change, Seen},
+    host::{
+        shares::{self, Grant},
+        wake::{recipients, Change, Seen},
+    },
     Db,
 };
 use tokio::{
@@ -36,8 +42,12 @@ const APART: Duration = Duration::from_secs(10);
 /// Requests to push services at the same time.
 const SENDING: usize = 64;
 
+/// How often lists of shares that are all too old are dropped.
+const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// How many changes wait at most. One more is dropped: a wake-up is a hint, a
-/// phone also looks by itself every 15 minutes.
+/// phone also looks by itself every 15 minutes. A share that is dropped is told
+/// nowhere; the right is given all the same.
 const QUEUE: usize = 10_000;
 
 /// Wake-up requests one host gets per minute; the rest is dropped. A push
@@ -53,6 +63,8 @@ const APP_GATEWAY: &str = "https://node1.atomic.place";
 
 enum Job {
     Change(Change),
+    /// Rights that were given: to keep, and to wake for.
+    Shared(Grant),
     /// Something else that is news for the agent with this key.
     Agent(String),
 }
@@ -76,6 +88,9 @@ impl Wakes {
 
     /// Called for every applied commit.
     pub fn commit(&self, response: &CommitResponse) {
+        if let Some(grant) = Grant::from_commit(response) {
+            self.queue(Job::Shared(grant));
+        }
         if self.devices.is_empty() {
             return;
         }
@@ -204,9 +219,28 @@ pub fn spawn(appstate: AppState) {
         let sending = Arc::new(tokio::sync::Semaphore::new(SENDING));
         let mut pace = Pace::default();
         let mut seen = Seen::default();
+        let mut tidied: Option<Instant> = None;
         while let Some(job) = jobs.recv().await {
             let agents = match job {
                 Job::Agent(key) => vec![key],
+                Job::Shared(grant) => {
+                    if tidied.is_none_or(|at| at.elapsed() > TIDY) {
+                        tidied = Some(Instant::now());
+                        if let Err(e) = shares::forget_old(&store, atomic_lib::utils::now()) {
+                            tracing::error!("old shares are not dropped: {e}");
+                        }
+                    }
+                    match shares::record(&store, &grant).await {
+                        Ok(mut told) => {
+                            told.retain(|key| wakes.devices.has(key));
+                            told
+                        }
+                        Err(e) => {
+                            tracing::error!("a share is not kept: {e}");
+                            continue;
+                        }
+                    }
+                }
                 Job::Change(change) => {
                     let (store, wakes) = (store.clone(), wakes.clone());
                     let runtime = tokio::runtime::Handle::current();

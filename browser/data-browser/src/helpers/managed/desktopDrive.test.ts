@@ -21,6 +21,7 @@ import { connectHostedDrive } from './reconcile';
 import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
+  drivesOnServers,
   installDesktopDriveRouting,
   isDriveOnThisComputer,
   prepareDesktopDrive,
@@ -1251,4 +1252,18 @@ describe('desktop drive routing after a reload', () => {
       expect(merges()).toEqual(listed ? [{ ...once[0], drive: home }] : []);
     });
   });
+});
+
+it('knows which drives a server has, so the node need not sync them itself', () => {
+  expect(drivesOnServers(store)).toEqual([]);
+  remember();
+  rememberDesktopDriveServer(store, 'did:ad:made-there', OTHER);
+  rememberDesktopDriveServer(store, 'atomic:made-here', LOCAL);
+  expect(drivesOnServers(store)).toEqual(['atomic:made-there', DRIVE]);
+
+  // The host refuses it, so nobody gets it there.
+  vi.spyOn(store, 'isDriveRefusedByServer').mockImplementation(
+    drive => drive === DRIVE,
+  );
+  expect(drivesOnServers(store)).toEqual(['atomic:made-there']);
 });

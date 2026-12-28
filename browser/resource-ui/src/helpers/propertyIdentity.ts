@@ -29,7 +29,7 @@ const NOT_COPIED: string[] = [
 ];
 
 /** System-managed keys materialised by the server onto saved resources. */
-const SYSTEM_KEY_RE =
+export const SYSTEM_KEY_RE =
   /\/properties\/(drive|genesis|createdAt|createdBy|lastCommit|previousCommit|signer)$/;
 
 /**

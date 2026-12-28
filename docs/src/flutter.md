@@ -62,6 +62,7 @@ The only network traffic you did not ask for is device to device: by default `op
 | `node.drives` | List, create and switch Drives (workspaces) |
 | `node.sync` | Sync with a server over WebSocket: `connect`, `resume`, `discover`, `watchStatus` |
 | `node.peers` | Device to device over Iroh: start, pairing code, `pair`, known and live devices |
+| `node.browserSync` | Direct sync with web browsers over WebRTC, off until you `start` it with the address of a signalling service |
 | `node.sharing` | Rights (`grant`, `revoke`, `setPublic`, `rights`), invite links (`inviteLink`) and opening one (`acceptInvite`) |
 | `AtomicAccountButton` | An app bar button that opens the shared user panel (`AtomicUserPanel` from `atomic_sync_ui`, over `AtomicNodeSettings(node)`) for name, workspaces, sign in, secret, invite link, adding a device and sign out |
 | `node.handle` | The raw bridge handle, for everything not wrapped yet |
@@ -175,7 +176,7 @@ Its [`README.md`](https://github.com/ontola/atomic-server/blob/develop/flutter/R
 | | Flutter (`atomic_lib`) | Browser (`@tomic/lib` + WASM) | Rust (`atomic_lib`) |
 | --- | --- | --- | --- |
 | Local store | redb on disk | OPFS, encrypted per Agent | redb |
-| Can be dialed by a peer | Yes (Iroh) | No; reaches peers through a server or a WebRTC room | Yes (Iroh) |
+| Can be dialed by a peer | Yes (Iroh) | No; meets other browsers and native apps in a WebRTC room, or syncs through a server | Yes (Iroh) |
 | Talks to a server | WebSocket, HTTP fallback | WebSocket, HTTP fallback | WebSocket, HTTP |
 | Same sync engine | Yes | Yes (WASM build) | Yes |
 

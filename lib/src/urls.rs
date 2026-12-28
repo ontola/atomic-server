@@ -214,6 +214,8 @@ pub const PARENT: &str = "https://atomicdata.dev/properties/parent";
 pub const READ: &str = "https://atomicdata.dev/properties/read";
 pub const WRITE: &str = "https://atomicdata.dev/properties/write";
 pub const APPEND: &str = "https://atomicdata.dev/properties/append";
+/// The signalling service the members of a drive meet through (`sync::webrtc`).
+pub const SIGNALING_URL: &str = "https://atomicdata.dev/properties/signaling-url";
 pub const CHILDREN: &str = "https://atomicdata.dev/properties/children";
 pub const SUBRESOURCES: &str = "https://atomicdata.dev/properties/subresources";
 pub const SUBDOMAIN: &str = "https://atomicdata.dev/properties/subdomain";

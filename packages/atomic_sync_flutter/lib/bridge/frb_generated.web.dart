@@ -8,6 +8,7 @@
 
 import 'api/app_stream.dart';
 import 'api/assistant.dart';
+import 'api/browser_sync.dart';
 import 'api/context.dart';
 import 'api/embed.dart';
 import 'api/error.dart';
@@ -23,7 +24,6 @@ import 'api/simple/resource.dart';
 import 'api/simple/store.dart';
 import 'api/simple/sync.dart';
 import 'api/simple/types.dart';
-import 'api/simple/webrtc_peer.dart';
 import 'api/simple/ws_sync.dart';
 import 'api/vault.dart';
 import 'dart:async';
@@ -50,9 +50,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       get rust_arc_decrement_strong_count_AtomicVaultPtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault;
 
-  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_WebRtcLinkPtr =>
-      wire.rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink;
-
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
@@ -72,11 +69,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
-  WebRtcLink
-      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          dynamic raw);
-
-  @protected
   AppStream
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
           dynamic raw);
@@ -89,11 +81,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   AtomicVault
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
-          dynamic raw);
-
-  @protected
-  WebRtcLink
-      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           dynamic raw);
 
   @protected
@@ -115,14 +102,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
-  WebRtcLink
-      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          dynamic raw);
-
-  @protected
   RustStreamSink<AppStream>
       dco_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
           dynamic raw);
+
+  @protected
+  RustStreamSink<List<BrowserSyncStatus>>
+      dco_decode_StreamSink_list_browser_sync_status_Sse(dynamic raw);
 
   @protected
   RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Sse(
@@ -156,6 +142,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo dco_decode_box_autoadd_agent_info(dynamic raw);
 
   @protected
+  BrowserSyncOptions dco_decode_box_autoadd_browser_sync_options(dynamic raw);
+
+  @protected
   CalendarFeedSettings dco_decode_box_autoadd_calendar_feed_settings(
       dynamic raw);
 
@@ -176,6 +165,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultHeads dco_decode_box_autoadd_vault_heads(dynamic raw);
+
+  @protected
+  BrowserSyncIceServer dco_decode_browser_sync_ice_server(dynamic raw);
+
+  @protected
+  BrowserSyncOptions dco_decode_browser_sync_options(dynamic raw);
+
+  @protected
+  BrowserSyncStatus dco_decode_browser_sync_status(dynamic raw);
 
   @protected
   CalendarFeedSettings dco_decode_calendar_feed_settings(dynamic raw);
@@ -222,6 +220,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AtomicValue> dco_decode_list_atomic_value(dynamic raw);
 
   @protected
+  List<BrowserSyncIceServer> dco_decode_list_browser_sync_ice_server(
+      dynamic raw);
+
+  @protected
+  List<BrowserSyncStatus> dco_decode_list_browser_sync_status(dynamic raw);
+
+  @protected
   List<DriveSummary> dco_decode_list_drive_summary(dynamic raw);
 
   @protected
@@ -229,9 +234,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KnownPeerInfo> dco_decode_list_known_peer_info(dynamic raw);
-
-  @protected
-  List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
   List<ListReplace> dco_decode_list_list_replace(dynamic raw);
@@ -301,6 +303,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
+  List<BrowserSyncIceServer>? dco_decode_opt_list_browser_sync_ice_server(
+      dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -396,12 +402,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionMetadata dco_decode_version_metadata(dynamic raw);
 
   @protected
-  WebRtcLinkOutput dco_decode_web_rtc_link_output(dynamic raw);
-
-  @protected
-  WebRtcLinkStart dco_decode_web_rtc_link_start(dynamic raw);
-
-  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
@@ -420,11 +420,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
-  WebRtcLink
-      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          SseDeserializer deserializer);
-
-  @protected
   AppStream
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
           SseDeserializer deserializer);
@@ -437,11 +432,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   AtomicVault
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
-          SseDeserializer deserializer);
-
-  @protected
-  WebRtcLink
-      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           SseDeserializer deserializer);
 
   @protected
@@ -464,13 +454,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
-  WebRtcLink
-      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
+  RustStreamSink<AppStream>
+      sse_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
           SseDeserializer deserializer);
 
   @protected
-  RustStreamSink<AppStream>
-      sse_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+  RustStreamSink<List<BrowserSyncStatus>>
+      sse_decode_StreamSink_list_browser_sync_status_Sse(
           SseDeserializer deserializer);
 
   @protected
@@ -506,6 +496,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo sse_decode_box_autoadd_agent_info(SseDeserializer deserializer);
 
   @protected
+  BrowserSyncOptions sse_decode_box_autoadd_browser_sync_options(
+      SseDeserializer deserializer);
+
+  @protected
   CalendarFeedSettings sse_decode_box_autoadd_calendar_feed_settings(
       SseDeserializer deserializer);
 
@@ -529,6 +523,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultHeads sse_decode_box_autoadd_vault_heads(SseDeserializer deserializer);
+
+  @protected
+  BrowserSyncIceServer sse_decode_browser_sync_ice_server(
+      SseDeserializer deserializer);
+
+  @protected
+  BrowserSyncOptions sse_decode_browser_sync_options(
+      SseDeserializer deserializer);
+
+  @protected
+  BrowserSyncStatus sse_decode_browser_sync_status(
+      SseDeserializer deserializer);
 
   @protected
   CalendarFeedSettings sse_decode_calendar_feed_settings(
@@ -577,6 +583,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AtomicValue> sse_decode_list_atomic_value(SseDeserializer deserializer);
 
   @protected
+  List<BrowserSyncIceServer> sse_decode_list_browser_sync_ice_server(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BrowserSyncStatus> sse_decode_list_browser_sync_status(
+      SseDeserializer deserializer);
+
+  @protected
   List<DriveSummary> sse_decode_list_drive_summary(
       SseDeserializer deserializer);
 
@@ -586,10 +600,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KnownPeerInfo> sse_decode_list_known_peer_info(
-      SseDeserializer deserializer);
-
-  @protected
-  List<Uint8List> sse_decode_list_list_prim_u_8_strict(
       SseDeserializer deserializer);
 
   @protected
@@ -669,6 +679,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<BrowserSyncIceServer>? sse_decode_opt_list_browser_sync_ice_server(
+      SseDeserializer deserializer);
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -765,12 +779,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VersionMetadata sse_decode_version_metadata(SseDeserializer deserializer);
 
   @protected
-  WebRtcLinkOutput sse_decode_web_rtc_link_output(SseDeserializer deserializer);
-
-  @protected
-  WebRtcLinkStart sse_decode_web_rtc_link_start(SseDeserializer deserializer);
-
-  @protected
   void sse_encode_AnyhowException(
       AnyhowException self, SseSerializer serializer);
 
@@ -791,11 +799,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          WebRtcLink self, SseSerializer serializer);
-
-  @protected
-  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
           AppStream self, SseSerializer serializer);
 
@@ -808,11 +811,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           AtomicVault self, SseSerializer serializer);
-
-  @protected
-  void
-      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          WebRtcLink self, SseSerializer serializer);
 
   @protected
   void sse_encode_Map_String_u_32_None(
@@ -835,13 +833,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
-      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          WebRtcLink self, SseSerializer serializer);
-
-  @protected
-  void
       sse_encode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
           RustStreamSink<AppStream> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_list_browser_sync_status_Sse(
+      RustStreamSink<List<BrowserSyncStatus>> self, SseSerializer serializer);
 
   @protected
   void sse_encode_StreamSink_list_prim_u_8_strict_Sse(
@@ -878,6 +875,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       AgentInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_browser_sync_options(
+      BrowserSyncOptions self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_calendar_feed_settings(
       CalendarFeedSettings self, SseSerializer serializer);
 
@@ -903,6 +904,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_vault_heads(
       VaultHeads self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_browser_sync_ice_server(
+      BrowserSyncIceServer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_browser_sync_options(
+      BrowserSyncOptions self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_browser_sync_status(
+      BrowserSyncStatus self, SseSerializer serializer);
 
   @protected
   void sse_encode_calendar_feed_settings(
@@ -953,6 +966,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<AtomicValue> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_browser_sync_ice_server(
+      List<BrowserSyncIceServer> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_browser_sync_status(
+      List<BrowserSyncStatus> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_drive_summary(
       List<DriveSummary> self, SseSerializer serializer);
 
@@ -963,10 +984,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_known_peer_info(
       List<KnownPeerInfo> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_list_prim_u_8_strict(
-      List<Uint8List> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_list_replace(
@@ -1053,6 +1070,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_browser_sync_ice_server(
+      List<BrowserSyncIceServer>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
@@ -1154,14 +1175,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_version_metadata(
       VersionMetadata self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_web_rtc_link_output(
-      WebRtcLinkOutput self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_web_rtc_link_start(
-      WebRtcLinkStart self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -1204,18 +1217,6 @@ class RustLibWire implements BaseWire {
       wasmModule
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
               ptr);
-
-  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          int ptr) =>
-      wasmModule
-          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-              ptr);
-
-  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          int ptr) =>
-      wasmModule
-          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-              ptr);
 }
 
 @JS('wasm_bindgen')
@@ -1246,13 +1247,5 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
-          int ptr);
-
-  external void
-      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
-          int ptr);
-
-  external void
-      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           int ptr);
 }

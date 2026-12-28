@@ -134,7 +134,9 @@ export async function readCheckedApp(
 
   const outside: CheckedApp['outside'] = [];
 
-  for (const table of await tablesInCode(store, app, drive, resources)) {
+  const { tables, rows } = await namedInCode(store, app, drive, resources);
+
+  for (const table of tables) {
     const rowClass = await describe(table);
     if (!rowClass) continue;
     const writable = await isWithinApp(store, table, app, drive).catch(
@@ -153,25 +155,28 @@ export async function readCheckedApp(
     data,
     resources,
     outside,
+    rows,
     ...formTexts(Object.keys(resources)),
   };
 }
 
-/** The tables that the code of the app names, but for those in `known`. */
-async function tablesInCode(
+/** The tables that the code of the app names, but for those in `known`, and the
+ *  rows. Of a row only in which table it is: the code may take it for one. */
+async function namedInCode(
   store: Store,
   app: string,
   drive: string,
   known: CheckedApp['resources'],
-): Promise<string[]> {
+): Promise<{ tables: string[]; rows: NonNullable<CheckedApp['rows']> }> {
+  const tables: string[] = [];
+  const rows: NonNullable<CheckedApp['rows']> = {};
   const script = await entrypointOf(store, app, drive).catch(() => undefined);
   // The code of a package is not in the drive, nor written for its tables.
-  if (!script || script === app) return [];
+  if (!script || script === app) return { tables, rows };
   const code = await appSourceOf(store, drive, script).catch(() => undefined);
-  const found: string[] = [];
 
   for (const subject of new Set(code?.match(SUBJECT))) {
-    if (found.length === MOST_OUTSIDE) break;
+    if (tables.length === MOST_OUTSIDE) break;
     // Never asks another server for what the code of an app names.
     if (
       subject in known ||
@@ -182,8 +187,20 @@ async function tablesInCode(
     )
       continue;
     const resource = await store.getResource(subject).catch(() => undefined);
-    if (resource?.hasClasses(dataBrowser.classes.table)) found.push(subject);
+    if (!resource) continue;
+
+    if (resource.hasClasses(dataBrowser.classes.table)) {
+      tables.push(subject);
+      continue;
+    }
+
+    const parent = resource.get(p.parent);
+    if (typeof parent !== 'string') continue;
+    const table = await store.getResource(parent).catch(() => undefined);
+    const rowClass = table?.get(p.classtype);
+    if (typeof rowClass === 'string' && resource.hasClasses(rowClass))
+      rows[subject] = { table: parent, rowClass };
   }
 
-  return found;
+  return { tables, rows };
 }

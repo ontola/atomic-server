@@ -9,28 +9,46 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.
 - When you share a page or give an app key access right after opening the page, that access could get lost, or yours could. Both are now kept. `@tomic/lib`: call `resource.loadRights()` before you change `read`, `append` or `write` yourself.
 - You can connect a service such as Notion again. After you agreed on the consent page, the account was not added, and the page said that the app may only write its own data.
+- When someone shares a drive or page with you by your Atomic ID, you get a notification: "Joep shared Household with you", also on your phone. Opening it adds it to your drives and to **Shared with me**. Until then nothing is added, so a stranger cannot fill your lists.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Flutter app: a page opened from a notification about a comment shows its comments, at that comment.
+- Flutter app: the message box no longer fills half the screen when you open a comment from a system notification.
+- Flutter app: a direct message that you open from a system notification has the name of the sender above it, no longer "Conversation".
 - A comment or chat message that you open from a notification or My tasks stays in view, also when it is an older one. The list went back to the newest message.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - You can move a drive with an app in it from your device to a server or to Cloud Server. It stopped with "The server is still missing 1 item(s)", and the drive stayed on your device only.
 - An app you just made can save right away, also when you reload the page before the server is done setting it up. Now and then such an app could not save anything, and said that the server holds no key for it.
+- A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
 - When you let an app change a table and the server does not hold the app's key, you see that reason, and the app keeps the key it has elsewhere. It got a new key, and could then no longer save on the other server.
 - The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat, except when that is in the Trash already and would be gone for good. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - Avatars of people who are no longer there go away. You are shown on a page while you use it, and no longer after your tab has been in the background for a minute, or after five minutes without touching anything. You are back as soon as you return. During a meeting you stay visible.
+- The assistant no longer deletes for good what is in the Trash already when it names that together with something else.
+- The assistant building apps: a column "Naam" is the name that every row has, a check says so when an app takes a row for a table or uses colours that the theme does not have, and a try waits for a drawing that is being saved.
 - Search lists what is near the top of your drive first among similar matches: "atomic educ" finds the project "Atomic Education" before the items inside it. A long description no longer pushes a page with a matching name down.
 - Right-click in a document for a menu: cut, copy and paste, ask the AI about the text, comment on it, make a task of a line (or of several lines at once), and add, open, change or remove a link. Shift + right-click opens the menu of your browser, with its spelling suggestions.
 - The assistant can get a piece of text from a document as context, next to whole resources. It shows as a quote above the chat box, where you can remove it.
+- An open task looks calmer: the circle that completes it is in front of its title, and the due date, assignees and time are plain lines below it. The assignees moved there from above the comments. The box to add a comment is no longer cut off.
+- The close button of a dialog is a plain icon, like the buttons beside it.
 - The new-drive dialog asks servers as you are signed in, so a server that takes drives only from its owner and members is offered to them. It was hidden from the people it would accept a drive from.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
 - The check of an app the assistant made waits until the app has drawn its first screen. It called an app empty that was still reading its rows.
+- When the server you are connected to refuses your drive or does not have it, the web app looks up which server does, and opens the drive there if you may read it. A server this device does not know is only used after you say so. If you choose not to, the Sync page can ask you again. My tasks said that you had no access, and new tasks were refused. Changes that were refused before are sent to the right server.
+- `@tomic/lib`: HTTP queries to `https://atomicdata.dev` are signed, like those to any other server you use. They went out without your identity, so a private drive there looked empty.
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
 - When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
+- A table whose column setup is missing shows its rows again, in every view, with columns taken from those rows. **Restore columns** makes the setup again. Such a table showed no rows at all.
 - For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
+- Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
+- A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
+- For library users: `onStatus` of `BrowserPeerSync` gets the number of connected devices as a second argument. Its text says "device" where it said "browser".
+- For library users: `readDriveOrigins` finds the servers that announced a drive, like `resolveDriveOrigins`, and throws when it could not find out.
+- Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.
+- Two browsers, or a browser and the app, that each made one edit while apart always exchange them. Now and then both thought that they were level.
+- The first edit you make in something that came from another device directly no longer breaks the connection for a few seconds.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
 - The assistant's instructions are almost a third shorter, and the same from one message to the next. A model on your own computer starts to answer sooner, and has more room for your chat.

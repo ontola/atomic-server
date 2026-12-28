@@ -14,6 +14,7 @@ import '../atomic/accounts.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/drive_server.dart' show lacksDrive, oneSessionAtATime;
 import '../atomic/get_started.dart';
+import '../atomic/peer_sync_host.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
 import '../theme.dart';
@@ -67,6 +68,10 @@ class LoginScreen extends StatefulWidget {
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
 
+  /// Test seam: the drive in use, once it is on this device.
+  @visibleForTesting
+  final Future<String?> Function()? driveHere;
+
   /// Test seam: where the signed-in account's Cloud Server hosts a drive
   /// (by default [AccountStore.hostedServer]).
   @visibleForTesting
@@ -85,6 +90,7 @@ class LoginScreen extends StatefulWidget {
       this.addAccount = false,
       this.accounts,
       this.activate,
+      this.driveHere,
       this.hostedServer});
 
   @override
@@ -196,6 +202,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _leaveNeedsSync() async {
     if (_leaving) return;
     _search++;
+    _stopWaiting();
     final added = _added;
     if (added?.previous != null) {
       _leaving = true;
@@ -204,6 +211,7 @@ class LoginScreenState extends State<LoginScreen> {
         await _accounts.undoAdd(added!);
       } catch (e) {
         if (mounted) {
+          _waitForDrive();
           setState(() {
             _busy = false;
             _status = null;
@@ -216,6 +224,8 @@ class LoginScreenState extends State<LoginScreen> {
       }
       _added = null;
       if (!mounted) return;
+    } else {
+      unawaited(PeerSyncHost.instance.stop());
     }
     setState(() {
       _step = _home;
@@ -229,6 +239,7 @@ class LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     if (adding == this) adding = null;
+    _stopWaiting();
     _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
@@ -240,16 +251,72 @@ class LoginScreenState extends State<LoginScreen> {
   /// server settings use. Empty stays empty: no hub is a valid choice.
   String get _serverOrigin => normalizeServerUrl(_serverController.text);
 
-  /// True when the active drive exists in the local DB (name property readable).
-  Future<bool> _driveReady() async {
-    final drive = AtomicClient.getActiveDrive();
+  /// Waiting for the drive ([_Step.needsSync]). It is looked for in several
+  /// ways at once, and whatever brings it ends the wait.
+  Timer? _waiting;
+
+  void _waitForDrive() {
+    _waiting?.cancel();
+    _waiting =
+        Timer.periodic(const Duration(seconds: 1), (_) => _finishIfHere());
+  }
+
+  void _stopWaiting() {
+    _waiting?.cancel();
+    _waiting = null;
+  }
+
+  /// Opens the app when the drive is here. True when there is nothing left to
+  /// wait for, also because the person went back.
+  Future<bool> _finishIfHere() async {
+    final waiting = _waiting;
+    final drive = await (widget.driveHere ?? _driveHere)();
+    if (waiting == null || waiting != _waiting || !mounted) return true;
     if (drive == null) return false;
+    _stopWaiting();
+    await AtomicSession.saveDrive(drive);
+    if (mounted && !_leaving && _step == _Step.needsSync) _done();
+    return true;
+  }
+
+  /// Opens a session for the drive that is waited for with [open], and then
+  /// [keep]s its server. In turn with a change of account, so that server is
+  /// never kept for another one. The drive can arrive and end the wait before
+  /// [open] returns: its server is kept all the same.
+  Future<void> _connect(
+      {required int search,
+      required Object account,
+      required String? drive,
+      required Future<void> Function() open,
+      required Future<void> Function() keep}) {
+    void check() {
+      if ((mounted && search != _search) ||
+          !identical(account, AtomicClient.account) ||
+          drive != AtomicClient.getActiveDrive()) {
+        throw StateError('No longer waiting for this drive.');
+      }
+    }
+
+    return oneSessionAtATime(() async {
+      check();
+      await open();
+      check();
+      await keep();
+    });
+  }
+
+  Future<bool> _driveReady() async => await _driveHere() != null;
+
+  /// The active drive, when it exists in the local DB (name property readable).
+  Future<String?> _driveHere() async {
     try {
+      final drive = AtomicClient.getActiveDrive();
+      if (drive == null) return null;
       final name = await AtomicClient.getProperty(
           drive, 'https://atomicdata.dev/properties/name');
-      return name.isNotEmpty;
+      return name.isEmpty ? null : drive;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -290,10 +357,7 @@ class LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      setState(() {
-        _step = _Step.needsSync;
-        _peerSyncAttempted = false;
-      });
+      _signedIn(false);
       return;
     } catch (e) {
       debugPrint('Auto-login failed: $e');
@@ -310,6 +374,9 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _retryPeerSync() async {
     final search = ++_search;
     bool left() => !mounted || search != _search;
+    final account = AtomicClient.account;
+    // Next to the rest: the drive may be in a browser only.
+    unawaited(PeerSyncHost.instance.start());
     setState(() {
       _busy = true;
       _error = null;
@@ -331,30 +398,21 @@ class LoginScreenState extends State<LoginScreen> {
         } catch (e) {
           debugPrint('Account server lookup failed: $e');
         }
-        if (left()) return;
-        if (found != null && await _driveReady()) {
-          if (left()) return;
-          await AtomicSession.saveDrive(wanted);
-          if (left()) return;
-          _done();
-          return;
-        }
+        if (left() || await _finishIfHere()) return;
         found = null;
         try {
           found = await AtomicClient.discoverHomeServer(
             wanted,
-            // In turn with a change of account, so the server of this drive
-            // is never kept for another one.
-            connect: (origin) => oneSessionAtATime(() async {
-              if (left()) throw StateError('No longer waiting for this drive.');
-              await AtomicClient.connectFound(origin);
-              if (left()) throw StateError('No longer waiting for this drive.');
+            connect: (origin) => _connect(
+              search: search,
+              account: account,
+              drive: wanted,
+              open: () => AtomicClient.connectFound(origin),
               // Remember where it lives, so the next start reconnects there.
               // Found, not chosen: the account's answer replaces it on a later
               // start. A server the person picked before stays a pick.
-              await AtomicSession.useDriveServer(origin);
-              await AtomicSession.saveDrive(wanted);
-            }),
+              keep: () => AtomicSession.useDriveServer(origin),
+            ),
           );
         } catch (e) {
           debugPrint('Home server lookup failed: $e');
@@ -363,26 +421,14 @@ class LoginScreenState extends State<LoginScreen> {
         // Said on screen if the devices fail to help either: it is the answer
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');
-        if (found != null && await _driveReady()) {
-          if (!left()) _done();
-          return;
-        }
+        if (found != null && await _finishIfHere()) return;
       }
       if (left()) return;
       setState(() => _status = t('Looking for your devices…'));
       final report = await AtomicClient.syncConnectivityNow();
       if (left()) return;
 
-      final drive = AtomicClient.getActiveDrive();
-      if (drive != null) {
-        await AtomicSession.saveDrive(drive);
-      }
-
-      if (drive != null && await _driveReady()) {
-        if (!left()) _done();
-        return;
-      }
-      if (left()) return;
+      if (await _finishIfHere()) return;
 
       setState(() => _error = [
             if (_lookup.isNotEmpty) _lookup,
@@ -391,7 +437,7 @@ class LoginScreenState extends State<LoginScreen> {
                 : report.message,
           ].join('\n'));
     } catch (e) {
-      if (!left()) setState(() => _error = e.toString());
+      if (!left() && _waiting != null) setState(() => _error = e.toString());
     } finally {
       if (!left()) {
         setState(() {
@@ -736,6 +782,7 @@ class LoginScreenState extends State<LoginScreen> {
 
   void _signedIn(bool ready) {
     if (ready || !mounted) return _done();
+    _waitForDrive();
     setState(() {
       _busy = false;
       _step = _Step.needsSync;
@@ -1119,19 +1166,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _pairThenCheck(String? nodeId, {bool entered = false}) async {
     final search = _search;
     await PairScreen.show(context, nodeId: nodeId, nodeIdEntered: entered);
-    if (search != _search) return;
-    final drive = AtomicClient.getActiveDrive();
-    if (drive != null) {
-      try {
-        final name = await AtomicClient.getProperty(
-            drive, 'https://atomicdata.dev/properties/name');
-        if (search != _search) return;
-        if (name.isNotEmpty) {
-          _done();
-          return;
-        }
-      } catch (_) {}
-    }
+    if (search != _search || await _finishIfHere()) return;
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(t('Drive not synced yet. Try again.'))),
@@ -1182,21 +1217,18 @@ class LoginScreenState extends State<LoginScreen> {
     });
     Object? failure;
     try {
-      // In turn with a change of account, as in [_retryPeerSync].
-      await oneSessionAtATime(() async {
-        if (left()) return;
-        final wanted = AtomicClient.getActiveDrive();
-        await AtomicClient.openWsSync(url, chosen: true);
-        if (left()) return;
-        await AtomicSession.setActiveServer(url, chosen: true);
-        if (wanted != null) await AtomicSession.saveDrive(wanted);
-      });
+      await _connect(
+        search: search,
+        account: AtomicClient.account,
+        drive: AtomicClient.getActiveDrive(),
+        open: () => AtomicClient.openWsSync(url, chosen: true),
+        keep: () => AtomicSession.setActiveServer(url, chosen: true),
+      );
     } catch (e) {
       failure = e;
     }
-    final ready = failure == null && await _driveReady();
+    if (left() || (failure == null && await _finishIfHere())) return;
     if (left()) return;
-    if (ready) return _done();
     setState(() {
       _busy = false;
       _status = null;

@@ -6,7 +6,6 @@ import 'atomic_client.dart';
 import 'peer_sync_host.dart';
 import 'server_info.dart';
 import 'session.dart';
-import 'webrtc/peer_identity.dart';
 
 /// An invite link for [target] (in [drive]) for the page's Share dialog:
 /// whoever opens it gets read, or with [write] also write, access.
@@ -29,7 +28,7 @@ Future<String> createInviteLink({
 }) async {
   final server = await serverOfDrive(drive, servers: servers, hosts: hosts);
   if (server == null) {
-    if (canonicalDrive(target) != canonicalDrive(drive)) {
+    if (AtomicClient.driveKey(target) != AtomicClient.driveKey(drive)) {
       throw const InviteLinkException(
           'This drive is not on a server, so you can only share the whole '
           'drive with a link. Open the drive and share it from there.');

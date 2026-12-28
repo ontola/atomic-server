@@ -93,6 +93,7 @@ export class TrySteps {
   public refused(call: string, message: string): void;
   public logs(text: string): void;
   public tells(text: string): void;
+  public agrees(question: string): void;
   public dismisses(what: string): void;
 }
 

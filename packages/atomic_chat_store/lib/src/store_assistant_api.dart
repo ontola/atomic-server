@@ -151,6 +151,10 @@ abstract class StoreAssistantApi extends AssistantApi {
       _change((s) => s.markNotificationRead(subject: subject));
 
   @override
+  Future<void> openNotification(String subject) =>
+      _change((s) => s.openNotification(subject: subject));
+
+  @override
   Future<List<ActivityEntry>> activity(int limit) => _activity(limit, false);
 
   @override

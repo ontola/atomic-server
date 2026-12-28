@@ -14,7 +14,7 @@ mod second_device_tests;
 #[cfg(test)]
 mod server_tests;
 pub(crate) mod directory;
-mod peer_search;
+pub(crate) mod peer_search;
 pub(crate) mod state;
 #[cfg(test)]
 mod session_tests;
@@ -27,6 +27,7 @@ pub mod ws_sync;
 
 pub use atomic_lib::{Commit, Db};
 
+use super::browser_sync;
 use state::{db, err, node, set_db};
 use atomic_lib::host::activity_status::{self, begin as busy, Kind};
 pub use types::{AgentInfo, SetupResult, StoreRecovery, VersionMetadata};
@@ -39,7 +40,6 @@ pub mod drive;
 pub mod resource;
 pub mod sync;
 pub mod peers;
-pub mod webrtc_peer;
 pub mod presence;
 
 pub(crate) use local_write::*;

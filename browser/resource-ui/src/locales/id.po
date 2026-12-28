@@ -2989,6 +2989,7 @@ msgstr "Cari"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Dinonaktifkan"
@@ -3182,6 +3183,7 @@ msgid "Could not restore your account."
 msgstr "Tidak dapat memulihkan akun Anda."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Memulihkan…"
 
@@ -3238,6 +3240,7 @@ msgid "Subtract 15 minutes"
 msgstr "Kurangi 15 menit"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3319,6 +3322,7 @@ msgstr "Baris"
 msgid "Open a resource to see its comments."
 msgstr "Buka sumber daya untuk melihat komentarnya."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -5896,11 +5900,6 @@ msgstr "Buka drive"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Undangan ini tidak valid atau sudah kedaluwarsa. Minta undangan baru."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Sinkronisasi browser · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Anda diundang untuk menyunting drive ini"
@@ -7440,7 +7439,6 @@ msgstr "<0/> Salin tautan"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8090,6 +8088,7 @@ msgstr "{0} berkomentar pada {1}"
 msgid "{0} in {1}"
 msgstr "{0} di {1}"
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -9179,6 +9178,7 @@ msgstr "Anda melewatkan {0} pesan saat tidak di sini"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -10526,7 +10526,7 @@ msgstr "Masuk ke akun {0} Anda belum membuka identitas ini: cadangan ini dibuat 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Masuk ke akun {0} Anda belum membuka identitas ini: cadangan ini dibuat sebelum hal itu memungkinkan. Konfirmasi sekali dengan kode pemulihan Anda untuk mengaktifkannya."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Properti tidak dapat dipindahkan ke ontologi lain."
 
@@ -11261,14 +11261,6 @@ msgstr "Belum ada apa pun di sini."
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Drive settings"
 msgstr "Pengaturan drive"
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Server tempat anggota bertemu untuk sinkronisasi browser gratis."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Server sinkronisasi browser"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
@@ -12479,7 +12471,6 @@ msgstr "Model selesai tanpa menulis jawaban."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
 
@@ -12979,19 +12970,6 @@ msgstr "Drive tanpa server disimpan di browser-mu, dan browser ini tidak punya p
 msgid "This browser can’t store data on this device"
 msgstr "Browser ini tidak dapat menyimpan data di perangkat ini"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Browser lain"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Terhubung ke 1 browser"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Terhubung ke {0} browser"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
 msgstr "Itu kode perangkat. Buka aplikasi Atomic di perangkat itu untuk memasangkannya; di sini kamu hanya bisa menambahkan alamat server."
@@ -13455,6 +13433,7 @@ msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringa
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Tugaskan…"
@@ -13940,10 +13919,6 @@ msgstr "Orang-orang ini sudah memiliki akses."
 msgid "Access granted."
 msgstr "Akses diberikan."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Komentari baris ini"
@@ -14044,7 +14019,6 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
@@ -14170,7 +14144,6 @@ msgid "Reassign {0}"
 msgstr "Alihkan {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Tugas saya"
 
@@ -14425,10 +14398,6 @@ msgstr "Item bilah sisi lainnya"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Ketik satu kalimat atau pilih beberapa kata lalu cetak tebal."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Komentar"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Jeda pengatur waktu dan berhenti menautkan perubahan di drive ini"
@@ -14466,7 +14435,6 @@ msgstr "Tidak ada tugas terbuka"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -16822,7 +16790,6 @@ msgstr "Aplikasi belum menemukan server drive ini. Buka drive untuk mencarinya."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Dilewati"
 
@@ -16958,11 +16925,6 @@ msgstr "Interval pengulangan"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
 msgstr "Lewati untuk semua orang"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "Belum dikerjakan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
@@ -18962,6 +18924,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode untuk diketik di tempat Anda meminta email. Kode berfungsi satu kali, selama 10 menit, dan tidak di tempat lain. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19358,6 +19321,22 @@ msgstr "{0} tidak dapat mengubah {1}"
 msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
 msgstr "{0} ingin mengubah baris di {1} ({2}), tetapi Anda sendiri tidak dapat mengedit tabel itu. Minta akses kepada orang yang bisa."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Belum selesai"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Ubah penerima tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Detail"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Mulai timer"
+
 #. 0: app; 1: title; 2: place
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
@@ -19490,6 +19469,33 @@ msgstr "berisi 1 baris"
 msgid "1 item in it"
 msgstr "berisi 1 item"
 
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Sinkronisasi langsung · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Perangkat lain"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 device"
+msgstr "Terhubung ke 1 perangkat"
+
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} devices"
+msgstr "Terhubung ke {0} perangkat"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Membantu perangkat para anggota saling menemukan agar dapat menyinkronkan secara langsung. Server ini tidak melihat data Anda."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Server sinkronisasi langsung"
+
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Drive ini tidak ada di server, jadi orang lain tidak dapat membuka tautan publik"
@@ -19572,3 +19578,64 @@ msgstr "Ini dapat menghubungi {0}, untuk menyalin file dan menampilkan apa yang 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Ini tidak menyimpan apa pun yang dimuat dari server lain."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Tidak dapat menambahkan ini ke Dibagikan kepada saya."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} membagikan {1} kepada Anda"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Orang yang ditambahkan lewat ID Atomic tidak diberi tahu, karena drive ini tidak punya server. Kirimi mereka tautan."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Orang yang ditambahkan lewat ID Atomic mendapat notifikasi di aplikasi, bukan email."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Beberapa baris tidak dapat diubah."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "Pengaturan kolom tabel ini tidak ada. Kolom ini berasal dari barisnya."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Beberapa baris masih memakai pengaturan kolom lama."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Pulihkan kolom"
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Model berhenti dua kali setelah hanya berpikir dan tidak memberi jawaban. Minta untuk melanjutkan, atau minta langkah yang lebih kecil."
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "“{0}” tidak dapat dibuka di {1}. Catatan publiknya menyebutkan bahwa drive ini ada di <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Server itu akan menerima drive ini dan perubahan Anda. Lanjutkan hanya jika Anda mengenal server ini."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Buka drive ini di {0}?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Buka di {0}"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Drive ini tidak dapat dibuka di {0}."

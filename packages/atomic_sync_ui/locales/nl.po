@@ -129,6 +129,14 @@ msgid "{name} commented"
 msgstr "{name} heeft gereageerd"
 
 #: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone shared something with you"
+msgstr "Iemand heeft iets met je gedeeld"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} shared something with you"
+msgstr "{name} heeft iets met je gedeeld"
+
+#: ../../../flutter/lib/atomic/notifications.dart
 msgid "New message"
 msgstr "Nieuw bericht"
 
@@ -3308,6 +3316,10 @@ msgid "Up to date"
 msgstr "Bijgewerkt"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Connected to {name}"
+msgstr "Verbonden met {name}"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Can't reach {name}"
 msgstr "Kan {name} niet bereiken"
 
@@ -4117,6 +4129,10 @@ msgstr "Niet bereikbaar"
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
 msgstr "bestanden {files} · bewerkingen {edits}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Another device"
+msgstr "Een ander apparaat"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connected to you · not saved"

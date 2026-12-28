@@ -54,6 +54,9 @@ class _Bridge implements RustLibApi {
   /// The addresses that were connected to.
   final opened = <String>[];
 
+  /// The connect to the right address returns after this.
+  final connected = Completer<void>();
+
   /// Set: signing in waits for it.
   Completer<void>? slow;
 
@@ -107,7 +110,7 @@ class _Bridge implements RustLibApi {
           return Future<void>.error('This server does not have this drive');
         }
         driveMissing = false;
-        return Future<void>.value();
+        return connected.future;
       case #crateApiSimpleSyncSyncConnectivityNow:
         return Future.value('{"message": "No other device answered"}');
       case #crateApiSimpleSyncCloseWsSync:
@@ -286,7 +289,13 @@ void main() {
         (await SharedPreferences.getInstance())
             .getString(AtomicSession.serverUrlKey),
         serverBefore);
+    // The drive arrives, and the app opens, before the connect returns.
     await connectTo('mine.example');
+    await tester.pump(const Duration(seconds: 2));
+    await settle();
+    expect(find.byType(NeedsSyncView), findsNothing);
+    bridge.connected.complete();
+    await settle();
     expect(bridge.opened, ['https://other.example', 'https://mine.example']);
     expect(await AtomicSession.activeServer(), 'https://mine.example');
     expect(find.byType(NeedsSyncView), findsNothing);

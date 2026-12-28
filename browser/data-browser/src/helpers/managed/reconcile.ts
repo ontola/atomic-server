@@ -1,9 +1,22 @@
-import { core, isNotFound } from '@tomic/react';
+import {
+  core,
+  isAtomicIdentifier,
+  isNotFound,
+  isUnauthorized,
+  type Store,
+} from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
-import type { DriveConnectionStore } from '../discoverHomeServer';
+import {
+  verifiedDriveOrigin,
+  type DriveConnectionStore,
+} from '../discoverHomeServer';
+import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
+import { isOriginWithoutNode } from '../originNode';
+import { serverLabel } from '../serverUrl';
+import { askDriveServer } from '../../components/DriveServerQuestion/driveServerQuestionState';
 import { isRunningInTauri } from '../tauri';
-import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { connectDesktopHome, rootErrorAt, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
 import {
   clearManagedAccountBinding,
@@ -276,6 +289,14 @@ async function accountHostedDriveOrigin(
     () => [] as ManagedEnrollmentSummary[],
   );
 
+  return enrolledDriveOrigin(enrollments, currentDriveSubject);
+}
+
+/** The node that `enrollments` say serves the drive. */
+export function enrolledDriveOrigin(
+  enrollments: ManagedEnrollmentSummary[],
+  currentDriveSubject: string | undefined,
+): string | undefined {
   const withOrigin = enrollments.filter(
     // A placement is not a hosted copy. Keep the source until the node
     // reports data, including after an interrupted setup. Only statuses the
@@ -366,6 +387,166 @@ export async function evaluateServerReconciliation(
   }
 
   return { ok: expectedOrigin === actualOrigin, expectedOrigin };
+}
+
+/** Whether the account service is sure that it hosts `drive` nowhere. Not being
+ * able to say throws; a placement that is off or not ready yet is a no. */
+async function hostedByNobody(drive: string): Promise<boolean> {
+  // The directory is only asked for someone who is signed in to the service.
+  if (!(await getManagedAccount())) return true;
+
+  const key = canonicalizeScheme(drive);
+  const enrollments = await getManagedEnrollments(true);
+
+  if (
+    enrollments.some(
+      e =>
+        e.status !== 'Disabled' && canonicalizeScheme(e.drive_subject) === key,
+    )
+  )
+    return false;
+
+  return !(await sharedHost(getManagedApiBase(), drive));
+}
+
+/** What the copy on this device calls the drive. Read without loading it into
+ * the store, where the server's refusal may stand. */
+async function driveNameHere(
+  store: Pick<Store, 'resources' | 'normalizeSubject' | 'getClientDb'>,
+  drive: string,
+): Promise<string | undefined> {
+  const shown = store.resources
+    .get(store.normalizeSubject(drive))
+    ?.get(core.properties.name);
+  if (shown) return shown;
+
+  try {
+    const copy = await store.getClientDb()?.getResource(drive);
+    const name = copy && JSON.parse(copy)[core.properties.name];
+
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A server this device has used, or the one that serves the app. */
+const isKnownServer = (origin: string): boolean =>
+  serverURLStorage.getKnownServers().includes(origin) ||
+  (origin === window.location.origin && !isOriginWithoutNode(origin));
+
+/**
+ * Route a drive to the server its public record names, when the server it is
+ * asked from says no: it can hold a leftover under the same id, or the person
+ * came to it for another drive. Resolves whether the drive moved.
+ *
+ * A refusal has to come from that server itself, now. The copy on this device
+ * proves nothing about it, and silence is no refusal. A server this device does
+ * not know is only used after the person says so: until then it gets no signed
+ * request. Then it has to give this person the drive.
+ */
+export async function findRefusedDrive(
+  store: Pick<
+    Store,
+    | 'getAgent'
+    | 'getDrive'
+    | 'getServerUrl'
+    | 'getKnownDriveServer'
+    | 'isUnhostedDrive'
+    | 'fetchResourceFromServer'
+    | 'setDriveServer'
+    | 'setServerUrl'
+    | 'resources'
+    | 'normalizeSubject'
+    | 'notifyError'
+    | 'getClientDb'
+  >,
+  drive: string,
+): Promise<boolean> {
+  const agent = store.getAgent()?.subject;
+  const current = store.getServerUrl();
+  const known = store.getKnownDriveServer(drive);
+
+  // Asked again before the switch: a late answer must not undo what the person
+  // or a finished sync decided meanwhile.
+  const mayMove = () =>
+    !!agent &&
+    agent === store.getAgent()?.subject &&
+    drive === store.getDrive() &&
+    !store.isUnhostedDrive(drive) &&
+    current === store.getServerUrl() &&
+    known === store.getKnownDriveServer(drive) &&
+    !(
+      known &&
+      known === serverURLStorage.get() &&
+      serverURLStorage.wasExplicitlyChosen()
+    );
+
+  if (isRunningInTauri() || !isAtomicIdentifier(drive) || !mayMove())
+    return false;
+
+  try {
+    let refusal = await rootErrorAt(store, known ?? current, drive);
+    // The read went out unsigned if an answer without a version, such as that
+    // of a gateway, made the server look too old for a signature. Its own
+    // answer has corrected that.
+    if (isUnauthorized(refusal))
+      refusal = await rootErrorAt(store, known ?? current, drive);
+    if (!isUnauthorized(refusal) && !isNotFound(refusal)) return false;
+    if (!(await hostedByNobody(drive)) || !mayMove()) return false;
+    const origin = await verifiedDriveOrigin(drive, known ?? current);
+    if (!origin || !agent || !mayMove()) return false;
+
+    const ask = !isKnownServer(origin);
+
+    if (ask) {
+      if (serverURLStorage.getDeclined(agent, drive).includes(origin))
+        return false;
+
+      const answer = await askDriveServer({
+        drive,
+        name: await driveNameHere(store, drive),
+        agent,
+        current,
+        refusedBy: known ?? current,
+        found: origin,
+      });
+      if (answer === 'no') serverURLStorage.decline(agent, drive, origin);
+      if (answer !== 'yes' || !mayMove()) return false;
+    }
+
+    const refused = await rootErrorAt(store, origin, drive);
+    if (!mayMove()) return false;
+
+    if (refused) {
+      if (ask)
+        store.notifyError(
+          new Error(
+            `This drive could not be opened on ${serverLabel(origin)}.`,
+          ),
+        );
+
+      return false;
+    }
+
+    // First the drive, so that its queued edits go along.
+    store.setDriveServer(drive, origin);
+    store.setServerUrl(origin);
+    serverURLStorage.setBefore(origin, current);
+    if (!serverURLStorage.wasExplicitlyChosen()) serverURLStorage.set(origin);
+    serverURLStorage.addKnownServer(origin);
+
+    // A reconnect only repeats reads that got no answer, not refused ones.
+    if (store.resources.get(store.normalizeSubject(drive))?.error)
+      await store.fetchResourceFromServer(drive, {
+        noWebSocket: true,
+        setLoading: true,
+      });
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

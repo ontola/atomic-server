@@ -895,6 +895,16 @@ fn subject_host_matches(origin: &str, host: &str) -> bool {
     subject_host(&with_scheme).is_some_and(|origin_host| origin_host == host)
 }
 
+/// How the `source_id` of a client of this node's own server starts. The rest
+/// is a number; a peer's id never starts like this.
+pub const CLIENT_SOURCE_PREFIX: &str = "ws-";
+
+/// Whether a write with this `source_id` was made by a client of this node's
+/// own server, instead of received from another node.
+pub fn is_own_client(source_id: &str) -> bool {
+    source_id.starts_with(CLIENT_SOURCE_PREFIX)
+}
+
 /// Policy knobs distinguishing a hub ingesting a client's commit from a peer
 /// replica ingesting another peer's commit. The validation *core* (signature,
 /// schema, timestamp, signer rights) is identical in both roles.
@@ -1476,6 +1486,7 @@ fn dense_rows(vvs: &DriveVectors) -> (Vec<String>, DenseRows) {
 
 /// Encode a full v1 offer. Iroh translates subjects after hashing the
 /// local rows. Other transports use the identifiers as supplied.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Only native transports send it.
 pub(crate) fn encode_dense_sync(
     drive: &str,
     vvs: &DriveVectors,
