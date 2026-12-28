@@ -61,6 +61,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app: Cloud Vault now also backs up files over 4 MB that you saved in the virtual drive. It left them out and said they were missing. After a change it uploads only the parts of the file that changed.
 - `atomic_lib`: `vault::sync::drive_file_chunks` tells which files are stored in chunks, `blobs_to_back_up` what a backup stores of them, and `MissingFiles` keeps track of a restore. `drive_file_hashes` is gone: use the keys of `drive_file_chunks`. `DriveVault::file_hashes` lists chunks; `missing_files` and `import_file` still speak of whole files.
 - Backup folder: a file from the virtual drive that this device has as one blob, after a restore for example, is backed up too. It was listed as missing.
+- A repeating task has the same due date on a board, in a table and in a calendar as in My tasks. See the [browser changelog](browser/CHANGELOG.md).
 - Files over 4 MB that you saved in the virtual drive of the desktop app now sync to your server and your other devices. Only their name arrived. After a change, only the parts of the file that changed are sent, and what did not arrive is asked for again at the next sync. The server or device that receives the file needs this version.
 - Storage figures of a drive now include files that are stored in chunks.
 - `PUT /blob/<hash>` also takes a part of a file, when a resource on the server lists it in `chunks` and its drive may be written. A download of a file that is not completely on the server answers 404, no longer 500.
