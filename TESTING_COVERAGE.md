@@ -457,6 +457,13 @@ the same comment thread from the toast and the inbox. `notification-details.spec
 checks assignments, unknown notification kinds, missing targets and read status.
 `inbox.test.ts` covers both individual replies and chat log entries.
 
+`other-drive-live.spec.ts` opens a page of a public drive while the reader has
+their own drive selected, and checks that the owner's first and second comment
+and a rename of the page arrive live (#3357). `useLiveOutsideSelectedDrive.test.tsx`
+checks which drives and pages are held live and that they are let go. Not
+covered: a page shared out of a drive its reader cannot read, and a page of a
+drive on another server.
+
 `sidebar-layout.spec.ts` checks the desktop pin across the 600 px breakpoint,
 including the keyboard shortcut and a reload on a narrow screen. `documents.spec.ts`
 and `meetings.spec.ts` check editor focus, toolbar controls and read-only access.
