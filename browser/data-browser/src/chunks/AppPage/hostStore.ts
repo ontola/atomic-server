@@ -228,8 +228,15 @@ async function ownAgent(
   app: string,
 ): Promise<string | undefined> {
   const resource = await store.getResource(app);
-  if (resource.hasClasses(server.classes.installation))
-    return notThePerson(store, resource.get(server.properties.pluginAgent));
+  const named = resource.get(server.properties.pluginAgent);
+
+  // A server adds `pluginAgent` when it serves the Installation, so a copy kept
+  // on this device can lack it: then the server is asked below.
+  if (
+    resource.hasClasses(server.classes.installation) &&
+    (named || isOnDevice(store, drive))
+  )
+    return notThePerson(store, named);
 
   return notThePerson(
     store,

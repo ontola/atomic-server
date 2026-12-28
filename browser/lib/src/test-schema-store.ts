@@ -33,6 +33,7 @@ export function fakeSchemaStore(
         [property]: value,
       });
     },
+    loadRights: async () => undefined,
     // Issuing the app's key pushes its DID onto the app's read/write lists.
     push: (property: string, values: string[]) => {
       const existing = resources.get(subject) ?? {};

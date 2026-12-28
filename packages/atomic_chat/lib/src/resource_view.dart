@@ -81,6 +81,10 @@ class ResourceView extends StatefulWidget {
   /// that task's bar above the resource.
   final String? task;
 
+  /// The comment on the resource it is opened for: the page shows its
+  /// Comments panel at it.
+  final String? comment;
+
   /// Opened to share it: the page's Share dialog shows over it.
   final bool share;
 
@@ -153,6 +157,7 @@ class ResourceView extends StatefulWidget {
     this.path,
     this.webPage = false,
     this.task,
+    this.comment,
     this.share = false,
     this.typing = false,
     this.call,
@@ -266,9 +271,10 @@ class _ResourceViewState extends State<ResourceView>
 
   /// What the app knows of the resource before the page has read it, for the
   /// page's breadcrumb (`setCrumbHint` in `BreadCrumbs.tsx`): the row's title
-  /// and the drive it was tapped in; and the task it is opened for.
+  /// and the drive it was tapped in; and the task or comment it is opened for.
   Map<String, String> get _crumbHint => {
         if (widget.task case final task?) 'task': task,
+        if (widget.comment case final comment?) 'comment': comment,
         if (widget.share) 'share': 'true',
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{
@@ -656,6 +662,7 @@ class _ResourceViewState extends State<ResourceView>
     // this one may never be shown again, so its edits go now.
     if (_sheetOpen) return;
     final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_wasCurrent != current) _tellInFront(current);
     if (_wasCurrent && !current && !_leaving) unawaited(_flush());
     if (_wasCurrent && !current) {
       _hidePresence();
@@ -665,6 +672,17 @@ class _ResourceViewState extends State<ResourceView>
       _showPresence();
     }
     _wasCurrent = current;
+  }
+
+  /// Tells the page whether it is what the person looks at, which it cannot
+  /// see itself: what arrives on it then counts as read.
+  void _tellInFront(bool current) {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final inFront =
+        current && (state == null || state == AppLifecycleState.resumed);
+    unawaited(_page
+        ?.runJavaScript('window.atomicEmbed?.setInFront?.($inFront)')
+        .catchError((Object _) {}));
   }
 
   /// Whether this is a resource page others can see us on (not the resource's
@@ -929,6 +947,7 @@ class _ResourceViewState extends State<ResourceView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _tellInFront(_wasCurrent);
     // The app going to the background may be the last the page gets to run.
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
@@ -1081,6 +1100,7 @@ class _ResourceViewState extends State<ResourceView>
       // The page is up: what the app knows of presence and following was
       // pushed before it could listen.
       _pushPresence(force: true);
+      _tellInFront(_wasCurrent);
       // A page of the app's own names no subject. Once nothing covers the
       // page, the header of whatever it went on to counts too.
       final subject = request['subject'];
@@ -1109,7 +1129,9 @@ class _ResourceViewState extends State<ResourceView>
       final path = _warm ? 'warm' : 'cold';
       Perf.span('resource painted $path', _clock.elapsedMilliseconds);
       Perf.sinceTap('resource painted $path');
-      Perf.span('resource painted in page $path', request['ms'] as int? ?? -1);
+      // The page's clock counts fractions of a millisecond too.
+      Perf.span('resource painted in page $path',
+          (request['ms'] as num?)?.round() ?? -1);
       return;
     }
     final id = request['id'] as int;

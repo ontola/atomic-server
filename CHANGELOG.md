@@ -8,7 +8,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
+- Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
+- Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".
+- Connecting a service such as Notion works again. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.
@@ -19,6 +23,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Avatars in the sidebar and at the top of a page go away when someone no longer uses that tab. See the [browser changelog](browser/CHANGELOG.md).
 - Search: among similar matches, what is directly in your drive or close to the top comes first, and a long description no longer pushes a page with a matching name down. Your search index is not rebuilt.
 - Flutter app: your phone now shows a notification for new direct messages, messages in shared chats, mentions, replies and comments to you, and tasks someone else gives you, also when the app is closed. On the lock screen the text is hidden when the phone is set to hide sensitive content. With a server that supports it they arrive within seconds; otherwise Android decides when a closed app may look, about every 15 minutes and less often while the phone is asleep. The app asks once whether you want them; the switch is next to **Sync in the background** on the User screen.
+- Flutter app: the Notifications on the home, and their full list, follow while you look at them, and list replies, mentions and comments to you also when no web app of yours is open, on all your devices. A tap on one about a comment opens the comments at it. A mention in a chat shows as `@Name` instead of code. Plain chat messages no longer get into the list after you opened a page in the app. On Android, a tap on several folded notifications opens the list they are in, and none of them goes away until you open its page.
 - Flutter app: people can send you a direct message when you only ever used the phone app. They were told that you had no encryption key yet, until you signed in once in a browser.
 - Servers can wake a phone when something arrives for its person: an app registers its push endpoint with `POST /push-devices`, and the server sends it `{"wake":"sync"}`, never what happened. The server bounds the number of wake requests per host. `POST /push/fcm/{token}` now only wakes the app too, whatever the sender's body says.
 - For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
@@ -56,6 +61,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Published websites (self-hosted): a website gets a readable address with its name in it, such as `my-bakery-3fa91c.sites.example.net`. It stays the same when you rename the website, and addresses you shared before keep working. You can also keep updating a website: after 20 versions the oldest one that is not live is removed, where publishing used to stop. A website that you delete or move to the Trash goes offline; restoring it from the Trash puts it back online.
 - Websites are ordinary HTML and CSS pages, which the Assistant writes and which show your tables and documents. See the [browser changelog](browser/CHANGELOG.md).
 - An attachment that the server does not have no longer shows a red error "Blob not found" in the web app, and no longer makes other pages and changes fail. See the [browser changelog](browser/CHANGELOG.md).
+- Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
 
 ## [v0.42.6] - 2026-12-26
 

@@ -45,6 +45,7 @@ export const formMistake = (property, isComputed) =>
 export const ownRightsMistake = property =>
   `An app may not change its own ${property}: only the person does`;
 
+const FILE = 'https://atomicdata.dev/classes/File';
 const CREATED_AT = `${PROPERTIES}createdAt`;
 const CONSTRAINTS = `${PROPERTIES}constraints`;
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
@@ -185,6 +186,8 @@ export function checkHost(known, { validate, changed } = {}) {
   /** What each `apply` replaced, for `undo`. */
   let applied = [];
   let made = 0;
+  /** What the app stored in this check, by subject. */
+  const files = new Map();
   let writes = 0;
   let limited = false;
 
@@ -644,12 +647,16 @@ export function checkHost(known, { validate, changed } = {}) {
         : given;
 
     const run = {
-      create: ({ localId, parent, isA, set }) =>
-        create(subjects[localId] ?? newSubject(), {
+      create: ({ localId, parent, isA, set }) => {
+        // As the real host.
+        if (!localId) invalid('create needs a localId');
+        if (!parent) invalid('create needs a parent');
+        create(subjects[localId], {
           parent: local(parent),
           isA: local(isA),
           propVals: all(set),
-        }),
+        });
+      },
       set: ({ subject, set }) => change(local(subject), all(set)),
       remove: ({ subject, properties }) =>
         change(local(subject), {}, properties),
@@ -761,6 +768,32 @@ export function checkHost(known, { validate, changed } = {}) {
     return found;
   }
 
+  /** A file is kept as it was given, as long as the check lasts. */
+  function upload(file) {
+    if (typeof file?.arrayBuffer !== 'function' || !file.name)
+      invalid('Select a file to upload');
+    const subject = newSubject();
+    put(subject, {
+      [`${PROPERTIES}name`]: file.name,
+      [`${PROPERTIES}filename`]: file.name,
+      [`${PROPERTIES}mimetype`]: file.type || 'application/octet-stream',
+      [`${PROPERTIES}filesize`]: file.size,
+      [IS_A]: [FILE],
+      [PARENT]: app,
+      [CREATED_AT]: Date.now(),
+    });
+    files.set(subject, file);
+
+    return subject;
+  }
+
+  /** Of a file that the person has there is nothing here. */
+  function readFile(subject) {
+    find(subject);
+
+    return files.get(subject) ?? refuse();
+  }
+
   function setPreference({ key, value }) {
     if (typeof key !== 'string' || key === '')
       invalid('Invalid app preference key');
@@ -843,6 +876,14 @@ export function checkHost(known, { validate, changed } = {}) {
         destroy(subject);
 
         return { subject };
+
+      case 'uploadFile':
+        wrote = true;
+
+        return upload(request.file);
+
+      case 'readFile':
+        return readFile(subject);
 
       case 'apply':
         return apply(request.intents);

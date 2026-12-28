@@ -465,6 +465,16 @@ impl Subject {
                 .any(|e| bare == *e || bare.trim_end_matches('/') == *e)
     }
 
+    /// Whether `s` is a page of the public vocabulary site, where a property or
+    /// a class may be looked up also when nobody is present to ask.
+    pub fn is_published_vocabulary(s: &str) -> bool {
+        Url::parse(s).is_ok_and(|url| {
+            url.query().is_none()
+                && url.username().is_empty()
+                && url.origin().ascii_serialization() == "https://atomicdata.dev"
+        })
+    }
+
     /// Normalizes a subject string based on a base domain.
     /// If the URL matches the base domain or its subdomains, it becomes an Internal subject.
     pub fn from_raw(s: &str, base_domain: Option<&str>) -> Self {

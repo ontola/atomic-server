@@ -8,7 +8,7 @@ import { tryExpandRef } from '@tomic/react';
 import { FC, useState } from 'react';
 import { AtomicLink, AtomicLinkProps } from '../AtomicLink.js';
 import { isAtomicIdentifier, isOwnServerUrl, useStore } from '@tomic/react';
-import { Mention } from './markdown/MarkdownMention.js';
+import { Mention, PlainMention } from './markdown/MarkdownMention.js';
 import { addFieldsIf, addIf } from '../../helpers/addIf.js';
 import { diffComponents } from './markdown/MarkdownDiff.js';
 import { REMARK_PLUGINS } from './markdown/remarkPlugins.js';
@@ -37,6 +37,8 @@ type Props = {
    * this app and its server are shown either way.
    */
   remoteImages?: 'load' | 'link';
+  /** Show a mention by the label in the text, without reading the resource. */
+  plainMentions?: boolean;
 };
 
 const disableElementsInLink = ['a'];
@@ -135,6 +137,7 @@ const Markdown: FC<Props> = ({
   nestedInLink = false,
   markExternalLinks = false,
   remoteImages = 'load',
+  plainMentions = false,
 }) => {
   const [collapsed, setCollapsed] = useState(true);
   const rehypeKatex = useRehypeKatex(text);
@@ -161,7 +164,7 @@ const Markdown: FC<Props> = ({
         disallowedElements={nestedInLink ? disableElementsInLink : undefined}
         components={
           {
-            mention: Mention,
+            mention: plainMentions ? PlainMention : Mention,
             a: markExternalLinks ? ExternalLinkComponent : MarkdownLink,
             ...addFieldsIf(remoteImages === 'link', {
               img: LocalOnlyImage,

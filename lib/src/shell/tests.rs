@@ -550,3 +550,114 @@ fn a_caller_can_give_variables() {
     // Every run starts with it again.
     assert_eq!(block_on(shell.run("echo $DRIVE")).stdout, "did:ad:x\n");
 }
+
+#[test]
+fn a_syntax_error_says_where_it_is() {
+    // A script may run to the tool's 64 KiB and an agent writes it in one
+    // go; an error that names only the construct leaves the script to be
+    // bisected by hand. The ones for unclosed text say the line and column.
+    let result = run("echo one\necho \"two\n");
+    assert_eq!(result.exit_code, 2);
+    assert!(
+        result
+            .stderr
+            .contains("a double quote (\") is not closed (line 2, column 6)"),
+        "{}",
+        result.stderr
+    );
+    let result = run("echo one\necho two\necho 'three\n");
+    assert!(
+        result
+            .stderr
+            .contains("a single quote (') is not closed (line 3, column 6)"),
+        "{}",
+        result.stderr
+    );
+    let result = run("echo `date\n");
+    assert!(
+        result
+            .stderr
+            .contains("a backtick (`) is not closed (line 1, column 6)"),
+        "{}",
+        result.stderr
+    );
+    let result = run("echo $'abc\n");
+    assert!(
+        result
+            .stderr
+            .contains("$'...' is not closed (line 1, column 6)"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn an_unclosed_here_document_says_where() {
+    let result = run("echo one\ncat <<EOF\ntwo\n");
+    assert_eq!(result.exit_code, 2);
+    assert!(
+        result.stderr.contains("here-document `EOF` is not closed"),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.contains("(line 2, column 7)"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn a_position_counts_the_here_documents_before_it() {
+    let says = |script: &str, position: &str| {
+        let result = run(script);
+        assert_eq!(result.exit_code, 2, "{script}");
+        assert!(
+            result.stderr.contains(position),
+            "{script}: {}",
+            result.stderr
+        );
+    };
+    says("cat <<EOF\na\nEOF\necho \"x", "(line 4, column 6)");
+    says(
+        "cat <<EOF\na\nb\nc\nEOF\necho one\necho two\n)",
+        "(line 8, column 1)",
+    );
+    // Two on one line, and text within a here-document.
+    says("cat <<A <<B\na\nA\nb\nB\necho 'x", "(line 6, column 6)");
+    says("cat <<A <<B\na\nA\n$(echo \"x)\nB\n", "(line 4, column 8)");
+    says("cat <<EOF\na\nEOF\necho ${x", "(line 4, column 6)");
+}
+
+#[test]
+fn text_with_other_lines_or_columns_names_no_position() {
+    for script in ["echo\necho `echo 'x`", "cat <<-EOF\n\t$(echo 'x)\n\tEOF\n"] {
+        let result = run(script);
+        assert_eq!(result.exit_code, 2, "{script}");
+        assert!(
+            result.stderr.contains("is not closed") && !result.stderr.contains("(line"),
+            "{script}: {}",
+            result.stderr
+        );
+    }
+}
+
+#[test]
+fn an_unexpected_token_says_where() {
+    let result = run("echo one\n)\n");
+    assert_eq!(result.exit_code, 2);
+    assert!(
+        result.stderr.contains("(line 2, column 1)"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn an_escaped_closing_quote_swallows_up_to_the_next_one() {
+    // Bash semantics, pinned: \" inside "..." is a literal quote; the string
+    // runs on to the next quote and the lines in between are its content,
+    // not commands. Text with a trailing backslash, embedded in a script,
+    // therefore parses but does less than it looks like.
+    assert_eq!(sh("echo \"a \\\"\nb\"\n"), "a \"\nb\n");
+}

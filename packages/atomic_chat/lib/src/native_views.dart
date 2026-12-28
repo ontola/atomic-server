@@ -50,7 +50,8 @@ void registerNativeView(String classUrl, NativeViewBuilder? builder) {
 
 /// The view to open a resource in: the native one for its class ([classUrl],
 /// the class's subject) when there is one, else the web app's rendering of
-/// it. [task] is the assignment it is opened for (the web page's task bar).
+/// it. [task] is the assignment it is opened for (the web page's task bar),
+/// [comment] the comment on it to show (the web page's Comments panel).
 Widget openResourceView({
   required AssistantApi api,
   required String drive,
@@ -58,9 +59,15 @@ Widget openResourceView({
   String title = '',
   String classUrl = '',
   String? task,
+  String? comment,
 }) {
   final native = nativeViews[classUrl];
   if (native != null) return native(api, drive, subject, title);
   return ResourceView(
-      api: api, drive: drive, subject: subject, title: title, task: task);
+      api: api,
+      drive: drive,
+      subject: subject,
+      title: title,
+      task: task,
+      comment: comment);
 }

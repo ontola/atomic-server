@@ -175,6 +175,7 @@ class FakeApi extends UnimplementedApi {
                 kind: n.kind,
                 occurredAt: n.occurredAt,
                 read: true,
+                comment: n.comment,
                 actor: null
               )
             : n,
@@ -423,6 +424,7 @@ void main() {
             kind: 'chat',
             occurredAt: now - 5 * 60 * 1000,
             read: false,
+            comment: null,
             actor: null
           ),
           (
@@ -433,6 +435,7 @@ void main() {
             kind: 'chat',
             occurredAt: now - 3 * 3600 * 1000,
             read: true,
+            comment: null,
             actor: null
           ),
         ],

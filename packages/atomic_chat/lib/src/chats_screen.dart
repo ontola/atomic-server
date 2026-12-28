@@ -74,14 +74,17 @@ String activityVerb(String kind) => switch (kind) {
     };
 
 /// A page the app is asked to open from outside: a resource, for a [task] when
-/// it is one, with the Notification ([inbox]) that opening it reads.
+/// it is one or at a [comment] on it, with the Notification ([inbox]) that
+/// opening it reads. With a [list] it is that section's full list instead.
 typedef LinkedPage = ({
   String drive,
   String subject,
   String title,
   String classUrl,
   String? task,
+  String? comment,
   String? inbox,
+  HomeSection? list,
 });
 
 /// Home screen: one scrollable page of small sections (Drives, Activity,
@@ -372,8 +375,36 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Future<List<NotificationItem>> _loadNotifications() async =>
-      widget.api.notifications();
+  Future<List<NotificationItem>> _loadNotifications() async {
+    final list = await widget.api.notifications();
+    if (mounted) _notificationList.value = list;
+    return list;
+  }
+
+  void _readNotifications() {
+    if (!mounted) return;
+    setState(() {
+      _notifications = _loadNotifications();
+    });
+  }
+
+  /// What [_loadNotifications] read last: the full list shows it while it is
+  /// open.
+  final _notificationList = ValueNotifier(const <NotificationItem>[]);
+
+  /// Whether the full list is what is looked at, on a phone.
+  bool get _notificationsOnTop =>
+      _shell?.topKind == ShellPage.listOf(HomeSection.notifications.name);
+
+  void _openNotifications() => _openPage(
+      HomeSection.notifications,
+      (_) => ValueListenableBuilder(
+          valueListenable: _notificationList,
+          builder: (context, list, _) => _ListPage(
+              title: HomeSection.notifications.label(tOf(context)),
+              count: list.length,
+              item: (i) => _notificationRow(list[i]),
+              empty: tOf(context)('No notifications'))));
 
   /// How long a home list took, in debug and profile builds (`[perf] home
   /// LIST` in logcat).
@@ -473,17 +504,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The store may have new conversations, messages or favorites (another
   /// device's, synced in): read those lists again (only while the home is
-  /// what is looked at).
+  /// what is looked at; under the full list of notifications only those).
   void _storeChanged() {
     if (!mounted) return;
     // Store updates may also arrive after the host finished requesting
     // drives. Coalesce bursts while still showing partial results.
     _driveRefresh ??= Timer(const Duration(milliseconds: 250),
         () => _refreshDrives(background: true));
-    if (_covered || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_covered || ModalRoute.of(context)?.isCurrent == false) {
+      if (_notificationsOnTop) _readNotifications();
+      return;
+    }
     setState(() {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
+      _notifications = _loadNotifications();
       // Assigned, unassigned or timed here or on another device.
       _tasks = _loadTasks();
       _readShared();
@@ -644,9 +679,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         case HomeSection.drives:
           _openDrives();
         case HomeSection.notifications:
-          final list = await _notifications;
-          _openAll(id, list.length, (i) => _notificationRow(list[i]),
-              empty: t('No notifications'));
+          await _notifications;
+          _openNotifications();
         case HomeSection.tasks:
           _openWebPage(id, 'my-tasks');
         case HomeSection.sharedWithMe:
@@ -766,8 +800,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       }
       return;
     }
+    final moved = !identical(shell.top, _lastTop);
     _lastTop = shell.top;
     if (!shell.atHome) {
+      // Back on the full list: it was not read under the page on top of it.
+      if (_covered && moved && _notificationsOnTop) _readNotifications();
       _covered = true;
     } else if (_covered) {
       _covered = false;
@@ -804,6 +841,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _shell?.activity.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
+    _notificationList.dispose();
     _ownSwitcher.dispose();
     super.dispose();
   }
@@ -1158,17 +1196,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   void _openNotification(NotificationItem n) {
     if (!n.read) {
-      widget.api.markNotificationRead(n.subject).then((_) {
-        if (!mounted) return;
-        setState(() {
-          _notifications = _loadNotifications();
-        });
-      }, onError: (Object _) {});
+      widget.api
+          .markNotificationRead(n.subject)
+          .then((_) => _readNotifications(), onError: (Object _) {});
     }
     if (n.about.isEmpty) return;
     _visit(
         openResourceView(
-            api: widget.api, drive: _drive, subject: n.about, title: ''),
+            api: widget.api,
+            drive: _drive,
+            subject: n.about,
+            comment: n.comment),
         drive: _drive,
         subject: n.about);
   }
@@ -1384,10 +1422,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final page = widget.openPage?.value;
     if (page == null) return;
     widget.openPage!.value = null;
+    if (page.list case final list?) {
+      // What it was tapped for may be newer than what the home has read.
+      setState(() {
+        _notifications = _loadNotifications();
+        _conversations = widget.api.conversations();
+      });
+      return _openSectionPage(list);
+    }
     if (page.inbox case final notification?) {
-      widget.api.markNotificationRead(notification).then((_) {
-        if (mounted) setState(() => _notifications = _loadNotifications());
-      }, onError: (Object _) {});
+      widget.api
+          .markNotificationRead(notification)
+          .then((_) => _readNotifications(), onError: (Object _) {});
     }
     final task = page.task;
     if (task != null && await _openMyTask(task)) return;
@@ -1400,7 +1446,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
             subject: page.subject,
             title: page.title,
             classUrl: page.classUrl,
-            task: task),
+            task: task,
+            comment: page.comment),
         drive: drive,
         subject: page.subject);
   }
@@ -1812,8 +1859,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           empty: tOf(context)('No notifications'),
           badge: (list) => list.where((n) => !n.read).length,
           rows: (list) => [for (final n in list) _notificationRow(n)],
-          onShowAll: (list) =>
-              _openAll(id, list.length, (i) => _notificationRow(list[i])),
+          onShowAll: (_) => _openNotifications(),
         );
       case HomeSection.tasks:
         return _Section<TaskItem>(

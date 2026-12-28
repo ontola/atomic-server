@@ -19,12 +19,17 @@ async function saveRights(
   readers: string[],
   appenders: string[],
 ) {
-  await resource.set(core.properties.write, writers);
   await resource.set(core.properties.read, readers);
 
-  // Few resources have `append`: do not add an empty one.
-  if (appenders.length !== resource.getSubjects(APPEND_RIGHT).length) {
-    await resource.set(APPEND_RIGHT, appenders);
+  // Few resources have `append`, and some have no `write`: do not add an empty
+  // one. Both lists only ever get longer or shorter here, by one or more.
+  for (const [property, agents] of [
+    [core.properties.write, writers],
+    [APPEND_RIGHT, appenders],
+  ] as const) {
+    if (agents.length !== resource.getSubjects(property).length) {
+      await resource.set(property, agents);
+    }
   }
 
   await resource.save();
@@ -39,6 +44,7 @@ export async function grantShareAccess(
   me: string | undefined,
   inherited: MergedRight[],
 ): Promise<boolean> {
+  await resource.loadRights();
   const writers = resource.getSubjects(core.properties.write);
   const readers = resource.getSubjects(core.properties.read);
   let appenders = resource.getSubjects(APPEND_RIGHT);
@@ -83,6 +89,8 @@ export async function setShareRole(
   agent: string,
   role: AccessRole | 'remove',
 ): Promise<void> {
+  await resource.loadRights();
+
   const without = (property: string) =>
     resource.getSubjects(property).filter(id => !sameAgent(id, agent));
 

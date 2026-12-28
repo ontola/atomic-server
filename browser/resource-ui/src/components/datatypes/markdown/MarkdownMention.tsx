@@ -145,6 +145,14 @@ export const Mention: FC<MentionProps> = ({ id, label, variant }) => {
   return <MentionBadge>{displayLabel}</MentionBadge>;
 };
 
+/** A mention by the label it was written with: its resource is not read. */
+export const PlainMention: FC<MentionProps> = ({ label, variant }) =>
+  variant === 'skill' ? (
+    <SkillMentionText>/{label}</SkillMentionText>
+  ) : (
+    <MentionBadge>{label}</MentionBadge>
+  );
+
 const MentionBadge = styled.span`
   display: inline-flex;
   align-items: center;
