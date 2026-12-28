@@ -56,6 +56,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Published websites (self-hosted): a website gets a readable address with its name in it, such as `my-bakery-3fa91c.sites.example.net`. It stays the same when you rename the website, and addresses you shared before keep working. You can also keep updating a website: after 20 versions the oldest one that is not live is removed, where publishing used to stop. A website that you delete or move to the Trash goes offline; restoring it from the Trash puts it back online.
 - Websites are ordinary HTML and CSS pages, which the Assistant writes and which show your tables and documents. See the [browser changelog](browser/CHANGELOG.md).
 - An attachment that the server does not have no longer shows a red error "Blob not found" in the web app, and no longer makes other pages and changes fail. See the [browser changelog](browser/CHANGELOG.md).
+- Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
 
 ## [v0.42.6] - 2026-12-26
 

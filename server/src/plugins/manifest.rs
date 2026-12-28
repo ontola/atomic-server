@@ -750,7 +750,7 @@ impl Manifest {
     }
 
     /// Every origin this manifest names: in its operations, secrets and network.
-    fn origins(&self) -> impl Iterator<Item = String> + '_ {
+    pub(crate) fn origins(&self) -> impl Iterator<Item = String> + '_ {
         let operations = self.operations.iter().map(|o| &o.url);
         let secrets = self.secrets.iter().map(|s| &s.origin);
         operations

@@ -19103,11 +19103,6 @@ msgstr "Zu diesem Laufwerk wechseln"
 msgid "You let it contact these servers:"
 msgstr "Du erlaubst ihr, diese Server zu kontaktieren:"
 
-#. 0: declared.importHosts.join(', ')
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It can contact {0}, to copy files into this drive."
-msgstr "Es kann {0} kontaktieren, um Dateien in dieses Drive zu kopieren."
-
 #. 0: app; 1: serverName(asked)
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Let “{0}” contact {1}?"
@@ -19585,3 +19580,12 @@ msgstr "Dein Browser lässt das Einfügen über dieses Menü nicht zu. Drücke s
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Delete"
 msgstr "Löschen"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files and show what is there."
+msgstr "Es kann {0} kontaktieren, um Dateien zu kopieren und anzuzeigen, was dort liegt."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It saves nothing that is loaded from other servers."
+msgstr "Es speichert nichts, was von anderen Servern geladen wird."
