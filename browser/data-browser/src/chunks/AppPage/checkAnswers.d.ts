@@ -41,6 +41,9 @@ export interface CheckedApp {
     writable: boolean;
     asks?: boolean;
   }[];
+  /** Rows that the code of the app names, with the table of each and the class
+   *  of its rows: what an app that takes a row for a table is told. */
+  rows?: Record<string, { table: string; rowClass: string }>;
 }
 
 export function selectMistake(

@@ -151,6 +151,7 @@ globalThis.__try = (function () {
             steps.logs(message.message);
           if (type !== 'atomic.view.request') return;
           if (op === 'toast') steps.tells(String(args.text));
+          if (op === 'confirm') steps.agrees(String(args.title));
           if (DISMISSED.includes(op)) steps.dismisses(`store.ui.${op}()`);
         },
       };
