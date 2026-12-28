@@ -46,6 +46,7 @@ const FIXED_PATHS: &[&str] = &[
     "/drive-usage",
     "/drive-usage/breakdown",
     "/history-attribution",
+    "/shared-with-me",
     "/task-activity",
     "/push-devices",
     "/forget-peer",

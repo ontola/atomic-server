@@ -171,6 +171,13 @@ export class TrySteps {
     this.#asides.push(`the app told the person: ${brief(text, NOTE_CHARS)}`);
   }
 
+  /** It asked the person to agree, and a check always does. */
+  agrees(question) {
+    this.#asides.push(
+      `the app asked "${brief(question, NOTE_CHARS)}" with store.ui.confirm, and this check answered yes. A person sees that question`,
+    );
+  }
+
   /** It opened a window that a check closes at once. */
   dismisses(what) {
     this.#asides.push(
@@ -241,7 +248,7 @@ export class TrySteps {
       this.#couldNotTell.add('What is drawn on a canvas.');
 
       return {
-        said: 'could not tell, as the check cannot read a canvas',
+        said: `not in the text of the app. Could not tell for sure, as the check cannot read a canvas. ${this.#looks++ < MOST_LOOKS ? `The text it shows: ${brief(now.text, NOTE_CHARS) || 'none'}` : ''}`.trim(),
         now,
       };
     }

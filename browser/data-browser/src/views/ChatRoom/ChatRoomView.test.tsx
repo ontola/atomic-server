@@ -26,6 +26,7 @@ const sentry = vi.hoisted(() => ({ enabled: false }));
 
 vi.mock('../../components/ChatMessagesContainer', () => ({
   ChatMessagesContainer: ({ children }: React.PropsWithChildren) => children,
+  useShowMessage: () => () => () => undefined,
 }));
 vi.mock('../../components/datatypes/Markdown', () => ({
   default: ({ text }: { text: string }) => <p>{text}</p>,
@@ -48,6 +49,15 @@ vi.mock('../../components/SideBar/FeedbackButton', () => ({
     <p role='dialog'>{comment}</p>
   ),
 }));
+
+// jsdom has none; the message input watches its width with it.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    public observe() {}
+    public disconnect() {}
+  },
+);
 
 afterEach(async () => {
   cleanup();

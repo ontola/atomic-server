@@ -16,6 +16,7 @@ use crate::plugins::apply::ApplyOptions;
 use crate::plugins::installation::pinned_release;
 use crate::plugins::js_runtime;
 use crate::plugins::manifest::Manifest;
+use crate::plugins::other_servers::{Servers, IN_MANIFEST};
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
 use crate::plugins::run_places::{Place, WithoutHost};
@@ -311,11 +312,12 @@ pub(crate) async fn apply_recorded(
     let parsed: serde_json::Value =
         serde_json::from_str(verdict).map_err(|e| format!("the verdict is not JSON: {e}"))?;
 
-    let mut host = StoreApplyHost::for_installation(
+    let mut host = StoreApplyHost::unattended(
         &appstate.store,
         drive,
         plugin,
         ForAgent::AgentSubject(atomic_lib::Subject::from_raw(&grant.agent, None)),
+        servers_shown(&appstate.store, kind, drive, plugin, grant)?,
     )
     .await?;
 
@@ -345,10 +347,15 @@ pub(crate) async fn apply_recorded(
 
     let summary = match &report {
         None => "the plan was blocked, so nothing was written".to_string(),
-        Some(report) => format!(
-            "applied {} change(s), {} failed",
-            report.applied, report.failed
-        ),
+        Some(report) => {
+            let error = report.outcomes.iter().find_map(|o| o.error.as_deref());
+            format!(
+                "applied {} change(s), {} failed{}",
+                report.applied,
+                report.failed,
+                error.map(|e| format!(": {e}")).unwrap_or_default()
+            )
+        }
     };
 
     run_log::record_run(&mut host, &terms, plugin, kind, now, &plan, report.as_ref())
@@ -438,7 +445,7 @@ pub(crate) async fn prepare_run(
             .map_err(|e| format!("{e}; turn this {what} on again to allow it"))?;
     }
     let host = js_runtime::StoreHost {
-        db: Arc::new(appstate.store.clone()),
+        db: Arc::new(appstate.store.fetching_only_vocabulary()),
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
@@ -528,6 +535,33 @@ fn approved_contacts(
         .map_err(|e| e.to_string())?
         .map(|stored| serde_json::from_slice(&stored).map_err(|e| e.to_string()))
         .transpose()
+}
+
+/// The servers the person was shown when they turned this on: those they
+/// allowed for a draft, or those the manifest of an installed release names.
+fn servers_shown(
+    store: &Db,
+    kind: &str,
+    drive: &str,
+    plugin: &str,
+    grant: &AutoApplyGrant,
+) -> Result<Servers, String> {
+    let what = if kind == "query" {
+        "trigger"
+    } else {
+        "schedule"
+    };
+    if let Some(contacts) = approved_contacts(store, what, drive, plugin)? {
+        return Ok(Servers::new(contacts, drive, IN_MANIFEST));
+    }
+    let manifest = match &grant.release {
+        Some(id) => {
+            let release = store.get_plugin_release(id).map_err(|e| e.to_string())?;
+            Manifest::parse(release.manifest)?
+        }
+        None => None,
+    };
+    Ok(Servers::of_manifest(manifest.as_ref(), drive))
 }
 
 /// The code and schemas of one schedule or trigger (`what`), read once, to
@@ -1673,5 +1707,69 @@ mod tests {
             .collect();
 
         assert_eq!(statuses, vec!["applied".to_string()]);
+    }
+
+    /// Nobody is there to ask: what a run saves by itself is only on servers
+    /// that the person allowed, or that the approved release declares.
+    #[actix_rt::test]
+    async fn a_run_that_applies_itself_saves_only_what_is_on_allowed_servers() {
+        use atomic_lib::Value;
+        const PICTURES: &str = "https://pictures.example";
+        for (name, allowed, declared, refused) in [
+            ("plugin_elsewhere", None, None, true),
+            (
+                "plugin_elsewhere_other",
+                Some("https://other.example"),
+                None,
+                true,
+            ),
+            ("plugin_elsewhere_allowed", Some(PICTURES), None, false),
+            ("plugin_elsewhere_declared", None, Some(PICTURES), false),
+        ] {
+            let mut f = fixture(name).await;
+            let store = f.appstate.store.clone();
+            write_plugin(&mut f, "Row").await;
+            let source = plugin_source(&store, &f.drive, &f.plugin).await.unwrap();
+            let icon = format!(
+                r#""https://atomicdata.dev/properties/icon": "{PICTURES}/a.png", "https://atomicdata.dev/properties/name""#
+            );
+            let source = source.replacen(r#""https://atomicdata.dev/properties/name""#, &icon, 1);
+            let mut plugin = store.get_resource(&f.plugin.as_str().into()).await.unwrap();
+            let property = f.terms.property("plugin-source").unwrap();
+            plugin
+                .set_unsafe(property.into(), Value::String(source))
+                .unwrap();
+            plugin.save(&store).await.unwrap();
+            let key = arm(&f, true).await;
+            let mut schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+            let grant = schedule.auto_apply.as_mut().unwrap();
+            if let Some(origin) = allowed {
+                Code::current(&store, "schedule", &f.drive, &f.plugin)
+                    .await
+                    .approve(&grant.agent, Some(&[origin.to_string()]))
+                    .unwrap();
+            }
+            if let Some(origin) = declared {
+                let mut release = store
+                    .get_plugin_release(grant.release.as_ref().unwrap())
+                    .unwrap();
+                release.manifest =
+                    serde_json::json!({ "schemaVersion": 2, "network": { "origins": [origin] } });
+                grant.release = Some(store.publish_plugin_release(&release).unwrap());
+                store.set_plugin_schedule(&key, &schedule).unwrap();
+            }
+
+            assert_eq!(run_due(&f.appstate).await, 1);
+            let error = store.get_plugin_schedule(&key).unwrap().unwrap().last_error;
+            assert_eq!(
+                children_named(&f, &f.drive, "Row").await,
+                usize::from(!refused),
+                "{name}: {error:?}"
+            );
+            match error {
+                Some(error) => assert!(refused && error.contains("pictures.example"), "{error}"),
+                None => assert!(!refused, "{name}"),
+            }
+        }
     }
 }

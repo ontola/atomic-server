@@ -145,7 +145,8 @@ pub fn mentions(text: &str) -> Vec<String> {
 /// about, author, mine, text, c, reply_to?, edited?, mentions}]`: `id` is
 /// `<page>#<key>`, `drive` the drive the page lives in (its audience),
 /// `reply_to` the `id` answered, `edited` the time of the last edit (ms) and
-/// `mentions` the subjects mentioned in the text, and `anchor` where in `about`
+/// `mentions` the subjects mentioned in the text (which then also comes as
+/// `shown`, with each as `@Name`), and `anchor` where in `about`
 /// the comment is placed, when it is (see [`post_comment`]). `blocked` is true
 /// for a comment by someone this person blocked. Read from the local store.
 pub async fn read_comments(
@@ -196,6 +197,9 @@ pub async fn read_comments(
                 "c": entry.created_at,
                 "mentions": mentions(&entry.text),
             });
+            if let Some(shown) = super::chat_rooms::with_names(&entry.text) {
+                comment["shown"] = json!(shown);
+            }
             if let Some(r) = &entry.reply_to {
                 comment["reply_to"] = json!(r);
             }

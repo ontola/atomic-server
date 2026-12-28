@@ -85,7 +85,7 @@ export function Subtasks({
   };
 
   return (
-    <Section aria-label='Subtasks' data-testid='subtasks'>
+    <Section aria-label='Subtasks' data-testid='subtasks' $inset={!heading}>
       {heading && (
         <Row align='baseline' gap='0.5rem'>
           <strong>Subtasks</strong>
@@ -111,7 +111,7 @@ export function Subtasks({
         }}
       />
       {canAdd && (
-        <Add onClick={() => input.current?.focus()}>
+        <MutedRow onClick={() => input.current?.focus()}>
           <LuPlus aria-hidden />
           <input
             ref={input}
@@ -133,7 +133,7 @@ export function Subtasks({
               }
             }}
           />
-        </Add>
+        </MutedRow>
       )}
     </Section>
   );
@@ -184,7 +184,9 @@ function SubtaskRow({
   );
 }
 
-const Section = styled.section`
+const Section = styled.section<{ $inset: boolean }>`
+  /* Below a row in a list; on the task itself it lines up with the rest. */
+  --task-inset: ${p => (p.$inset ? '0.4rem' : 0)};
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -203,7 +205,7 @@ const Item = styled.div`
   align-items: center;
   gap: 0.25rem 0.75rem;
   min-height: 2.75rem;
-  padding: 0.35rem 0.25rem 0.35rem 0.4rem;
+  padding: 0.35rem 0.25rem 0.35rem var(--task-inset);
   border-bottom: 1px solid ${p => p.theme.colors.bg2};
 
   &[data-dragging] {
@@ -257,20 +259,37 @@ const Grip = styled.button`
   }
 `;
 
-const Add = styled.div`
+/** A quiet line that adds or opens something, with its icon where a subtask has
+ * its circle. */
+export const MutedRow = styled.div`
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-height: 2.75rem;
-  padding-inline: 0.4rem 0.25rem;
+  padding: 0 0.25rem 0 var(--task-inset, 0);
+  border: none;
+  background: none;
+  font: inherit;
   color: ${p => p.theme.colors.textLight};
   cursor: text;
+
+  &:is(button, span) {
+    cursor: pointer;
+  }
 
   > svg {
     flex-shrink: 0;
     /* As wide as a checkbox, so the names line up. */
     margin-inline: 0.18rem;
     font-size: 1.15em;
+  }
+
+  [aria-expanded='true'] > & > svg {
+    transform: rotate(90deg);
+  }
+
+  &:is(button, span):hover {
+    color: ${p => p.theme.colors.text};
   }
 
   > input {

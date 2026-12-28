@@ -109,6 +109,7 @@ function storeOf(unhosted: boolean, person = ME) {
         wanted.every(each =>
           ((own()[p.isA] as string[] | undefined) ?? []).includes(each),
         ),
+      loadRights: async () => undefined,
       canWrite: async (agent: string) => {
         for (let at: unknown = subject; typeof at === 'string'; ) {
           const props: Record<string, unknown> = records[at] ?? {};
@@ -144,7 +145,6 @@ function storeOf(unhosted: boolean, person = ME) {
     getAgent: () => ({ subject: person }),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => unhosted,
-    wasReadFromServer: () => true,
     isUnhostedSubject: () => unhosted,
     getResource: async (subject: string) => wrap(subject),
     getResourceLoading: wrap,

@@ -23,6 +23,7 @@ function fixture(appenders: string[] = []) {
     rights[prop] = next;
   });
   const resource = {
+    loadRights: async () => undefined,
     getSubjects: (prop: string) => [...rights[prop]],
     set,
     save,
@@ -130,4 +131,26 @@ it('drops `append` when someone is promoted to writer', async () => {
 
   expect(rights[core.properties.write]).toContain(key);
   expect(rights[APPEND_RIGHT]).toEqual([]);
+});
+
+it('leaves `write` alone when only a reader is added', async () => {
+  const { resource, set } = fixture();
+  await grantShareAccess(resource, ['atomic:agent:new'], 'read', me, []);
+
+  expect(set.mock.calls.map(([property]) => property)).toEqual([
+    core.properties.read,
+  ]);
+});
+
+it('adds to the rights the server has', async () => {
+  const { resource, rights } = fixture();
+  rights[core.properties.write] = [];
+
+  resource.loadRights = async () => {
+    rights[core.properties.write] = [writer];
+  };
+
+  await setShareRole(resource, 'atomic:agent:new', 'write');
+
+  expect(rights[core.properties.write]).toEqual([writer, 'atomic:agent:new']);
 });

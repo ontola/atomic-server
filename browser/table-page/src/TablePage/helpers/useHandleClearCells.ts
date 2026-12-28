@@ -1,4 +1,5 @@
 import { Collection, Datatype, useStore } from '@tomic/react';
+import { writtenProperty } from './writtenProperty.js';
 import { useCallback } from 'react';
 import { CellIndex } from '@tomic/resource-ui/chunks/TableEditor/index';
 import {
@@ -40,10 +41,10 @@ export function useHandleClearCells(
           }
 
           const property = col.property;
+          const target = writtenProperty(res, property);
+          if (!target) continue;
 
-          historyItemBatch.push(
-            createValueChangedHistoryItem(res, property.subject),
-          );
+          historyItemBatch.push(createValueChangedHistoryItem(res, target));
 
           if (
             col.languageTag !== undefined &&
@@ -64,7 +65,7 @@ export function useHandleClearCells(
               false,
             );
           } else {
-            await res.set(property.subject, undefined, false);
+            await res.set(target, undefined, false);
           }
         }
 

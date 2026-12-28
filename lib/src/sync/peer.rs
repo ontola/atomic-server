@@ -16,6 +16,7 @@
 
 use crate::{agents::ForAgent, host::drive_sync, Db, Storelike};
 use iroh::{protocol::Router, Endpoint, EndpointId as NodeId, Watcher};
+use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 use tokio::io::AsyncReadExt;
 
@@ -643,6 +644,11 @@ const PUSH_VERDICT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// How long the dial side waits for the next frame of a bulk exchange before
 /// it gives up on it as incomplete.
 const EXCHANGE_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How long an automatic dial waits for the other device to say who it is. A
+/// responder does so right behind its `AUTH_OK`; one without an agent never
+/// does, and gets what anyone may read.
+const AUTH_BACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How much of a frame is read at once in a bulk exchange.
 const READ_PART: usize = 256 * 1024;
@@ -1678,7 +1684,11 @@ fn invalidate_drive_cache_on_identity_change(
 /// Reconnecting for a second workspace replaces the first stream. On a
 /// link we dial, request the other drives this account opened and already
 /// paired to this specific device.
-fn paired_subscriptions(store: &Db, peer: &str, primary: &str) -> Vec<String> {
+///
+/// `own_device`: the peer proved the account of this one. If not, it is only
+/// asked for drives it was paired for itself, also when it was an own device
+/// before.
+fn paired_subscriptions(store: &Db, peer: &str, primary: &str, own_device: bool) -> Vec<String> {
     let Some(paired) = get_known_peers(store)
         .into_iter()
         .find(|p| normalize_node_id(&p.node_id) == peer)
@@ -1691,7 +1701,10 @@ fn paired_subscriptions(store: &Db, peer: &str, primary: &str) -> Vec<String> {
         .map(|drive| crate::Subject::from(drive).pure_id())
         .filter(|drive| store.keeps_drive(drive))
         .filter(|drive| {
-            drive != primary && !paired.predates_drive_list() && paired.syncs_drive(store, drive)
+            drive != primary
+                && !paired.predates_drive_list()
+                && paired.syncs_drive(store, drive)
+                && (own_device || is_paired_for(store, peer, drive))
         })
         .collect()
 }
@@ -1733,6 +1746,8 @@ fn register_live_peer(
     // `LiveLink`. Never relaxed when the peer dialed into us.
     initiated_by_us: bool,
     dialed_drive: Option<String>,
+    // Whether to hand the peer our own agent resource.
+    introduce: bool,
     // Dial side: the QUIC connection this stream lives on, kept alive with
     // the registration so the live stream is not dropped under it. The
     // accept side's connection is owned by the protocol handler.
@@ -1765,16 +1780,16 @@ fn register_live_peer(
     // back to the requester) through the same write loop.
     let tx_for_read = tx.clone();
 
+    let own_device = is_own_agent(&store, &agent);
     let mut drives: std::collections::HashSet<_> = drive.iter().cloned().collect();
     if let Some(primary) = drive.filter(|_| link.initiated_by_us) {
-        for other in paired_subscriptions(&store, &key, &primary) {
+        for other in paired_subscriptions(&store, &key, &primary, own_device) {
             let frame = super::protocol::encode_sub(&wire.subject(&other));
             if tx.try_send(frame_with_len(&frame)).is_ok() {
                 drives.insert(other);
             }
         }
     }
-    let own_device = is_own_agent(&store, &agent);
     if own_device {
         remember_own_device(&store, &key);
     }
@@ -1864,14 +1879,15 @@ fn register_live_peer(
     // `own_agent_update_frame`) — and yet it is the resource that says who owns
     // which drive. A device signing in with a secret has the key and no name,
     // no drive list, until this arrives; a server holding a drive for you can't
-    // tell a browser whose it is without it. So it always goes.
+    // tell a browser whose it is without it. So it always goes, except to a
+    // device that this one dialed by itself and that may not read the drive.
     //
     // It is our OWN identity only (`get_default_agent`), self-authored, so
     // handing it over grants nothing — and the receiver admits an agent
     // resource only from that agent (see `admitted_for_drive`), so nobody can
     // forge someone else's from it. What it does reveal is our name and drive
     // DIDs, to a peer we authenticated with; that is the point, not a leak.
-    if let Some(frame) = own_agent_update_frame(&store, wire) {
+    if let Some(frame) = own_agent_update_frame(&store, wire).filter(|_| introduce) {
         let _ = tx_for_read.try_send(frame);
     }
 
@@ -2822,13 +2838,6 @@ async fn dial_and_sync(
     // predates the rename gets `did:ad:` and answers in kind.
     let wire = super::engine::WireScheme::from_caps(&peer_caps);
 
-    // Self-introduce. We send unprompted right after AUTH_OK; the accept
-    // side does the same in `handle_stream`. Either side's HELLO can arrive
-    // at any time (TCP is ordered but we don't block on it here) — the
-    // read loop below captures it whenever it lands.
-    let hello_frame = super::protocol::encode_hello(&effective_device_name(store));
-    write_frame(&mut send, &hello_frame).await.map_err(io_err)?;
-
     let mut peer_display_name: Option<String> = None;
     // Best-effort mutual auth: the identity the remote proved to us, if any.
     // Stays Public (no special rights beyond whatever Public already has,
@@ -2860,6 +2869,11 @@ async fn dial_and_sync(
     // One that was cut off halfway is still being fetched.
     let fetching = !store.has_stored_resource(&drive_subject)
         || super::first_transfer::is_unfinished(store, drive);
+    // Unless nothing of the drive but its own resource is here, which came with
+    // a page of it. That one says who may change the drive.
+    let rights_known = fetching
+        && store.has_stored_resource(&drive_subject)
+        && super::first_transfer::root_came_first(store, drive);
     let mut refused_push = false;
     // The changes of the peer that this device leaves out and does not have.
     let mut not_taken: Vec<drive_sync::Change> = Vec::new();
@@ -2869,6 +2883,8 @@ async fn dial_and_sync(
     let mut deleted_here: Vec<String> = Vec::new();
     // Whether the peer lacks the drive's own resource.
     let mut drive_not_at_peer = false;
+    // Whether the peer offered the drive's own resource.
+    let mut root_offered = false;
     let is_drive = |subject: &str| same_drive(store, subject, drive);
     let drive_subjects = super::engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = super::engine::build_drive_vvs(store, &drive_subjects);
@@ -2878,46 +2894,28 @@ async fn dial_and_sync(
     let probed = peer_caps
         .iter()
         .any(|c| c == super::protocol::CAP_SYNC_PROBE);
-    // Version vectors in the peer's subject spelling, which is what it hashes.
-    let wire_vvs =
-        || -> std::collections::HashMap<String, std::collections::HashMap<String, i32>> {
-            vvs.iter()
-                .map(|(subject, vv)| (wire.subject(subject), vv.clone()))
-                .collect()
-        };
-
-    // The full `SYNC`: sparse vectors and hash v2 for a peer that speaks
-    // `sparse-sync`, else the dense peer table and hash v1 (R x R numbers).
-    let build_full_sync = || -> Vec<u8> {
-        if sparse {
-            let wire_vvs = wire_vvs();
-            let hash = super::engine::compute_drive_hash_v2(&wire_vvs);
-            return super::protocol::encode_sync_sparse(&wire.subject(drive), &hash, &wire_vvs);
-        }
-
-        super::engine::encode_dense_sync(drive, &vvs, Some(wire))
+    let offer = Offer {
+        store,
+        drive,
+        wire,
+        sparse,
+        probed,
+        subjects: drive_subjects,
+        vvs,
+        chosen: asked || is_chosen_for(store, &remote_key, drive),
+        root_left_out: false.into(),
     };
-
-    // Hash first when the peer can answer a probe: one hash instead of the
-    // drive's version vectors. `SYNC_OK` ends it; `SYNC_RESEND` makes us send
-    // the full `SYNC` (read loop below). The peer hashes what our identity
-    // may read, we hash everything we hold, so a miss is expected whenever we
-    // hold more than it may show us. Peers without `sync-probe` get the full
-    // `SYNC` straight away.
     let mut full_sync_sent = !probed;
-    let first_frame = if probed {
-        let wire_vvs = wire_vvs();
-        if sparse {
-            let hash = super::engine::compute_drive_hash_v2(&wire_vvs);
-            super::protocol::encode_sync_probe_v2(&wire.subject(drive), &hash)
-        } else {
-            let hash = super::engine::compute_drive_hash(&wire_vvs);
-            super::protocol::encode_sync_probe(&wire.subject(drive), &hash)
+    // Our side of the exchange opens at once with a device that somebody chose.
+    // For one that the app picked, what goes out depends on who it is.
+    let mut waits_for_auth = None;
+    if offer.chosen {
+        for frame in offer.opening(&remote_agent).await {
+            write_frame(&mut send, &frame).await.map_err(io_err)?;
         }
     } else {
-        build_full_sync()
-    };
-    write_frame(&mut send, &first_frame).await.map_err(io_err)?;
+        waits_for_auth = Some(tokio::time::Instant::now() + AUTH_BACK_TIMEOUT);
+    }
 
     // Read response frames
     let mut total_imported = 0;
@@ -2940,7 +2938,29 @@ async fn dial_and_sync(
 
     // Read frames until the peer is done
     loop {
-        let n = match tokio::time::timeout(EXCHANGE_IDLE_TIMEOUT, recv.read_u32()).await {
+        // One read, also when the wait ends halfway: giving it up could lose a
+        // part of the length.
+        let next = recv.read_u32();
+        tokio::pin!(next);
+        let mut early = None;
+        if let Some(until) = waits_for_auth {
+            early = tokio::time::timeout_at(until, &mut next).await.ok();
+            if early.is_none() {
+                waits_for_auth = None;
+                if !fetching && !offer.may_know_any(&remote_agent).await {
+                    REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
+                    return Err(NOTHING_TO_SHARE.into());
+                }
+                for frame in offer.opening(&remote_agent).await {
+                    write_frame(&mut send, &frame).await.map_err(io_err)?;
+                }
+            }
+        }
+        let read = match early {
+            Some(read) => Ok(read),
+            None => tokio::time::timeout(EXCHANGE_IDLE_TIMEOUT, next).await,
+        };
+        let n = match read {
             Ok(Ok(n)) => n,
             Ok(Err(_)) => break,
             Err(_) => {
@@ -3015,7 +3035,7 @@ async fn dial_and_sync(
                 if !full_sync_sent {
                     full_sync_sent = true;
                     tracing::info!("Peer says drive {drive} differs, sending full SYNC");
-                    let frame = build_full_sync();
+                    let frame = offer.full_sync(&remote_agent).await;
                     write_frame(&mut send, &frame).await.map_err(io_err)?;
                 }
                 continue;
@@ -3035,6 +3055,7 @@ async fn dial_and_sync(
                         .filter(|s| super::tombstones::is_tombstoned(store, s))
                         .cloned()
                         .collect();
+                    root_offered = diff.push.iter().any(|s| is_drive(s));
                     drive_not_at_peer = super::first_transfer::sender_lacks_drive(
                         is_drive,
                         &diff.pull,
@@ -3068,7 +3089,11 @@ async fn dial_and_sync(
                 // Owner trust and blob requests only apply to the drive we dialed for.
                 // Everything else relies on the peer's own write rights.
                 let in_dialed_drive = same_drive(store, &push.drive, drive);
-                let trust_owned = in_dialed_drive && !invited && (paired_for_drive || fetching);
+                let may_fill = fetching
+                    && (offer.chosen
+                        || !rights_known
+                        || may_supply(store, &drive_subject, &remote_agent).await);
+                let trust_owned = in_dialed_drive && !invited && (paired_for_drive || may_fill);
                 if !in_dialed_drive {
                     tracing::warn!(
                         "SYNC_PUSH for {} while syncing {}: applying without owner trust",
@@ -3208,10 +3233,24 @@ async fn dial_and_sync(
                                         &mut drive_cache,
                                     );
                                     remote_agent = a;
-                                    for frame in schema.offer(store, drive, &peer_caps).await {
-                                        send.write_all(&frame_with_len(&frame))
-                                            .await
-                                            .map_err(io_err)?;
+                                    if waits_for_auth.take().is_some() {
+                                        if !fetching && !offer.may_know_any(&remote_agent).await {
+                                            REFUSED_DRIVES.record_failure(
+                                                &refusal_key,
+                                                std::time::Instant::now(),
+                                            );
+                                            return Err(NOTHING_TO_SHARE.into());
+                                        }
+                                        for frame in offer.opening(&remote_agent).await {
+                                            write_frame(&mut send, &frame).await.map_err(io_err)?;
+                                        }
+                                    }
+                                    if offer.may_know_drive(&remote_agent).await {
+                                        for frame in schema.offer(store, drive, &peer_caps).await {
+                                            send.write_all(&frame_with_len(&frame))
+                                                .await
+                                                .map_err(io_err)?;
+                                        }
                                     }
                                 }
                                 Err(e) => {
@@ -3304,10 +3343,13 @@ async fn dial_and_sync(
         add_own_device(store, &remote_key, peer_display_name.as_deref());
     }
     let took_all = not_taken.is_empty();
+    // Asked after the exchange, which may have brought the drive here.
+    let may_know_drive = offer.may_know_drive(&remote_agent).await;
     if acked_in_sync && !refused_push {
         // Level, so the peer holds every File of the drive. It may have bytes
         // that did not arrive here in an earlier sync.
-        for request in super::wanted_blobs::request_missing_files(store, drive, None).await {
+        let readable_by = (!may_know_drive).then_some(&remote_agent);
+        for request in super::wanted_blobs::request_missing_files(store, drive, readable_by).await {
             write_frame(&mut send, &request).await.map_err(io_err)?;
         }
     }
@@ -3333,9 +3375,10 @@ async fn dial_and_sync(
         send,
         recv,
         store.clone(),
-        remote_agent,
+        remote_agent.clone(),
         true,
         asked.then(|| drive.to_string()),
+        may_know_drive,
         Some(conn),
         peer_caps.clone(),
     );
@@ -3366,9 +3409,19 @@ async fn dial_and_sync(
         } else {
             progress.done();
         }
-        super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
+        // A peer that was not told of the drive's own resource can't ask for it,
+        // so it says nothing about having the drive unless it offers it.
+        let peer_has_said = root_offered || !offer.root_left_out.load(Ordering::Relaxed);
+        // Who may not supply the drive does not say that all of it is here.
+        if peer_has_said
+            && (offer.chosen
+                || !rights_known
+                || may_supply(store, &drive_subject, &remote_agent).await)
+        {
+            super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
+        }
         if let Ok(home) = store.private_drive_subject() {
-            if same_drive(store, &home, drive) {
+            if peer_has_said && same_drive(store, &home, drive) {
                 if drive_not_at_peer {
                     store.private_drive_given_to(&home, &remote_key)?;
                 } else if !store.private_drive_was_given_to(&home, &remote_key) {
@@ -3437,6 +3490,128 @@ async fn dial_and_sync(
         probe_hit: acked_in_sync && probed && !full_sync_sent,
         peer_name: peer_display_name,
     })
+}
+
+/// Why an automatic dial ends before the exchange, for a drive that is here.
+const NOTHING_TO_SHARE: &str = "The other device has no rights on this drive";
+
+/// What this device sends to open an exchange about `drive`.
+struct Offer<'a> {
+    store: &'a Db,
+    drive: &'a str,
+    wire: super::engine::WireScheme,
+    /// The peer speaks `sparse-sync`.
+    sparse: bool,
+    /// The peer speaks `sync-probe`.
+    probed: bool,
+    subjects: std::collections::HashSet<String>,
+    vvs: super::engine::DriveVectors,
+    /// Somebody asked for this dial, or paired or invited the device for the
+    /// drive. For a device that the app picked by itself, the rights of the
+    /// agent it proved decide what it is told.
+    chosen: bool,
+    /// The full `SYNC` went out without the drive's own resource.
+    root_left_out: std::sync::atomic::AtomicBool,
+}
+
+impl Offer<'_> {
+    /// Whether `agent` may know everything that is here of the drive, and who
+    /// this device is.
+    async fn may_know_drive(&self, agent: &ForAgent) -> bool {
+        self.chosen
+            || is_own_agent(self.store, agent)
+            || super::engine::agent_may_read_drive(self.store, self.drive, agent).await
+    }
+
+    /// Whether `agent` may know of anything that is here of the drive. If not,
+    /// a sync has nothing to bring: this device would send nothing, and the
+    /// other one its whole copy, which is not taken from it either.
+    async fn may_know_any(&self, agent: &ForAgent) -> bool {
+        self.may_know_drive(agent).await || !self.readable(agent).await.is_empty()
+    }
+
+    /// The version vectors of what `agent` may read.
+    async fn readable(&self, agent: &ForAgent) -> super::engine::DriveVectors {
+        super::engine::build_readable_drive_vvs(self.store, self.drive, &self.subjects, agent).await
+    }
+
+    /// Our `HELLO`, and the first frame about the drive. The `HELLO` always
+    /// goes: it lists what this build speaks. An empty name is none.
+    ///
+    /// Hash first when the peer can answer a probe: one hash instead of the
+    /// drive's version vectors. `SYNC_OK` ends it; `SYNC_RESEND` makes us send
+    /// the full `SYNC`. The peer hashes what our identity may read, we hash
+    /// everything we hold, so a miss is expected whenever we hold more than it
+    /// may show us. Peers without `sync-probe` get the full `SYNC` straight
+    /// away.
+    async fn opening(&self, agent: &ForAgent) -> [Vec<u8>; 2] {
+        use super::{engine, protocol};
+        let name = if self.may_know_drive(agent).await {
+            effective_device_name(self.store)
+        } else {
+            String::new()
+        };
+        let first = if !self.probed {
+            self.full_sync(agent).await
+        } else if self.sparse {
+            let hash = engine::compute_drive_hash_v2(&self.wire_vvs(&self.vvs));
+            protocol::encode_sync_probe_v2(&self.wire.subject(self.drive), &hash)
+        } else {
+            let hash = engine::compute_drive_hash(&self.wire_vvs(&self.vvs));
+            protocol::encode_sync_probe(&self.wire.subject(self.drive), &hash)
+        };
+        [protocol::encode_hello(&name), first]
+    }
+
+    /// The full `SYNC`, with the resources that `agent` may know of: sparse
+    /// vectors and hash v2 for a peer that speaks `sparse-sync`, else the dense
+    /// peer table and hash v1 (R x R numbers).
+    async fn full_sync(&self, agent: &ForAgent) -> Vec<u8> {
+        use super::{engine, protocol};
+        let readable;
+        let vvs = if self.chosen || is_own_agent(self.store, agent) {
+            &self.vvs
+        } else {
+            readable = self.readable(agent).await;
+            &readable
+        };
+        let has_root = vvs.keys().any(|s| same_drive(self.store, s, self.drive));
+        self.root_left_out.store(!has_root, Ordering::Relaxed);
+        if self.sparse {
+            let wire_vvs = self.wire_vvs(vvs);
+            let hash = engine::compute_drive_hash_v2(&wire_vvs);
+            return protocol::encode_sync_sparse(&self.wire.subject(self.drive), &hash, &wire_vvs);
+        }
+        engine::encode_dense_sync(self.drive, vvs, Some(self.wire))
+    }
+
+    /// Version vectors in the peer's subject spelling, which is what it hashes.
+    fn wire_vvs(&self, vvs: &super::engine::DriveVectors) -> super::engine::DriveVectors {
+        vvs.iter()
+            .map(|(subject, vv)| (self.wire.subject(subject), vv.clone()))
+            .collect()
+    }
+}
+
+/// Whether `agent` may supply the content of `drive`, going by the drive's own
+/// resource here: it may change the drive or made it, or the drive is public.
+async fn may_supply(store: &Db, drive: &crate::Subject, agent: &ForAgent) -> bool {
+    let Ok(root) = store.get_resource(drive).await else {
+        return false;
+    };
+    let ForAgent::AgentSubject(subject) = agent else {
+        return crate::hierarchy::check_read(store, &root, agent)
+            .await
+            .is_ok();
+    };
+    let made_by = root.genesis_signer().map(crate::Subject::from);
+    made_by.is_some_and(|maker| maker.pure_id() == subject.pure_id())
+        || crate::hierarchy::check_write(store, &root, agent)
+            .await
+            .is_ok()
+        || crate::hierarchy::check_read(store, &root, &ForAgent::Public)
+            .await
+            .is_ok()
 }
 
 /// How long the bytes of files may stay away before the other side is taken not
@@ -3557,6 +3732,16 @@ fn is_paired_for(store: &Db, node_id: &str, drive: &str) -> bool {
         .filter(|p| normalize_node_id(&p.node_id) == key)
         .flat_map(|p| &p.drives)
         .any(|d| same_drive(store, d, drive))
+}
+
+/// Whether somebody chose `node_id` for `drive`: paired it for the drive (or
+/// for any, before that was kept) or invited it.
+fn is_chosen_for(store: &Db, node_id: &str, drive: &str) -> bool {
+    let key = normalize_node_id(node_id);
+    is_paired_for(store, &key, drive)
+        || get_known_peers(store)
+            .iter()
+            .any(|p| normalize_node_id(&p.node_id) == key && p.predates_drive_list())
 }
 
 /// Remember a device of this account that the app found by itself, for no drive
@@ -4306,7 +4491,7 @@ async fn handle_stream(
                 None
             };
             register_live_peer(
-                remote_key, drive, send, recv, store, agent, false, None, None, peer_caps,
+                remote_key, drive, send, recv, store, agent, false, None, true, None, peer_caps,
             );
             return Ok(imported);
         }
@@ -6416,23 +6601,31 @@ mod live_push_read_filter_tests {
         add_known_peer_for_drive(&db, id, "Replica", &b);
         let primary = crate::Subject::from(b).pure_id();
         assert_eq!(
-            paired_subscriptions(&db, id, &primary),
+            paired_subscriptions(&db, id, &primary, false),
             [crate::Subject::from(a.as_str()).pure_id()]
         );
+
+        // Of a device of this account that signed in as someone else, only the
+        // ones it was paired for. While it is ours, all of them.
+        let device = "3333aaaa0000000000000000000000000000000000000000000000000000000b";
+        add_known_peer_for_drive(&db, device, "Phone", &primary);
+        remember_own_device(&db, device);
+        assert!(!paired_subscriptions(&db, device, &primary, true).is_empty());
+        assert!(paired_subscriptions(&db, device, &primary, false).is_empty());
 
         // Not one that this device no longer keeps.
         let c = db.create_drive("Third").await.unwrap();
         db.set_active_drive(&c).unwrap();
         add_known_peer_for_drive(&db, id, "Replica", &c);
         let third = crate::Subject::from(c.as_str()).pure_id();
-        assert!(paired_subscriptions(&db, id, &primary).contains(&third));
+        assert!(paired_subscriptions(&db, id, &primary, false).contains(&third));
         db.set_active_drive(&primary).unwrap();
         db.keep_only_drives(std::slice::from_ref(&primary))
             .await
             .unwrap();
-        assert!(!paired_subscriptions(&db, id, &primary).contains(&third));
+        assert!(!paired_subscriptions(&db, id, &primary, false).contains(&third));
         db.setup("Bob").await.unwrap();
-        assert!(paired_subscriptions(&db, id, &primary).is_empty());
+        assert!(paired_subscriptions(&db, id, &primary, false).is_empty());
     }
 
     #[tokio::test]
@@ -6657,6 +6850,254 @@ mod dialer_verdict_tests {
             }
         }
         (conn, send, recv)
+    }
+
+    /// What a device that was dialed got to see.
+    #[derive(Default)]
+    struct Told {
+        name: Option<String>,
+        /// The ids in the full `SYNC`.
+        ids: Vec<String>,
+        /// The tags of everything else, `AUTH` and the probe left out.
+        others: Vec<u8>,
+        /// Whether it got a `HELLO` or `SYNC` at all.
+        opened: bool,
+    }
+
+    /// Accept one stream, prove `agent` if there is one, say that the drive
+    /// differs and, after the full `SYNC`, that it is level. Reads on over the
+    /// live link that follows.
+    async fn accept_and_note(
+        acceptor: iroh::Endpoint,
+        agent: Option<crate::agents::Agent>,
+        caps: Vec<&'static str>,
+        dialer_id: String,
+    ) -> Told {
+        let conn = acceptor.accept().await.unwrap().await.unwrap();
+        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+        assert_eq!(read(&mut recv).await.expect("AUTH")[0], tag::AUTH);
+        write(&mut send, &protocol::encode_auth_ok_with_caps(&caps)).await;
+        write(&mut send, &protocol::encode_hello("The other device")).await;
+        if let Some(agent) = agent {
+            let auth = protocol::encode_auth(&agent, &dialer_id).unwrap();
+            write(&mut send, &auth).await;
+        }
+        let mut told = Told::default();
+        let mut wait = std::time::Duration::from_secs(20);
+        while let Ok(Some(frame)) = tokio::time::timeout(wait, read(&mut recv)).await {
+            told.opened = true;
+            match frame[0] {
+                tag::HELLO => {
+                    told.name = protocol::decode_hello(&frame[1..]).filter(|n| !n.is_empty());
+                    let caps_told = protocol::decode_hello_caps(&frame[1..]);
+                    assert_eq!(caps_told, protocol::CAPABILITIES);
+                }
+                tag::SYNC => {
+                    let sync = protocol::decode_sync(&frame[1..]).unwrap();
+                    if sync.probe {
+                        write(&mut send, &protocol::encode_sync_resend(&sync.drive)).await;
+                        continue;
+                    }
+                    told.ids = match sync.vvs {
+                        Some(vvs) => vvs.into_keys().collect(),
+                        None => sync.resources.into_keys().collect(),
+                    };
+                    told.ids = told
+                        .ids
+                        .iter()
+                        .map(|id| crate::identifiers::canonicalize_scheme(id))
+                        .collect();
+                    told.ids.sort();
+                    write(&mut send, &protocol::encode_sync_ok(&sync.drive)).await;
+                    wait = std::time::Duration::from_millis(700);
+                }
+                other => told.others.push(other),
+            }
+        }
+        told
+    }
+
+    /// Alice's drive with a page and a File of which the bytes are not here,
+    /// and what a device with `agent` got to see of it when dialed.
+    struct Drive {
+        db: Db,
+        alice: crate::agents::Agent,
+        drive: String,
+        page: String,
+        ids: Vec<String>,
+    }
+
+    impl Drive {
+        async fn new(name: &str) -> Self {
+            let db = Db::init_temp(name).await.unwrap();
+            let (alice, _) = db.setup("Alice").await.unwrap();
+            let drive = db.create_drive("Shared").await.unwrap();
+            let page = db
+                .create_resource(crate::urls::FOLDER, &drive, "Page", None)
+                .await
+                .unwrap();
+            let file = db
+                .create_resource(crate::urls::FOLDER, &drive, "File", None)
+                .await
+                .unwrap();
+            let mut file = db.get_resource(&file.into()).await.unwrap();
+            let hash = blake3::hash(b"bytes that are not here").to_hex();
+            let blob = crate::Value::AtomicUrl(format!("did:ad:blob:{hash}").into());
+            file.set_unsafe(crate::urls::BLOB.into(), blob).unwrap();
+            file.save_locally(&db).await.unwrap();
+            assert!(file.blob_hash().is_some());
+            set_device_name(&db, "Alice's Laptop");
+            let subject = crate::Subject::from(drive.as_str());
+            let mut ids: Vec<_> = crate::sync::engine::collect_drive_subjects(&db, &subject)
+                .await
+                .into_iter()
+                .collect();
+            ids.sort();
+            Self {
+                db,
+                alice,
+                drive,
+                page,
+                ids,
+            }
+        }
+
+        async fn let_read(&self, subject: &str, readers: &[&str]) {
+            let mut resource = self.db.get_resource(&subject.into()).await.unwrap();
+            let readers: Vec<String> = readers.iter().map(|r| r.to_string()).collect();
+            resource
+                .set(crate::urls::READ.into(), readers.into(), &self.db)
+                .await
+                .unwrap();
+            resource.save_locally(&self.db).await.unwrap();
+        }
+
+        async fn told_to(
+            &self,
+            agent: Option<&crate::agents::Agent>,
+            caps: &[&'static str],
+            dial: impl AsyncFnOnce(&iroh::Endpoint, &str),
+        ) -> Told {
+            let acceptor = scripted_acceptor().await;
+            let dialer = dialer_for(&acceptor).await;
+            let noted = tokio::spawn(accept_and_note(
+                acceptor.ep.clone(),
+                agent.cloned(),
+                caps.to_vec(),
+                dialer.id().to_string(),
+            ));
+            dial(&dialer, &acceptor.node_id).await;
+            let told = noted.await.unwrap();
+            remove_live_peer_any_quiet(&acceptor.node_id);
+            told
+        }
+
+        async fn told_automatically(
+            &self,
+            agent: Option<&crate::agents::Agent>,
+            caps: &[&'static str],
+        ) -> Told {
+            self.told_to(agent, caps, async |ep, node| {
+                let outcome =
+                    sync_drive_with_peer_automatically(ep, node, &self.drive, &self.db, false)
+                        .await;
+                if let Err(e) = outcome {
+                    assert_eq!(e.to_string(), NOTHING_TO_SHARE);
+                }
+            })
+            .await
+        }
+    }
+
+    const NO_CAPS: &[&str] = &[];
+
+    /// The app picked the device by itself. Unless its agent may read the
+    /// drive, the exchange ends before it gets anything about the drive or this
+    /// device, whether it answers a probe or not and whether it says who it is
+    /// or not. The app then leaves it alone for a while.
+    #[tokio::test]
+    async fn an_automatic_dial_tells_a_device_without_rights_no_ids_and_no_name() {
+        let it = Drive::new("auto_told_nothing").await;
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        for caps in [protocol::CAPABILITIES, NO_CAPS] {
+            for agent in [Some(&stranger), None] {
+                let told = it.told_automatically(agent, caps).await;
+                assert_eq!(told.ids, Vec::<String>::new());
+                assert_eq!(told.name, None);
+                // Not the schema, the hash of a File or the profile either.
+                assert_eq!(told.others, Vec::<u8>::new());
+                assert!(!told.opened, "not even a hash");
+            }
+        }
+    }
+
+    /// Someone with rights on a part gets the ids of that part.
+    #[tokio::test]
+    async fn an_automatic_dial_tells_a_reader_of_one_page_of_that_page() {
+        let it = Drive::new("auto_told_page").await;
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        it.let_read(&it.page, &[bob.subject.as_str()]).await;
+        for caps in [protocol::CAPABILITIES, NO_CAPS] {
+            let told = it.told_automatically(Some(&bob), caps).await;
+            assert_eq!(told.ids, std::slice::from_ref(&it.page));
+            assert_eq!(told.name, None);
+        }
+    }
+
+    /// A reader of the drive, an own device and, for a public drive, anyone
+    /// get what they always got.
+    #[tokio::test]
+    async fn an_automatic_dial_tells_who_may_read_the_drive_all_of_it() {
+        let it = Drive::new("auto_told_all").await;
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        for (reader, agent) in [
+            (None, Some(&it.alice)),
+            (Some(bob.subject.as_str()), Some(&bob)),
+            (Some(crate::urls::PUBLIC_AGENT), Some(&stranger)),
+            (Some(crate::urls::PUBLIC_AGENT), None),
+        ] {
+            if let Some(reader) = reader {
+                it.let_read(&it.drive, &[it.alice.subject.as_str(), reader])
+                    .await;
+            }
+            for caps in [protocol::CAPABILITIES, NO_CAPS] {
+                let told = it.told_automatically(agent, caps).await;
+                assert_eq!(told.ids, it.ids);
+                assert_eq!(told.name.as_deref(), Some("Alice's Laptop"));
+                assert!(told.others.contains(&tag::UPDATE), "the profile");
+            }
+        }
+    }
+
+    /// A device that somebody asked for, paired for the drive or let in with an
+    /// invite gets everything at once, whoever it runs as.
+    #[tokio::test]
+    async fn a_chosen_device_is_told_of_the_whole_drive() {
+        let relay = crate::agents::Agent::new(Some("Relay")).unwrap();
+        for how in ["asked", "paired", "paired long ago", "invited"] {
+            let it = Drive::new(&format!("chosen_{}", how.replace(' ', "_"))).await;
+            for caps in [protocol::CAPABILITIES, NO_CAPS] {
+                let told = it
+                    .told_to(Some(&relay), caps, async |ep, node| {
+                        let (db, drive) = (&it.db, it.drive.as_str());
+                        match how {
+                            "asked" => {}
+                            "paired" => add_known_peer_for_drive(db, node, "Relay", drive),
+                            "invited" => upsert_known_peer(db, node, "Relay", drive, true),
+                            _ => add_known_peer(db, node, "Relay"),
+                        }
+                        dial_and_sync(ep, node, drive, db, false, how == "asked")
+                            .await
+                            .unwrap();
+                    })
+                    .await;
+                assert_eq!(told.ids, it.ids, "{how}");
+                assert_eq!(told.name.as_deref(), Some("Alice's Laptop"), "{how}");
+                assert!(told.others.contains(&tag::UPDATE), "{how}: the profile");
+                assert!(told.others.contains(&tag::BLOB_REQUEST), "{how}: the File");
+            }
+        }
     }
 
     /// E2: chunk one of a push arrives, then the stream ends. The dialer used

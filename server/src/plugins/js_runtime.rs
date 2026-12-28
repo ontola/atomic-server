@@ -667,6 +667,7 @@ mod tests {
             for_agent: ForAgent::AgentSubject(author.into()),
             signing_as: None,
             installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         assert!(planner.read_resource(&hidden).await.is_none());
@@ -888,6 +889,26 @@ mod tests {
         // An LLM reads this back to fix its own code, so the message has to
         // survive the boundary.
         assert!(error.contains("no column called email"), "{error}");
+    }
+
+    /// Nobody waits for a callback of `queueMicrotask`, so what it throws is
+    /// not the outcome of the run.
+    #[tokio::test]
+    async fn a_microtask_that_throws_does_not_end_the_run() {
+        let runtime = runtime();
+        let (h, _) = host();
+
+        let verdict = runtime
+            .run(
+                "export async function run() { queueMicrotask(() => { throw new Error('aside'); }); await null; await null; return { intents: [], problems: [], done: 1 }; }",
+                INPUT,
+                h,
+            )
+            .await
+            .unwrap()
+            .expect("ran");
+
+        assert!(verdict.contains("\"done\":1"), "{verdict}");
     }
 
     #[tokio::test]

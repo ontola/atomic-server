@@ -78,8 +78,9 @@ impl Change {
         } else {
             let mut added = new.get_subjects(ASSIGNEES);
             if let Some(old) = &response.resource_old {
-                let had = old.get_subjects(ASSIGNEES);
-                added.retain(|a| !had.iter().any(|h| same_agent(a, h)));
+                let key = |a: &String| agent_key(a).unwrap_or_else(|| a.clone());
+                let had: HashSet<String> = old.get_subjects(ASSIGNEES).iter().map(key).collect();
+                added.retain(|a| !had.contains(&key(a)));
             }
             if added.is_empty() {
                 return None;
@@ -213,25 +214,8 @@ impl Look<'_> {
     /// The agents that `resource` or something above it names in its rights.
     /// Not everyone who may read something public: they are not in it.
     async fn members(&self, resource: &Resource) -> HashSet<String> {
-        let parent = resource.get(urls::PARENT).ok().map(|p| p.to_string());
-        let mut above = self
-            .store
-            .event_ancestors(parent.as_deref())
-            .await
-            .unwrap_or_default();
-        above.extend(resource.get_drive().map(|d| d.pure_id()));
-        let mut out = HashSet::new();
-        let mut add = |r: &Resource| {
-            for right in [urls::READ, urls::WRITE] {
-                out.extend(r.get_subjects(right));
-            }
-        };
-        add(resource);
-        for subject in above {
-            if let Some(r) = row_resource(self.store, &Subject::from(subject)).await {
-                add(&r);
-            }
-        }
+        let mut out = named_above(self.store, resource).await;
+        out.extend(named_in(resource));
         out
     }
 
@@ -382,6 +366,35 @@ impl Look<'_> {
     }
 }
 
+/// The agents that the rights of `resource` itself name.
+pub(super) fn named_in(resource: &Resource) -> Vec<String> {
+    let mut named = resource.get_subjects(urls::READ);
+    named.extend(resource.get_subjects(urls::WRITE));
+    named
+}
+
+/// The agents that something above `resource` names in its rights.
+pub(super) async fn named_above(store: &Db, resource: &Resource) -> HashSet<String> {
+    let parent = resource.get(urls::PARENT).ok().map(|p| p.to_string());
+    let mut above = store
+        .event_ancestors(parent.as_deref())
+        .await
+        .unwrap_or_default();
+    above.extend(resource.get_drive().map(|d| d.pure_id()));
+    let own = resource.get_subject().pure_id();
+    let mut out = HashSet::new();
+    for subject in above {
+        // A drive is in its own drive.
+        if subject == own {
+            continue;
+        }
+        if let Some(r) = row_resource(store, &Subject::from(subject)).await {
+            out.extend(named_in(&r));
+        }
+    }
+    out
+}
+
 fn assignment(task: &Resource, agent: &str) -> String {
     format!(
         "{} {}",
@@ -391,4 +404,4 @@ fn assignment(task: &Resource, agent: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

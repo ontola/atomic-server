@@ -457,6 +457,16 @@ the same comment thread from the toast and the inbox. `notification-details.spec
 checks assignments, unknown notification kinds, missing targets and read status.
 `inbox.test.ts` covers both individual replies and chat log entries.
 
+`other-drive-live.spec.ts` opens a page of a public drive while the reader has
+their own drive selected, and checks that the owner's first and second comment
+and a rename of the page arrive live (#3357). `useLiveOutsideSelectedDrive.test.tsx`
+checks which drives and pages are held live and that they are let go, and
+that a drive still arriving from a Cloud Vault restore or another device is
+held only once its transfer settled whether a server hosts it
+(`vault-mocked.spec.ts` restores one on a second device). Not
+covered: a page shared out of a drive its reader cannot read, and a page of a
+drive on another server.
+
 `sidebar-layout.spec.ts` checks the desktop pin across the 600 px breakpoint,
 including the keyboard shortcut and a reload on a narrow screen. `documents.spec.ts`
 and `meetings.spec.ts` check editor focus, toolbar controls and read-only access.
@@ -481,6 +491,8 @@ selection, private drive names and saving or forgetting without switching.
 `saved-drives.spec.ts` and `useAllDrives.test.tsx` cover alternate addresses.
 `folder-layout.spec.ts` and `ResourceSideBar.test.tsx` exercise separate folder
 links, expand controls and drag handles, including restoration after Escape.
+`collection-moved-member.test.ts` and `useCollection.test.tsx` cover an open folder
+whose items move in, out and back, also while its list is still being read.
 `AtomicLink.test.tsx` checks current-page activation, modified clicks, anchors,
 overlay dismissal and printing links in rich text.
 
@@ -646,8 +658,14 @@ an actor who lost write stop the next call, a write outside the scope or on a
 plugin's own records is `forbidden`, bodies and imported Files are signed by
 the Installation's agent, only the actor gives a run a `request`, `net.fetch`
 is `unsupported` (so it cannot carry the key grant), and a spent write budget
-ends the slice with the run continuing later and no failure recorded. Not
-covered here: two nodes competing for the lease, and the per-slice byte cap
+ends the slice with the run continuing later and no failure recorded. What a
+run may save from another server is tested there too: each kind of value on a
+host that was not shown, one that was, what is held here or was there already, a
+body whose picture becomes a link, and a listener that sees no request.
+`other_servers.rs` has the ways to write a picture in Markdown, `scheduler.rs` a
+run that applies itself, and `app_endpoints_test.rs` that a person is not held to
+it. A trigger and a background sync use the same host, but have no test of their
+own for it. Not covered here: two nodes competing for the lease, and the per-slice byte cap
 for imports with real downloads. Without consent to write, the same
 file checks against a stub proxy that a `POST` goes out only to a proxy that
 advertises `read-only-requests`, always carries `x-atomic-read-only`, that the
@@ -669,17 +687,37 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+A row class that is gone: `table-page/src/TablePage/missingClass.test.tsx`
+covers the columns taken from rows, views and row defaults, the class arriving
+after all, who is offered **Restore columns**, a restore that fails at each
+step and is repeated, and rows the person may not change.
+`table-missing-class.spec.ts` restores a Household chores table on a drive
+without a server. No test covers two people restoring at the same time, or
+rows left over outside the table page (dashboards).
+
 System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
 what is new (first look silent, a new phone that gets its drives later, a drive
 that arrives whole, late lines, own and blocked authors, answered chats,
 mentions, replies and comments, the Trash, sealed direct messages, who gave a
 task, a server that does not answer that, one item for an event that is in the
-Inbox too).
+Inbox too) and what goes in the Inbox (a reply, once per event also with the
+web app, another device or a second look; a mention only when no server writes
+it; muted kinds, blocked people, the Trash, answered lines and lines that were
+on the screen).
 `flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
-acknowledging only after showing, foreground and account rules and taps;
+acknowledging only after showing, foreground and account rules, taps, and the
+summary of a group with what a tap on it opens (over a fake of the plugin's
+channel); `packages/atomic_chat/test/notifications_section_test.dart` the live
+section and full list (on a phone also what is read under another page) and a
+comment's page; `useShowComment.test.tsx` the page opening its comments;
+`views/ChatRoom/showComment.test.tsx` a chat that stays at the message it was
+opened at while the rest loads (jsdom with made-up heights, no real layout);
+`MessageNotifier.test.tsx` that the page in the app reads the Inbox but leaves
+telling and writing to the phone, and that the web app does both;
 `flutter/test/screens/notifications_row_test.dart` the question, a refusal and
 the settings row; `background_sync_test.dart` the look at the end of a run.
-Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, a tap on
+a folded group, Doze),
 iOS, and a background run against a real server.
 
 Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
@@ -691,6 +729,20 @@ limit, refused endpoints, the cap and a phone that changes account;
 empty wake-up for the other person, and a device forgotten after `410`. Not
 covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
 push to a phone that was woken.
+
+Being told about a share (`access-granted`): `lib/src/host/shares/tests.rs`
+decides who is told (not the sharer, the maker, someone named on a parent, a
+second right, a conversation, app agents, public), the limits, and that lost
+access takes the name away. `server/tests/it/shared_with_me.rs` runs a real
+server with two agents whose private drives are not on it: a drive, a page in a
+drive, access taken away, no signature, an accepted invite. `news.rs` tests that
+the phone tells each once and leaves out what is listed or blocked. That only
+opening the notification adds it to the lists: `inviteHostDrive.test.ts`,
+`NotificationList.test.tsx` and `share-by-atomic-id.spec.ts` (web),
+`a_share_is_listed_when_its_notification_is_opened` (Flutter bridge) and
+`packages/atomic_chat/test/assistant_screens_test.dart`. Not covered: the
+Android notification on a real phone, and a target on another server than the
+one the web app uses.
 
 Push messages of the Flutter app: `flutter/test/atomic/push_test.dart` covers
 which servers get the endpoint and when (off without a Firebase project, a new
@@ -998,6 +1050,8 @@ retargeting events; they do not establish which event fired in a past CI trace.
 
 Adding a row in a filtered view: `rowDefaults.test.ts` checks which filters give a value, per datatype and operator, and that a value the column refuses is left out. `useCreateRow.test.tsx` checks that explicit values win over filters and filters over the table's defaults, and that `null` unsets. `taskList.test.ts` does so for task lists, `quickAdd.test.ts` for the quick-add button, `useHandlePaste.test.tsx` for pasted rows and `TableResource.session.test.tsx` for a new row in the grid. `kanban.spec.ts` adds a card and a grid row under an assignee filter, on a drive without a server. Not covered: a row inserted with Shift+Enter, the calendar and timer in a browser, and the app-hosted board.
 
+A board added to a plain table: `createSelectProperty.test.ts` checks that a new Todo, Doing and Done column takes the shared options when it reuses `task/v1/status`, and that other options get a property of their own. `kanban.spec.ts` drags a card to Done and back on a drive without a server, alone and next to an issue tracker, and checks `completed-at`. Not covered: boards made before this, whose own Done in `task/v1/status` still completes nothing.
+
 `KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
 
 The Kanban browser test waits for filter focus and distinct non-null selections
@@ -1227,6 +1281,16 @@ while the app decides, and that the person is told once, by drive name, only whe
 `managed-sync-presentation.spec.ts` also checks a managed node that says it does not admit the drive (mocked `/drive-usage`) against a real server.
 Not covered: a real 429 from the account
 service end to end, and a phone (Flutter) meeting the browser for such a drive.
+
+A drive that the server in use refuses while it lives elsewhere (2026-12-28):
+`IdentityReconcileGate.refusedDrive.test.tsx` runs the gate with a real Store: the drive moves on a signed 401 or 404,
+remembered there or not, and never on silence, for a drive that is served, unhosted or placed by the account, on a server
+chosen for it, or when the server found refuses the person. Someone who was given a part of a drive, on a server that shows the drive's
+genesis certificate, gets no lookup and no refused read. It also covers the way back to the previous server for the next drive.
+A server this device does not know is only used after the person says so: the same file checks that it gets no signed request
+before a yes, that a no changes nothing and is kept, and that an answer about another drive, person or server does nothing.
+`drive-routing.test.ts` sends a parked refused write to the new server, and `useMyTasks.test.ts` asks again there.
+The lookup itself is stubbed there; `discoverHomeServer.test.ts` covers it. Not covered: two real servers and a real pkarr relay in a browser.
 
 ## How to read this
 
@@ -1548,6 +1612,8 @@ Two things worth knowing about the runners:
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | Drive schema block, once per drive per connection, independent of changed rows; kept per drive and updated on commit; split over frames; malformed or newer blocks never fatal; hashed Properties readable without rights only when their fields hash to the ID. With the schema host offline, a synced copy resolves the same Property IDs and datatypes. | `lib/src/sync/schema/tests.rs`, `lib/src/sync/protocol.rs`, `server/tests/it/ws_drive_schema.rs` (once per WebSocket connection), `browser/lib/src/websockets.test.ts` |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
+| An automatic Iroh dial to a device nobody chose: ids, device name, profile, schema and File hashes follow what the other side's proven agent may read, with and without `sync-probe` and auth-back; an asked, paired or invited device gets everything | `peer.rs` (`dialer_verdict_tests`, `an_automatic_dial_*`, `a_chosen_device_*`) |
+| Without pairing: two writers sync both ways, a first fetch from the maker, an own device, another writer and a device whose rights are not known here, the rest of a known drive only from who may change it, a public drive with anyone | `iroh_e2e.rs` (`e2e_two_people_*`, `e2e_a_first_fetch_*`, `e2e_the_rest_of_*`, `e2e_a_public_drive_*`) |
 | Store, new resources and drive listeners follow the confirmed selection on sign-in, creation, failed switching and invitations | `packages/atomic_sync/test/store_test.dart`, `packages/atomic_sync_flutter/test/{node_parts,settings_backend}_test.dart` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
@@ -3986,7 +4052,7 @@ It does not benchmark the whole tool call against ten seconds: that interval
 also includes queueing and backend preparation under CI load. The separate
 deadline regression continues to check the real execution-time limit.
 
-`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
+`lib/src/shell/tests.rs` covers the grammar and the text commands with a fake host, and that a syntax error names the line and column where parsing stopped and that an escaped closing quote swallows up to the next one, as bash does; `lib/src/verbs/tests.rs` runs the data commands through the shell against a `Db` with three agents (owner, reader, stranger), and checks that a data command stops at the script's deadline before the next row and gives 2,000 rows at most. `lib/src/shell/hardening.rs` holds what a hostile script tries, one test per way in: every recursive shape (commands, `${...}`, `[[ ]]`, `test`, arithmetic, jq) at the depth limit and 20,000 deep on a 2 MiB stack, numbers at the edges (printf width and precision, brace ranges, sed occurrence, dates), expansion past the buffer, some fifty scripts whose time goes into one command or one expansion (each has to end within the deadline plus 1 s in release, 3 s in debug), a file named 30,000 times, jq numbers and pieces, and scripts that keep thousands of values that are each within their limit (stopped at 256 MiB, measured by `shell::Counted`). `lib/tests/shell_property.rs` generates scripts from a seed under a counting allocator and a 300 ms deadline and starts with the scripts found by hand; `SHELL_PROPERTY_CASES` and `SHELL_PROPERTY_SEED` run more. `server/src/mcp/sh.rs` tests the tool: rights, read-only connections, one script per connection with a clear refusal, the 10 s deadline, the memory limit, scratch files per connection. Run the lib ones in debug and with `--release` (release has no overflow checks). Not covered: the time of one store query behind a data command on a large drive, `call` into an app export under the script's deadline, and four heavy scripts at once on a real node.
 
 `helpers/managed/vaultAutoBackup.test.ts` verifies successful vault restoration preserves known node absence as unhosted routing, while transport failures and failed restores do not disable node sync. Paired SaaS second-browser coverage verifies the original profile and vault-only canary after restore, with bounded pre-restore refusal diagnostics.
 

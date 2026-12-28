@@ -1594,6 +1594,30 @@ async fn plugin_routes_bind_the_body_with_v2() {
     assert_eq!(garbled.status(), 400);
 }
 
+/// The page asked the person before it sent this, so the server takes it: only
+/// a run with nobody there is held to a list (`app_background_test.rs`).
+#[actix_rt::test]
+async fn an_app_a_person_uses_saves_what_is_on_another_server() {
+    let (fixture, app) = app_fixture("app_write_elsewhere").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let there = "https://other.example/a.png";
+    let body = serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "create",
+        "propVals": {
+            urls::NAME: "A row",
+            "https://atomicdata.dev/properties/icon": there,
+            urls::DESCRIPTION: format!("![a]({there})"),
+        },
+    });
+    let response = post_json(&service, &fixture, "/app-write", body).await;
+    assert_eq!(response.status(), 200, "{}", body_of(response));
+}
+
 /// The server answers 404 for a named app or plugin that it does not hold.
 #[actix_rt::test]
 async fn a_named_resource_on_another_host_is_never_requested() {

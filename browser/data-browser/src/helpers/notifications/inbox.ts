@@ -23,10 +23,18 @@ import {
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { getOrCreateDriveLocation } from '../standardLocations';
 
-export type NotificationKind = 'chat' | 'comment' | 'reply' | 'mention';
+/** Someone shared something with the person by their Atomic ID. */
+export const ACCESS_GRANTED = 'access-granted';
+
+export type NotificationKind =
+  | 'chat'
+  | 'comment'
+  | 'reply'
+  | 'mention'
+  | typeof ACCESS_GRANTED;
 
 export interface NotificationRecord {
-  /** The resource that caused it: the Message. */
+  /** What caused it: the Message, or the commit that shared something. */
   source: string;
   /** Where clicking it goes: the chat, or the commented resource. */
   about: string;

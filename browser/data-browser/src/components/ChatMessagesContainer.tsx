@@ -1,5 +1,12 @@
 import { css, styled } from 'styled-components';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from 'react';
 import { ScrollArea, ScrollViewPort } from '@tomic/ui/components/ScrollArea';
 import { Column } from '@tomic/ui/components/Row';
 
@@ -18,6 +25,25 @@ const READER_SCROLL_EVENTS = [
   'pointerdown',
   'keydown',
 ] as const;
+
+const isNearBottom = (el: HTMLElement | null) =>
+  !el ||
+  el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD_PX;
+
+/** Scrolls to a message; the returned function ends holding the list there. */
+type ShowMessage = (message: HTMLElement) => () => void;
+
+const center = (message: HTMLElement) =>
+  message.scrollIntoView({ block: 'center', behavior: 'instant' });
+
+const ShowMessageContext = createContext<ShowMessage>(message => {
+  center(message);
+
+  return () => undefined;
+});
+
+/** For a message the chat was opened at (`focusItem`). */
+export const useShowMessage = () => useContext(ShowMessageContext);
 
 interface ChatMessagesContainerProps {
   enableAutoScroll?: boolean;
@@ -53,6 +79,8 @@ export const ChatMessagesContainer: React.FC<
   // Whether the view is "stuck" to the bottom. The user detaches by scrolling
   // up while a message streams in, and re-attaches by scrolling back down.
   const stuckToBottomRef = useRef(true);
+  // The message the chat was opened at, while it is held in view.
+  const shownMessageRef = useRef<HTMLElement>(null);
   // Read the latest setting and reader position without replacing the observer.
   const shouldFollowNewMessages = useEffectEvent(
     () => enableAutoScroll && !activeMatch && stuckToBottomRef.current,
@@ -91,15 +119,21 @@ export const ChatMessagesContainer: React.FC<
     });
   };
 
-  const isNearBottom = () => {
-    const el = scrollRef.current;
+  // Leaves the bottom like a search jump (`activeMatch`), but the list can
+  // still be loading: only once it was shown does being at the end mean
+  // following new messages again.
+  const showMessage = useCallback<ShowMessage>(message => {
+    shownMessageRef.current = message;
+    stuckToBottomRef.current = false;
+    readerScrolledRef.current = false;
+    center(message);
 
-    if (!el) return true;
-
-    return (
-      el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD_PX
-    );
-  };
+    return () => {
+      if (shownMessageRef.current !== message) return;
+      shownMessageRef.current = null;
+      stuckToBottomRef.current = isNearBottom(scrollRef.current);
+    };
+  }, []);
 
   const scrollToCompactSeparator = useEffectEvent(() => {
     const separators = containerRef.current?.querySelectorAll(
@@ -132,13 +166,15 @@ export const ChatMessagesContainer: React.FC<
       return;
     }
 
+    shownMessageRef.current = null;
     stuckToBottomRef.current = true;
     scrollToBottom();
   }, [scrollToBottomTrigger]);
 
   useEffect(() => {
-    // Initial scroll to bottom when component mounts.
-    scrollToBottom();
+    // Initial scroll to bottom when component mounts, unless a message of it
+    // was shown already.
+    if (stuckToBottomRef.current) scrollToBottom();
 
     const scroller = scrollRef.current;
 
@@ -176,13 +212,13 @@ export const ChatMessagesContainer: React.FC<
       if (!readerScrolledRef.current) {
         // Still laying out, or a glide knocked back: the reader has not
         // scrolled, so stay attached and keep to the newest message.
-        if (stuckToBottomRef.current && !isNearBottom()) scrollToBottom();
+        if (stuckToBottomRef.current && !isNearBottom(el)) scrollToBottom();
       } else if (top < lastScrollTopRef.current - 1 && !clamped) {
         stuckToBottomRef.current = false;
         // Stop a glide still on its way down, or it carries on past the
         // reader and lands them back at the bottom.
         el.scrollTo({ top, behavior: 'instant' });
-      } else if (isNearBottom()) {
+      } else if (isNearBottom(el)) {
         stuckToBottomRef.current = true;
       }
 
@@ -217,7 +253,11 @@ export const ChatMessagesContainer: React.FC<
         viewportHeightRef.current = el.clientHeight;
       }
 
-      if (stuckToBottomRef.current) scrollToBottom();
+      if (stuckToBottomRef.current) {
+        scrollToBottom();
+      } else if (shownMessageRef.current && !readerScrolledRef.current) {
+        center(shownMessageRef.current);
+      }
     });
     if (scroller) resizeObserver.observe(scroller);
     if (containerRef.current) resizeObserver.observe(containerRef.current);
@@ -286,7 +326,9 @@ export const ChatMessagesContainer: React.FC<
       $compact={compact}
       $fadeEdges={fadeEdges}
     >
-      <Column ref={containerRef}>{children}</Column>
+      <ShowMessageContext value={showMessage}>
+        <Column ref={containerRef}>{children}</Column>
+      </ShowMessageContext>
     </MessagesContainer>
   );
 };

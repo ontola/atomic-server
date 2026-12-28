@@ -35,9 +35,11 @@ export function useCalendarDateProp(
   allColumns: Property[],
   viewGroupBy: string | undefined,
   setViewGroupBy: (property: string) => void,
-  canWrite: boolean,
+  mayWrite: boolean,
 ): UseCalendarDatePropResult {
   const store = useStore();
+  // The columns of a missing class are a stand-in: nothing is adopted from them.
+  const canWrite = mayWrite && !tableClass.error;
   const [creating, setCreating] = useState(false);
   // Guards the create-once side effect against React re-runs / double-invoke.
   const creationStartedRef = useRef(false);

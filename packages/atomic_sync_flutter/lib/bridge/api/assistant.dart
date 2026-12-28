@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `activity_rows`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `activity_rows`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `list_shared`, `local_clock`, `msg`, `news_sources`, `record_shares`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>
@@ -25,6 +25,10 @@ Future<String> listNotifications({required int limit}) =>
 Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
+
+/// [`AtomicStore::open_notification`] on the default store.
+Future<void> openNotification({required String subject}) =>
+    RustLib.instance.api.crateApiAssistantOpenNotification(subject: subject);
 
 /// [`AtomicStore::list_news`] on the default store.
 Future<String> listNews() => RustLib.instance.api.crateApiAssistantListNews();

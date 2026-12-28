@@ -13,6 +13,8 @@ fn key(store: &Db, drive: &str) -> Vec<u8> {
 
 /// The first line of the marker: a transfer is under way or was cut off.
 const CUT_OFF: &str = "1";
+/// As [`CUT_OFF`], for a drive of which the resource was here before that.
+const CUT_OFF_AFTER_ROOT: &str = "1 root";
 /// The first line of the marker: only the drive's own resource came, along
 /// with a page of it. Nobody has begun to send the rest.
 const ROOT_ONLY: &str = "root";
@@ -22,7 +24,7 @@ pub fn started(store: &Db, drive: &str) -> AtomicResult<()> {
     let key = key(store, drive);
     let marker = match marker(store, &key) {
         Some(marker) => match marker.strip_prefix(ROOT_ONLY) {
-            Some(given_to) => format!("{CUT_OFF}{given_to}"),
+            Some(given_to) => format!("{CUT_OFF_AFTER_ROOT}{given_to}"),
             None => return Ok(()),
         },
         None => CUT_OFF.to_string(),
@@ -44,6 +46,15 @@ pub fn root_only(store: &Db, drive: &str) -> AtomicResult<()> {
 /// Whether the rest of `drive` was on its way: worth another try soon.
 pub fn is_cut_off(store: &Db, drive: &str) -> bool {
     marker(store, &key(store, drive)).is_some_and(|m| !m.starts_with(ROOT_ONLY))
+}
+
+/// Whether the resource of `drive` was here before the rest of it began to
+/// arrive, so that it says who may supply that.
+pub fn root_came_first(store: &Db, drive: &str) -> bool {
+    marker(store, &key(store, drive)).is_some_and(|marker| {
+        let first = marker.lines().next();
+        first == Some(ROOT_ONLY) || first == Some(CUT_OFF_AFTER_ROOT)
+    })
 }
 
 fn marker(store: &Db, key: &[u8]) -> Option<String> {
@@ -122,12 +133,14 @@ mod tests {
         root_only(&db, drive).unwrap();
         assert!(is_unfinished(&db, drive));
         assert!(!is_cut_off(&db, drive));
+        assert!(root_came_first(&db, drive));
 
         // A device without the drive was given what is here. Then the rest
         // begins to arrive, which does not forget that.
         completed(&db, drive, "other", false).unwrap();
         started(&db, drive).unwrap();
         assert!(is_cut_off(&db, drive));
+        assert!(root_came_first(&db, drive));
         completed(&db, drive, "other", true).unwrap();
         assert!(is_unfinished(&db, drive));
 
@@ -136,5 +149,8 @@ mod tests {
         assert!(is_cut_off(&db, drive));
         completed(&db, drive, "", true).unwrap();
         assert!(!is_unfinished(&db, drive));
+
+        started(&db, drive).unwrap();
+        assert!(is_cut_off(&db, drive) && !root_came_first(&db, drive));
     }
 }

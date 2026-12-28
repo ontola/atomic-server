@@ -372,6 +372,7 @@ impl AtomicStore {
                 .ok()
                 .and_then(|r| r.get(atomic_lib::urls::IS_A).ok()?.to_subjects(None).ok())
                 .is_some_and(|classes| classes.iter().any(|c| c == atomic_lib::urls::DRIVE));
+            let _ = self.list_shared(&target).await;
             if is_drive {
                 let _ = self.db.list_drive_in_home(&target).await;
                 let _ = self.switch_drive(target.clone());
@@ -433,7 +434,10 @@ impl AtomicStore {
         )
         .await
         {
-            Ok(outcome) => (outcome.count as u32, false),
+            Ok(outcome) => {
+                let _ = self.list_shared(&granted.drive).await;
+                (outcome.count as u32, false)
+            }
             Err(e) => {
                 tracing::warn!("first sync after an invite failed: {e}");
                 (0, true)

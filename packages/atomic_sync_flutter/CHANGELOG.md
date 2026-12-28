@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `AtomicStore.openNotification` marks a notification read and, when it tells that
+  something was shared, adds that to the person's lists. The look for conversations
+  also asks the server for new shares (`GET /shared-with-me`).
 * `node.browserSync`: direct sync with web browsers over WebRTC, also for the
   first copy on a new device. Off until you `start` it with the address of a
   signalling service, which is told a hash of each drive and the device's network

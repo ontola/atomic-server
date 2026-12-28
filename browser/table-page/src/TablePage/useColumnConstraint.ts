@@ -14,9 +14,19 @@ export function useColumnConstraint(
 ): Constraint {
   const { tableClassSubject } = useContext(TablePageContext);
 
-  return useEffectiveConstraint(
-    [classSubject ?? tableClassSubject],
-    propertySubject,
+  return useConstraint([classSubject ?? tableClassSubject], propertySubject);
+}
+
+/** While the row class is missing, what its rows tell of it stands in. */
+function useConstraint(
+  classes: string[],
+  propertySubject: string | undefined,
+): Constraint {
+  const { inferredConstraints } = useContext(TablePageContext);
+  const constraint = useEffectiveConstraint(classes, propertySubject);
+
+  return (
+    (propertySubject && inferredConstraints?.[propertySubject]) || constraint
   );
 }
 
@@ -35,7 +45,7 @@ export function useRowConstraint(
     ? Array.from(new Set([...rowClasses, tableClassSubject]))
     : rowClasses;
 
-  return useEffectiveConstraint(classes, propertySubject);
+  return useConstraint(classes, propertySubject);
 }
 
 export {

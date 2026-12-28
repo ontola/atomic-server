@@ -74,6 +74,17 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   look is not told. Of a drive that arrives whole, the tasks and mentions for
   the person are told when they are newer than that look, and its other chat
   lines are not. What is in the Trash is silent.
+  - The same look writes the mentions, replies and comments for the person in
+    the Inbox (`host/notifications.rs`), as an open web app does and with the
+    same `notificationSource`, so one event is one item in every list. Also
+    with the app open. Not written: plain chat lines (Messages and the chat
+    show those), tasks (My tasks), a muted kind, a line that was on the
+    screen, and a mention when the private drive and the drive of the mention
+    are on one server, whose notifier writes it. Two devices that look at the
+    same moment can both write; readers show one item per source.
+  - Android: the lines of a folded group are one button, so the app posts its
+    own group summary. A tap opens the page when all are about one, else the
+    Notifications, My tasks or Messages list, and takes nothing away.
   - Who assigned a task is read from the change that added the assignee: made
     with the task (then its creator), signed in a kept envelope, or asked from
     `/history-attribution`. A server sync sends no signers and a server keeps
@@ -84,6 +95,8 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     host decides both under the lock of the session (`SyncSession::begin_run`
     and `close_run`): an app that signs in, or comes to the foreground, during
     a run keeps its session.
+  - Opening a page by hand marks what the Inbox says about it read: the web
+    page in the app does it (`MessageNotifier`), and nothing else about news.
   - Not yet: drives on another server than the one signed in to, taking a
     notification away because it was read on another device, `created` and
     `changed` of what someone follows.
@@ -110,8 +123,40 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   - Not yet: trying again when the push service fails (the 15 minute task
     finds it), and mentions in documents for someone whose private drive is on
     no server.
+- [x] Kind `access-granted` (2026-12-28): someone added by Atomic ID gets
+  "Joep shared Household with you". One mechanism for a private drive on a
+  server and in Cloud Vault: the recipient's app asks for it, `notify.rs` does
+  nothing.
+  - `lib/src/host/shares.rs` decides who is told and keeps a note per agent in
+    `Tree::PluginMeta`, off the write path (`server/src/wake.rs`). Signed `GET
+    /shared-with-me` lists the notes of the signed-in agent, and checks the
+    right again at each request, so no name leaves the server for someone who
+    lost access. The notes are server state, not resources.
+  - Not told: the one who shares, the maker, someone named on a parent, a
+    second right on the same thing, conversations, app agents, public rights
+    and accepted invites. Someone who has it in their lists already is skipped
+    by their own app.
+  - Limits: one note per target in 24 hours, twenty per recipient per day,
+    gone after 90 days. A commit that names more than a hundred new
+    agents tells nobody. There is no limit per sender yet.
+  - The app asks where it asks `/conversations` already, and writes the
+    Notification with the granting commit as `notificationSource`. Opening
+    that Notification adds the target to `sharedWithMe` and its drive to
+    `drives` (`openShared` on the web, `open_notification` in the bridge).
+    Marking it read, "mark all as read" and opening the page by hand add
+    nothing: a stranger who knows an Atomic ID cannot fill someone's lists.
+  - Access taken away: before the app asked, nothing is told. After, the
+    Notification stays and opening it adds nothing.
+  - Known gaps: the web app cannot read the block list (`host/blocked.rs`),
+    so it also tells about shares by blocked people. The Flutter app asks only
+    the server it is signed in to. A right that reaches a server through sync
+    has no signer and is not told. A crash or full queue right after the share
+    loses the note. A drive on no server tells nobody; the Share dialog says so.
+  - Open: someone who uses only Cloud Vault and has no server at all does not
+    ask anywhere. Asking an atomic.place node is one more address in
+    `fetchShares` and `record_shares`; whether to do that is up to the owner.
 - Not yet: auto-follows, the client listening to the Inbox instead of
-  recording, access and meeting kinds, server Inbox `append` right (the
+  recording, meeting kinds, server Inbox `append` right (the
   server writes as itself, locally).
 
 ## Where #1859 leaves us

@@ -6,10 +6,8 @@ import {
   isUnauthorized,
   reissueAppKey,
   server,
-  type Resource,
   type Store,
 } from '@tomic/react';
-import { driveHasServer } from '@helpers/driveData';
 import { saveValues } from '@tomic/resource-ui/helpers/saveValues';
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, namesAgent } from '@helpers/extensions/viewPolicy';
@@ -107,26 +105,6 @@ export async function tablesOfApp(
 }
 
 /**
- * The table, with the rights its server has for it. The copy on this device can
- * lack them right after a page load: the server itself adds the creator to
- * `write`. A list built on such a copy and the server's own exclude each other,
- * and one of the two is then lost without an error.
- */
-async function tableWithRights(
-  store: Store,
-  { drive, table }: { drive: string; table: string },
-): Promise<Resource> {
-  const resource =
-    driveHasServer(store, drive) && !store.wasReadFromServer(table)
-      ? await store.fetchResourceFromServer(table)
-      : await store.getResource(table);
-
-  if (resource.error) throw resource.error;
-
-  return resource;
-}
-
-/**
  * Lets an app write a table outside its own subtree, by naming the app's agent
  * in the table's `write` rights. Done when a person says yes to the app's
  * question (`tableQuestions.ts`), or adds the app as a tab on that table:
@@ -146,7 +124,11 @@ export async function grantAppTable(
   store: Store,
   options: { drive: string; app: string; table: string },
 ): Promise<void> {
-  const table = await tableWithRights(store, options);
+  const table = await store.getResource(options.table);
+
+  if (table.error) throw table.error;
+
+  await table.loadRights();
 
   if (
     await canViewAccess(
@@ -179,7 +161,11 @@ export async function revokeAppTable(
   store: Store,
   options: { drive: string; app: string; table: string },
 ): Promise<void> {
-  const table = await tableWithRights(store, options);
+  const table = await store.getResource(options.table);
+
+  if (table.error) throw table.error;
+
+  await table.loadRights();
 
   const writers = table.get(core.properties.write);
 

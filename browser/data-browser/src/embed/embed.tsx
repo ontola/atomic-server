@@ -14,7 +14,9 @@
  *                     title, the drive it was tapped in), so the header is
  *                     right from its first frame; the page posts `header`
  *                     once that frame is painted. `hint.task` is the task it
- *                     was opened for: its bar shows above the resource
+ *                     was opened for: its bar shows above the resource;
+ *                     `hint.comment` the comment on it: the Comments panel
+ *                     opens at it
  *   changed(subjects) these resources changed in the host's store
  *   flush(leaving?)   hand every pending edit to the host; resolves when done
  *   startWelcome(id, personalDrive)  the app's first run: build the Welcome
@@ -68,6 +70,7 @@ import {
   enableEmbedBack,
   enableEmbedMode,
   setHostColorScheme,
+  setHostInFront,
   type HostColorScheme,
 } from '../helpers/embedMode';
 import { Providers } from '../Providers';
@@ -116,6 +119,7 @@ import {
   setHostMeeting,
 } from './presenceBridge';
 import { useNativeChatRoom } from './useNativeChatRoom';
+import { useShowComment } from './useShowComment';
 import { embedTouchCss } from './touchStyle';
 import { keepFieldInView } from './keepFieldInView';
 import { EmbedMenu } from './EmbedMenu';
@@ -239,6 +243,8 @@ declare global {
       post(message: string): void;
       flush(leaving?: boolean): Promise<void>;
       setColorScheme(scheme: HostColorScheme | undefined): void;
+      /** Whether this page is what the person looks at (`isInFront`). */
+      setInFront(inFront: boolean): void;
       setSidebarIcons(show: boolean): void;
       /** Swipe-back needs of the page; the host hears changes. */
       setGestures(mode: 'default' | 'horizontal'): void;
@@ -379,11 +385,15 @@ const EmbedHeader = styled.header<{ $back: boolean }>`
   }
 `;
 
-/** The search of the show page: the resource, the task it was opened for, and
- * whether that is to share it. */
-const shown = (subject: string, task?: string, share?: boolean) => ({
+/** The search of the show page: the resource, the task or comment it was
+ * opened for, and whether that is to share it. */
+const shown = (
+  subject: string,
+  { task, comment, share }: Pick<CrumbHint, 'task' | 'comment' | 'share'> = {},
+) => ({
   subject,
   ...(task && Client.isValidSubject(task) ? { task } : {}),
+  ...(comment ? { comment } : {}),
   ...(share ? { share: 'true' } : {}),
 });
 
@@ -419,17 +429,14 @@ const showRoute = createRoute({
   ): {
     subject: string;
     task?: string;
+    comment?: string;
     share?: string;
     menu?: string;
     reassign?: boolean;
     x?: number;
     y?: number;
   } => ({
-    ...shown(
-      (search.subject as string) ?? '',
-      search.task as string,
-      !!search.share,
-    ),
+    ...shown((search.subject as string) ?? '', search),
     // Only the menu of the subject over a native screen (`showMenu`).
     ...(search.menu === undefined
       ? {}
@@ -445,13 +452,14 @@ const showRoute = createRoute({
     const search = showRoute.useSearch() as {
       subject: string;
       task?: string;
+      comment?: string;
       share?: string;
       menu?: string;
       reassign?: boolean;
       x?: number;
       y?: number;
     };
-    const { subject, task, share, menu, reassign, x, y } = search;
+    const { subject, task, comment, share, menu, reassign, x, y } = search;
 
     // The app's native "more" button opens the same menu as the web navbar's.
     const [menuId, setMenuId] = useState(0);
@@ -512,10 +520,19 @@ const showRoute = createRoute({
       // Once: coming back to this entry is not asking to share again.
       void router.navigate({
         to: '/app/show',
-        search: shown(subject, task),
+        search: shown(subject, { task }),
         replace: true,
       });
     }, [share, subject, task, driveOf]);
+
+    useShowComment(comment, driveOf === subject, () => {
+      // Once, as the Share dialog.
+      void router.navigate({
+        to: '/app/show',
+        search: shown(subject, { task }),
+        replace: true,
+      });
+    });
 
     // The header is the page's from its first frame (the app covers only
     // what is under it until the resource shows): the app is told once it is
@@ -655,8 +672,7 @@ const actionRoutes = actionPages.map(([path, source]) => {
 
 // The titles the app knows of the first resource (`hint`, as `open` gets
 // them), so its header is right from the first frame.
-let startTask: string | undefined;
-let startShare = false;
+let startHint: CrumbHint | undefined;
 
 try {
   const params = new URLSearchParams(location.search);
@@ -664,10 +680,8 @@ try {
   const hint = params.get('hint');
 
   if (first && hint) {
-    const known = JSON.parse(hint) as CrumbHint;
-    setCrumbHint(first, known);
-    startTask = known.task;
-    startShare = !!known.share;
+    startHint = JSON.parse(hint) as CrumbHint;
+    setCrumbHint(first, startHint);
   }
 } catch {
   // A hint that does not parse only costs the first frame's titles.
@@ -679,7 +693,7 @@ const history = createMemoryHistory({
     initialPath ??
       constructURL(
         paths.show,
-        shown(startParams.get('subject') ?? '', startTask, startShare),
+        shown(startParams.get('subject') ?? '', startHint),
       ),
   ],
 });
@@ -698,7 +712,7 @@ window.atomicEmbed = {
     setCrumbHint(subject, hint);
     void router.navigate({
       to: '/app/show',
-      search: shown(subject, hint?.task, !!hint?.share),
+      search: shown(subject, hint),
     });
   },
   open(subject, hint) {
@@ -709,7 +723,7 @@ window.atomicEmbed = {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
-      search: shown(subject, hint?.task, !!hint?.share),
+      search: shown(subject, hint),
       replace: true,
     });
   },
@@ -743,6 +757,9 @@ window.atomicEmbed = {
   /** The app's own light/dark mode; "Auto" in the settings follows it. */
   setColorScheme(scheme) {
     setHostColorScheme(scheme);
+  },
+  setInFront(inFront) {
+    setHostInFront(!!inFront);
   },
   setSidebarIcons(show) {
     applyHostSidebarIcons(!!show);

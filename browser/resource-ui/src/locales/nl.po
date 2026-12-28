@@ -2990,6 +2990,7 @@ msgstr "Zoeken"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Uitgeschakeld"
@@ -3184,6 +3185,7 @@ msgid "Could not restore your account."
 msgstr "Kan je account niet herstellen."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Herstellen…"
 
@@ -3240,6 +3242,7 @@ msgid "Subtract 15 minutes"
 msgstr "15 minuten eerder"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3321,6 +3324,7 @@ msgstr "Rij"
 msgid "Open a resource to see its comments."
 msgstr "Open een resource om de opmerkingen te bekijken."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -7437,7 +7441,6 @@ msgstr "<0/> Link kopiëren"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8088,6 +8091,7 @@ msgstr "{0} heeft een opmerking geplaatst bij {1}"
 msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -9177,6 +9181,7 @@ msgstr "Je hebt {0} berichten gemist terwijl je weg was"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -10524,7 +10529,7 @@ msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up is gemaakt voordat dat mogelijk was. Bevestig één keer met je herstelcode om het in te schakelen."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Een eigenschap kan niet naar een andere ontologie worden verplaatst."
 
@@ -12477,7 +12482,6 @@ msgstr "Het model eindigde zonder een antwoord te schrijven."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
 
@@ -13440,6 +13444,7 @@ msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om h
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Toewijzen…"
@@ -13925,10 +13930,6 @@ msgstr "Deze personen hebben al toegang."
 msgid "Access granted."
 msgstr "Toegang verleend."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen e-mail."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Opmerking bij deze rij plaatsen"
@@ -14029,7 +14030,6 @@ msgstr "Geen ontologieën in deze drive."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
@@ -14155,7 +14155,6 @@ msgid "Reassign {0}"
 msgstr "{0} opnieuw toewijzen"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mijn taken"
 
@@ -14410,10 +14409,6 @@ msgstr "Meer opties in de zijbalk"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Typ een zin of selecteer wat tekst en maak die vet."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Reacties"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Pauzeer de timer en stop met het koppelen van wijzigingen in deze drive"
@@ -14451,7 +14446,6 @@ msgstr "Geen openstaande taken"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -16809,7 +16803,6 @@ msgstr "De app heeft de server van deze drive nog niet gevonden. Open de drive o
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Overgeslagen"
 
@@ -16945,11 +16938,6 @@ msgstr "Hoe vaak herhalen"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
 msgstr "Samen overslaan"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "Nog te doen"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
@@ -18956,6 +18944,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "We sturen een link die één keer werkt, binnen 24 uur, en een code die je invult waar je om de e-mail vroeg. De code werkt één keer, 10 minuten lang, en nergens anders. Wie je inbox kan lezen, kan inloggen. De e-mail gaat via onze mailprovider Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19079,11 +19068,6 @@ msgstr "Wisselen naar deze drive"
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 msgid "You let it contact these servers:"
 msgstr "Je laat de app verbinding maken met deze servers:"
-
-#. 0: declared.importHosts.join(', ')
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It can contact {0}, to copy files into this drive."
-msgstr "Het kan verbinding maken met {0}, om bestanden naar deze drive te kopiëren."
 
 #. 0: app; 1: serverName(asked)
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
@@ -19357,6 +19341,22 @@ msgstr "{0} kan {1} niet wijzigen"
 msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
 msgstr "{0} wil rijen wijzigen in {1} ({2}), maar je mag die tabel zelf niet bewerken. Vraag iemand die dat wel mag om je toegang te geven."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Nog niet gedaan"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Toegewezen personen wijzigen"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Details"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Timer starten"
+
 #. 0: app; 1: title; 2: place
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
@@ -19591,3 +19591,74 @@ msgstr "Je browser laat dit menu niet plakken. Druk in plaats daarvan op {0}."
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Delete"
 msgstr "Verwijderen"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files and show what is there."
+msgstr "Het kan verbinding maken met {0}, om bestanden te kopiëren en te tonen wat daar staat."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It saves nothing that is loaded from other servers."
+msgstr "Het bewaart niets dat van andere servers wordt geladen."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Kon dit niet toevoegen aan Met mij gedeeld."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} heeft {1} met je gedeeld"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen bericht, want deze drive staat niet op een server. Stuur zelf een link."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Wie je via een Atomic-ID toevoegt, krijgt een melding in de app, geen e-mail."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Het model stopte twee keer na alleen nadenken en gaf geen antwoord. Vraag het om verder te gaan, of vraag een kleinere stap."
+
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "“{0}” kan niet worden geopend op {1}. Volgens het openbare adresrecord staat deze drive op <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Die server ontvangt deze drive en je wijzigingen erin. Ga alleen verder als je deze server kent."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Deze drive openen op {0}?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Openen op {0}"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Deze drive kon niet worden geopend op {0}."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Sommige rijen konden niet worden gewijzigd."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "De kolominstellingen van deze tabel ontbreken. Deze kolommen komen uit de rijen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Sommige rijen hebben nog de oude kolominstellingen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Kolommen herstellen"

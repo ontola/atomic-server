@@ -232,6 +232,7 @@ async function grantAccessAgent(
 ): Promise<void> {
   for (const target of targets) {
     const resource = await store.getResource(target);
+    await resource.loadRights();
     resource.push(core.properties.read, [agentSubject], true);
 
     if (write) {
