@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: "Remove from list" takes a drive off your list on all your devices, also in the web app, when you have an atomic.place account. It works offline too. Nothing in the drive, its hosting or its backup changes. Removed drives are at the bottom of the drive list, where you can put them back.
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".

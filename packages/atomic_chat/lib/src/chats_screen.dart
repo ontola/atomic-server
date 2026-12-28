@@ -440,6 +440,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The drives as last listed, for the header.
   List<DriveInfo> _driveList = const [];
 
+  /// The drives that were taken off the list, for the switcher.
+  List<DriveInfo> _removed = const [];
+
   /// The order panels were opened in (the last is the newest), to keep only
   /// the newest open when the window gets compact.
   final List<HomeSection> _openOrder = [];
@@ -856,7 +859,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
     final sorted = await sortDrivesByRecent(widget.api, drives)
         .timeout(const Duration(seconds: 5), onTimeout: () => drives);
+    final removed =
+        await widget.api.removedDrives().catchError((Object _) => _removed);
     if (!mounted || read != _readNumber) return sorted;
+    _removed = removed;
     final want = _selected ?? widget.drive;
     final before = _drive;
     _drive = drives.any((d) => driveKey(d.subject) == driveKey(want))
@@ -2138,6 +2144,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _refreshDrives(background: true);
   }
 
+  Future<void> _putBackDrive(DriveInfo drive) async {
+    await widget.api.putBackDrive(drive.subject);
+    if (!mounted) return;
+    _shell?.searchCache = null;
+    _refreshDrives(background: true);
+  }
+
   Widget _switcherBody(Widget? status) {
     final shell = _shell;
     return PopScope(
@@ -2151,7 +2164,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         searchFocus: _driveSearch,
         status: status,
         privateDrive: widget.api.privateDriveSubject,
+        removed: _removed,
         onRemove: _forgetDrive,
+        onPutBack: _putBackDrive,
         onClose: _closeDrives,
         onOpen: (d) {
           _closeDrives();

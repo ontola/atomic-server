@@ -4,6 +4,9 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useSavedDrives } from './useSavedDrives';
 
+const restore = vi.hoisted(() => vi.fn());
+vi.mock('./useAccountDriveCatalog', () => ({ restoreOnAccountList: restore }));
+
 const setList = vi.fn().mockResolvedValue(undefined);
 vi.mock('./usePrivateDrive', () => ({
   usePrivateDrive: () => ({ privateDrive: 'atomic:home' }),
@@ -40,4 +43,13 @@ it('removes several drives in one write', () => {
   result.current[2](['atomic:older', 'did:ad:project', 'atomic:missing']);
   expect(setList).toHaveBeenCalledOnce();
   expect(setList).toHaveBeenCalledWith(['atomic:keep']);
+});
+
+it('puts a saved drive back on the account list, also when it was saved already', () => {
+  restore.mockClear();
+  const { result } = renderHook(useSavedDrives);
+  result.current[2]('atomic:keep');
+  expect(restore).not.toHaveBeenCalled();
+  result.current[1]('atomic:keep');
+  expect(restore).toHaveBeenCalledExactlyOnceWith('atomic:keep');
 });

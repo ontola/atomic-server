@@ -33,6 +33,8 @@ vi.mock('./useAccountDriveCatalog', () => ({
       subjects: catalogSubjects(local, { drives, removed }),
       entries: drives,
       removed,
+      removedDrives: removed.map(drive_subject => ({ drive_subject })),
+      canPutBack: true,
     };
   },
 }));
@@ -98,4 +100,27 @@ it('does not list the open drive twice', () => {
   const { drives } = renderHook(useAllDrives).result.current;
 
   expect(drives.filter(d => d.endsWith(':project'))).toHaveLength(1);
+});
+
+it('lists removed drives apart, except the open and the personal one', () => {
+  const { result, rerender } = renderHook(useAllDrives);
+  const apart = () =>
+    result.current.removedDrives.map(entry => entry.drive_subject);
+  expect(apart()).toEqual(['atomic:removed']);
+
+  // Opening it shows it, without putting it back.
+  settings.drive = 'did:ad:removed';
+  rerender();
+  expect(apart()).toEqual([]);
+  expect(result.current.drives).toContain('did:ad:removed');
+});
+
+it('has no way back for a drive that was deleted here', () => {
+  window.localStorage.setItem(
+    'deletedDrives:atomic:agent',
+    JSON.stringify(['did:ad:removed', 'did:ad:remote']),
+  );
+  const { result } = renderHook(useAllDrives);
+  expect(result.current.removedDrives).toEqual([]);
+  expect(result.current.drives).not.toContain('atomic:remote');
 });

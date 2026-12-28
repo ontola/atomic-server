@@ -1,6 +1,8 @@
 import { server } from '@tomic/react';
 import { useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { FaHardDrive } from 'react-icons/fa6';
 import { styled } from 'styled-components';
+import { Details } from '@tomic/ui/components/Details';
 import { Button } from '@components/Button';
 import { Card } from '@components/Card';
 import { DriveRow, useDriveEntries } from '@components/Drives/DriveRow';
@@ -10,6 +12,8 @@ import { OpenAddressForm } from '@components/forms/OpenAddressForm';
 import { Column, Row } from '@components/Row';
 import { NewInstanceButton } from '@components/NewInstanceButton';
 import { constructOpenURL } from '@helpers/navigation';
+import { driveDisplayName } from '@helpers/driveDisplayName';
+import type { CatalogEntry } from '@helpers/managed/driveCatalog';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { SettingsSection } from './SettingsSection';
@@ -38,7 +42,8 @@ function DriveLists(): JSX.Element {
   const [showDriveUrl, setShowDriveUrl] = useState(false);
   // Every drive, in the drive picker's order and with its labels: the picker
   // shows the first ten of this same list.
-  const { entries, favorite, loading, syncing } = useDriveEntries();
+  const { entries, favorite, loading, syncing, removedDrives, putBack } =
+    useDriveEntries();
   const { openMenu, menu } = useDriveMenu();
 
   function handleSetDrive(url: string) {
@@ -50,7 +55,7 @@ function DriveLists(): JSX.Element {
     <SettingsSection
       label='My drives'
       initialState
-      childSearchKeywords='personal private drive star saved open url did recent remove delete'
+      childSearchKeywords='personal private drive star saved open url did recent remove removed put back delete'
     >
       <Column gap='0.75rem'>
         {/* The URL field stays hidden until asked for: it is the rarer of
@@ -107,8 +112,47 @@ function DriveLists(): JSX.Element {
           </List>
           {menu}
         </ContainerCard>
+        {removedDrives.length > 0 && (
+          <Details title='Removed from your list' noIndent subtle>
+            <ContainerCard data-testid='removed-drives'>
+              <List>
+                {removedDrives.map(entry => (
+                  <RemovedDrive
+                    key={entry.drive_subject}
+                    entry={entry}
+                    onPutBack={putBack}
+                  />
+                ))}
+              </List>
+            </ContainerCard>
+          </Details>
+        )}
       </Column>
     </SettingsSection>
+  );
+}
+
+function RemovedDrive({
+  entry: { drive_subject, drive_name, drive_emoji },
+  onPutBack,
+}: {
+  entry: CatalogEntry;
+  onPutBack: (subject: string) => void;
+}): JSX.Element {
+  const name = driveDisplayName(drive_name, drive_subject);
+
+  return (
+    <RemovedRow center gap='0.6rem'>
+      <Glyph>{drive_emoji || <FaHardDrive />}</Glyph>
+      <Name title={drive_subject}>{name}</Name>
+      <Button
+        subtle
+        aria-label={`Put back ${name}`}
+        onClick={() => onPutBack(drive_subject)}
+      >
+        Put back
+      </Button>
+    </RemovedRow>
   );
 }
 
@@ -132,6 +176,24 @@ const ContainerCard = styled(Card)`
   container-type: inline-size;
   padding: 0;
   overflow: hidden;
+`;
+
+const RemovedRow = styled(Row)`
+  padding: 0.4rem 0.75rem;
+`;
+
+const Glyph = styled.span`
+  display: inline-flex;
+  justify-content: center;
+  width: 1.25em;
+`;
+
+const Name = styled.span`
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 `;
 
 const List = styled.div`

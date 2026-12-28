@@ -44,6 +44,12 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(!list_drives().await.unwrap().contains(&drive));
     assert!(db().unwrap().has_resource_locally(&drive));
     assert!(node().unwrap().outbox().has_pending(home));
+
+    let removed = list_removed_drives().await.unwrap();
+    assert!(removed.contains(&drive) && removed.contains("Picker test"));
+    put_back_drive(drive.clone()).await.unwrap();
+    assert!(list_drives_with_names().await.unwrap().contains(&drive));
+    assert!(!list_removed_drives().await.unwrap().contains(&drive));
 }
 
 /// The server of a drive, and the drives of a server, as the app shows them.

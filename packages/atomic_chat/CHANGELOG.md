@@ -1,5 +1,7 @@
 ## Unreleased
 
+* The drive list has a folded "Removed from your list" with "Put back" per drive,
+  when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * The app builder works in a drive that was made in a Flutter app: the drive gets
   its default ontology when the page with the web app's tools first opens.
 * On macOS a tool of the web app no longer stops halfway: the system suspended its

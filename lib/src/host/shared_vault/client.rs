@@ -14,6 +14,7 @@
 
 use super::{Acceptance, Enrollment, Heads, Pairing, Session, StoredKey};
 use crate::agents::{agent_key, ForAgent};
+use crate::db::removed_drives::AccountService;
 use crate::db::trees::Tree;
 use crate::db::Db;
 use crate::errors::AtomicResult;
@@ -747,7 +748,7 @@ impl HttpTransport {
         let answer = request
             .send()
             .await
-            .map_err(|e| format!("Vault not reachable: {}", e.without_url()))?;
+            .map_err(|e| format!("Account service not reachable: {}", e.without_url()))?;
         let status = answer.status();
         if status.is_success() {
             return Ok(answer);
@@ -758,18 +759,18 @@ impl HttpTransport {
             .ok()
             .and_then(|b| b.get("error").and_then(Json::as_str).map(str::to_owned))
             .unwrap_or_default();
-        Err(format!("Vault request refused ({}): {reason}", status.as_u16()).into())
+        Err(format!("Request refused ({}): {reason}", status.as_u16()).into())
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
-impl Transport for HttpTransport {
-    async fn api(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
+impl AccountService for HttpTransport {
+    async fn call(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
         let url = self
             .origin
-            .join(&format!("/api/cloud-vault/{path}"))
-            .map_err(|e| format!("Invalid vault path: {e}"))?;
+            .join(&format!("/api/{path}"))
+            .map_err(|e| format!("Invalid path: {e}"))?;
         let method =
             reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "Invalid HTTP method")?;
         let request = self.http.request(method, url);
@@ -787,11 +788,20 @@ impl Transport for HttpTransport {
         let bytes = answer
             .bytes()
             .await
-            .map_err(|e| format!("Vault answer cut off: {}", e.without_url()))?;
+            .map_err(|e| format!("Account service answer cut off: {}", e.without_url()))?;
         if bytes.is_empty() {
             return Ok(Json::Null);
         }
         Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl Transport for HttpTransport {
+    async fn api(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
+        self.call(method, &format!("cloud-vault/{path}"), body)
+            .await
     }
 
     async fn put(

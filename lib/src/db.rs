@@ -38,6 +38,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+pub mod removed_drives;
 mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
@@ -2413,38 +2414,21 @@ impl Db {
             _ => vec![],
         };
         if let Ok(personal) = self.private_drive_subject() {
+            let waiting = self.waiting_drives(&personal);
             if let Ok(home) = self.get_resource(&personal.as_str().into()).await {
-                if !subjects.contains(&personal) {
-                    subjects.push(personal);
-                }
+                subjects.push(personal);
                 if let Ok(Value::ResourceArray(listed)) = home.get(urls::DRIVES) {
-                    for subject in listed {
-                        let subject = subject.to_string();
-                        if !subjects.contains(&subject) {
-                            subjects.push(subject);
-                        }
-                    }
+                    subjects.extend(listed.iter().map(|s| s.to_string()));
                 }
             }
+            subjects.extend(waiting);
         }
-        if let Ok(personal) = self.private_drive_subject() {
-            for waiting in self.waiting_drives(&personal) {
-                if !subjects.contains(&waiting) {
-                    subjects.push(waiting);
-                }
-            }
-        }
-        if let Some(active) = self.get_active_drive() {
-            if !subjects.contains(&active) {
-                subjects.push(active);
-            }
-        }
+        subjects.extend(self.get_active_drive());
         // Drives opened here that no list names (the Welcome drive).
-        for opened in self.opened_drives() {
-            if !subjects.contains(&opened) {
-                subjects.push(opened);
-            }
-        }
+        subjects.extend(self.opened_drives());
+        // `did:ad:` and `atomic:` name one drive: the first spelling stays.
+        let mut seen = HashSet::new();
+        subjects.retain(|s| seen.insert(kept_drives::key_of(s)));
 
         let mut drives = Vec::with_capacity(subjects.len());
         for subject in subjects {

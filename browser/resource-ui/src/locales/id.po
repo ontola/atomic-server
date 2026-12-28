@@ -13290,12 +13290,12 @@ msgstr "Cloud Vault, Cloud Server, paket Anda, dan menghubungkan perangkat."
 msgid "Current drive"
 msgstr "Drive saat ini"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Tidak dapat menghapus {0}: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Hapus drive"
@@ -13309,8 +13309,8 @@ msgstr "Hapus dari daftar saya"
 msgid "The drive itself stays as it is."
 msgstr "Drive itu sendiri tetap seperti adanya."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "Hapus {0}?"
 
@@ -16701,11 +16701,11 @@ msgstr "Database lokal belum siap"
 msgid "Local copy not confirmed"
 msgstr "Salinan lokal belum dikonfirmasi"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Cadangan atau perangkat yang dipasangkan tidak ditemukan. Ini mungkin satu-satunya salinan Anda. Penghapusan drive ini tidak dapat dibatalkan."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Penghapusan drive ini tidak dapat dibatalkan. Data di perangkat yang dipasangkan dan di Cloud Vault juga dapat terhapus."
 
@@ -19572,3 +19572,24 @@ msgstr "Ini dapat menghubungi {0}, untuk menyalin file dan menampilkan apa yang 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Ini tidak menyimpan apa pun yang dimuat dari server lain."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Model berhenti dua kali setelah hanya berpikir dan tidak memberi jawaban. Minta model melanjutkan, atau minta langkah yang lebih kecil."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Ini menghapus drive beserta seluruh isinya, untuk semua orang yang menggunakannya. Tindakan ini tidak dapat dibatalkan."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Dihapus dari daftar Anda"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Kembalikan {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Kembalikan"

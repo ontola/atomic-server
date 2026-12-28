@@ -1933,6 +1933,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "Tidak dapat menghapus “{name}” dari daftar."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "Tidak dapat mengembalikan “{name}” ke daftar."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Dihapus dari daftar Anda"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Kembalikan"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "Kembalikan {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Drive saat ini, {name}"
 

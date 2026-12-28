@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
@@ -24,10 +30,18 @@ vi.mock('../../helpers/managed/api', () => ({
   hasManagedApi: () => mocks.hasManagedApi,
   managedFetch: (...args: unknown[]) => mocks.managedFetch(...args),
 }));
+vi.mock('../../helpers/managed/session', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../helpers/managed/session')>()),
+  hasManagedSession: async () => true,
+}));
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
-  useStore: () => ({ getAgent: () => mocks.agent }),
+  useStore: () => ({
+    getAgent: () => mocks.agent,
+    getClientDb: () => undefined,
+    resources: new Map(),
+  }),
 }));
 vi.mock('../../hooks/useSavedDrives', () => ({
   useSavedDrives: () => [mocks.saved, vi.fn(), mocks.unsave],
@@ -216,7 +230,7 @@ describe('VaultRestoreAction', () => {
       expect(restore).not.toHaveBeenCalled();
     });
 
-    it('also marks the drive removed for the account, never deleting the backup', () => {
+    it('also marks the drive removed for the account, never deleting the backup', async () => {
       setVault({ error: missing });
       show('atomic:drive1');
 
@@ -224,8 +238,8 @@ describe('VaultRestoreAction', () => {
         screen.getByRole('button', { name: /Remove from my drives/ }),
       );
 
-      expect(mocks.managedFetch).toHaveBeenCalledTimes(1);
-      const [path, init] = mocks.managedFetch.mock.calls[0];
+      await waitFor(() => expect(mocks.managedFetch).toHaveBeenCalledTimes(2));
+      const [path, init] = mocks.managedFetch.mock.calls[1];
       expect(path).toBe('/drives/remove');
       expect(init.method).toBe('POST');
       expect(JSON.parse(init.body)).toEqual({

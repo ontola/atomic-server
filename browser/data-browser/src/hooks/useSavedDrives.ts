@@ -1,11 +1,25 @@
+import { useCallback } from 'react';
 import { urls } from '@tomic/react';
+import { restoreOnAccountList } from './useAccountDriveCatalog';
 import { usePrivateDriveList } from './usePrivateDriveList';
 
 /**
  * The user's saved drives (the drive-switcher list). Stored as the `drives`
  * ResourceArray on the user's PRIVATE DRIVE — the per-user home index — not on
- * the Agent. See {@link usePrivateDriveList}.
+ * the Agent. See {@link usePrivateDriveList}. Saving a drive that was removed
+ * from the list puts it back, on every device.
  */
-export function useSavedDrives() {
-  return usePrivateDriveList(urls.properties.drives);
+export function useSavedDrives(): ReturnType<typeof usePrivateDriveList> {
+  const [list, add, remove, status] = usePrivateDriveList(
+    urls.properties.drives,
+  );
+  const save = useCallback(
+    (subject: string) => {
+      add(subject);
+      void restoreOnAccountList(subject);
+    },
+    [add],
+  );
+
+  return [list, save, remove, status];
 }

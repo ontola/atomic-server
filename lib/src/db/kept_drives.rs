@@ -38,7 +38,8 @@ pub struct DroppedDrives {
     pub skipped: Vec<String>,
 }
 
-fn key_of(drive: &str) -> String {
+/// A drive's subject in one spelling, for comparing drives.
+pub(super) fn key_of(drive: &str) -> String {
     crate::identifiers::canonicalize_scheme(&Subject::from(drive).pure_id())
 }
 

@@ -34,6 +34,13 @@ abstract class AssistantApi {
   Future<void> forgetDrive(String subject) =>
       throw UnsupportedError('AssistantApi.forgetDrive');
 
+  /// The drives that were taken off the list, here or on another device.
+  Future<List<DriveInfo>> removedDrives() async => const [];
+
+  /// Put one of [removedDrives] back on the list.
+  Future<void> putBackDrive(String subject) =>
+      throw UnsupportedError('AssistantApi.putBackDrive');
+
   /// How many chats [chats] returns at most, and the size of the pages the
   /// full list is read in ([chatsPage]).
   static const chatsPageSize = 50;

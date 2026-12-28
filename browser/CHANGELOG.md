@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Drives: "Remove from my list" only takes a drive off your list, on all your devices. With an atomic.place account you can put it back under "Removed from your list" in the Drives settings; saving it or joining it again also brings it back. "Delete drive" is now a separate choice for every drive you made, and says that it deletes the drive for everybody who uses it. Delete in the menu of a drive itself asks the same and takes the drive off your list; your personal drive and drives that somebody else made can't be deleted there.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.

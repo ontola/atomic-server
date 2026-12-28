@@ -315,6 +315,9 @@ class DriveProgress extends StatelessWidget {
 /// the current drive. Its menu can open the drive page without switching.
 class DriveSwitcherContent extends StatefulWidget {
   final List<DriveInfo> drives;
+
+  /// Taken off the list. Under it, folded, each with a way back.
+  final List<DriveInfo> removed;
   final String current;
   final FocusNode searchFocus;
   final Widget? status;
@@ -322,6 +325,7 @@ class DriveSwitcherContent extends StatefulWidget {
   final ValueChanged<DriveInfo> onSelect;
   final ValueChanged<DriveInfo> onOpen;
   final Future<void> Function(DriveInfo) onRemove;
+  final Future<void> Function(DriveInfo)? onPutBack;
   final VoidCallback onClose;
   final VoidCallback? onNew;
 
@@ -335,6 +339,8 @@ class DriveSwitcherContent extends StatefulWidget {
     required this.onOpen,
     required this.onRemove,
     required this.onClose,
+    this.removed = const [],
+    this.onPutBack,
     this.status,
     this.onNew,
   });
@@ -351,6 +357,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   final _query = TextEditingController();
   late final _home = widget.privateDrive();
   String? _removing;
+  bool _removedOpen = false;
 
   @override
   void dispose() {
@@ -394,6 +401,57 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     } finally {
       if (mounted) setState(() => _removing = null);
     }
+  }
+
+  Future<void> _putBack(DriveInfo drive) async {
+    try {
+      await widget.onPutBack?.call(drive);
+    } catch (e) {
+      debugPrint('Could not put back drive: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t('Couldn’t put “{name}” back on the list.',
+              {'name': driveTitle(drive, t)}))));
+    }
+  }
+
+  Widget _removedDrives() {
+    final color = context.appColors.textSecondary;
+    return SliverList.list(children: [
+      Semantics(
+        expanded: _removedOpen,
+        child: ListTile(
+          key: const Key('drive-switcher-removed'),
+          title: Text(t('Removed from your list'),
+              style: TextStyle(fontSize: 14, color: color)),
+          trailing: SizedBox.square(
+            dimension: kMinInteractiveDimension,
+            child: AnimatedRotation(
+              turns: _removedOpen ? 0 : -0.25,
+              duration: const Duration(milliseconds: 150),
+              child: Icon(Icons.expand_more, size: 20, color: color),
+            ),
+          ),
+          onTap: () => setState(() => _removedOpen = !_removedOpen),
+        ),
+      ),
+      if (_removedOpen)
+        for (final drive in widget.removed)
+          ListTile(
+            key: ValueKey('drive-switcher-removed-${drive.subject}'),
+            minTileHeight: 56,
+            leading:
+                ExcludeSemantics(child: DriveAvatar(drive: drive, size: 32)),
+            title: Text(driveTitle(drive, t),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: TextButton(
+              onPressed: () => _putBack(drive),
+              child: Text(t('Put back'),
+                  semanticsLabel: t('Put back {name}',
+                      {'name': driveTitle(drive, t)})),
+            ),
+          ),
+    ]);
   }
 
   Widget _row(DriveInfo drive, String? home, {required bool duplicate}) {
@@ -571,6 +629,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                 ),
               ),
             ],
+            if (query.isEmpty && widget.removed.isNotEmpty) _removedDrives(),
           ],
         ),
       ),

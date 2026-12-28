@@ -1,5 +1,7 @@
 import { server, type Store } from '@tomic/react';
 import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { restoreOnAccountList } from '../hooks/useAccountDriveCatalog';
+import { sameDrive } from './driveSubjects';
 
 /**
  * The drive an accepted invite lands in: the invited resource's stamped
@@ -54,12 +56,15 @@ export async function bookmarkDrive(
 ): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
 
-  if (home.error || home.subject === drive) return;
+  if (home.error || sameDrive(home.subject, drive)) return;
 
   const saved =
     (home.get(server.properties.drives) as string[] | undefined) ?? [];
-  if (saved.includes(drive)) return;
 
-  home.push(server.properties.drives, [drive], true);
-  await home.save();
+  if (!saved.some(subject => sameDrive(subject, drive))) {
+    home.push(server.properties.drives, [drive], true);
+    await home.save();
+  }
+
+  void restoreOnAccountList(drive);
 }

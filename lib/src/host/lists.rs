@@ -14,13 +14,14 @@ use super::{
     LocalWritePusher,
 };
 use crate::{
+    db::{removed_drives::RemovedDrive, DriveInfo},
     errors::AtomicResult,
     runtime::AtomicNode,
     standard_slots::{self, AI_CHATS_FOLDER},
     urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Value as Json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The emojis of `subjects` as `{subject: emoji}`, only for those that have
 /// one. For rows that do not carry their icon themselves (the activity feed),
@@ -423,8 +424,9 @@ fn drive_key(drive: &str) -> String {
     crate::identifiers::canonicalize_scheme(&Subject::from(drive).pure_id())
 }
 
-/// Take a drive off the lists that feed [Db::list_drives]. Only the list
-/// owners are edited. The drive itself need not even be present here.
+/// Take a drive off the lists that feed [Db::list_drives], and remember that it
+/// was ([`Db::sync_removed_drives`] tells the account). Only the list owners
+/// are edited. The drive itself need not even be present here.
 pub async fn forget_drive(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -469,7 +471,49 @@ pub async fn forget_drive(
     for response in &changed {
         pusher.push(response).await;
     }
-    store.retain_opened_drives(|d| drive_key(d) != target)
+    store.retain_opened_drives(|d| drive_key(d) != target)?;
+    let known = row_resource(store, &Subject::from(subject)).await;
+    let some = |text: String| Some(text).filter(|t| !t.is_empty());
+    store.note_drive_removed(RemovedDrive {
+        subject: subject.into(),
+        name: known.as_ref().map(name_of).and_then(some),
+        emoji: known.as_ref().map(emoji_of).and_then(some),
+    })
+}
+
+/// The drives a person can choose from, in [`order_drives_by_use`] order:
+/// [`Db::list_drives`] without what was taken off the list, here or on another
+/// device. Syncing goes on for those, so it asks the store instead.
+pub async fn list_shown_drives(store: &Db, recents: &RecentsIndex) -> AtomicResult<Vec<DriveInfo>> {
+    let removed: HashSet<String> = store
+        .removed_drives()
+        .iter()
+        .map(|d| drive_key(&d.subject))
+        .collect();
+    let mut drives = store.list_drives().await?;
+    drives.retain(|d| !removed.contains(&drive_key(&d.subject)));
+    Ok(order_drives_by_use(store, recents, drives, |d| {
+        (d.subject.as_str(), d.name.as_str())
+    }))
+}
+
+/// The drives taken off the list, as `[{subject, name, emoji?, ...}]`.
+/// [`Db::list_drive_in_home`] puts one back.
+pub async fn list_removed_drives(store: &Db) -> Vec<Json> {
+    let mut out = Vec::new();
+    for drive in store.removed_drives() {
+        let mut row = json!({ "subject": drive.subject, "name": drive.name });
+        if let Some(emoji) = &drive.emoji {
+            row["emoji"] = json!(emoji);
+        }
+        // Held here: as it is called now.
+        if let Some(held) = row_resource(store, &Subject::from(drive.subject.as_str())).await {
+            row["name"] = json!(name_of(&held));
+            row = with_icon(store, row, &held);
+        }
+        out.push(row);
+    }
+    out
 }
 
 /// The `limit` resources of `drive` this device opened last, newest first, as
@@ -501,7 +545,7 @@ pub async fn list_recent_resources(
 /// folders a drive points at (default ontology, Comments, AI Chats, Inbox,
 /// Trash, Contacts), AI chats (the AI sidebar reaches them) and a private
 /// note about an agent. `browser/data-browser/src/hooks/useVisibleDriveChildren.ts`.
-pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
+pub(super) fn hidden_from_children(parent: &Resource) -> HashSet<String> {
     [
         urls::DEFAULT_ONTOLOGY,
         urls::COMMENTS_FOLDER,
@@ -858,8 +902,7 @@ pub fn search_classes(
         // Drives, chats and contacts are looked up on their own: ten notes
         // that match better must not push a drive named like the query out
         // of the fetched hits.
-        let mut seen: std::collections::HashSet<String> =
-            hits.iter().map(|h| h.subject.to_string()).collect();
+        let mut seen: HashSet<String> = hits.iter().map(|h| h.subject.to_string()).collect();
         for class in OFTEN_OPENED {
             let opts = crate::client::search::SearchOpts {
                 limit: Some(5),
@@ -1065,6 +1108,172 @@ mod tests {
             .unwrap();
         assert!(listed().await.unwrap().iter().all(|d| d.subject != other));
         assert!(d.node.outbox().entries().unwrap().is_empty());
+    }
+
+    /// An account service with the markers of one account. `down` answers
+    /// nothing; `old` cannot put back and gives subjects only.
+    #[derive(Default)]
+    struct Account {
+        markers: std::sync::Mutex<Vec<Json>>,
+        calls: std::sync::Mutex<Vec<String>>,
+        down: std::sync::atomic::AtomicBool,
+        old: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::db::removed_drives::AccountService for Account {
+        async fn call(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
+            if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("offline".into());
+            }
+            let sent = body.as_ref().map(|b| format!(" {b}")).unwrap_or_default();
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("{method} {path}{sent}"));
+            let mut markers = self.markers.lock().unwrap();
+            let subject = |b: &Json| drive_key(b["drive_subject"].as_str().unwrap());
+            match path {
+                "drives/remove" => markers.push(body.unwrap()),
+                "drives/restore" if self.old => return Err("Request refused (404)".into()),
+                "drives/restore" => {
+                    let wanted = subject(&body.unwrap());
+                    markers.retain(|m| subject(m) != wanted);
+                }
+                _ => {}
+            }
+            let subjects: Vec<_> = markers.iter().map(|m| m["drive_subject"].clone()).collect();
+            Ok(if self.old {
+                json!({ "drives": [], "removed": subjects })
+            } else {
+                json!({ "drives": [], "removed": subjects, "removed_drives": *markers })
+            })
+        }
+    }
+
+    async fn shown(d: &Device) -> Vec<String> {
+        let drives = list_shown_drives(&d.store, &d.recents).await.unwrap();
+        drives.iter().map(|d| drive_key(&d.subject)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_removed_drive_is_told_to_the_account_and_can_be_put_back() {
+        let d = Device::new().await;
+        let garden = d.store.create_drive("Garden").await.unwrap();
+        d.store.set_active_drive(&d.drive).unwrap();
+        let account = Account::default();
+        assert!(!d.store.sync_removed_drives(&account).await.unwrap());
+
+        // Offline: off the list at once, and kept for the account.
+        account
+            .down
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        forget_drive(&d.node, &NoPush, &garden).await.unwrap();
+        assert!(d.store.sync_removed_drives(&account).await.is_err());
+        assert!(!shown(&d).await.contains(&drive_key(&garden)));
+        let removed = list_removed_drives(&d.store).await;
+        assert_eq!(find(&removed, &garden)["name"], "Garden");
+        assert!(account.markers.lock().unwrap().is_empty());
+
+        // Back online: the name goes first, and the backup stays.
+        account
+            .down
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        account.calls.lock().unwrap().clear();
+        d.store.sync_removed_drives(&account).await.unwrap();
+        let calls = std::mem::take(&mut *account.calls.lock().unwrap());
+        assert!(calls[0].starts_with("POST drives/catalog [{"));
+        assert!(calls[0].contains("\"drive_name\":\"Garden\""));
+        assert!(calls[1].starts_with("POST drives/remove"));
+        assert!(calls[1].contains("\"forget_only\":true"));
+        // Told once.
+        d.store.sync_removed_drives(&account).await.unwrap();
+        assert_eq!(*account.calls.lock().unwrap(), ["GET drives/catalog"]);
+
+        // Opening it is not putting it back.
+        d.store.set_active_drive(&garden).unwrap();
+        assert!(shown(&d).await.contains(&drive_key(&garden)));
+        assert!(d.store.removed_drives().is_empty());
+        d.store.set_active_drive(&d.drive).unwrap();
+        assert!(!shown(&d).await.contains(&drive_key(&garden)));
+
+        let alias = crate::identifiers::scheme_alias(&garden).unwrap();
+        d.store.list_drive_in_home(&alias).await.unwrap();
+        assert!(shown(&d).await.contains(&drive_key(&garden)));
+        assert!(d.store.removed_drives().is_empty());
+        d.store.sync_removed_drives(&account).await.unwrap();
+        assert!(account.markers.lock().unwrap().is_empty());
+        let listed = private_drive_list(&d.store, urls::DRIVES).await.unwrap();
+        let spellings = listed
+            .iter()
+            .filter(|s| drive_key(s) == drive_key(&garden))
+            .count();
+        assert_eq!(spellings, 1);
+    }
+
+    #[tokio::test]
+    async fn a_drive_removed_elsewhere_leaves_the_list_but_not_the_device() {
+        let d = Device::new().await;
+        let garden = d.store.create_drive("Garden").await.unwrap();
+        let open = d.store.create_drive("Open").await.unwrap();
+        let alias = crate::identifiers::scheme_alias(&garden).unwrap();
+        let account = Account::default();
+        *account.markers.lock().unwrap() = vec![
+            json!({ "drive_subject": alias }),
+            json!({ "drive_subject": open }),
+            json!({ "drive_subject": d.drive }),
+            json!({ "drive_subject": "atomic:elsewhere", "drive_name": "Lake", "drive_emoji": "🏞" }),
+        ];
+        assert!(d.store.sync_removed_drives(&account).await.unwrap());
+        assert!(!d.store.sync_removed_drives(&account).await.unwrap());
+
+        let shown = shown(&d).await;
+        assert!(!shown.contains(&drive_key(&garden)));
+        // Never the drive that is open, nor the personal one.
+        assert!(shown.contains(&drive_key(&open)));
+        assert!(shown.contains(&drive_key(&d.drive)));
+        // Its data stays and goes on syncing.
+        assert!(d.store.has_resource_locally(&garden));
+        let synced = d.store.list_drives().await.unwrap();
+        assert!(synced.iter().any(|s| s.subject == garden));
+
+        let removed = list_removed_drives(&d.store).await;
+        assert_eq!(removed.len(), 2);
+        assert_eq!(find(&removed, &alias)["name"], "Garden");
+        let lake = find(&removed, "atomic:elsewhere");
+        assert_eq!(
+            (&lake["name"], &lake["emoji"]),
+            (&json!("Lake"), &json!("🏞"))
+        );
+
+        // Another person on this device has their own markers.
+        let bob = d
+            .store
+            .with_own_agent(Some(crate::agents::Agent::new(Some("Bob")).unwrap()));
+        assert!(bob.removed_drives().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_older_account_service_does_not_undo_putting_back() {
+        let d = Device::new().await;
+        let garden = d.store.create_drive("Garden").await.unwrap();
+        d.store.set_active_drive(&d.drive).unwrap();
+        let account = Account {
+            old: true,
+            ..Default::default()
+        };
+        forget_drive(&d.node, &NoPush, &garden).await.unwrap();
+        d.store.sync_removed_drives(&account).await.unwrap();
+        assert_eq!(
+            find(&list_removed_drives(&d.store).await, &garden)["name"],
+            "Garden"
+        );
+        d.store.list_drive_in_home(&garden).await.unwrap();
+        d.store.sync_removed_drives(&account).await.unwrap();
+        assert!(shown(&d).await.contains(&drive_key(&garden)));
+        // And it is taken off again when the person says so.
+        forget_drive(&d.node, &NoPush, &garden).await.unwrap();
+        assert!(!shown(&d).await.contains(&drive_key(&garden)));
     }
 
     #[tokio::test]

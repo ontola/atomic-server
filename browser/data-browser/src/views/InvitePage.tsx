@@ -43,6 +43,7 @@ import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { fetchPrivateDriveSubject } from '@helpers/privateDrive';
 import { inviteHostDrive } from '@helpers/inviteHostDrive';
+import { restoreOnAccountList } from '@hooks/useAccountDriveCatalog';
 import { saveAgentToIDB } from '@helpers/agentStorage';
 
 /** A View that opens an invite */
@@ -205,6 +206,7 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
           if (hostDrive && hostDrive !== privateDriveSubject) {
             hostDriveSubject = hostDrive;
             driveResource.push(server.properties.drives, [hostDrive], true);
+            void restoreOnAccountList(hostDrive);
           }
         } catch (e) {
           console.warn(

@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
+  and the way back. `syncRemovedDrives(session)` keeps them the same as in the
+  atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the
+  drives to sync, does not.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

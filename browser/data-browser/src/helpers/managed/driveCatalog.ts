@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { distinctDrives } from '../driveSubjects';
+import { distinctDrives, sameDrive } from '../driveSubjects';
 
 /** Account pointers are discovery hints, never resource access grants. */
 export type CatalogEntry = {
@@ -7,7 +7,13 @@ export type CatalogEntry = {
   drive_name?: string | null;
   drive_emoji?: string | null;
 };
-export type DriveCatalog = { drives: CatalogEntry[]; removed: string[] };
+export type DriveCatalog = {
+  drives: CatalogEntry[];
+  removed: string[];
+  /** The removed drives by name. Absent from an account service that cannot
+   * put a drive back. */
+  removed_drives?: CatalogEntry[];
+};
 export type CatalogIdentity = { email: string; agent: string };
 export type CatalogSnapshot = DriveCatalog & CatalogIdentity;
 
@@ -28,13 +34,39 @@ export function parseCatalog(value: unknown): DriveCatalog {
     !c ||
     !Array.isArray(c.drives) ||
     !Array.isArray(c.removed) ||
-    c.drives.some(d => typeof d?.drive_subject !== 'string') ||
+    [...c.drives, ...(c.removed_drives ?? [])].some(
+      d => typeof d?.drive_subject !== 'string',
+    ) ||
     c.removed.some(d => typeof d !== 'string')
   ) {
     throw new Error('Invalid drive catalog');
   }
 
   return c;
+}
+
+/** What the catalog becomes once the account knows that `entries` were taken
+ * off the list (or put back), so a list need not wait for the answer. */
+export function withMarkers<T extends DriveCatalog>(
+  catalog: T,
+  entries: CatalogEntry[],
+  removed: boolean,
+): T {
+  const subjects = entries.map(entry => entry.drive_subject);
+
+  return {
+    ...catalog,
+    removed: [
+      ...distinctDrives(catalog.removed, subjects),
+      ...(removed ? subjects : []),
+    ],
+    removed_drives: catalog.removed_drives && [
+      ...catalog.removed_drives.filter(
+        ({ drive_subject }) => !subjects.some(s => sameDrive(s, drive_subject)),
+      ),
+      ...(removed ? entries : []),
+    ],
+  };
 }
 
 /**

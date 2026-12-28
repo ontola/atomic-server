@@ -32,18 +32,38 @@ pub async fn forget_drive(subject: String) -> Result<(), String> {
         .map_err(err)
 }
 
-/// List drives belonging to the current agent, with names.
-pub async fn list_drives() -> Result<Vec<String>, String> {
-    Ok(drives_by_use()
-        .await?
-        .into_iter()
-        .map(|d| d.subject)
-        .collect())
+/// The drives taken off the list, here or on another device of the person, as
+/// [`list_drives_with_names`] rows.
+pub async fn list_removed_drives() -> Result<String, String> {
+    let rows = atomic_lib::host::lists::list_removed_drives(db()?).await;
+    serde_json::to_string(&rows).map_err(|e| e.to_string())
 }
 
-/// The agent's drives in the order every drive list shows: the active one,
-/// then the most recently used, then the rest by name.
-pub(crate) async fn drives_by_use() -> Result<Vec<atomic_lib::db::DriveInfo>, String> {
+/// Put a drive that was taken off the list back on it.
+pub async fn put_back_drive(subject: String) -> Result<(), String> {
+    db()?.list_drive_in_home(&subject).await.map_err(err)
+}
+
+/// Tell the linked account which drives were taken off the list or put back,
+/// and hear what the person's other devices did. `session` is the account
+/// session as the app keeps it. True when the removed drives changed. What
+/// fails is tried again the next time.
+pub async fn sync_removed_drives(session: String) -> Result<bool, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = session;
+        Ok(false)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let account = crate::api::shared_vault::transport(&session).map_err(|e| e.message)?;
+        db()?.sync_removed_drives(&account).await.map_err(err)
+    }
+}
+
+/// The drives of the current agent that this device syncs, by use: also those
+/// taken off the list elsewhere ([`list_drives_with_names`] leaves them out).
+pub async fn list_drives() -> Result<Vec<String>, String> {
     let store = db()?;
     let drives = store.list_drives().await.map_err(err)?;
     Ok(atomic_lib::host::lists::order_drives_by_use(
@@ -51,14 +71,19 @@ pub(crate) async fn drives_by_use() -> Result<Vec<atomic_lib::db::DriveInfo>, St
         crate::host::recents(),
         drives,
         |d| (d.subject.as_str(), d.name.as_str()),
-    ))
+    )
+    .into_iter()
+    .map(|d| d.subject)
+    .collect())
 }
 
-/// List drives with names. Returns JSON-encoded array of {subject, name,
+/// The drives a person can choose from. Returns JSON-encoded array of {subject, name,
 /// emoji?} (`emoji` is the drive's own icon, absent when it has none).
 pub async fn list_drives_with_names() -> Result<String, String> {
     let store = db()?;
-    let drives = drives_by_use().await?;
+    let drives = atomic_lib::host::lists::list_shown_drives(store, crate::host::recents())
+        .await
+        .map_err(err)?;
     let mut rows = serde_json::to_value(&drives).map_err(|e| e.to_string())?;
     if let Some(rows) = rows.as_array_mut() {
         for row in rows {
