@@ -13,6 +13,7 @@ import {
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useFollow } from '../Presence/FollowContext';
+import { isEmbedded } from '../../helpers/embedMode';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useOpenNotification } from './useOpenNotification';
 import { notificationHeadline } from './notificationHeadline';
@@ -91,7 +92,8 @@ async function loadAll(store: Store, subjects: (string | undefined)[]) {
  * to you, while the app is open. A toast when you're looking at the app, an
  * OS notification when you aren't (another tab, window or app), and nothing
  * when you're already looking at the conversation. Only messages created
- * after the app started count: the backlog is not news. Renders nothing.
+ * after the app started count: the backlog is not news. In the page inside the
+ * Flutter app it only marks what is on screen as read. Renders nothing.
  */
 export function MessageNotifier(): null {
   const store = useStore();
@@ -282,6 +284,10 @@ export function MessageNotifier(): null {
 
         return;
       }
+
+      // The Flutter app tells and keeps the news itself (`host/news.rs`), and
+      // leaves plain chat messages out of the Inbox.
+      if (isEmbedded()) return;
 
       const authorName =
         actorName(related.get(n.author)?.title, n.author) ?? 'Someone';

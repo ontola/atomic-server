@@ -95,8 +95,9 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     host decides both under the lock of the session (`SyncSession::begin_run`
     and `close_run`): an app that signs in, or comes to the foreground, during
     a run keeps its session.
-  - Not yet: reading all Inbox items about a page when it is opened by hand,
-    drives on another server than the one signed in to, taking a
+  - Opening a page by hand marks what the Inbox says about it read: the web
+    page in the app does it (`MessageNotifier`), and nothing else about news.
+  - Not yet: drives on another server than the one signed in to, taking a
     notification away because it was read on another device, `created` and
     `changed` of what someone follows.
 - [x] Waking a phone (2026-12-26, server part): `POST` and `DELETE

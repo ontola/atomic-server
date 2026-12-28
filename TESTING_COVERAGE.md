@@ -682,8 +682,12 @@ on the screen).
 acknowledging only after showing, foreground and account rules, taps, and the
 summary of a group with what a tap on it opens (over a fake of the plugin's
 channel); `packages/atomic_chat/test/notifications_section_test.dart` the live
-section and full list and a comment's page; `useShowComment.test.tsx` the page
-opening its comments;
+section and full list (on a phone also what is read under another page) and a
+comment's page; `useShowComment.test.tsx` the page opening its comments;
+`views/ChatRoom/showComment.test.tsx` a chat that stays at the message it was
+opened at while the rest loads (jsdom with made-up heights, no real layout);
+`MessageNotifier.test.tsx` that the page in the app reads the Inbox but leaves
+telling and writing to the phone, and that the web app does both;
 `flutter/test/screens/notifications_row_test.dart` the question, a refusal and
 the settings row; `background_sync_test.dart` the look at the end of a run.
 Not covered: the plugin on a real phone (lock screen, a cold-start tap, a tap on

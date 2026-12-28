@@ -119,6 +119,15 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the page may measure in fractions of a millisecond',
+      (tester) async {
+    await open(tester, resource);
+    page.post({'method': 'painted', 'ms': 12.5});
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   for (final (name, view) in [('a resource', resource), ('My tasks', myTasks)]) {
     for (final size in const [Size(390, 844), Size(1200, 900)]) {
       testWidgets(

@@ -1115,7 +1115,9 @@ class _ResourceViewState extends State<ResourceView>
       final path = _warm ? 'warm' : 'cold';
       Perf.span('resource painted $path', _clock.elapsedMilliseconds);
       Perf.sinceTap('resource painted $path');
-      Perf.span('resource painted in page $path', request['ms'] as int? ?? -1);
+      // The page's clock counts fractions of a millisecond too.
+      Perf.span('resource painted in page $path',
+          (request['ms'] as num?)?.round() ?? -1);
       return;
     }
     final id = request['id'] as int;
