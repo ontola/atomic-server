@@ -51,6 +51,9 @@ class _Bridge implements RustLibApi {
   /// Set: the lookup of a drive's server waits for it, and then finds one.
   Completer<void>? lookup;
 
+  /// The addresses that were connected to.
+  final opened = <String>[];
+
   /// Set: signing in waits for it.
   Completer<void>? slow;
 
@@ -97,6 +100,13 @@ class _Bridge implements RustLibApi {
       case #crateApiSimpleSyncGenesisAnswerVerifies:
         return true;
       case #crateApiSimpleSyncConnectHomeServer:
+        return Future<void>.value();
+      case #crateApiSimpleSyncOpenWsSync:
+        opened.add(args[#serverUrl] as String);
+        if (args[#serverUrl] != 'https://mine.example') {
+          return Future<void>.error('This server does not have this drive');
+        }
+        driveMissing = false;
         return Future<void>.value();
       case #crateApiSimpleSyncSyncConnectivityNow:
         return Future.value('{"message": "No other device answered"}');
@@ -252,9 +262,33 @@ void main() {
     expect(bridge.active, _d);
     expect(find.byType(NeedsSyncView), findsOneWidget);
     expect(bar.hitTestable(), findsNothing);
-    bridge.driveMissing = false;
-    tester.widget<NeedsSyncView>(find.byType(NeedsSyncView)).onRetry();
-    await settle();
+    // The drive is on a server that only the person knows. A wrong address is
+    // not kept.
+    Future<void> connectTo(String address) async {
+      await tester.tap(find.text('Connect by address'));
+      await settle();
+      await tester.enterText(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(TextField)),
+          address);
+      await tester.tap(find.text('Connect'));
+      await settle();
+    }
+
+    final serverBefore = (await SharedPreferences.getInstance())
+        .getString(AtomicSession.serverUrlKey);
+    await connectTo('other.example');
+    expect(find.text('Couldn’t get your drive from other.example'),
+        findsOneWidget);
+    expect(find.text('This server does not have the drive of this account.'),
+        findsOneWidget);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getString(AtomicSession.serverUrlKey),
+        serverBefore);
+    await connectTo('mine.example');
+    expect(bridge.opened, ['https://other.example', 'https://mine.example']);
+    expect(await AtomicSession.activeServer(), 'https://mine.example');
     expect(find.byType(NeedsSyncView), findsNothing);
     expect(shell().key, isNot(before.key));
     await expectLater(

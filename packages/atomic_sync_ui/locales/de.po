@@ -609,22 +609,48 @@ msgid "Drive not synced yet. Try again."
 msgstr "Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Not a node ID"
-msgstr "Keine Node-ID"
-
-#: ../../../flutter/lib/screens/login_screen.dart
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Paste node ID"
 msgstr "Node-ID einfügen"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "Keine Node-ID"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../lib/src/server_settings_section.dart
-msgid "Connect"
-msgstr "Verbinden"
+msgid "Connect by address"
+msgstr "Mit einer Adresse verbinden"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not an address"
+msgstr "Keine Adresse"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Connecting to {server}…"
+msgstr "Verbindung mit {server} wird hergestellt…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from {server}"
+msgstr "Dein Laufwerk konnte nicht von {server} geladen werden"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "This server does not have the drive of this account."
+msgstr "Dieser Server hat das Laufwerk dieses Kontos nicht."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Check the address, and whether the server is on."
+msgstr "Prüfe die Adresse und ob der Server läuft."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
 msgstr "Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Verbinden"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../atomic_chat/lib/src/search_screen.dart
@@ -3961,10 +3987,6 @@ msgstr "Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes La
 #: ../lib/src/server_settings_section.dart
 msgid "Switching copies this drive to the new server."
 msgstr "Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert."
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Mit einer Adresse verbinden"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Your devices"

@@ -12,7 +12,7 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/accounts.dart';
 import '../atomic/atomic_client.dart';
-import '../atomic/drive_server.dart' show oneSessionAtATime;
+import '../atomic/drive_server.dart' show lacksDrive, oneSessionAtATime;
 import '../atomic/get_started.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
@@ -183,16 +183,19 @@ class LoginScreenState extends State<LoginScreen> {
   /// The account added here whose drive is not on this device yet.
   AccountSwitch? _added;
 
-  /// Counts the times the wait for a drive was left: a search from before that
-  /// may not act on the account that is signed in by then.
-  int _waitsLeft = 0;
+  /// The last search for the drive. An earlier one was left or replaced, and
+  /// may not act any more: another account can be signed in by then.
+  int _search = 0;
+
+  /// Why the address that was typed in did not give the drive.
+  SyncFailure? _addressFailure;
   bool _leaving = false;
 
   /// Back from waiting for the drive. An account that was being added is
   /// taken off again, and the one before goes on.
   Future<void> _leaveNeedsSync() async {
     if (_leaving) return;
-    _waitsLeft++;
+    _search++;
     final added = _added;
     if (added?.previous != null) {
       _leaving = true;
@@ -219,6 +222,7 @@ class LoginScreenState extends State<LoginScreen> {
       _busy = false;
       _status = null;
       _error = null;
+      _addressFailure = null;
     });
   }
 
@@ -304,11 +308,12 @@ class LoginScreenState extends State<LoginScreen> {
   /// discovery (pkarr + known peers) that can take tens of seconds, or land the
   /// moment a paired device answers.
   Future<void> _retryPeerSync() async {
-    final waits = _waitsLeft;
-    bool left() => !mounted || waits != _waitsLeft;
+    final search = ++_search;
+    bool left() => !mounted || search != _search;
     setState(() {
       _busy = true;
       _error = null;
+      _addressFailure = null;
     });
     try {
       // A drive that is not here yet may live on a server that announced it in
@@ -343,6 +348,7 @@ class LoginScreenState extends State<LoginScreen> {
             connect: (origin) => oneSessionAtATime(() async {
               if (left()) throw StateError('No longer waiting for this drive.');
               await AtomicClient.connectFound(origin);
+              if (left()) throw StateError('No longer waiting for this drive.');
               // Remember where it lives, so the next start reconnects there.
               // Found, not chosen: the account's answer replaces it on a later
               // start. A server the person picked before stays a pick.
@@ -1095,10 +1101,12 @@ class LoginScreenState extends State<LoginScreen> {
     return NeedsSyncView(
       searching: _busy,
       status: _status,
-      failure: _error == null ? null : SyncFailure.parse(_error!),
+      failure: _addressFailure ??
+          (_error == null ? null : SyncFailure.parse(_error!)),
       onRetry: _retryPeerSync,
       onPair: () => _pairThenCheck(null),
       onPaste: _pasteNodeId,
+      onAddress: _connectByAddress,
       onBack: _leaveNeedsSync,
     );
   }
@@ -1109,15 +1117,15 @@ class LoginScreenState extends State<LoginScreen> {
   /// [entered]: the person typed or pasted [nodeId] here and pressed
   /// "Connect", so the pairing screen does not ask a second time.
   Future<void> _pairThenCheck(String? nodeId, {bool entered = false}) async {
-    final waits = _waitsLeft;
+    final search = _search;
     await PairScreen.show(context, nodeId: nodeId, nodeIdEntered: entered);
-    if (waits != _waitsLeft) return;
+    if (search != _search) return;
     final drive = AtomicClient.getActiveDrive();
     if (drive != null) {
       try {
         final name = await AtomicClient.getProperty(
             drive, 'https://atomicdata.dev/properties/name');
-        if (waits != _waitsLeft) return;
+        if (search != _search) return;
         if (name.isNotEmpty) {
           _done();
           return;
@@ -1136,51 +1144,90 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _pasteNodeId() async {
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
-    final controller = TextEditingController(
-        text: PairScreen.parsePeerInfo(clip) != null ? clip.trim() : '');
-    final nodeId = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        String? error;
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            void submit() {
-              final info = PairScreen.parsePeerInfo(controller.text);
-              if (info == null) {
-                setDialogState(() => error = t('Not a node ID'));
-                return;
-              }
-              Navigator.of(context).pop(info.nodeId);
-            }
-
-            return AlertDialog(
-              title: Text(t('Paste node ID')),
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'did:ad:node:…',
-                  errorText: error,
-                ),
-                onSubmitted: (_) => submit(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(t('Cancel')),
-                ),
-                TextButton(onPressed: submit, child: Text(t('Connect'))),
-              ],
-            );
-          },
-        );
-      },
+    final nodeId = await _ask(
+      title: t('Paste node ID'),
+      hint: 'did:ad:node:…',
+      initial: PairScreen.parsePeerInfo(clip) != null ? clip.trim() : '',
+      read: (text) => PairScreen.parsePeerInfo(text)?.nodeId,
+      wrong: t('Not a node ID'),
     );
-    controller.dispose();
     if (nodeId != null && mounted) {
       await _pairThenCheck(nodeId, entered: true);
     }
   }
+
+  /// For a drive on a server that the account and pkarr do not name: the
+  /// person types its address. Takes the place of a search that still runs.
+  Future<void> _connectByAddress() async {
+    final before = _search;
+    final url = await _ask(
+      title: t('Connect by address'),
+      hint: 'localhost:9883',
+      read: (text) {
+        final url = normalizeServerUrl(text);
+        return (Uri.tryParse(url)?.host ?? '').isEmpty ? null : url;
+      },
+      wrong: t('Not an address'),
+      keyboard: TextInputType.url,
+    );
+    if (url == null || !mounted || before != _search) return;
+    final search = ++_search;
+    bool left() => !mounted || search != _search;
+    final server = {'server': shared.serverLabel(url)};
+    setState(() {
+      _busy = true;
+      _error = null;
+      _addressFailure = null;
+      _status = t('Connecting to {server}…', server);
+    });
+    Object? failure;
+    try {
+      // In turn with a change of account, as in [_retryPeerSync].
+      await oneSessionAtATime(() async {
+        if (left()) return;
+        final wanted = AtomicClient.getActiveDrive();
+        await AtomicClient.openWsSync(url, chosen: true);
+        if (left()) return;
+        await AtomicSession.setActiveServer(url, chosen: true);
+        if (wanted != null) await AtomicSession.saveDrive(wanted);
+      });
+    } catch (e) {
+      failure = e;
+    }
+    final ready = failure == null && await _driveReady();
+    if (left()) return;
+    if (ready) return _done();
+    setState(() {
+      _busy = false;
+      _status = null;
+      _addressFailure = SyncFailure(
+        title: t('Couldn’t get your drive from {server}', server),
+        summary: failure == null || '$failure'.contains(lacksDrive)
+            ? t('This server does not have the drive of this account.')
+            : t('Check the address, and whether the server is on.'),
+        details: [if (failure != null) '$failure'],
+      );
+    });
+  }
+
+  Future<String?> _ask({
+    required String title,
+    required String hint,
+    required String? Function(String text) read,
+    required String wrong,
+    String initial = '',
+    TextInputType? keyboard,
+  }) =>
+      showDialog<String>(
+        context: context,
+        builder: (_) => _AskDialog(
+            title: title,
+            hint: hint,
+            read: read,
+            wrong: wrong,
+            initial: initial,
+            keyboard: keyboard),
+      );
 
   Widget _errorWidget() {
     if (_error == null) return const SizedBox.shrink();
@@ -1220,4 +1267,69 @@ String signInError(Object error, [shared.Translate t = shared.tEn]) {
         'Copy secret key gives it.');
   }
   return shared.shownError(t, text);
+}
+
+/// Asks for one line of text; [read] gives null when it is not right.
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.title,
+    required this.hint,
+    required this.read,
+    required this.wrong,
+    required this.initial,
+    this.keyboard,
+  });
+
+  final String title;
+  final String hint;
+  final String? Function(String text) read;
+  final String wrong;
+  final String initial;
+  final TextInputType? keyboard;
+
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final answer = widget.read(_text.text);
+    if (answer == null) {
+      setState(() => _error = widget.wrong);
+      return;
+    }
+    Navigator.of(context).pop(answer);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        autocorrect: false,
+        keyboardType: widget.keyboard,
+        decoration: InputDecoration(hintText: widget.hint, errorText: _error),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(t('Cancel')),
+        ),
+        TextButton(onPressed: _submit, child: Text(t('Connect'))),
+      ],
+    );
+  }
 }

@@ -176,11 +176,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Plakken',
     'Drive not synced yet. Try again.':
         'De drive is nog niet gesynchroniseerd. Probeer het opnieuw.',
-    'Not a node ID': 'Dit is geen node-ID',
     'Paste node ID': 'Node-ID plakken',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Dit is geen node-ID',
+    'Connect by address': 'Verbinden met een adres',
+    'Not an address': 'Dit is geen adres',
+    'Connecting to {server}…': 'Verbinden met {server}…',
+    'Couldn’t get your drive from {server}':
+        'Je drive kon niet worden opgehaald van {server}',
+    'This server does not have the drive of this account.':
+        'Op deze server staat de drive van dit account niet.',
+    'Check the address, and whether the server is on.':
+        'Controleer het adres, en of de server aanstaat.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren.',
+    'Connect': 'Verbinden',
     'Back': 'Terug',
     'Syncing your drive…': 'Je drive wordt gesynchroniseerd…',
     'Looking for your devices': 'Zoekt naar je apparaten',
@@ -1198,7 +1207,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server.',
     'Switching copies this drive to the new server.':
         'Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd.',
-    'Connect by address': 'Verbinden met een adres',
     'Your devices': 'Jouw apparaten',
     'Paired with this device, for all your drives.':
         'Gekoppeld met dit apparaat, voor al je drives.',
@@ -1499,11 +1507,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Einfügen',
     'Drive not synced yet. Try again.':
         'Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal.',
-    'Not a node ID': 'Keine Node-ID',
     'Paste node ID': 'Node-ID einfügen',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Keine Node-ID',
+    'Connect by address': 'Mit einer Adresse verbinden',
+    'Not an address': 'Keine Adresse',
+    'Connecting to {server}…': 'Verbindung mit {server} wird hergestellt…',
+    'Couldn’t get your drive from {server}':
+        'Dein Laufwerk konnte nicht von {server} geladen werden',
+    'This server does not have the drive of this account.':
+        'Dieser Server hat das Laufwerk dieses Kontos nicht.',
+    'Check the address, and whether the server is on.':
+        'Prüfe die Adresse und ob der Server läuft.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren.',
+    'Connect': 'Verbinden',
     'Back': 'Zurück',
     'Syncing your drive…': 'Dein Laufwerk wird synchronisiert …',
     'Looking for your devices': 'Sucht nach deinen Geräten',
@@ -2544,7 +2561,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen.',
     'Switching copies this drive to the new server.':
         'Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert.',
-    'Connect by address': 'Mit einer Adresse verbinden',
     'Your devices': 'Deine Geräte',
     'Paired with this device, for all your drives.':
         'Mit diesem Gerät gekoppelt, für alle deine Laufwerke.',
@@ -2848,11 +2864,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Coller',
     'Drive not synced yet. Try again.':
         'Le lecteur n’est pas encore synchronisé. Réessayez.',
-    'Not a node ID': 'Ce n’est pas un ID de nœud',
     'Paste node ID': 'Coller l’ID de nœud',
-    'Connect': 'Connecter',
+    'Not a node ID': 'Ce n’est pas un ID de nœud',
+    'Connect by address': 'Se connecter avec une adresse',
+    'Not an address': 'Ce n’est pas une adresse',
+    'Connecting to {server}…': 'Connexion à {server}…',
+    'Couldn’t get your drive from {server}':
+        'Impossible de récupérer votre lecteur depuis {server}',
+    'This server does not have the drive of this account.':
+        'Ce serveur n’a pas le lecteur de ce compte.',
+    'Check the address, and whether the server is on.':
+        'Vérifiez l’adresse et que le serveur est allumé.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret.',
+    'Connect': 'Connecter',
     'Back': 'Retour',
     'Syncing your drive…': 'Synchronisation de votre lecteur…',
     'Looking for your devices': 'Recherche de vos appareils',
@@ -3884,7 +3909,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien.',
     'Switching copies this drive to the new server.':
         'Lors du changement, ce lecteur est copié sur le nouveau serveur.',
-    'Connect by address': 'Se connecter avec une adresse',
     'Your devices': 'Vos appareils',
     'Paired with this device, for all your drives.':
         'Associés à cet appareil, pour tous vos lecteurs.',
@@ -4186,11 +4210,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Pegar',
     'Drive not synced yet. Try again.':
         'La unidad aún no está sincronizada. Inténtalo de nuevo.',
-    'Not a node ID': 'No es un ID de nodo',
     'Paste node ID': 'Pegar ID de nodo',
-    'Connect': 'Conectar',
+    'Not a node ID': 'No es un ID de nodo',
+    'Connect by address': 'Conectar con una dirección',
+    'Not an address': 'No es una dirección',
+    'Connecting to {server}…': 'Conectando con {server}…',
+    'Couldn’t get your drive from {server}':
+        'No se pudo obtener tu unidad de {server}',
+    'This server does not have the drive of this account.':
+        'Este servidor no tiene la unidad de esta cuenta.',
+    'Check the address, and whether the server is on.':
+        'Comprueba la dirección y que el servidor esté encendido.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto.',
+    'Connect': 'Conectar',
     'Back': 'Atrás',
     'Syncing your drive…': 'Sincronizando tu unidad…',
     'Looking for your devices': 'Buscando tus dispositivos',
@@ -5216,7 +5249,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Los cambios de esta unidad van al servidor en uso. Cada unidad tiene el suyo.',
     'Switching copies this drive to the new server.':
         'Al cambiar, esta unidad se copia al nuevo servidor.',
-    'Connect by address': 'Conectar con una dirección',
     'Your devices': 'Tus dispositivos',
     'Paired with this device, for all your drives.':
         'Vinculados con este dispositivo, para todas tus unidades.',
@@ -5517,11 +5549,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Hide': 'Sembunyikan',
     'Paste': 'Tempel',
     'Drive not synced yet. Try again.': 'Drive belum disinkronkan. Coba lagi.',
-    'Not a node ID': 'Bukan ID node',
     'Paste node ID': 'Tempel ID node',
-    'Connect': 'Hubungkan',
+    'Not a node ID': 'Bukan ID node',
+    'Connect by address': 'Hubungkan lewat alamat',
+    'Not an address': 'Bukan alamat',
+    'Connecting to {server}…': 'Menghubungkan ke {server}…',
+    'Couldn’t get your drive from {server}':
+        'Tidak dapat mengambil drive-mu dari {server}',
+    'This server does not have the drive of this account.':
+        'Server ini tidak memiliki drive akun ini.',
+    'Check the address, and whether the server is on.':
+        'Periksa alamatnya, dan apakah server menyala.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia.',
+    'Connect': 'Hubungkan',
     'Back': 'Kembali',
     'Syncing your drive…': 'Menyinkronkan drive-mu…',
     'Looking for your devices': 'Mencari perangkat Anda',
@@ -6527,7 +6568,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri.',
     'Switching copies this drive to the new server.':
         'Saat beralih, drive ini disalin ke server baru.',
-    'Connect by address': 'Hubungkan lewat alamat',
     'Your devices': 'Perangkat Anda',
     'Paired with this device, for all your drives.':
         'Dipasangkan dengan perangkat ini, untuk semua drive Anda.',
