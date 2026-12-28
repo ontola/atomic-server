@@ -4,6 +4,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { core, dataBrowser, StoreEvents } from '@tomic/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setHostInFront } from '../../helpers/embedMode';
 import { MessageNotifier } from './MessageNotifier';
 
 const mocks = vi.hoisted(() => ({
@@ -181,4 +182,29 @@ it('does not keep a chat message that you see arrive', async () => {
   await bobWrites({ parent: ROOM });
   expect(mocks.record).not.toHaveBeenCalled();
   expect(toasts.mock.calls).toHaveLength(0);
+});
+
+// Last: a host that spoke once goes before the focus for good.
+it('goes by what the app says, as a web view has no focus before a tap', async () => {
+  mocks.embedded = true;
+  mocks.panel = 'comments';
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  render(<MessageNotifier />);
+  act(() => setHostInFront(true));
+  await bobWrites({ about: 'did:ad:doc' });
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+  expect(mocks.record.mock.calls[0][2]).toMatchObject({ read: true });
+
+  // Under another page of the app, or with the app in the background.
+  act(() => setHostInFront(false));
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  await bobWrites({ about: 'did:ad:doc' });
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+
+  // Back on it: what came in meanwhile is read.
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  mocks.readAbout.mockClear();
+  act(() => setHostInFront(true));
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(mocks.readAbout).toHaveBeenCalledTimes(1);
 });

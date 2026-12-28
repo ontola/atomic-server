@@ -70,6 +70,7 @@ import {
   enableEmbedBack,
   enableEmbedMode,
   setHostColorScheme,
+  setHostInFront,
   type HostColorScheme,
 } from '../helpers/embedMode';
 import { Providers } from '../Providers';
@@ -242,6 +243,8 @@ declare global {
       post(message: string): void;
       flush(leaving?: boolean): Promise<void>;
       setColorScheme(scheme: HostColorScheme | undefined): void;
+      /** Whether this page is what the person looks at (`isInFront`). */
+      setInFront(inFront: boolean): void;
       setSidebarIcons(show: boolean): void;
       /** Swipe-back needs of the page; the host hears changes. */
       setGestures(mode: 'default' | 'horizontal'): void;
@@ -754,6 +757,9 @@ window.atomicEmbed = {
   /** The app's own light/dark mode; "Auto" in the settings follows it. */
   setColorScheme(scheme) {
     setHostColorScheme(scheme);
+  },
+  setInFront(inFront) {
+    setHostInFront(!!inFront);
   },
   setSidebarIcons(show) {
     applyHostSidebarIcons(!!show);
