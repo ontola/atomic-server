@@ -76,7 +76,7 @@ The request is [signed](../authentication.md) by the Agent, and answers only abo
 
 - Each request checks again whether the Agent may read the resource. What it may no longer read is left out, name included.
 - Left out from the start: what the Agent shared or made itself, a resource below one that already names it, a second right on the same resource, public rights, conversations and accepted invites.
-- One resource counts once in 24 hours, an Agent gets at most twenty a day, and a note is gone after 90 days.
+- One resource counts once in 24 hours, an Agent gets at most twenty a day, and a note is gone after 90 days. A commit that adds more than a hundred Agents tells none of them.
 - It is not a list of everything the Agent may read, and nothing is added to the Agent's own lists: an app does that when the person opens the notification.
 
 ## Libraries or API?

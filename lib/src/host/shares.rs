@@ -33,6 +33,7 @@ use crate::{
     urls, Db, Storelike, Subject,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// The kind of the Notification.
 pub const ACCESS_GRANTED: &str = "access-granted";
@@ -48,11 +49,17 @@ const KEEP_MS: i64 = 90 * DAY_MS;
 /// alert someone's phone, but not all day.
 const PER_DAY: usize = 20;
 
+/// Agents one commit can tell about a share; with more, it tells nobody.
+const PER_COMMIT: usize = 100;
+
+/// How many characters of a name are told.
+const NAME_MAX: usize = 140;
+
 /// Rights that one commit gave.
 pub struct Grant {
     target: Subject,
     by: String,
-    /// Named in the rights now, and not before.
+    /// The [`agent_key`]s of who is named in the rights now, and not before.
     to: Vec<String>,
     commit: String,
     at: i64,
@@ -68,17 +75,20 @@ impl Grant {
         }
         let had = response.resource_old.as_ref().map(named_in);
         let had = had.unwrap_or_default();
-        let by = response.commit.signer.to_string();
-        let mut to: Vec<String> = Vec::new();
-        for agent in named_in(new) {
-            let known = agent == urls::PUBLIC_AGENT
-                || same_agent(&agent, &by)
-                || had.iter().chain(&to).any(|other| same_agent(other, &agent));
-            if !known {
-                to.push(agent);
-            }
+        let named = named_in(new);
+        if named == had {
+            return None;
         }
-        (!to.is_empty()).then(|| Self {
+        let by = response.commit.signer.to_string();
+        let mut known = keys_of(&had);
+        known.extend(agent_key(&by));
+        let to: Vec<String> = named
+            .iter()
+            .filter(|agent| *agent != urls::PUBLIC_AGENT)
+            .filter_map(|agent| agent_key(agent))
+            .filter(|key| known.insert(key.clone()))
+            .collect();
+        (1..=PER_COMMIT).contains(&to.len()).then(|| Self {
             target: response.commit.subject.without_params(),
             by,
             to,
@@ -86,6 +96,10 @@ impl Grant {
             at: crate::utils::now(),
         })
     }
+}
+
+fn keys_of(agents: &[String]) -> HashSet<String> {
+    agents.iter().filter_map(|agent| agent_key(agent)).collect()
 }
 
 /// A share as it is stored.
@@ -155,7 +169,7 @@ pub async fn record(store: &Db, grant: &Grant) -> AtomicResult<Vec<String>> {
     {
         return Ok(Vec::new());
     }
-    let named = named_in(&target);
+    let named = keys_of(&named_in(&target));
     let mut others: Vec<String> = named_above(store, &target).await.into_iter().collect();
     others.push(creator_of(&target));
     others.extend(
@@ -164,18 +178,15 @@ pub async fn record(store: &Db, grant: &Grant) -> AtomicResult<Vec<String>> {
             .iter()
             .map(|app| app.subject.to_string()),
     );
+    let others = keys_of(&others);
     let subject = target.get_subject().pure_id();
     let mut told = Vec::new();
     let mut batch = Vec::new();
-    for agent in &grant.to {
-        let is = |other: &String| same_agent(other, agent);
-        let Some(key) = agent_key(agent) else {
-            continue;
-        };
-        if !named.iter().any(is) || others.iter().any(is) {
+    for key in &grant.to {
+        if !named.contains(key) || others.contains(key) {
             continue;
         }
-        let mut rows = rows_of(store, &key, grant.at);
+        let mut rows = rows_of(store, key, grant.at);
         let today = |row: &&Row| row.at > grant.at - DAY_MS;
         if rows.iter().filter(today).count() >= PER_DAY
             || rows.iter().filter(today).any(|row| row.subject == subject)
@@ -195,12 +206,31 @@ pub async fn record(store: &Db, grant: &Grant) -> AtomicResult<Vec<String>> {
             key: format!("{PREFIX}{key}").into_bytes(),
             val: Some(serde_json::to_vec(&rows)?),
         });
-        told.push(key);
+        told.push(key.clone());
     }
     if !batch.is_empty() {
         store.kv.apply_batch(&batch)?;
     }
     Ok(told)
+}
+
+/// Drops the lists of agents that have nothing left to be told. Like
+/// [`record`], one at a time with it.
+pub fn forget_old(store: &Db, now: i64) -> AtomicResult<()> {
+    let mut batch = Vec::new();
+    for entry in store.kv.scan_prefix(Tree::PluginMeta, PREFIX.as_bytes()) {
+        let (key, stored) = entry?;
+        let rows: Vec<Row> = serde_json::from_slice(&stored).unwrap_or_default();
+        if rows.iter().all(|row| row.at <= now - KEEP_MS) {
+            batch.push(Operation {
+                tree: Tree::PluginMeta,
+                method: Method::Delete,
+                key,
+                val: None,
+            });
+        }
+    }
+    store.kv.apply_batch(&batch)
 }
 
 /// What was shared with `agent` and still is, the newest last.
@@ -216,7 +246,7 @@ pub async fn shared_with(store: &Db, agent: &Subject, now: i64) -> Shares {
             && !crate::trash::is_in_trash(store, &target)
             && hierarchy::check_read(store, &target, &who).await.is_ok()
         {
-            let name = title_of(&target);
+            let name = title_of(&target).chars().take(NAME_MAX).collect();
             shares.push(Share { row, name });
         }
     }

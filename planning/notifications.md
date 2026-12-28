@@ -137,8 +137,8 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     and accepted invites. Someone who has it in their lists already is skipped
     by their own app.
   - Limits: one note per target in 24 hours, twenty per recipient per day,
-    gone after 90 days. There is no limit per sender, so one stranger can use
-    up someone's twenty.
+    gone after 90 days. A commit that names more than a hundred new
+    agents tells nobody. There is no limit per sender yet.
   - The app asks where it asks `/conversations` already, and writes the
     Notification with the granting commit as `notificationSource`. Opening
     that Notification adds the target to `sharedWithMe` and its drive to

@@ -42,6 +42,9 @@ const APART: Duration = Duration::from_secs(10);
 /// Requests to push services at the same time.
 const SENDING: usize = 64;
 
+/// How often lists of shares that are all too old are dropped.
+const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// How many changes wait at most. One more is dropped: a wake-up is a hint, a
 /// phone also looks by itself every 15 minutes. A share that is dropped is told
 /// nowhere; the right is given all the same.
@@ -216,19 +219,28 @@ pub fn spawn(appstate: AppState) {
         let sending = Arc::new(tokio::sync::Semaphore::new(SENDING));
         let mut pace = Pace::default();
         let mut seen = Seen::default();
+        let mut tidied: Option<Instant> = None;
         while let Some(job) = jobs.recv().await {
             let agents = match job {
                 Job::Agent(key) => vec![key],
-                Job::Shared(grant) => match shares::record(&store, &grant).await {
-                    Ok(mut told) => {
-                        told.retain(|key| wakes.devices.has(key));
-                        told
+                Job::Shared(grant) => {
+                    if tidied.is_none_or(|at| at.elapsed() > TIDY) {
+                        tidied = Some(Instant::now());
+                        if let Err(e) = shares::forget_old(&store, atomic_lib::utils::now()) {
+                            tracing::error!("old shares are not dropped: {e}");
+                        }
                     }
-                    Err(e) => {
-                        tracing::error!("a share is not kept: {e}");
-                        continue;
+                    match shares::record(&store, &grant).await {
+                        Ok(mut told) => {
+                            told.retain(|key| wakes.devices.has(key));
+                            told
+                        }
+                        Err(e) => {
+                            tracing::error!("a share is not kept: {e}");
+                            continue;
+                        }
                     }
-                },
+                }
                 Job::Change(change) => {
                     let (store, wakes) = (store.clone(), wakes.clone());
                     let runtime = tokio::runtime::Handle::current();

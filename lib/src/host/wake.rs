@@ -78,8 +78,9 @@ impl Change {
         } else {
             let mut added = new.get_subjects(ASSIGNEES);
             if let Some(old) = &response.resource_old {
-                let had = old.get_subjects(ASSIGNEES);
-                added.retain(|a| !had.iter().any(|h| same_agent(a, h)));
+                let key = |a: &String| agent_key(a).unwrap_or_else(|| a.clone());
+                let had: HashSet<String> = old.get_subjects(ASSIGNEES).iter().map(key).collect();
+                added.retain(|a| !had.contains(&key(a)));
             }
             if added.is_empty() {
                 return None;

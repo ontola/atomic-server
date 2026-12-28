@@ -88,7 +88,7 @@ async function ask(origin: string, store: Store): Promise<Share[]> {
 
     if (!response.ok || !type.includes('json')) return [];
 
-    return ((await response.json()) as { shares: Share[] }).shares;
+    return ((await response.json()) as { shares?: Share[] }).shares ?? [];
   } catch {
     return [];
   }

@@ -217,3 +217,36 @@ async fn a_stranger_cannot_alert_someone_all_day() {
     let tomorrow = crate::utils::now() + DAY_MS;
     assert_eq!(s.told_at(tomorrow).await, "d");
 }
+
+#[tokio::test]
+async fn a_share_with_a_crowd_tells_nobody() {
+    let s = Server::new().await;
+    let crowd =
+        |count: usize| -> Vec<Agent> { (0..count).map(|_| Agent::new(None).unwrap()).collect() };
+    for (count, kept) in [(PER_COMMIT, 1), (PER_COMMIT + 1, 0)] {
+        let page = s.page().await;
+        s.grants.lock().unwrap().clear();
+        let agents = crowd(count);
+        let with: Vec<&Agent> = agents.iter().collect();
+        s.share(&page, urls::READ, &with).await;
+        assert_eq!(s.grants.lock().unwrap().len(), kept, "{count}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_with_only_old_shares_is_dropped() {
+    let s = Server::new().await;
+    let w = &s.w;
+    let lists = || {
+        let kept = w.store.kv.scan_prefix(Tree::PluginMeta, PREFIX.as_bytes());
+        kept.count()
+    };
+    let page = s.page().await;
+    let now = crate::utils::now();
+    s.share(&page, urls::READ, &[&w.dora]).await;
+    assert_eq!(s.told_at(now).await, "d");
+    forget_old(&w.store, now + KEEP_MS - 1).unwrap();
+    assert_eq!(lists(), 1);
+    forget_old(&w.store, now + KEEP_MS).unwrap();
+    assert_eq!(lists(), 0);
+}

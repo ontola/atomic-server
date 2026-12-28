@@ -500,17 +500,19 @@ export function MessageNotifier(): null {
       if (asking) return;
       asking = true;
 
-      for (const share of await fetchShares(store, privateDrive)) {
-        const handled = `${privateDrive} ${share.commit}`;
-        if (handledShares.has(handled)) continue;
-        handledShares.add(handled);
-        await onShare(share, privateDrive).catch(e => {
-          handledShares.delete(handled);
-          console.error('Could not add a share to the inbox:', e);
-        });
+      try {
+        for (const share of await fetchShares(store, privateDrive)) {
+          const handled = `${privateDrive} ${share.commit}`;
+          if (handledShares.has(handled)) continue;
+          handledShares.add(handled);
+          await onShare(share, privateDrive).catch(e => {
+            handledShares.delete(handled);
+            console.error('Could not add a share to the inbox:', e);
+          });
+        }
+      } finally {
+        asking = false;
       }
-
-      asking = false;
     };
 
     const timer = setInterval(refresh, ASK_SHARES_MS);
