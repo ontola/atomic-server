@@ -1050,6 +1050,8 @@ retargeting events; they do not establish which event fired in a past CI trace.
 
 Adding a row in a filtered view: `rowDefaults.test.ts` checks which filters give a value, per datatype and operator, and that a value the column refuses is left out. `useCreateRow.test.tsx` checks that explicit values win over filters and filters over the table's defaults, and that `null` unsets. `taskList.test.ts` does so for task lists, `quickAdd.test.ts` for the quick-add button, `useHandlePaste.test.tsx` for pasted rows and `TableResource.session.test.tsx` for a new row in the grid. `kanban.spec.ts` adds a card and a grid row under an assignee filter, on a drive without a server. Not covered: a row inserted with Shift+Enter, the calendar and timer in a browser, and the app-hosted board.
 
+A board added to a plain table: `createSelectProperty.test.ts` checks that a new Todo, Doing and Done column takes the shared options when it reuses `task/v1/status`, and that other options get a property of their own. `kanban.spec.ts` drags a card to Done and back on a drive without a server, alone and next to an issue tracker, and checks `completed-at`. Not covered: boards made before this, whose own Done in `task/v1/status` still completes nothing.
+
 `KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
 
 The Kanban browser test waits for filter focus and distinct non-null selections

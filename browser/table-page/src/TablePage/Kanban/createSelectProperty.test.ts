@@ -6,6 +6,7 @@ import {
   type Store,
   core,
   dataBrowser,
+  taskSchema,
 } from '@tomic/react';
 
 // `createSelectProperty.ts` only wants the color palette, but the real
@@ -14,8 +15,12 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
-const { createOptionTags, createPropertyOnClass, createSelectPropertyOnClass } =
-  await import('./createSelectProperty.js');
+const {
+  createOptionTags,
+  createPropertyOnClass,
+  createSelectPropertyOnClass,
+  DEFAULT_STATUS_TAGS,
+} = await import('./createSelectProperty.js');
 
 /**
  * A minimal in-memory double of `@tomic/lib`'s `Store`/`Resource`, just
@@ -342,6 +347,59 @@ describe('column properties are content-addressed', () => {
     expect(
       (await store.getResource(second)).get(core.properties.shortname),
     ).toBe('price-2');
+  });
+});
+
+describe('a drive that already uses the shared task status', () => {
+  const { status } = taskSchema.properties;
+
+  async function driveWithTasks() {
+    const store = fakeStore();
+    const { ontology, rowClassA } = await twoTablesOnOneOntology(store);
+    await store.newResource({
+      subject: status,
+      isA: [core.classes.property, dataBrowser.classes.selectProperty],
+      propVals: {
+        [core.properties.shortname]: 'status',
+        [core.properties.datatype]: Datatype.RESOURCEARRAY,
+      },
+    });
+    await ontology.set(core.properties.properties, [status]);
+
+    return { store, rowClassA };
+  }
+
+  // Only the shared Done marks a task as done. A Done of the table's own in
+  // this property looked right on the board and never completed anything.
+  it('gives a new Todo, Doing and Done column the shared options', async () => {
+    const { store, rowClassA } = await driveWithTasks();
+    const { Todo, Doing, Done } = taskSchema.tags;
+
+    const created = await createSelectPropertyOnClass(store, rowClassA, {
+      name: 'Status',
+      tags: DEFAULT_STATUS_TAGS,
+      max: 1,
+    });
+
+    expect(created).toEqual({ subject: status, tags: { Todo, Doing, Done } });
+    expect(rowClassA.get(core.properties.constraints)).toEqual({
+      [status]: { enum: [Todo, Doing, Done], maxItems: 1 },
+    });
+  });
+
+  it('gives other options a property of their own', async () => {
+    const { store, rowClassA } = await driveWithTasks();
+
+    const created = await createSelectPropertyOnClass(store, rowClassA, {
+      name: 'Status',
+      tags: [{ name: 'Want to read' }, { name: 'Done' }],
+    });
+
+    expect(created.subject).not.toBe(status);
+    expect(created.tags.Done).not.toBe(taskSchema.tags.Done);
+    expect(
+      (await store.getResource(created.subject)).get(core.properties.shortname),
+    ).toBe('status-2');
   });
 });
 
