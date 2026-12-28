@@ -17,10 +17,13 @@ const connectionPath = vi.hoisted(() => ({
   asked: false,
   answer: 'direct' as string | Promise<string>,
 }));
+/** The peer sends back what it got instead of a challenge of its own. */
+const echo = vi.hoisted(() => ({ on: false }));
+const closed = vi.hoisted(() => vi.fn());
 
 vi.mock('./webrtc-peer.js', () => ({
   WebRtcPeer: class {
-    close = vi.fn();
+    close = closed;
     transport = Promise.resolve({
       send: async (frame: Uint8Array) => void sent.push(frame),
       peerAuthenticated: () => {},
@@ -30,6 +33,8 @@ vi.mock('./webrtc-peer.js', () => ({
         return async () => {
           if (served) return later.shift();
           served = true;
+
+          if (echo.on) return sent[0];
 
           return new Uint8Array([
             Tag.CHALLENGE,
@@ -79,6 +84,8 @@ beforeEach(() => {
   later.length = 0;
   connectionPath.asked = false;
   connectionPath.answer = 'direct';
+  echo.on = false;
+  closed.mockClear();
   SignalSocket.instances = [];
   vi.stubGlobal('WebSocket', SignalSocket);
   vi.stubGlobal('crypto', webcrypto);
@@ -88,14 +95,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/**
- * The browser-peer session (Rust `BrowserPeerSession`) pins the invite issuer
- * and checks ephemeral frames by comparing the AUTH `agent` field with the
- * canonical `atomic:agent:` subject as a string. The `did:ad:agent:` spelling
- * that goes to servers (ATOMIC-BROWSER-36) is therefore refused there with
- * "Unexpected peer identity", and no guest ever joins an unhosted drive.
- */
-it('authenticates to a browser peer with the canonical agent subject', async () => {
+/** Opens a link to one remote peer; returns the agent it signs with. */
+async function connect(): Promise<Agent> {
   const agent = await Agent.generateNonExtractable();
   const db = {
     getResourceWithSnapshot: async () => ({ snapshot: undefined }),
@@ -118,6 +119,19 @@ it('authenticates to a browser peer with the canonical agent subject', async () 
     type: 'joined',
     peers: ['f'.repeat(64)],
   });
+
+  return agent;
+}
+
+/**
+ * The browser-peer session (Rust `BrowserPeerSession`) pins the invite issuer
+ * and checks ephemeral frames by comparing the AUTH `agent` field with the
+ * canonical `atomic:agent:` subject as a string. The `did:ad:agent:` spelling
+ * that goes to servers (ATOMIC-BROWSER-36) is therefore refused there with
+ * "Unexpected peer identity", and no guest ever joins an unhosted drive.
+ */
+it('authenticates to a browser peer with the canonical agent subject', async () => {
+  const agent = await connect();
   await vi.waitUntil(() => sent.some(frame => frame[0] === Tag.AUTH));
 
   expect(agent.subject).toMatch(/^atomic:agent:/);
@@ -217,4 +231,12 @@ it('starts nothing for a connection that closed during its last setup step', asy
   expect(subscribePeerFrames).not.toHaveBeenCalled();
   expect(interval).not.toHaveBeenCalled();
   interval.mockRestore();
+});
+
+it('does not answer its own challenge', async () => {
+  echo.on = true;
+  await connect();
+  await vi.waitUntil(() => closed.mock.calls.length > 0);
+
+  expect(sent.map(frame => frame[0])).toEqual([Tag.CHALLENGE]);
 });

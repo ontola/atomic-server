@@ -11,6 +11,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.
 - Two browsers, or a browser and the app, that each made one edit while apart always exchange them. Now and then both thought that they were level.
 - The first edit you make in something that came from another device directly no longer breaks the connection for a few seconds.
+- Devices that sync directly with each other check each other's sign-in more strictly.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.

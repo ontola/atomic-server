@@ -15,6 +15,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic_lib`: someone who accepts your invite while only your app is open gets the drive. The app first sent a change to a drive the other did not have yet, and the browser ended the connection.
 - `atomic_lib`: two devices that each made one edit while apart could look level to a server and keep their edits to themselves. A copy to a server now says who made which edits, when the server can read that.
 - Search: a text with one extremely long word without spaces no longer uses up the memory. Only the first 256 characters of a word are indexed.
+- Devices that sync directly with each other check each other's sign-in more strictly.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.

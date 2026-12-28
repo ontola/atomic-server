@@ -514,6 +514,9 @@ class BrowserPeerConnection {
           const remoteChallenge = new TextDecoder().decode(frame.subarray(1));
           if (!new RegExp(`^${binding}:[a-f0-9]{64}$`).test(remoteChallenge))
             throw new Error('WebRTC channel binding mismatch');
+          // The peer has to bring its own.
+          if (remoteChallenge === challenge)
+            throw new Error('Invalid peer challenge');
           challenged = true;
           const auth = await createAuthentication(
             `${this.options.drive}#${remoteChallenge}`,
