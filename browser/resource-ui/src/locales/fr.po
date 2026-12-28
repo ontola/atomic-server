@@ -3240,6 +3240,7 @@ msgid "Subtract 15 minutes"
 msgstr "Retirer 15 minutes"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3321,6 +3322,7 @@ msgstr "Ligne"
 msgid "Open a resource to see its comments."
 msgstr "Ouvrez une ressource pour voir ses commentaires."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -7436,7 +7438,6 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -12484,7 +12485,6 @@ msgstr "Le modèle s'est arrêté sans écrire de réponse."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Détails"
 
@@ -13460,6 +13460,7 @@ msgstr "Un élément ici se trouve sur un serveur de votre propre ordinateur ou 
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Assigner…"
@@ -14049,7 +14050,6 @@ msgstr "Aucune ontologie dans ce lecteur."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
@@ -14175,7 +14175,6 @@ msgid "Reassign {0}"
 msgstr "Réattribuer {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mes tâches"
 
@@ -14430,10 +14429,6 @@ msgstr "Autres éléments de la barre latérale"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Écrivez une phrase ou sélectionnez du texte et mettez-le en gras."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Commentaires"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Mettre le minuteur en pause et arrêter de lier les modifications de ce lecteur"
@@ -14471,7 +14466,6 @@ msgstr "Aucune tâche en cours"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -16829,7 +16823,6 @@ msgstr "L’application n’a pas encore trouvé le serveur de ce lecteur. Ouvre
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Ignorée"
 
@@ -16965,11 +16958,6 @@ msgstr "Fréquence de répétition"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
 msgstr "Ignorer pour tout le monde"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "À faire"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
@@ -19586,3 +19574,23 @@ msgstr "Il peut contacter {0}, pour copier des fichiers et afficher ce qui s’y
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Il n’enregistre rien qui soit chargé depuis d’autres serveurs."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Le modèle s'est arrêté deux fois après avoir seulement réfléchi, sans donner de réponse. Demandez-lui de continuer, ou demandez une étape plus petite."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Pas encore fait"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Modifier les personnes assignées"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Détails"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Démarrer le minuteur"

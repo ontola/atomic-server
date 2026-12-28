@@ -487,7 +487,7 @@ export function HistoryRow({
     : skipped
       ? 'Skipped'
       : current
-        ? 'Still to do'
+        ? 'Not done yet'
         : items.length
           ? 'Partial'
           : 'No check-in';

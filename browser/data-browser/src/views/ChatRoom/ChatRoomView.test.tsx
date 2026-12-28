@@ -50,6 +50,15 @@ vi.mock('../../components/SideBar/FeedbackButton', () => ({
   ),
 }));
 
+// jsdom has none.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    public observe() {}
+    public disconnect() {}
+  },
+);
+
 afterEach(async () => {
   cleanup();
   sentry.enabled = false;

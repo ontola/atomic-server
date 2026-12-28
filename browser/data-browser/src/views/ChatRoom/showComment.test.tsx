@@ -210,3 +210,28 @@ it('opens at the newest message when it was opened for none', async () => {
   expect(isInView(ids(20, 21)[0])).toBe(true);
   expect(screen.getByLabelText('Chat input')).toBeTruthy();
 });
+
+it('fits the input to its text once a closed dialog around it opens', async () => {
+  let text = 0;
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get: () => text,
+  });
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 0,
+  });
+
+  try {
+    render(chat([]));
+    const input = screen.getByLabelText<HTMLTextAreaElement>('Chat input');
+    expect(input.style.height).toBe('0px');
+    text = 88;
+    await layOut();
+    await wait(20);
+    expect(input.style.height).toBe('88px');
+  } finally {
+    Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
+    Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight');
+  }
+});

@@ -531,13 +531,31 @@ export function ChatView({
   // Grow the input with its text, to exactly the text's height. Counting
   // rows at an assumed 30px each left a line-height of 24px short: a few
   // lines in, the input could be scrolled by a line's worth. Runs on every
-  // change of the value, so it also shrinks back after sending.
+  // change of the value, so it also shrinks back after sending. And when its
+  // size changes: in a dialog that is still closed it has no height to read.
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-  }, [newMessageVal, inputRef]);
+
+    const fit = () => {
+      input.style.height = 'auto';
+      input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+    };
+
+    fit();
+    let frame = 0;
+    // Not in the callback itself: that would resize what it observes.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(input);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [newMessageVal, inputRef, canCompose]);
 
   return (
     <ViewWrapper $fadeEdges={fadeEdges}>
