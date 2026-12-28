@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - Checking and trying an app (also `app try` over MCP): the name of a column may differ in capitals, spaces or dashes, a row made in a table is always a row of that table, a try can save a file, and pressing "Bram" no longer presses "Delete Bram".

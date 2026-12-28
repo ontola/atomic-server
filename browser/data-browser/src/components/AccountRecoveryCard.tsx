@@ -839,7 +839,9 @@ export function AccountRecoveryCard({
             ) : passkeyAvailable && hasSession === false && portalUrl ? (
               <Button
                 subtle
-                onClick={() => window.open(`${portalUrl}/dashboard`, '_blank')}
+                onClick={() =>
+                  window.open(`${portalUrl}/dashboard?tab=account`, '_blank')
+                }
               >
                 Sign in to add a passkey
               </Button>

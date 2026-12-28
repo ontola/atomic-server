@@ -30,7 +30,7 @@ export function HostedAICredits({
       {purchasedSummary}
       {canPurchaseHostedAICredits(status) && (
         <a
-          href={`${portalUrl}/dashboard`}
+          href={`${portalUrl}/dashboard?tab=ai`}
           target='_blank'
           rel='noopener noreferrer'
         >
