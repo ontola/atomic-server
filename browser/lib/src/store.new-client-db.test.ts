@@ -41,7 +41,7 @@ function openingDb() {
     isReady: false,
     isInitialized: false,
     waitForInit: () => ready.promise.then(() => undefined),
-    waitForReady: () => ready.promise,
+    waitForReady: vi.fn(() => ready.promise),
     query: vi.fn(async () => ({ subjects: [CHILD], count: 1 })),
     getResourceWithSnapshot: vi.fn(async () => ({
       jsonAd: JSON.stringify({ '@id': CHILD, [NAME]: 'Local' }),
@@ -63,6 +63,7 @@ function openingDb() {
   return {
     db: db as unknown as ClientDbWorker,
     query: db.query,
+    waitForReady: db.waitForReady,
     open: () => {
       db.isReady = true;
       db.isInitialized = true;
@@ -191,9 +192,10 @@ describe('a query on a first visit', () => {
   );
 
   it('releases a query that already waits when the database turns out new', async () => {
-    const { store, requests } = await setup({ isNew: false });
+    const { store, requests, waitForReady } = await setup({ isNew: false });
     const pending = childrenOf(store, DRIVE);
-    await settle();
+    // Only from here on it hears that the database is new.
+    await vi.waitFor(() => expect(waitForReady).toHaveBeenCalled(), 10_000);
     expect(requests).toHaveLength(0);
 
     store.setClientDbIsNew(true);
@@ -385,7 +387,7 @@ describe('a read on a first visit', () => {
 });
 
 describe('the root list while a write waits to be sent', () => {
-  const listWhilePending = async (drive: string) => {
+  const listWhilePending = async (drive: string, expected: number) => {
     const { store, requests } = await setup({ isNew: true });
     const pending = new Resource('atomic:pending');
     vi.spyOn(pending, 'get').mockImplementation(prop =>
@@ -396,17 +398,19 @@ describe('the root list while a write waits to be sent', () => {
       { subject: pending.subject } as OutboxEntry,
     ]);
     void childrenOf(store, DRIVE).catch(() => undefined);
+    // A busy machine can need longer than `settle` to get to the request.
+    await vi.waitFor(() => expect(requests).toHaveLength(expected), 10_000);
     await settle();
 
     return requests.length;
   };
 
   it('still comes from the server when the write is in another drive', async () => {
-    expect(await listWhilePending('atomic:other-drive')).toBe(1);
+    expect(await listWhilePending('atomic:other-drive', 1)).toBe(1);
   });
 
   it('waits for the local database when the write is in this drive', async () => {
-    expect(await listWhilePending(DRIVE)).toBe(0);
+    expect(await listWhilePending(DRIVE, 0)).toBe(0);
   });
 });
 
