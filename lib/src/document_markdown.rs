@@ -245,9 +245,23 @@ fn copy_children(from: &LoroList, into: &LoroList) -> AtomicResult<()> {
 
 /// Replaces the body of `doc` with `text`. The caller saves the resource.
 pub fn write_document_text(doc: &LoroDoc, text: &str) -> AtomicResult<()> {
+    write_document_text_showing(doc, text, &|_| true)
+}
+
+/// [`write_document_text`], where only a picture `shows` accepts the address
+/// of becomes one. Another becomes a link to it, unless the body already
+/// showed it.
+pub fn write_document_text_showing(
+    doc: &LoroDoc,
+    text: &str,
+    shows: &dyn Fn(&str) -> bool,
+) -> AtomicResult<()> {
     configure_styles(doc);
 
     let root = doc.get_map("doc");
+    let mut shown = Vec::new();
+    pictures_in(&rich_children(&root), &mut shown);
+    let shows = |src: &str| shows(src) || shown.iter().any(|old| old == src);
     root.insert("nodeName", "doc").map_err(le)?;
     root.insert_container("attributes", LoroMap::new())
         .map_err(le)?;
@@ -262,7 +276,7 @@ pub fn write_document_text(doc: &LoroDoc, text: &str) -> AtomicResult<()> {
     let blocks = parse_blocks(&lines);
     FUEL.with(|fuel| fuel.set(usize::MAX));
     for block in blocks {
-        write_block(&children, &block)?;
+        write_block(&children, &block, &shows)?;
     }
     // Left uncommitted: signing tags the edit with the commit's token, which
     // is how history tells one edit from the next and finds its signer. A
@@ -330,7 +344,7 @@ fn write_runs(parent: &LoroList, runs: &[Run]) -> AtomicResult<()> {
     Ok(())
 }
 
-fn write_block(parent: &LoroList, block: &Block) -> AtomicResult<()> {
+fn write_block(parent: &LoroList, block: &Block, shows: &dyn Fn(&str) -> bool) -> AtomicResult<()> {
     match block {
         Block::Paragraph(runs) => write_runs(&node(parent, "paragraph", &[])?, runs)?,
         Block::Heading(level, runs) => write_runs(
@@ -361,7 +375,7 @@ fn write_block(parent: &LoroList, block: &Block) -> AtomicResult<()> {
         Block::Blockquote(blocks) => {
             let children = node(parent, "blockquote", &[])?;
             for child in blocks {
-                write_block(&children, child)?;
+                write_block(&children, child, shows)?;
             }
         }
         Block::List(kind, items) => {
@@ -376,9 +390,15 @@ fn write_block(parent: &LoroList, block: &Block) -> AtomicResult<()> {
                 let children = node(&list, if is_task { "taskItem" } else { "listItem" }, &attrs)?;
                 write_runs(&node(&children, "paragraph", &[])?, &item.runs)?;
                 for child in &item.children {
-                    write_block(&children, child)?;
+                    write_block(&children, child, shows)?;
                 }
             }
+        }
+        Block::Image { src, alt, .. } if !shows(src) => {
+            write_runs(
+                &node(parent, "paragraph", &[])?,
+                &picture_link(src, alt, &Marks::new()),
+            )?;
         }
         Block::Image { src, alt, title } => {
             let mut attrs = vec![
@@ -411,7 +431,7 @@ fn write_block(parent: &LoroList, block: &Block) -> AtomicResult<()> {
         Block::Note(blocks) => {
             let children = node(parent, "note-block", &[])?;
             for child in blocks {
-                write_block(&children, child)?;
+                write_block(&children, child, shows)?;
             }
         }
     }
@@ -733,6 +753,13 @@ fn parse_lists(lines: &[&str]) -> Vec<Block> {
         .collect()
 }
 
+/// A picture as a link to it, by its description or else its address.
+fn picture_link(src: &str, alt: &str, marks: &Marks) -> Vec<Run> {
+    let label = if alt.is_empty() { src } else { alt };
+
+    linked(vec![plain(label, marks)], src)
+}
+
 fn parse_inline(text: &str, marks: &Marks) -> Vec<Run> {
     let Some(_nested) = Nested::enter() else {
         return vec![plain(text, marks)];
@@ -829,12 +856,7 @@ fn parse_inline(text: &str, marks: &Marks) -> Vec<Run> {
                 .filter(|m| m.get(0).unwrap().start() == 0)
             {
                 flush(&mut runs, &mut literal, marks);
-                let label = if image[1].is_empty() {
-                    &image[2]
-                } else {
-                    &image[1]
-                };
-                runs.extend(linked(vec![plain(label, marks)], &image[2]));
+                runs.extend(picture_link(&image[2], &image[1], marks));
                 next = Some(i + image[0].chars().count());
             }
         } else if c == '<' {
@@ -968,6 +990,24 @@ fn rich_children(map: &LoroMap) -> Vec<Node> {
             _ => None,
         })
         .collect()
+}
+
+/// The addresses of the pictures in `nodes`.
+fn pictures_in(nodes: &[Node], into: &mut Vec<String>) {
+    for node in nodes {
+        let Node::Element {
+            name,
+            attributes,
+            children,
+        } = node
+        else {
+            continue;
+        };
+        if let (true, Some(src)) = (name == "image", attributes["src"].as_str()) {
+            into.push(src.to_string());
+        }
+        pictures_in(children, into);
+    }
 }
 
 fn rich_runs(text: &LoroText) -> Vec<Run> {
@@ -1509,6 +1549,29 @@ mod tests {
             read_document_markdown(&doc),
             "- [x](https://e.example/x.png)"
         );
+    }
+
+    #[test]
+    fn a_picture_that_is_not_to_be_shown_becomes_a_link() {
+        let write = |doc: &LoroDoc, text: &str| {
+            write_document_text_showing(doc, text, &|src| src.starts_with("https://here."))
+                .unwrap();
+            read_document_markdown(doc)
+        };
+        let there = "text ![chart](https://there.example/a.png \"t\")\n\n![](https://there.example/b.png)\n\n> ![in a quote](https://there.example/c.png)\n\n![kept](https://here.example/d.png)";
+        let doc = LoroDoc::new();
+        assert_eq!(
+            write(&doc, there),
+            "text\n\n[chart](https://there.example/a.png)\n\n[https://there.example/b.png](https://there.example/b.png)\n\n> [in a quote](https://there.example/c.png)\n\n![kept](https://here.example/d.png)"
+        );
+
+        // One that a person put there stays.
+        write_document_text(&doc, "![chart](https://there.example/a.png)").unwrap();
+        let next = "![chart](https://there.example/a.png)\n\nmore";
+        assert_eq!(write(&doc, next), next);
+        // By the picture, not by a mention of its address in the text.
+        write_document_text(&doc, "[chart](https://there.example/a.png)").unwrap();
+        assert!(!write(&doc, next).contains("!["));
     }
 
     #[test]

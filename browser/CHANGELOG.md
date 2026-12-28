@@ -6,9 +6,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - The assistant no longer deletes for good what is in the Trash already when it names that together with something else.
 - The assistant building apps: a column "Naam" is the name that every row has, a check says so when an app takes a row for a table or uses colours that the theme does not have, and a try waits for a drawing that is being saved.
+- Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.
 - When you share a page or give an app key access right after opening the page, that access could get lost, or yours could. Both are now kept. `@tomic/lib`: call `resource.loadRights()` before you change `read`, `append` or `write` yourself.
+- You can connect a service such as Notion again. After you agreed on the consent page, the account was not added, and the page said that the app may only write its own data.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
@@ -69,6 +71,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
 - A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
 - When the server does not have an attachment, you no longer get the red error "Blob not found". Pages that were loading and changes that were being saved at that moment no longer fail along with it.
+- When you let a plugin work in the background, the question says which servers it may show things from, or that it saves nothing that is loaded from other servers.
+- A list of changes shows a picture from another server as its address, and a mention by the name in the text, so looking at a change loads nothing from another server.
 
 ## [v0.42.6] - 2026-12-26
 

@@ -71,5 +71,12 @@ export const LoroDocMarkdownDiff: React.FC<LoroDocMarkdownDiffProps> = ({
 
   const diff = createMarkdownDiff(oldMarkdown, newMarkdown, showFullValue);
 
-  return <Markdown preserveLineBreaks text={diff} />;
+  return (
+    <Markdown
+      preserveLineBreaks
+      remoteImages='link'
+      plainMentions
+      text={diff}
+    />
+  );
 };
