@@ -14,6 +14,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
+- A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.
 - A server in owner mode answered "no new Drives" to everyone, its owner included, and the app hides such a server from the new-drive dialog — so a server could be missing from the one person whose drive it would take. The app of the owner, and of the members of `ATOMIC_MEMBER_DRIVE`, now sees it: a signed probe from them is answered yes. Everyone else still hears no.
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
