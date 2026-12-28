@@ -1,0 +1,41 @@
+# TEMPORARY: read-only disk measurement of the self-hosted runners. Deleted after use.
+name: CI disk cleanup (temporary)
+on:
+  push:
+    branches: [claude/ci-disk-cleanup]
+permissions:
+  contents: read
+jobs:
+  disk:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on:
+      group: mac-linux
+      labels: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Measure (read-only)
+        shell: bash
+        env:
+          RUNNER_LABEL: ${{ runner.name }}
+        run: |
+          set +e
+          echo "runner=$RUNNER_LABEL host=$(hostname) user=$(id -un) groups=$(id -Gn)"; date -u; uptime
+          sudo -n true 2>/dev/null && { echo "sudo: yes"; S="sudo -n"; } || { echo "sudo: no"; S=""; }
+          echo "## df"; df -hT -x tmpfs -x devtmpfs -x overlay; df -i -x tmpfs -x devtmpfs -x overlay
+          echo "## runner processes"; ps -eo pid,user,etime,args | grep -E 'Runner\.(Listener|Worker)' | grep -v grep | cut -c1-160
+          echo "## containers"; docker ps -a --size --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.Size}}'
+          echo "## docker df"; timeout 120 docker system df; 
+          echo "## volumes"; timeout 120 docker system df -v --format '{{range .Volumes}}{{.Name}}|{{.Links}}|{{.Size}}{{"\n"}}{{end}}' | sort -t'|' -k3 -h | tail -40
+          echo "## images"; docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}|{{.CreatedSince}}'
+          echo "## mounts of dagger engines"; for c in $(docker ps -aq --filter name=dagger); do docker inspect -f '{{.Name}} {{range .Mounts}}{{.Type}}:{{.Name}}:{{.Source}}->{{.Destination}} {{end}}' $c; done
+          W=$(dirname "$RUNNER_WORKSPACE"); R=$(dirname "$W"); echo "work=$W root=$R"
+          echo "## top of /"; timeout 200 $S du -xhd1 / 2>/dev/null | sort -h | tail -15
+          echo "## home"; timeout 100 $S du -xhd2 "$HOME" 2>/dev/null | sort -h | tail -30
+          echo "## runner dir"; du -xhd1 "$R" 2>/dev/null | sort -h | tail; du -sh "$R/_diag"
+          echo "## work"; timeout 100 $S du -xhd3 "$W" 2>/dev/null | sort -h | tail -40
+          echo "## tmp"; timeout 60 $S du -xhd1 /tmp 2>/dev/null | sort -h | tail -15
+          echo "## var"; timeout 60 $S du -xhd2 /var --exclude=/var/lib/docker 2>/dev/null | sort -h | tail -12
+          exit 0
