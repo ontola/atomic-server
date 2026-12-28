@@ -50,7 +50,7 @@ type UseTableDataResult = {
   schemaLoading: boolean;
   /** Rows still carry the class that `restoreRowClass` replaced. */
   hasRowsOfOldClass: boolean;
-} & UseCollectionResult &
+} & Omit<UseCollectionResult, 'mapAll'> &
   UseTableViewResult &
   ReturnType<typeof useTableColumns>;
 
@@ -160,7 +160,6 @@ export function useTableData(
     collection: ownRows,
     ready,
     invalidateCollection,
-    mapAll,
   } = useCollection(queryFilter, {
     pageSize: PAGE_SIZE,
     server: resource.subject.startsWith('http')
@@ -189,6 +188,5 @@ export function useTableData(
     collection,
     ready: !!queryValue && ready,
     invalidateCollection,
-    mapAll,
   };
 }

@@ -18,6 +18,7 @@ import {
   Datatype,
   ErrorType,
   Resource,
+  SaveQueuedError,
   server,
   Store,
   StoreContext,
@@ -447,4 +448,45 @@ it('does not replace a class that may still be there', async () => {
   expect(canReplaceClass(store, table, cls)).toBe(false);
   cls.setError(new AtomicError('Gone', ErrorType.NotFound));
   expect(canReplaceClass(store, table, cls)).toBe(true);
+});
+
+it.each(['throws', 'puts the error on the class'])(
+  'writes nothing when the class was not found before and the read now %s',
+  async how => {
+    const { store, table, rows } = await setup();
+    const cls = store.getResourceLoading(LOST);
+    cls.setError(new AtomicError('Not found', ErrorType.NotFound));
+    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(false);
+    const offline = new AtomicError('Offline', ErrorType.Transport);
+    vi.spyOn(store, 'fetchResourceFromServer').mockImplementation(async () => {
+      if (how === 'throws') throw offline;
+      cls.setError(offline);
+
+      return cls as never;
+    });
+    const save = vi.spyOn(Resource.prototype, 'save');
+
+    await expect(restoreRowClass(store, table)).rejects.toBe(offline);
+    expect(save).not.toHaveBeenCalled();
+    expect(classesMade(store)).toEqual([]);
+    expect(table.get(core.properties.classtype)).toBe(LOST);
+    expect(rows.map(r => r.getClasses())).toEqual([[LOST], [LOST]]);
+  },
+);
+
+it('counts a row whose change is still queued as moved', async () => {
+  const { store, table, rows } = await setup();
+  const save = Resource.prototype.save;
+  vi.spyOn(Resource.prototype, 'save').mockImplementation(async function (
+    this: Resource,
+    ...args
+  ) {
+    const saved = await save.apply(this, args);
+    if (this.subject === rows[1].subject) throw new SaveQueuedError();
+
+    return saved;
+  });
+
+  expect(await restoreRowClass(store, table)).toBe(0);
+  expect(rows[1].getClasses()).toEqual([table.get(core.properties.classtype)]);
 });

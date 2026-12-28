@@ -4,6 +4,7 @@ import {
   core,
   dataBrowser,
   isNotFound,
+  SaveQueuedError,
   setClassConstraint,
   taskSchema,
   type Collection,
@@ -173,7 +174,11 @@ export function canReplaceClass(
   );
 }
 
-/** `collection`, followed by rows its query leaves out. */
+/**
+ * `collection`, followed by rows its query leaves out. Only for reading members
+ * by index or all at once, as the views do: `getMembersOnPage`, `totalPages` and
+ * `aggregates` leave the extra rows out.
+ */
 export function withExtraRows(
   collection: Collection,
   extra: string[],
@@ -264,11 +269,17 @@ export async function restoreRowClass(
   let lost = replacedClass(rowClass);
 
   if (!lost) {
-    // It may have come back since the page was opened.
+    // It may have come back since the page was opened, or someone else restored
+    // the table. An earlier "not found" doesn't count: without an answer now,
+    // the server could refuse the new class later and still take the table.
     if (!store.isUnhostedSubject(table.subject)) {
-      rowClass = await store
-        .fetchResourceFromServer(current)
-        .catch(() => rowClass);
+      try {
+        rowClass = await store.fetchResourceFromServer(current);
+      } catch (error) {
+        if (!isNotFound(error as Error)) throw error;
+      }
+
+      if (rowClass.error && !isNotFound(rowClass.error)) throw rowClass.error;
     }
 
     if (!canReplaceClass(store, table, rowClass)) return 0;
@@ -298,6 +309,9 @@ export async function restoreRowClass(
       await row.set(core.properties.isA, [...new Set(after)], false);
       await row.save();
     } catch (error) {
+      // Signed and on its way: the row has moved.
+      if (error instanceof SaveQueuedError) continue;
+
       console.error(`Could not move row ${row.subject}`, error);
       // So the next attempt finds it.
       await row.set(core.properties.isA, before, false);
