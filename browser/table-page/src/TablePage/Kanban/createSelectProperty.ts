@@ -10,6 +10,7 @@ import {
   isOwnServerUrl,
   setClassConstraint,
   getEffectiveConstraint,
+  taskSchema,
   type ConstraintPatch,
 } from '@tomic/react';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
@@ -430,6 +431,40 @@ async function reuseSelectProperty(
   return { subject: existing.subject, tags: tagsByName };
 }
 
+/**
+ * The shared Todo, Doing, Blocked and Done for these options, when `property`
+ * is the task status. That one decides whether a task is done by these very
+ * Tags, so a Done of the table's own would never complete anything. Undefined
+ * for another property, or when an option is not one of the four.
+ */
+function sharedStatusTags(
+  property: string,
+  seeds: TagSeed[],
+): { subjects: string[]; byName: Record<string, string> } | undefined {
+  if (property !== taskSchema.properties.status) return undefined;
+
+  const byName: Record<string, string> = {};
+
+  for (const seed of seeds) {
+    const shortname = seed.shortname ?? shortnameOf(seed.name);
+    const shared = Object.entries(taskSchema.tags).find(
+      ([name]) => shortnameOf(name) === shortname,
+    );
+
+    if (!shared) return undefined;
+
+    byName[seed.name] = shared[1];
+  }
+
+  return { subjects: Object.values(byName), byName };
+}
+
+/** Whether a table can use `property` for these options. The task status has
+ *  fixed meanings, so "Want to read" needs a property of its own. */
+const canHoldOptions = (property: string, seeds: TagSeed[]): boolean =>
+  property !== taskSchema.properties.status ||
+  sharedStatusTags(property, seeds) !== undefined;
+
 const isColumnOf = (tableClass: Resource, propertySubject: string): boolean =>
   [
     ...((tableClass.get(core.properties.requires) ?? []) as string[]),
@@ -575,7 +610,9 @@ export async function createSelectPropertyOnClass(
     if (
       (opts.reuse ?? true) &&
       parent.isOntology &&
-      isCompatibleSelectProperty(existing)
+      isCompatibleSelectProperty(existing) &&
+      (canHoldOptions(existing.subject, opts.tags) ||
+        isColumnOf(tableClass, existing.subject))
     ) {
       if (legacy) {
         const reused = await reuseSelectProperty(
@@ -604,14 +641,18 @@ export async function createSelectPropertyOnClass(
           };
         }
 
+        const sharedTags = sharedStatusTags(existing.subject, opts.tags);
+
         // Options belong to the class, so the property itself is shared and
         // this table gets Tags of its own.
-        const { subjects, byName } = await createOptionTags(
-          store,
-          existing.subject,
-          opts.tags,
-          tableClass.subject,
-        );
+        const { subjects, byName } =
+          sharedTags ??
+          (await createOptionTags(
+            store,
+            existing.subject,
+            opts.tags,
+            tableClass.subject,
+          ));
         await setClassConstraint(
           tableClass,
           existing.subject,
