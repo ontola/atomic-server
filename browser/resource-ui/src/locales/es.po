@@ -19493,11 +19493,14 @@ msgid "Other devices"
 msgstr "Otros dispositivos"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to 1 device"
 msgstr "Conectado a 1 dispositivo"
 
 #. 0: directPeers
+#. 0: directPeers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to {0} devices"
 msgstr "Conectado a {0} dispositivos"
 
@@ -19508,7 +19511,6 @@ msgstr "Ayuda a los dispositivos de los miembros a encontrarse para que puedan s
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Servidor de sincronización directa"
-
 
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"

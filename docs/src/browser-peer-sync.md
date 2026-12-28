@@ -57,7 +57,11 @@ For a device with no local drive state, the invitation creator must be reachable
 for the initial trusted download. Once initialized, the drive's stored permissions
 authorize other peers independently. A drive that you may only read comes over
 from your own other devices as well; after that first copy it changes by signed
-commits only. Any initialized member can create an invite
+commits only. Those come straight from the device of someone who may write the
+drive. Your second device can therefore stay behind on edits that were made
+while it was off, until it is open together with such a device: your first
+device does not pass them on. Your name and the rest of your profile are in no
+drive. They go only to devices signed in with the same agent. Any initialized member can create an invite
 for the existing room, naming themselves as that initial trusted peer; this does
 not create a separate group or change anyone's permissions.
 
