@@ -5892,11 +5892,6 @@ msgstr "Abrir unidad"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Esta invitación no es válida o ha caducado. Solicita una invitación nueva."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Sincronización entre navegadores · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Te han invitado a editar esta unidad"
@@ -11259,14 +11254,6 @@ msgstr "Aún no hay nada aquí."
 msgid "Drive settings"
 msgstr "Ajustes del drive"
 
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Servidor a través del cual se encuentran los miembros para la sincronización gratuita entre navegadores."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Servidor de sincronización entre navegadores"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
@@ -12983,19 +12970,6 @@ msgstr "Las unidades sin servidor se guardan en tu navegador, y este navegador n
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Este navegador no puede guardar datos en este dispositivo"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Otros navegadores"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Conectado a 1 navegador"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Conectado a {0} navegadores"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -19503,6 +19477,33 @@ msgstr "con 1 fila"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "con 1 elemento"
+
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Sincronización directa · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Otros dispositivos"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 device"
+msgstr "Conectado a 1 dispositivo"
+
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} devices"
+msgstr "Conectado a {0} dispositivos"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Ayuda a los dispositivos de los miembros a encontrarse para que puedan sincronizarse directamente. No ve tus datos."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Servidor de sincronización directa"
+
 
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"

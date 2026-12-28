@@ -4,15 +4,15 @@ Choose transports based on where your app runs, which replicas must communicate,
 
 ## Start with a topology
 
-The [transports reference](../atomic-sync/transports.md) lists what each transport connects. Two additions: mixed browser and native clients need a shared AtomicServer, because browsers cannot speak Iroh, and a single-device app needs no transport until a second replica appears.
+The [transports reference](../atomic-sync/transports.md) lists what each transport connects. Two additions. A browser and a native app can sync directly, but only over WebRTC and only while both are open, because a browser cannot speak Iroh. And a single-device app needs no transport until a second replica appears.
 
-For a browser app, local persistence plus WebSocket sync is a useful default. Add WebRTC when browser-only sharing is part of the product. For native apps, add Iroh when direct pairing or operation without a data server is required. Native transport APIs are feature-gated; see the [Rust library](../rust-lib.md).
+For a browser app, local persistence plus WebSocket sync is a useful default. Add WebRTC when browsers should sync with each other, or with your native app, without a data server. You then need a signaling service that introduces the devices, and a TURN relay for the networks where they cannot connect directly. For native apps, add Iroh when they should pair with each other or work without a data server. Native transport APIs are feature-gated; see the [Rust library](../rust-lib.md).
 
 Multiple transports do not imply automatic cross-transport discovery or seamless failover. Decide how the app finds replicas, authenticates and bootstraps them, starts connections, retries failures, and reports delivery status. Test the exact adapters and platforms you ship. See the [sync model](../sync.md) and [browser peer sync](../browser-peer-sync.md) for current behavior and verification limits.
 
 ## Availability is a separate decision
 
-Signaling introduces browsers. TURN and Iroh relays forward traffic. None is an always-online storage replica. If every replica closes, another user must wait for a replica holding the needed data to return. Browsers can also suspend background tabs.
+Signaling introduces devices to each other. TURN and Iroh relays forward traffic. None is an always-online storage replica. If every replica closes, another user must wait for a replica holding the needed data to return. Browsers can also suspend background tabs.
 
 Use an always-online AtomicServer when users need access while their other devices are offline, or when background jobs and integrations must continue. This still requires persistent storage, backups, monitoring and a recovery policy. Replication alone is not a backup: unwanted edits and deletions can replicate too.
 

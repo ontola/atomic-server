@@ -11,6 +11,7 @@ import { ErrorLook } from '../components/ErrorLook';
 import { getManagedPortalUrl } from '../helpers/managed/cloudSync';
 import {
   automaticPeerRoom,
+  nodeSyncsPeers,
   requirePeerSignalingUrl,
   savePeerLink,
   resumePeerLinks,
@@ -58,13 +59,13 @@ export function PeerInvitePage({ token }: { token: string }) {
   const ownInvite = !!agent && !!invite && agent.subject === invite.issuer;
   useEffect(() => {
     const update = () => {
-      const current = drive ? peerLinkStatus(drive) : '';
+      const current = drive ? peerLinkStatus(drive) : undefined;
       const connected =
         !!drive &&
         !!store.resources.get(drive)?.isReady() &&
-        current.startsWith(/* @wc-ignore */ 'Connected to');
+        !!current?.connected;
       if (connected) readyAt.current ??= Date.now();
-      setStatus(current);
+      setStatus(current?.text ?? '');
       setReady(connected);
       setStalled(
         !connected &&
@@ -86,14 +87,13 @@ export function PeerInvitePage({ token }: { token: string }) {
   const join = async () => {
     try {
       const checked = decodeBrowserInvite(token);
-      if (!store.getAgent() || !store.getClientDb())
+      const db = store.getClientDb();
+      if (!store.getAgent() || !(db || nodeSyncsPeers()))
         throw new Error('Sign in and wait for local storage to be ready.');
       // Only a newly received drive is made unhosted. Existing server placement
       // belongs to its explicit hosting flow, not to invitation routing.
-      if (
-        !(await store.getClientDb()!.getResourceWithSnapshot(checked.drive))
-          .snapshot
-      )
+      // In the desktop app it goes to the app's own node.
+      if (db && !(await db.getResourceWithSnapshot(checked.drive)).snapshot)
         store.registerUnhostedDrive(checked.drive);
       savePeerLink(store, {
         drive: checked.drive,
@@ -146,7 +146,10 @@ export function PeerInvitePage({ token }: { token: string }) {
     void (async () => {
       // Local storage can be slow to open on a cold start, but not forever:
       // say so instead of spinning.
-      if (!(await store.waitForClientDb(LOCAL_STORAGE_WAIT))) {
+      if (
+        !nodeSyncsPeers() &&
+        !(await store.waitForClientDb(LOCAL_STORAGE_WAIT))
+      ) {
         setError(
           new Error(
             'Local storage did not open. Reload the page to try again.',

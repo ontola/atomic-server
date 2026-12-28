@@ -113,7 +113,7 @@ class BackgroundActivity {
 class DriveSyncStatus {
   final String drive;
 
-  /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+  /// `connecting`, `syncing`, `done`, `connected`, `unreachable`, `stopped`, `not_taken` or
   /// `waiting`.
   final String state;
 

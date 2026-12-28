@@ -19,6 +19,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When you let an app change a table and the server does not hold the app's key, you see that reason, and the app keeps the key it has elsewhere. It got a new key, and could then no longer save on the other server.
 - The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat, except when that is in the Trash already and would be gone for good. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - Avatars of people who are no longer there go away. You are shown on a page while you use it, and no longer after your tab has been in the background for a minute, or after five minutes without touching anything. You are back as soon as you return. During a meeting you stay visible.
+- The assistant no longer deletes for good what is in the Trash already when it names that together with something else.
+- The assistant building apps: a column "Naam" is the name that every row has, a check says so when an app takes a row for a table or uses colours that the theme does not have, and a try waits for a drawing that is being saved.
 - Search lists what is near the top of your drive first among similar matches: "atomic educ" finds the project "Atomic Education" before the items inside it. A long description no longer pushes a page with a matching name down.
 - Right-click in a document for a menu: cut, copy and paste, ask the AI about the text, comment on it, make a task of a line (or of several lines at once), and add, open, change or remove a link. Shift + right-click opens the menu of your browser, with its spelling suggestions.
 - The assistant can get a piece of text from a document as context, next to whole resources. It shows as a quote above the chat box, where you can remove it.
@@ -31,6 +33,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
+- Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
+- A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
+- For library users: `onStatus` of `BrowserPeerSync` gets the number of connected devices as a second argument. Its text says "device" where it said "browser".
+- For library users: `readDriveOrigins` finds the servers that announced a drive, like `resolveDriveOrigins`, and throws when it could not find out.
+- Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.
+- Two browsers, or a browser and the app, that each made one edit while apart always exchange them. Now and then both thought that they were level.
+- The first edit you make in something that came from another device directly no longer breaks the connection for a few seconds.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
 - The assistant's instructions are almost a third shorter, and the same from one message to the next. A model on your own computer starts to answer sooner, and has more room for your chat.

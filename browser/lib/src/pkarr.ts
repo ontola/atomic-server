@@ -310,13 +310,24 @@ export type ResolveDriveOriginsOptions = {
 };
 
 /**
- * The public https origins of servers that announced they host `driveDid`,
- * read from the pkarr relay. Never throws and never waits longer than
- * `timeoutMs` (6 s): any failure (offline, unknown drive, bad signature,
- * malformed packet) is `[]`. Unprobed hints only: the caller should check
- * each one is actually a node before using it.
+ * {@link readDriveOrigins}, with `[]` for any failure too (offline, bad
+ * signature, malformed packet). Never throws.
  */
 export async function resolveDriveOrigins(
+  driveDid: string,
+  options: ResolveDriveOriginsOptions = {},
+): Promise<string[]> {
+  return readDriveOrigins(driveDid, options).catch(() => []);
+}
+
+/**
+ * The public https origins of servers that announced they host `driveDid`,
+ * read from the pkarr relay. `[]` only when nobody announced one; throws when
+ * that could not be found out. Never waits longer than `timeoutMs` (6 s).
+ * Unprobed hints only: the caller should check each one is actually a node
+ * before using it.
+ */
+export async function readDriveOrigins(
   driveDid: string,
   options: ResolveDriveOriginsOptions = {},
 ): Promise<string[]> {
@@ -335,23 +346,23 @@ export async function resolveDriveOrigins(
       signal: controller.signal,
     });
 
-    if (!res.ok) return [];
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(`The pkarr relay answered ${res.status}`);
 
     const lists = parsePkarrPacket(
       new Uint8Array(await res.arrayBuffer()),
       key.publicKey,
     );
+    if (!lists) throw new Error('The pkarr record is not valid');
     const origins = new Set<string>();
 
-    for (const raw of lists?.[PKARR_HTTP_LABEL] ?? []) {
+    for (const raw of lists[PKARR_HTTP_LABEL] ?? []) {
       const origin = toPublicHttpsOrigin(raw);
 
       if (origin) origins.add(origin);
     }
 
     return [...origins];
-  } catch {
-    return [];
   } finally {
     clearTimeout(timer);
   }
