@@ -22,7 +22,7 @@ same protocol, so a browser does not need to know what is on the other side. The
 desktop app and the Flutter SDK use it. A few things differ from two browsers:
 
 - The app keeps its data in its own node, so it syncs every drive that node holds and
-  that no Cloud Server carries. The desktop app keeps syncing while its window is
+  that no server carries. The desktop app keeps syncing while its window is
   closed to the tray.
 - Saved edits cross right away. In the desktop app, cursors and text that is
   still being typed do not reach the browser yet; the text does once it is saved.
@@ -44,9 +44,20 @@ rebroadcast. Reconciliation carries persisted state across reconnects. A failed
 connection only retries that peer, and the group continues when the invitation
 creator leaves. Larger groups and rotating connections are not implemented.
 
+Devices signed in with the same agent need no invitation: they meet in a room
+whose name is a hash of the drive's id. **Anybody who knows the id of a drive can
+enter that room, and gets the local and public IP addresses of every device in
+it before proving who they are.** WebRTC needs those addresses to connect, and
+only checks the other side once connected. Such a stranger gets no data, but
+does learn where your devices are on the network, and that they are online. The
+signaling service sees the same. Treat a drive's id as something you share only
+with people who may know that, or use no signaling service.
+
 For a device with no local drive state, the invitation creator must be reachable
 for the initial trusted download. Once initialized, the drive's stored permissions
-authorize other peers independently. Any initialized member can create an invite
+authorize other peers independently. A drive that you may only read comes over
+from your own other devices as well; after that first copy it changes by signed
+commits only. Any initialized member can create an invite
 for the existing room, naming themselves as that initial trusted peer; this does
 not create a separate group or change anyone's permissions.
 
@@ -94,8 +105,11 @@ after 30 minutes. Public operators should also apply network-level abuse limits.
 
 ## Current limits and verification
 
-Frames are limited to 16 MiB. This bounds a single snapshot or blob transfer;
-larger attachments need additional application-level chunking. Sync sends the
+Frames are limited to 16 MiB, and to 8 KiB until the peer is authenticated. This
+bounds a single snapshot or blob transfer: a larger one is left out, and the rest
+of the drive still syncs. A browser holds up to 64 MiB that it did not handle yet
+and leaves out what comes on top of that until the next reconcile.
+Larger attachments need additional application-level chunking. Sync sends the
 resources available in the browser's local database. A partial cache of a hosted
 drive is not proof that the browser holds the entire drive.
 

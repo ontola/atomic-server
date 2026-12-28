@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { reopenRestoredDrive } from './driveData';
+import { reopenArrivedDrive } from './driveData';
 import {
   Agent,
   BrowserPeerSync,
@@ -245,7 +245,12 @@ it('automatically connects stored drives once, without bootstrapping unknown dri
   stopPeerLinks(store);
 });
 
-vi.mock('./driveData', () => ({ reopenRestoredDrive: vi.fn() }));
+vi.mock('./driveData', () => ({ reopenArrivedDrive: vi.fn() }));
+const arrived = vi.hoisted(() => ({
+  accountHostsDrive: vi.fn(async (_agent: string, _drive: string) => false),
+  settleDriveInView: vi.fn(async () => {}),
+}));
+vi.mock('./managed/arrivedDrive', () => arrived);
 
 it('fetches the own private drive and what it lists, from the own devices only', async () => {
   const { discoverPeerDrives, stopPeerLinks } =
@@ -257,12 +262,14 @@ it('fetches the own private drive and what it lists, from the own devices only',
   });
   const agent = { subject: 'atomic:agent:me' };
   const stored = new Map<string, object>();
-  const db = {
-    getResourceWithSnapshot: async (drive: string) => ({
-      snapshot: stored.has(drive) ? 'snapshot' : undefined,
-      jsonAd: stored.has(drive) ? JSON.stringify(stored.get(drive)) : undefined,
-    }),
-  };
+  const read = vi.fn(async (drive: string) => ({
+    snapshot: stored.has(drive) ? 'snapshot' : undefined,
+    jsonAd: stored.has(drive) ? JSON.stringify(stored.get(drive)) : undefined,
+  }));
+  const db = { getResourceWithSnapshot: read };
+  arrived.accountHostsDrive.mockImplementation(
+    async (_agent, drive) => drive === 'atomic:hosted',
+  );
   const store = {
     getAgent: () => agent,
     getClientDb: () => db,
@@ -292,6 +299,8 @@ it('fetches the own private drive and what it lists, from the own devices only',
       'atomic:home',
       'did:ad:listed',
       'atomic:here',
+      // The account has it on a server, so it comes from there.
+      'atomic:hosted',
       'https://old.example/drive',
     ],
   });
@@ -301,9 +310,12 @@ it('fetches the own private drive and what it lists, from the own devices only',
     ['atomic:home', agent.subject],
     ['atomic:listed', agent.subject],
   ]);
-  expect(vi.mocked(reopenRestoredDrive).mock.calls).toEqual([
+  expect(vi.mocked(reopenArrivedDrive).mock.calls).toEqual([
     [store, 'atomic:home'],
   ]);
+
+  // What is here is not looked up again.
+  expect(read.mock.calls.filter(([d]) => d === 'atomic:here')).toHaveLength(1);
   stopPeerLinks(store);
 });
 
@@ -632,7 +644,7 @@ it('lets the node of the desktop app sync, and shows how that goes', async () =>
   };
   savePeerLink(store, link);
   vi.mocked(BrowserPeerSync).mockClear();
-  vi.mocked(reopenRestoredDrive).mockClear();
+  vi.mocked(reopenArrivedDrive).mockClear();
   const status = (drive: string, connected: number, last_error?: string) => ({
     drive,
     connected,
@@ -646,14 +658,19 @@ it('lets the node of the desktop app sync, and shows how that goes', async () =>
     status('atomic:waiting', 0, 'No route'),
   ]);
 
-  // While the page still loads, the node keeps the connections it has.
+  // Nobody is signed in when the page starts: another account is being added,
+  // or the device lock is on. The node stops with the previous account.
   const me = agent;
   agent = undefined;
   resumePeerLinks(store);
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('peer_sync', { plan: null }),
+  );
+  vi.mocked(invoke).mockClear();
   agent = me;
   resumePeerLinks(store);
   await vi.waitFor(() =>
-    expect(vi.mocked(reopenRestoredDrive).mock.calls).toEqual([
+    expect(vi.mocked(reopenArrivedDrive).mock.calls).toEqual([
       [store, 'atomic:missing'],
       [store, 'atomic:invited'],
     ]),

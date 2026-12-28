@@ -1,7 +1,7 @@
 //! Drive-scoped peer ingress for the browser's local node. Transport authentication
 //! is mandatory; cache ingest must never be used for untrusted peer frames.
 use super::{
-    engine, protocol,
+    engine, first_transfer, protocol,
     wanted_blobs::{self, Arrived},
 };
 use crate::{
@@ -11,12 +11,17 @@ use crate::{
 pub struct BrowserPeerSession {
     drive: String,
     expected_peer: Option<String>,
+    /// Who is signed in on this device.
+    own_agent: Option<String>,
     proof_subject: String,
     agent: ForAgent,
     closed: bool,
     pending_blobs: std::collections::HashSet<[u8; 32]>,
     /// What the peer said it holds of the drive, in its last `SYNC`.
     peer_holds: std::collections::HashSet<String>,
+    /// The last pushes that answered a `SYNC` of the person's other device
+    /// about a drive they may only read, see [`Self::drop_repeated_pushes`].
+    offered: Option<blake3::Hash>,
 }
 
 /// What a state or update from the peer would do here.
@@ -58,11 +63,52 @@ impl BrowserPeerSession {
             proof_subject: format!("{drive}#{challenge}"),
             drive,
             expected_peer,
+            own_agent: None,
             agent: ForAgent::Public,
             closed: false,
             pending_blobs: Default::default(),
             peer_holds: Default::default(),
+            offered: None,
         })
+    }
+
+    /// Names who is signed in on this device. A peer that proves to be the
+    /// same agent is another device of the same person, and may bring the first
+    /// copy of a drive that this person can only read.
+    pub fn with_own_agent(mut self, own_agent: Option<String>) -> Self {
+        self.own_agent = own_agent;
+        self
+    }
+
+    fn is_own_device(&self) -> bool {
+        let canonical = crate::identifiers::canonicalize_scheme;
+        !matches!(self.agent, ForAgent::Public)
+            && self
+                .own_agent
+                .as_ref()
+                .is_some_and(|own| canonical(own) == canonical(&self.agent.to_string()))
+    }
+
+    async fn may_write(&self, db: &Db, drive: &Resource) -> bool {
+        crate::hierarchy::check_write(db, drive, &self.agent)
+            .await
+            .is_ok()
+    }
+
+    /// The person's other device takes the first copy of a drive they may only
+    /// read, and after that only signed commits. What it left out it lacks in
+    /// every `SYNC`, so the same answer is not sent again on this link.
+    fn drop_repeated_pushes(&mut self, frames: &mut Vec<Vec<u8>>) {
+        let is_push = |frame: &Vec<u8>| frame.first() == Some(&protocol::tag::SYNC_PUSH);
+        let mut hasher = blake3::Hasher::new();
+        for frame in frames.iter().filter(|frame| is_push(frame)) {
+            hasher.update(frame);
+        }
+        let answer = Some(hasher.finalize());
+        if self.offered == answer {
+            frames.retain(|frame| !is_push(frame));
+        }
+        self.offered = answer;
     }
 
     /// Whether the peer can place a change to `subject`: it has that already.
@@ -279,8 +325,11 @@ impl BrowserPeerSession {
                     .collect();
                 // Unknown local drive has nothing to serve yet. The selected
                 // peer's independent SYNC response will bootstrap it.
-                if db.get_resource(&self.drive.as_str().into()).await.is_ok() {
+                if let Ok(root) = db.get_resource(&self.drive.as_str().into()).await {
                     out.frames = engine::handle_frame(frame, db, &mut self.agent).await;
+                    if self.is_own_device() && !self.may_write(db, &root).await {
+                        self.drop_repeated_pushes(&mut out.frames);
+                    }
                     // The answer carries what the peer lacked.
                     for frame in &out.frames {
                         if frame.first() == Some(&protocol::tag::SYNC_DIFF) {
@@ -307,6 +356,22 @@ impl BrowserPeerSession {
                 if push.drive != self.drive {
                     return Err("Wrong push drive".into());
                 }
+                let drive: Subject = self.drive.as_str().into();
+                let held = db.get_resource(&drive).await.ok();
+                let own_device = self.is_own_device();
+                // Held, but the person may not change it.
+                let read_only = match &held {
+                    Some(root) => !self.may_write(db, root).await,
+                    None => false,
+                };
+                // The rest of a first copy, that comes in chunks. After that
+                // the drive changes by commits, which carry the signature of
+                // someone who may write it.
+                let first_copy = own_device && first_transfer::is_cut_off(db, &self.drive);
+                if own_device && read_only && !first_copy {
+                    out.frames.push(protocol::encode_sync_ok(&self.drive));
+                    return Ok(out);
+                }
                 // Preflight the entire batch before the shared importer writes.
                 let mut skipped = std::collections::HashSet::new();
                 for entry in &push.entries {
@@ -326,10 +391,13 @@ impl BrowserPeerSession {
                             continue;
                         }
                     };
-                    if entry.subject == self.drive
-                        && db.get_resource(&self.drive.as_str().into()).await.is_err()
-                    {
-                        crate::hierarchy::check_write(db, &candidate, &self.agent).await?;
+                    if entry.subject == self.drive && held.is_none() {
+                        // By the rights that the drive itself states.
+                        if own_device {
+                            crate::hierarchy::check_read(db, &candidate, &self.agent).await?;
+                        } else {
+                            crate::hierarchy::check_write(db, &candidate, &self.agent).await?;
+                        }
                     }
                 }
                 let mut push = push;
@@ -341,9 +409,25 @@ impl BrowserPeerSession {
                         return Ok(out);
                     }
                 }
-                let (_, requests) = engine::import_sync_push(&push, db, &self.agent, false)
+                let importer = if read_only && first_copy {
+                    &ForAgent::Sudo
+                } else {
+                    &self.agent
+                };
+                let (_, requests) = engine::import_sync_push(&push, db, importer, false)
                     .await
                     .map_err(|e| e.to_string())?;
+                if own_device {
+                    if let Ok(root) = db.get_resource(&drive).await {
+                        if self.may_write(db, &root).await {
+                            // Pushes are accepted like that.
+                        } else if push.last {
+                            first_transfer::completed(db, &self.drive, "", true)?;
+                        } else {
+                            first_transfer::started(db, &self.drive)?;
+                        }
+                    }
+                }
                 self.expect_blobs(&requests);
                 out.frames.extend(requests);
                 out.changed = push
@@ -787,6 +871,141 @@ mod tests {
         let output = session.handle(&db, &push).await.unwrap();
         assert_eq!(output.changed, vec![drive.clone()]);
         assert!(db.get_loro_snapshot_bytes(&drive).is_some());
+    }
+
+    /// A drive with `items` folders that `reader` may only read, on a device
+    /// of `reader`, with the session that serves their other device.
+    async fn read_only_drive(
+        reader: &crate::agents::Agent,
+        items: usize,
+    ) -> (Db, String, BrowserPeerSession) {
+        let (db, owner, drive, session) = fixture().await;
+        let mut root = db.get_resource(&drive.as_str().into()).await.unwrap();
+        let read = [&owner, reader].map(|agent| agent.subject.to_string().into());
+        root.set_unsafe(
+            crate::urls::READ.into(),
+            crate::Value::ResourceArray(read.into()),
+        )
+        .unwrap();
+        db.add_resource(&root).await.unwrap();
+        for i in 0..items {
+            db.create_resource(crate::urls::FOLDER, &drive, &format!("Item {i}"), None)
+                .await
+                .unwrap();
+        }
+        let mut session = session.with_own_agent(Some(reader.subject.to_string()));
+        authenticate(&db, reader, &mut session).await;
+        (db, drive, session)
+    }
+
+    /// What this device says it has of the drive.
+    async fn sync_frame(db: &Db, drive: &str, agent: &ForAgent) -> Vec<u8> {
+        let mut vvs = std::collections::HashMap::new();
+        if db.get_resource(&drive.into()).await.is_ok() {
+            for (subject, vv) in engine::drive_items_for(db, drive, agent).await.unwrap() {
+                vvs.insert(subject, vv.into_iter().collect());
+            }
+        }
+        protocol::encode_sync_sparse(drive, "", &vvs)
+    }
+
+    fn pushes(output: &BrowserPeerOutput) -> Vec<Vec<u8>> {
+        let is_push = |frame: &&Vec<u8>| frame[0] == protocol::tag::SYNC_PUSH;
+        output.frames.iter().filter(is_push).cloned().collect()
+    }
+
+    /// A drive that somebody shared to read comes over to the person's other
+    /// device, also when the first copy was cut off. After that a push changes
+    /// nothing there, and does not end the link or come again and again.
+    #[tokio::test]
+    async fn an_own_device_brings_a_drive_the_person_may_only_read() {
+        let reader = crate::agents::Agent::new(Some("Reader")).unwrap();
+        let me = ForAgent::from(&reader);
+        let (source, drive, mut sending) = read_only_drive(&reader, 230).await;
+        let (db, session) = bootstrapping(&reader, &drive).await;
+        let mut session = session.with_own_agent(Some(reader.subject.to_string()));
+
+        let ask = sync_frame(&db, &drive, &me).await;
+        let sent = pushes(&sending.handle(&source, &ask).await.unwrap());
+        assert!(sent.len() > 2, "comes in chunks");
+        // The drive itself can be in any of them; here it comes first.
+        let root = source.get_loro_snapshot_bytes(&drive).unwrap();
+        let first = protocol::encode_sync_push(&drive, &[(drive.as_str(), &root)], false);
+        session.handle(&db, &first).await.unwrap();
+        assert!(first_transfer::is_cut_off(&db, &drive));
+
+        // Cut off here. A new link brings the rest.
+        let peer = Some(reader.subject.to_string());
+        let new_session = |db: Db, drive: String| {
+            let (peer, reader) = (peer.clone(), &reader);
+            async move {
+                let mut session = BrowserPeerSession::new(drive, peer.clone(), "e".repeat(64))
+                    .unwrap()
+                    .with_own_agent(peer);
+                authenticate(&db, reader, &mut session).await;
+                session
+            }
+        };
+        let mut session = new_session(db.clone(), drive.clone()).await;
+        let mut sending = new_session(source.clone(), drive.clone()).await;
+        let ask = sync_frame(&db, &drive, &me).await;
+        for frame in pushes(&sending.handle(&source, &ask).await.unwrap()) {
+            session.handle(&db, &frame).await.unwrap();
+        }
+        assert!(!first_transfer::is_unfinished(&db, &drive));
+        let items = |db: Db| {
+            let (drive, me) = (drive.clone(), me.clone());
+            async move {
+                engine::drive_items_for(&db, &drive, &me)
+                    .await
+                    .unwrap()
+                    .len()
+            }
+        };
+        assert!(items(db.clone()).await > 230);
+        assert_eq!(items(db.clone()).await, items(source.clone()).await);
+
+        // Not cut off, in the order the chunks have.
+        let (whole, receiving) = bootstrapping(&reader, &drive).await;
+        let mut receiving = receiving.with_own_agent(Some(reader.subject.to_string()));
+        for frame in &sent {
+            receiving.handle(&whole, frame).await.unwrap();
+        }
+        assert!(!first_transfer::is_unfinished(&whole, &drive));
+        assert_eq!(items(whole).await, items(source.clone()).await);
+
+        // Nothing but a commit of someone who may write it changes it now.
+        let page = source
+            .create_resource(crate::urls::FOLDER, &drive, "Later", None)
+            .await
+            .unwrap();
+        let ask = sync_frame(&db, &drive, &me).await;
+        let later = pushes(&sending.handle(&source, &ask).await.unwrap());
+        assert_eq!(later.len(), 1);
+        let output = session.handle(&db, &later[0]).await.unwrap();
+        assert!(output.changed.is_empty());
+        assert_eq!(output.frames[0][0], protocol::tag::SYNC_OK);
+        assert!(!db.has_resource_locally(&page));
+        assert!(session.can_send(&db, &drive).await);
+        assert!(pushes(&sending.handle(&source, &ask).await.unwrap()).is_empty());
+    }
+
+    /// Being the same agent is what counts: not somebody else who may read the
+    /// drive, nor the own agent when the drive does not let it in.
+    #[tokio::test]
+    async fn a_first_copy_that_may_only_be_read_comes_from_an_own_device_alone() {
+        let reader = crate::agents::Agent::new(Some("Reader")).unwrap();
+        let (source, drive, _) = read_only_drive(&reader, 0).await;
+        let whole = source.get_loro_snapshot_bytes(&drive).unwrap();
+        let push = protocol::encode_sync_push(&drive, &[(drive.as_str(), &whole)], true);
+
+        let me = crate::agents::Agent::new(Some("Me")).unwrap();
+        for (peer, own) in [(&reader, Some(&me)), (&reader, None), (&me, Some(&me))] {
+            let (db, session) = bootstrapping(peer, &drive).await;
+            let mut session = session.with_own_agent(own.map(|a| a.subject.to_string()));
+            assert!(session.handle(&db, &push).await.is_err());
+            assert!(db.get_loro_snapshot_bytes(&drive).is_none());
+        }
     }
 
     /// The whole of an unknown drive still needs a peer who may write it.

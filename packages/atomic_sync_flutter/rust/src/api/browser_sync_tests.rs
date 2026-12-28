@@ -4,6 +4,7 @@
 use super::super::resources::AtomicStore;
 use super::*;
 use crate::api::simple::{peers, tests::shared_drive, tests::PRIVATE_DRIVE};
+use atomic_lib::sync::outbox::Outbox;
 use atomic_lib::sync::webrtc::{Options, WebRtcSync};
 use atomic_lib::urls;
 use futures::{SinkExt, StreamExt};
@@ -165,6 +166,32 @@ async fn a_new_device_gets_the_account_from_a_browser() {
     };
     tokio::time::timeout(Duration::from_secs(5), last).await.expect("told of both");
     browser.stop().await;
+}
+
+/// A drive with a server gets no room, and that follows a change of server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drive_that_a_server_carries_is_left_out() {
+    let store = device("carried").await;
+    let home = store.setup("Alice".into()).await.unwrap().drive;
+    let carried = store.db.create_drive("Carried").await.unwrap();
+    let server = "https://carried.example";
+    assert!(Outbox::confirm_server(&store.db, &carried, server, true).await.unwrap());
+    store.start_browser_sync(options(&signalling().await)).await.unwrap();
+
+    let same = crate::api::simple::sync::same_drive;
+    let has_room = |drive: &str| {
+        store.browser_sync_statuses().iter().any(|s| same(&s.drive, drive) && s.discoverable)
+    };
+    eventually("the other drive has a room", || has_room(&home)).await;
+    assert!(!has_room(&carried));
+
+    Outbox::forget_server(&store.db, server).unwrap();
+    server_changed(&store.db);
+    eventually("it has a room without a server", || has_room(&carried)).await;
+    assert!(Outbox::confirm_server(&store.db, &carried, server, true).await.unwrap());
+    server_changed(&store.db);
+    eventually("the room is closed again", || !has_room(&carried)).await;
+    store.stop_browser_sync().await;
 }
 
 #[tokio::test]

@@ -132,8 +132,8 @@ tokio = { version = "1.52.3", features = ["time"] }
 # Peer sync with browsers (`sync::webrtc`). Uses ring and tokio, like the rest.
 # `rtc` is the protocol core `webrtc` is built on, at the same version; one
 # setting (`MulticastDnsMode`) is only exported there.
-webrtc = { version = "0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring"], optional = true }
-rtc = { version = "0.21.5", default-features = false, optional = true }
+webrtc = { version = "=0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring"], optional = true }
+rtc = { version = "=0.21.5", default-features = false, optional = true }
 bytes = { version = "1", optional = true }
 
 # Reads the machine id (`sync::machine`).

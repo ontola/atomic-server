@@ -90,6 +90,15 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
 // returns an origin; the node authenticates reads with the current agent.
 // The web sign-in uses it too (`reconcile.ts`).
 export async function sharedHost(api: string, drive: string) {
+  return (await directoryHost(api, drive))?.origin;
+}
+
+/** The directory's answer: undefined when it has no host for the drive, and an
+ * entry without `origin` when it has one that cannot be used from here. */
+export async function directoryHost(
+  api: string,
+  drive: string,
+): Promise<{ origin?: string } | undefined> {
   const signal = AbortSignal.timeout(1800);
 
   for (const id of [drive, schemeAlias(drive)]) {
@@ -104,7 +113,7 @@ export async function sharedHost(api: string, drive: string) {
     if (response.status === 204) continue;
     if (!response.ok) throw new Error('Could not look up the drive’s host.');
 
-    return nodeOrigin((await response.json()).http_origin, api);
+    return { origin: nodeOrigin((await response.json()).http_origin, api) };
   }
 }
 

@@ -13,11 +13,17 @@ const sent = vi.hoisted(() => [] as Uint8Array[]);
 /** What the remote sends after its CHALLENGE, before the channel ends. */
 const later = vi.hoisted(() => [] as Uint8Array[]);
 
+const connectionPath = vi.hoisted(() => ({
+  asked: false,
+  answer: 'direct' as string | Promise<string>,
+}));
+
 vi.mock('./webrtc-peer.js', () => ({
   WebRtcPeer: class {
     close = vi.fn();
     transport = Promise.resolve({
       send: async (frame: Uint8Array) => void sent.push(frame),
+      peerAuthenticated: () => {},
       recv: (() => {
         let served = false;
 
@@ -33,7 +39,9 @@ vi.mock('./webrtc-peer.js', () => ({
       })(),
     });
     async connectionPath() {
-      return 'direct';
+      connectionPath.asked = true;
+
+      return connectionPath.answer;
     }
     async channelBinding() {
       return BINDING;
@@ -69,6 +77,8 @@ let link: BrowserPeerSync | undefined;
 beforeEach(() => {
   sent.length = 0;
   later.length = 0;
+  connectionPath.asked = false;
+  connectionPath.answer = 'direct';
   SignalSocket.instances = [];
   vi.stubGlobal('WebSocket', SignalSocket);
   vi.stubGlobal('crypto', webcrypto);
@@ -167,4 +177,44 @@ it('sends its version vectors without a drive hash', async () => {
   expect(frame).toContain('atomic:drive');
   expect(frame).toContain('{"peers":["1","2"],"resources"');
   expect(frame).not.toContain('the-same-on-both-sides');
+});
+
+it('starts nothing for a connection that closed during its last setup step', async () => {
+  const agent = await Agent.generateNonExtractable();
+  const db = {
+    getResourceWithSnapshot: async () => ({ snapshot: undefined }),
+    createPeerSession: async () => 1,
+    closePeerSession: async () => {},
+    handlePeerFrame: async () => ({ frames: [], changed: [] }),
+  };
+  const subscribePeerFrames = vi.fn(() => () => {});
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    subscribePeerFrames,
+    computeDriveSyncState: vi.fn(),
+  } as unknown as Store;
+  later.push(encodeAuth('{}'), new Uint8Array([Tag.AUTH_OK]));
+  let answer = (_path: string) => {};
+  connectionPath.answer = new Promise<string>(resolve => (answer = resolve));
+
+  link = new BrowserPeerSync(store, {
+    drive: 'atomic:drive',
+    room: 'a'.repeat(64),
+    signalingUrl: 'ws://localhost/webrtc-signal',
+  });
+  (link as unknown as { peerId: string }).peerId = '0'.repeat(64);
+  SignalSocket.instances[0].message({
+    type: 'joined',
+    peers: ['f'.repeat(64)],
+  });
+  await vi.waitUntil(() => connectionPath.asked);
+  const interval = vi.spyOn(globalThis, 'setInterval');
+  link.close();
+  answer('direct');
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  expect(subscribePeerFrames).not.toHaveBeenCalled();
+  expect(interval).not.toHaveBeenCalled();
+  interval.mockRestore();
 });

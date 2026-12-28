@@ -85,7 +85,7 @@ const vite = await createServer({
   root,
   cacheDir: join(root, 'browser/node_modules/.vite/peer-acceptance'),
   optimizeDeps: { entries: ['browser/e2e/scripts/peer-sync-harness.ts'] },
-  server: { host: 'localhost', port: 6772, strictPort: true },
+  server: { host: 'localhost', port: 6772, strictPort: true, watch: null },
 });
 vite.middlewares.use((req, res, next) => {
   if (req.url !== '/') return next();
@@ -168,11 +168,13 @@ try {
       ended,
       agent: await page.evaluate(() => window.state.agent.subject),
       secret: await page.evaluate(() => window.state.secret),
-      connect: (drive, expectedPeer, invitation) =>
+      // `unhosted: false` is how the app leaves a drive that just arrived: it
+      // does not know yet whether a server has it.
+      connect: (drive, expectedPeer, invitation, unhosted = true) =>
         page.evaluate(
-          options => {
+          ({ unhosted, ...options }) => {
             const { store } = window.state;
-            store.registerUnhostedDrive(options.drive);
+            if (unhosted) store.registerUnhostedDrive(options.drive);
             store.setDrive(options.drive);
             window.peerStatus = '';
             const link = new window.harness.BrowserPeerSync(store, {
@@ -186,6 +188,7 @@ try {
             window.links.push(link);
           },
           {
+            unhosted,
             drive,
             expectedPeer,
             invitation,
@@ -493,14 +496,44 @@ try {
   if (listed?.join() !== drive) throw new Error(`Lists ${listed}`);
   await timed(
     'first copy: a drive it lists arrives on the new browser',
-    () => fresh.connect(drive, nativeAgent),
+    () => fresh.connect(drive, nativeAgent, undefined, false),
     () => fresh.has(own2, NAME, 'Before'),
   );
   await timed(
-    'an edit on the new browser reaches the native node',
+    'an edit on the new browser reaches the native node, with no server known',
     () => fresh.set(own2, NAME, 'After'),
     () => native.run('wait', own2, NAME, 'After'),
   );
+  if (
+    await fresh.page.evaluate(
+      drive => window.state.store.isUnhostedDrive(drive),
+      drive,
+    )
+  )
+    throw new Error('An arrived drive was marked unhosted');
+
+  // Somebody shared a drive to read. It reaches the person's second device
+  // from the first, and the link stays up.
+  const readOnly = await native.run('drive', 'Read-only');
+  const page = await native.run('folder', readOnly, 'Page');
+  await native.run('share-read', readOnly, b.agent);
+  await b.connect(readOnly, nativeAgent);
+  await b.has(page, NAME, 'Page');
+  await native.run('stop');
+  const b2 = await open('second device of a reader', b.secret);
+  await timed(
+    'first copy: a drive that may only be read arrives on a second device',
+    () => b2.connect(readOnly, b.agent),
+    () => b2.has(page, NAME, 'Page'),
+  );
+  await b2.connected();
+  // Some reconciles.
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  if (b2.ended.length) throw new Error(`The link ended: ${b2.ended}`);
+  await b.disconnect();
+  await b2.disconnect();
+  await b2.page.close();
+  await native.run('start');
   await fresh.disconnect();
   await stranger.disconnect();
 

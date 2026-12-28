@@ -94,6 +94,17 @@ impl AtomicStore {
     }
 }
 
+/// A drive of this store got another server or none, which decides whether it
+/// is synced with browsers directly. No event tells.
+pub(crate) fn server_changed(db: &atomic_lib::Db) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = db;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(sync) = native::running(db) {
+        sync.rescan();
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native::{devices_without_id, linked_devices, linked_drives, linked_to};
 
@@ -101,6 +112,7 @@ pub(crate) use native::{devices_without_id, linked_devices, linked_drives, linke
 mod native {
     use super::*;
     use crate::api::simple::{peer_search, peers::store_key, sync::same_drive};
+    use atomic_lib::sync::outbox::Outbox;
     use atomic_lib::sync::webrtc::{signaling_url, DriveStatus, IceServer, Options, WebRtcSync};
     use atomic_lib::Db;
     use std::collections::HashMap;
@@ -139,7 +151,12 @@ mod native {
             return Ok(());
         }
         end(db).await;
+        let account = db.clone();
         let mut started = Options {
+            // Its server brings it to every device already.
+            skip_drive: Some(Arc::new(move |drive| {
+                matches!(Outbox::drive_server(&account, drive), Ok(Some(_)))
+            })),
             portal,
             signaling_url: service,
             ice_servers: options.ice_servers.clone().map(|servers| {

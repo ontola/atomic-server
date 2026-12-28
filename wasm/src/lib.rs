@@ -225,6 +225,7 @@ impl ClientDb {
         drive: String,
         expected_peer: Option<String>,
         challenge: String,
+        own_agent: Option<String>,
     ) -> Result<u32, JsError> {
         // Every tab of this origin shares this database, and every drive has
         // its own peer room, so the budget scales with drives, not tabs.
@@ -236,7 +237,8 @@ impl ClientDb {
             expected_peer,
             challenge,
         )
-        .map_err(to_js_err)?;
+        .map_err(to_js_err)?
+        .with_own_agent(own_agent);
         self.next_peer_session = self
             .next_peer_session
             .checked_add(1)

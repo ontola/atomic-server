@@ -276,6 +276,14 @@ async function accountHostedDriveOrigin(
     () => [] as ManagedEnrollmentSummary[],
   );
 
+  return enrolledDriveOrigin(enrollments, currentDriveSubject);
+}
+
+/** The node that `enrollments` say serves the drive. */
+export function enrolledDriveOrigin(
+  enrollments: ManagedEnrollmentSummary[],
+  currentDriveSubject: string | undefined,
+): string | undefined {
   const withOrigin = enrollments.filter(
     // A placement is not a hosted copy. Keep the source until the node
     // reports data, including after an interrupted setup. Only statuses the

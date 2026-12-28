@@ -25,6 +25,7 @@ home                               make the agent's private drive
 list DRIVE                         list a drive in the private drive
 drive NAME                         make a drive
 share DRIVE AGENT                  let AGENT read and write it
+share-read DRIVE AGENT             let AGENT only read it
 start | stop                       peer sync, off at first
 join DRIVE AGENT [INVITE]          take a drive from AGENT
 invite DRIVE                       an invite to write in it
@@ -113,14 +114,16 @@ impl Node {
             "drive" => json!(atomic_lib::identifiers::canonicalize_scheme(
                 &db.create_drive(word()?).await?
             )),
-            "share" => {
+            command @ ("share" | "share-read") => {
                 let mut drive = db.get_resource(&word()?.into()).await?;
                 let agents = vec![
                     db.get_default_agent()?.subject.to_string(),
                     word()?.to_string(),
                 ];
-                for right in [urls::READ, urls::WRITE] {
-                    drive.set_unsafe(right.into(), agents.clone().into())?;
+                let rights = [urls::READ, urls::WRITE];
+                let count = if command == "share" { 2 } else { 1 };
+                for right in &rights[..count] {
+                    drive.set_unsafe((*right).into(), agents.clone().into())?;
                 }
                 drive.save_locally(db).await?;
                 json!(true)

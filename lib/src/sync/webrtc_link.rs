@@ -123,7 +123,8 @@ impl WebRtcPeerLink {
             return Err("Peer links need an agent with its private key".into());
         }
         let challenge = format!("{binding}:{}", protocol::new_challenge_nonce());
-        let session = BrowserPeerSession::new(drive.clone(), expected_peer, challenge.clone())?;
+        let session = BrowserPeerSession::new(drive.clone(), expected_peer, challenge.clone())?
+            .with_own_agent(Some(agent.subject.to_string()));
         let events = Mutex::new(db.subscribe_events());
         let ephemeral = Mutex::new(db.subscribe_ephemeral());
         let source = format!("webrtc:{}", &challenge[64..80]);

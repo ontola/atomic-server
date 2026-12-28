@@ -1,8 +1,9 @@
 import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
 import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
-import { reopenRestoredDrive } from './driveData';
+import { reopenArrivedDrive } from './driveData';
 import { isClientDbEnabled } from './clientDbMode';
+import { accountHostsDrive, settleDriveInView } from './managed/arrivedDrive';
 import { drivesOnServers } from './managed/desktopDrive';
 import { sameOrigin } from './serverUrl';
 import { getLocalServerOrigin, isRunningInTauri } from './tauri';
@@ -124,18 +125,16 @@ interface NodeDriveStatus {
   last_error: string | null;
 }
 
-let seenAgent = false;
-
 /**
  * Tells the node of the desktop app what to sync with other devices, and reads
  * how that goes. The sync itself is `atomic_lib::sync::webrtc`, started by
  * `desktop/src/peer_sync.rs`.
+ *
+ * Without an agent it stops. That is never a page that still loads, whose
+ * connections should go on: the app reads the session before it makes the
+ * store (`App.tsx`), so nobody is signed in, or the device lock is on.
  */
 async function syncPeersOnNode(store: Store): Promise<void> {
-  seenAgent ||= !!store.getAgent();
-  // The page just loaded. Stopping now would break off every connection.
-  if (!seenAgent) return;
-
   const agent = nodeSyncsPeers() ? store.getAgent()?.subject : undefined;
   const { invoke } = await import('@tauri-apps/api/core');
   const drives = await invoke<NodeDriveStatus[]>('peer_sync', {
@@ -174,7 +173,7 @@ async function syncPeersOnNode(store: Store): Promise<void> {
     // invited to and never asked for.
     const shown = store.resources.get(store.normalizeSubject(drive));
     if (connected && (shown ? shown.error : invited.includes(drive)))
-      await reopenRestoredDrive(store, drive);
+      await reopenArrivedDrive(store, drive);
   }
 }
 
@@ -456,6 +455,24 @@ const MAX_ROOMS = 24;
 const HOSTED_RECHECK_MS = 10 * 60_000;
 const foundHosted = new Map<string, number>();
 
+/** Drives that are in the local database, canonical. Finding out reads the whole
+ * drive resource, and this is asked every two seconds. */
+const present = new WeakMap<object, Set<string>>();
+
+async function isPresent(
+  db: NonNullable<ReturnType<Store['getClientDb']>>,
+  drive: string,
+): Promise<boolean> {
+  const known = present.get(db) ?? new Set<string>();
+  present.set(db, known);
+  const id = canonicalizeScheme(drive);
+  if (known.has(id)) return true;
+  if (!(await db.getResourceWithSnapshot(drive)).snapshot) return false;
+  known.add(id);
+
+  return true;
+}
+
 /** Links whose drive was not here yet when they opened. */
 const awaitingFirstCopy = new WeakSet<BrowserPeerSync>();
 
@@ -566,7 +583,7 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
 
       try {
         // Never bootstrap trust from a discovered stranger's snapshot.
-        if (!(await db.getResourceWithSnapshot(drive)).snapshot) continue;
+        if (!(await isPresent(db, drive))) continue;
         const room = await automaticPeerRoom(drive);
         if (!current()) return;
         links.set(
@@ -583,17 +600,23 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
     const signalingUrl = configuredPeerSignalingUrl();
     if (!signalingUrl) return;
 
-    for (const drive of await ownDrives(store)) {
+    const own = await ownDrives(store);
+    void settleDriveInView(
+      store,
+      drive => own.includes(drive) && !!present.get(db)?.has(drive),
+    );
+
+    for (const drive of own) {
       if (!current()) return;
       const id = `automatic:${drive}`;
       const link = links.get(id);
 
       if (link && awaitingFirstCopy.has(link)) {
         try {
-          if (!(await db.getResourceWithSnapshot(drive)).snapshot) continue;
+          if (!(await isPresent(db, drive))) continue;
           awaitingFirstCopy.delete(link);
           // Pages that could not show it look again.
-          await reopenRestoredDrive(store, drive);
+          await reopenArrivedDrive(store, drive);
         } catch {
           /* The drive is stored; the next page load shows it. */
         }
@@ -610,9 +633,13 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
 
       try {
         // One that is here gets its room above, when it is loaded.
-        if ((await db.getResourceWithSnapshot(drive)).snapshot) continue;
+        if (await isPresent(db, drive)) continue;
 
-        if (await driveUsesCloudServer(store, drive)) {
+        // Not knowing opens the room: the drive may be on no server at all.
+        if (
+          (await driveUsesCloudServer(store, drive)) ||
+          (await accountHostsDrive(agent.subject, drive))
+        ) {
           foundHosted.set(hostedKey, Date.now());
           continue;
         }

@@ -2,7 +2,8 @@
 
 * `DriveSyncState.connected`: syncing live with a device that does not tell when
   it is up to date, such as a browser. A connected device without a node ID is
-  shown as "Another device".
+  shown as "Another device". **Changed:** a `switch` over all values needs a case
+  for it.
 * `AtomicAccountClient.requestEmailCode` and `loginWithEmailCode`: sign in with
   the 6-digit code in the sign-in email, next to its link. `EmailCodeField` is
   the field for it. `requestEmailSignIn` still asks for an email with only the

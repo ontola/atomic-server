@@ -478,6 +478,7 @@ class BrowserPeerConnection {
       this.options.drive,
       hasSnapshot && !invitation ? undefined : this.options.expectedPeer,
       challenge,
+      this.agent!.subject,
     );
 
     if (!current()) {
@@ -559,6 +560,7 @@ class BrowserPeerConnection {
 
           if (frame[0] === Tag.AUTH) {
             authenticated = true;
+            pipe.peerAuthenticated();
 
             // Rust verified the issuer against the link's pinned identity. Only
             // now may this connection receive the bearer invitation.
@@ -597,8 +599,10 @@ class BrowserPeerConnection {
               await pipe.send(schema);
           }
 
-          clearTimeout(timeout);
           const path = await peer.connectionPath();
+          // Closed while this was being set up: nothing may start any more.
+          if (!current()) break;
+          clearTimeout(timeout);
           this.onReady(path);
           let syncing = false;
 
