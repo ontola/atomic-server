@@ -19,6 +19,22 @@ NotificationItem _n(int i, {bool read = false, String? comment}) => (
 
 class _LiveApi extends FakeApi {
   _LiveApi({super.notificationList});
+
+  /// How often the home's lists were read.
+  int notificationReads = 0, conversationReads = 0;
+
+  @override
+  Future<List<NotificationItem>> notifications() {
+    notificationReads++;
+    return super.notifications();
+  }
+
+  @override
+  Future<List<ConversationRow>> conversations() {
+    conversationReads++;
+    return super.conversations();
+  }
+
   @override
   final ValueNotifier<int> storeChanges = ValueNotifier(0);
 }
@@ -165,6 +181,44 @@ void main() {
     await tester.pumpAndSettle();
     // On the home and in the list.
     expect(find.text('Note 2'), findsNWidgets(2));
+    await _done(tester);
+  });
+
+  testWidgets('on a phone the full list follows while it is what is looked at',
+      (tester) async {
+    final api = _LiveApi(notificationList: [_n(1)]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notifications'));
+    await tester.pumpAndSettle();
+    expect(_controller(tester).topKind, ShellPage.listOf('notifications'));
+
+    final conversations = api.conversationReads;
+    api.notificationList = [_n(2), _n(1)];
+    api.storeChanges.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('Note 2'), findsOneWidget);
+    expect(api.conversationReads, conversations, reason: 'covered');
+
+    // Under another page nothing is read, and back on the list it is current.
+    final navigator = _controller(tester).navigatorKey.currentState!;
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    final reads = api.notificationReads;
+    api.notificationList = [_n(3), _n(2), _n(1)];
+    api.storeChanges.value++;
+    await tester.pumpAndSettle();
+    expect(api.notificationReads, reads, reason: 'nobody looks');
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Note 3'), findsOneWidget);
+
+    // And so is the home.
+    api.notificationList = [_n(4), _n(3), _n(2), _n(1)];
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(_controller(tester).atHome, isTrue);
+    expect(find.text('Note 4'), findsOneWidget);
     await _done(tester);
   });
 

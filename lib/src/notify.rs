@@ -419,7 +419,9 @@ fn mention_spans(text: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
     out
 }
 
-/// The message as a person reads it: each mention as `@label`.
+/// The message as a person reads it: each mention as `@label`, and one space
+/// after it. The composer puts one behind a picked name (`insertMention`) and
+/// many people type another; HTML shows those as one too.
 pub(crate) fn plain_text(text: &str) -> String {
     let mut out = String::new();
     let mut last = 0;
@@ -428,6 +430,12 @@ pub(crate) fn plain_text(text: &str) -> String {
         out.push('@');
         out.push_str(&label);
         last = range.end;
+        let rest = &text[last..];
+        let next = rest.trim_start_matches(' ');
+        let spaces = rest.len() - next.len();
+        if spaces > 1 && !next.is_empty() && !next.starts_with(['\r', '\n']) {
+            last += spaces - 1;
+        }
     }
     out.push_str(&text[last..]);
     out

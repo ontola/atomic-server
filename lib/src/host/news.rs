@@ -1933,6 +1933,9 @@ mod tests {
             .unwrap();
         assert_eq!(list.len(), 2, "{list:?}");
         assert!(list.iter().all(|n| n["read"] == true));
+        // The page looks the comment up in the current spelling.
+        let comments = list.iter().map(|n| n["comment"].as_str().unwrap());
+        assert!(comments.into_iter().all(|c| c.starts_with("atomic:")));
     }
 
     #[tokio::test]

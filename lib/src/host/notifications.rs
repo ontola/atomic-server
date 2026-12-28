@@ -130,13 +130,13 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
 }
 
 /// `source` when it is a comment on `about` (an entry of a `ChatLog` page about
-/// it), and not a line of the chat `about` or the thing itself. The web app's
-/// `opensComments` decides the same.
+/// it), and not a line of the chat `about` or the thing itself. In the spelling
+/// the web page finds it by. The web app's `opensComments` decides the same.
 pub(super) async fn comment_on(store: &Db, about: &str, source: &str) -> Option<String> {
     let (page, _) = source.split_once('#')?;
     let page = row_resource(store, &Subject::from(page)).await?;
     let on = text(&page, urls::ABOUT);
-    (!on.is_empty() && source_id(&on) == source_id(about)).then(|| source.to_string())
+    (!on.is_empty() && source_id(&on) == source_id(about)).then(|| source_id(source))
 }
 
 /// `<page>#<key>` or a subject, in one spelling.

@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import { act, cleanup, render } from '@testing-library/react';
+import { core, dataBrowser, StoreEvents } from '@tomic/react';
+import toast from 'react-hot-toast';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MessageNotifier } from './MessageNotifier';
+
+const mocks = vi.hoisted(() => ({
+  embedded: false,
+  current: 'did:ad:doc' as string | undefined,
+  panel: undefined as string | undefined,
+  listeners: new Set<(resource: unknown) => void>(),
+  record: vi.fn(async (..._args: unknown[]) => 'did:ad:n'),
+  readAbout: vi.fn(async (..._args: unknown[]) => undefined),
+  offer: vi.fn(() => true),
+  showOs: vi.fn(),
+}));
+
+const ME = 'did:ad:agent:me';
+const BOB = 'did:ad:agent:bob';
+const ROOM = 'did:ad:room';
+
+const resourceOf = (subject: string) => ({
+  title: subject,
+  get: () => (subject === ROOM ? [dataBrowser.classes.chatroom] : []),
+  getCreatedBy: () => ME,
+});
+
+vi.mock('@tomic/react', async original => ({
+  ...(await original<object>()),
+  useCurrentAgent: () => [{ subject: ME }],
+  useStore: () => fakeStore,
+}));
+vi.mock('../../helpers/embedMode', async original => ({
+  ...(await original<object>()),
+  isEmbedded: () => mocks.embedded,
+}));
+vi.mock('../../helpers/useCurrentSubject', () => ({
+  useCurrentSubject: () => [mocks.current],
+}));
+vi.mock('../RightPanel/RightPanelContext', () => ({
+  useRightPanel: () => ({ activePanel: mocks.panel }),
+}));
+vi.mock('../Presence/FollowContext', () => ({ useFollow: () => ({}) }));
+vi.mock('../Presence/AgentAvatar', () => ({ AgentAvatar: () => null }));
+vi.mock('./useOpenNotification', () => ({
+  useOpenNotification: () => vi.fn(),
+}));
+vi.mock('../../hooks/usePrivateDrive', () => ({
+  usePrivateDrive: () => ({ privateDrive: 'did:ad:home' }),
+}));
+vi.mock('../../hooks/usePrivateDriveList', () => ({
+  usePrivateDriveList: () => [[]],
+}));
+vi.mock('../../helpers/notifications/inbox', () => ({
+  markReadAbout: mocks.readAbout,
+  recordNotification: mocks.record,
+}));
+vi.mock('../../helpers/notifications/osNotifications', () => ({
+  shouldOfferOsNotifications: mocks.offer,
+  showOsNotification: mocks.showOs,
+  declineOsNotifications: vi.fn(),
+  turnOnOsNotifications: vi.fn(),
+}));
+
+const fakeStore = {
+  normalizeSubject: (s: string) => s,
+  isUnhostedSubject: () => false,
+  subscribeLive: () => () => undefined,
+  getResource: async (s: string) => resourceOf(s),
+  on: (event: string, listener: (resource: unknown) => void) => {
+    if (event === StoreEvents.ResourceUpdated) mocks.listeners.add(listener);
+
+    return () => mocks.listeners.delete(listener);
+  },
+};
+
+let entries = 0;
+
+/** Bob writes in a chat, or in the comments on `about`. */
+async function bobWrites(where: { parent?: string; about?: string }) {
+  const key = `${(++entries).toString(16)}-12345678`;
+  const props: Record<string, unknown> = {
+    [core.properties.isA]: [dataBrowser.classes.chatLog],
+    [core.properties.parent]: where.parent ?? 'did:ad:comments',
+    [dataBrowser.properties.about]: where.about,
+  };
+  const stable: Record<string, unknown> = {
+    subject: `did:ad:log${entries}`,
+    get: (prop: string) => props[prop],
+    getCreatedAt: () => Date.now(),
+    getCreatedBy: () => BOB,
+    listChatLogEntries: () => [
+      { key, entry: { a: BOB, t: 'hoi', c: Date.now() + 1000 } },
+    ],
+  };
+  // As a Resource: its own `stable` gives itself.
+  stable.stable = stable;
+
+  await act(async () => {
+    mocks.listeners.forEach(listener => listener({ stable }));
+    await vi.advanceTimersByTimeAsync(10);
+  });
+}
+
+let toasts: { mock: { calls: unknown[][] } };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  toasts = vi.spyOn(toast, 'custom').mockReturnValue('id');
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  mocks.embedded = false;
+  mocks.panel = undefined;
+});
+
+it('tells about a chat message in the web app, and keeps it in the Inbox', async () => {
+  render(<MessageNotifier />);
+  await bobWrites({ parent: ROOM });
+  expect(mocks.record).toHaveBeenCalledTimes(1);
+  expect(mocks.record.mock.calls[0][2]).toMatchObject({
+    kind: 'chat',
+    about: ROOM,
+  });
+  expect(toasts.mock.calls).toHaveLength(1);
+});
+
+it('leaves telling and the Inbox to the phone inside the Flutter app', async () => {
+  mocks.embedded = true;
+  render(<MessageNotifier />);
+  await bobWrites({ parent: ROOM });
+  await bobWrites({ about: 'did:ad:other' });
+  // In the background, and back.
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  await bobWrites({ parent: ROOM });
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  act(() => void window.dispatchEvent(new Event('focus')));
+
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(mocks.showOs).not.toHaveBeenCalled();
+  expect(toasts.mock.calls).toHaveLength(0);
+});
+
+it.each([false, true])(
+  'reads what the Inbox says about the open page (embedded: %s)',
+  async embedded => {
+    mocks.embedded = embedded;
+    mocks.panel = 'comments';
+    render(<MessageNotifier />);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(mocks.readAbout).toHaveBeenCalledTimes(1);
+    expect(mocks.readAbout.mock.calls[0][2]).toBe('did:ad:doc');
+
+    // A comment that arrives while it is on screen: another device, or the
+    // phone itself, still puts it in the Inbox.
+    await bobWrites({ about: 'did:ad:doc' });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(mocks.readAbout).toHaveBeenCalledTimes(2);
+    expect(mocks.record).not.toHaveBeenCalled();
+  },
+);
