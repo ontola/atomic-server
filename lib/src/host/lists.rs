@@ -516,6 +516,36 @@ pub async fn list_removed_drives(store: &Db) -> Vec<Json> {
     out
 }
 
+/// Put `target`, which was shared with the person, on their lists: Shared with
+/// me, and its drive in the drive list. For an invite they accepted and a
+/// notification of a share they opened. Fails when this device cannot read it.
+pub async fn list_shared(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    target: &str,
+) -> AtomicResult<()> {
+    let store = node.db();
+    let shared = store.get_resource_shallow(&Subject::from(target))?;
+    if let Some(drive) = shared.get_drive() {
+        store.list_drive_in_home(&drive.pure_id()).await?;
+    }
+    let home = store.private_drive_subject()?;
+    if !store.has_resource_locally(&home) {
+        return Ok(());
+    }
+    let one_at_a_time = crate::db::bring_along::lock_drive_lists().await;
+    let mut resource = store.get_resource(&Subject::from(home.as_str())).await?;
+    let listed = resource.get_subjects(urls::SHARED_WITH_ME);
+    if listed.iter().any(|s| drive_key(s) == drive_key(target)) {
+        return Ok(());
+    }
+    resource.push(urls::SHARED_WITH_ME, target.into(), true)?;
+    let response = node.save_locally(&mut resource).await?;
+    drop(one_at_a_time);
+    pusher.push(&response).await;
+    Ok(())
+}
+
 /// The `limit` resources of `drive` this device opened last, newest first, as
 /// `[{subject, title, class_name, opened_at, emoji?}]`. Resources that are
 /// gone are left out.
@@ -1274,6 +1304,40 @@ mod tests {
         // And it is taken off again when the person says so.
         forget_drive(&d.node, &NoPush, &garden).await.unwrap();
         assert!(!shown(&d).await.contains(&drive_key(&garden)));
+    }
+
+    #[tokio::test]
+    async fn a_shared_page_is_listed_once_with_its_drive() {
+        let d = Device::new().await;
+        let lists = || async {
+            let shared = private_drive_list(&d.store, urls::SHARED_WITH_ME).await;
+            let drives = private_drive_list(&d.store, urls::DRIVES).await;
+            (shared.unwrap(), drives.unwrap())
+        };
+        let before = lists().await;
+        let gone = list_shared(&d.node, &NoPush, "atomic:not-readable").await;
+        assert!(gone.is_err());
+        assert_eq!(lists().await, before, "what cannot be read is not listed");
+
+        // As it is on a server: in a drive that is on none of the lists.
+        let drive = d.store.create_drive("Household").await.unwrap();
+        let page = d
+            .store
+            .create_resource(urls::FOLDER, &drive, "Groceries", None)
+            .await
+            .unwrap();
+        forget_drive_from_lists(&d, &drive).await;
+        for _ in 0..2 {
+            list_shared(&d.node, &NoPush, &page).await.unwrap();
+        }
+        let (shared, drives) = lists().await;
+        assert_eq!(shared, [page]);
+        assert_eq!(drives.iter().filter(|s| **s == drive).count(), 1);
+    }
+
+    async fn forget_drive_from_lists(d: &Device, drive: &str) {
+        d.store.set_active_drive(&d.drive).unwrap();
+        forget_drive(&d.node, &NoPush, drive).await.unwrap();
     }
 
     #[tokio::test]

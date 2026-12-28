@@ -1102,10 +1102,13 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   }
 
   /// A device that is connected to us but not paired (it scanned our QR).
-  /// Display only: no actions, and nothing is saved about it.
+  /// Display only: no actions, and nothing is saved about it. One without an ID
+  /// is connected by browser sync: a browser, or an app that does the same.
   Widget _unsavedCard(AppColors c, Map<String, String> peer) {
     final nodeId = peer['node_id'] ?? '';
-    final shortId = '${nodeId.substring(0, nodeId.length.clamp(0, 12))}…';
+    final shortId = nodeId.isEmpty
+        ? null
+        : '${nodeId.substring(0, nodeId.length.clamp(0, 12))}…';
     final name = (peer['name'] ?? '').trim();
 
     return Padding(
@@ -1115,15 +1118,21 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         children: [
           Row(
             children: [
-              Icon(Icons.phone_android, size: 24, color: c.textSecondary),
+              Icon(shortId == null ? Icons.devices : Icons.phone_android,
+                  size: 24, color: c.textSecondary),
               const SizedBox(width: SyncGap.m),
               Expanded(
-                child: Text(name.isNotEmpty ? name : shortId,
+                child: Text(
+                    name.isNotEmpty ? name : shortId ?? t('Another device'),
                     style: SyncText.body(c), overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
-          Text('$shortId · ${t('Connected to you · not saved')}',
+          Text(
+              [
+                if (shortId != null) shortId,
+                t('Connected to you · not saved'),
+              ].join(' · '),
               key: const ValueKey('unsaved-peer-caption'),
               style: SyncText.caption(c)),
         ],

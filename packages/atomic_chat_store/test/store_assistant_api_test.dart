@@ -131,6 +131,7 @@ void main() {
       () => api.setTaskDone('s', true),
       () => api.addSubtask('s', 't'),
       () => api.markNotificationRead('s'),
+      () => api.openNotification('s'),
       () => api.blockPerson('a'),
     ]) {
       await expectLater(write(), throwsStateError);

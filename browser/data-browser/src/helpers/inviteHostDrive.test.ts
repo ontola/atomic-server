@@ -4,6 +4,7 @@ import {
   bookmarkDrive,
   inviteHostDrive,
   knownInviteDrive,
+  openShared,
 } from './inviteHostDrive';
 
 const restore = vi.hoisted(() => vi.fn());
@@ -11,9 +12,12 @@ vi.mock('../hooks/useAccountDriveCatalog', () => ({
   restoreOnAccountList: restore,
 }));
 vi.mock('@tomic/react', () => ({
-  core: { properties: { parent: 'parent' } },
+  core: { properties: { parent: 'parent', sharedWithMe: 'sharedWithMe' } },
+  SaveQueuedError: class extends Error {},
   server: { classes: { drive: 'Drive' }, properties: { drives: 'drives' } },
 }));
+
+vi.mock('./managed/desktopDrive', () => ({ desktopServers: () => undefined }));
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 
@@ -157,5 +161,45 @@ describe('the drive of an invite the agent already has access to', () => {
     await expect(knownInviteDrive(store, 'did:ad:folder')).resolves.toBe(
       undefined,
     );
+  });
+});
+
+describe('opening the notification of a share', () => {
+  const homeOf = (store: Store) => {
+    const home = { subject: 'did:ad:home', push: vi.fn(), save: vi.fn() };
+    const getResource = store.getResource;
+    Object.assign(store, {
+      privateDriveSubject: async () => home.subject,
+      getResource: async (subject: string) =>
+        subject === home.subject ? home : getResource(subject),
+    });
+
+    return home;
+  };
+
+  it('lists the page and its drive, as accepting an invite does', async () => {
+    const store = storeWith({
+      subject: 'did:ad:folder',
+      props: { [DRIVE_PROP]: 'did:ad:drive' },
+    });
+    const home = homeOf(store);
+    await openShared(store, 'did:ad:folder');
+    expect(home.push.mock.calls).toEqual([
+      ['sharedWithMe', ['did:ad:folder'], true],
+      ['drives', ['did:ad:drive'], true],
+    ]);
+    expect(home.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists nothing that cannot be read any more', async () => {
+    const store = storeWith({
+      subject: 'did:ad:folder',
+      error: new Error('Unauthorized'),
+      props: { [DRIVE_PROP]: 'did:ad:drive' },
+    });
+    const home = homeOf(store);
+    await openShared(store, 'did:ad:folder');
+    expect(home.push).not.toHaveBeenCalled();
+    expect(home.save).not.toHaveBeenCalled();
   });
 });

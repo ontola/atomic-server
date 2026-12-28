@@ -1201,9 +1201,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _openNotification(NotificationItem n) {
-    if (!n.read) {
+    // Opening one about a share also lists what was shared, whether or not it
+    // was marked read before.
+    if (!n.read || n.kind == 'access-granted') {
       widget.api
-          .markNotificationRead(n.subject)
+          .openNotification(n.subject)
           .then((_) => _readNotifications(), onError: (Object _) {});
     }
     if (n.about.isEmpty) return;
@@ -1438,7 +1440,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
     if (page.inbox case final notification?) {
       widget.api
-          .markNotificationRead(notification)
+          .openNotification(notification)
           .then((_) => _readNotifications(), onError: (Object _) {});
     }
     final task = page.task;

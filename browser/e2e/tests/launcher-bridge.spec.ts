@@ -268,7 +268,21 @@ test('the floating launcher searches in the main window without loading a second
       return search(q, opts);
     };
 
-    return () => resume();
+    // A title this page already knows is shown after 48 ms, answer or not
+    // (`useWaitingForHits`). A busy machine takes longer than that to press
+    // Enter, so hold that timer too.
+    const setTimer = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, delay?: number, ...args: []) =>
+      setTimer(
+        delay === 48 ? () => void gate.then(run) : run,
+        delay,
+        ...args,
+      )) as typeof window.setTimeout;
+
+    return () => {
+      window.setTimeout = setTimer as typeof window.setTimeout;
+      resume();
+    };
   });
   const field = overlay.locator('input').first();
   await field.fill('Planning');

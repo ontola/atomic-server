@@ -146,7 +146,7 @@ export async function setRepeat(
   date?: string,
   from?: 'last',
 ): Promise<void> {
-  const { repeat, repeatOn } = taskSchema.properties;
+  const { dueDate, repeat, repeatOn } = taskSchema.properties;
   const previous = resource.get(repeat);
   const next = [taskSchema.intervals[rule]];
   const { plan } = readRoutine(resource);
@@ -165,6 +165,8 @@ export async function setRepeat(
 
   if (date) await resource.set(repeatOn, date, false);
   else if (resource.get(repeatOn)) resource.remove(repeatOn);
+  // From now on the schedule says when it is due.
+  if (resource.get(dueDate)) resource.remove(dueDate);
   await resource.save();
 }
 

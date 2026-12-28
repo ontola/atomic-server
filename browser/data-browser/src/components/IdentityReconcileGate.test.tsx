@@ -50,6 +50,9 @@ vi.mock('@tomic/react', () => ({
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: state.agent, setServer: state.setServer }),
 }));
+vi.mock('./DriveServerQuestion/DriveServerQuestionHost', () => ({
+  DriveServerQuestionHost: () => null,
+}));
 vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: state.pathname }),
   useNavigate: () => state.navigate,
@@ -63,6 +66,7 @@ vi.mock('../helpers/managed', async () => ({
   evaluateIdentityReconciliation: state.evaluate,
   localAgentWorkspace: state.workspace,
   evaluateServerReconciliation: state.server,
+  findRefusedDrive: vi.fn(),
   syncDeviceDirectory: state.sync,
   linkAgentToAccount: state.link,
   writeManagedAccountBinding: state.binding,

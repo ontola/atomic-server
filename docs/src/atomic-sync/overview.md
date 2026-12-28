@@ -69,11 +69,12 @@ The transport only decides how two devices find each other: the commits and the 
 <div class="atomic-diagram">
 <svg viewBox="0 0 420 380" width="100%" style="max-width:520px;height:auto;display:block;margin:1.5em auto" font-family="inherit" font-size="15" fill="currentColor" role="img" aria-labelledby="tr-t tr-d">
   <title id="tr-t">One protocol, four transports</title>
-  <desc id="tr-d">Every app is a node running the same sync engine. An AtomicServer is reached by a web app over WebSocket and by a script over HTTP. A desktop app reaches it over Iroh and a phone app reaches the desktop app over Iroh. Two web apps connect over WebRTC.</desc>
+  <desc id="tr-d">Every app is a node running the same sync engine. An AtomicServer is reached by a web app over WebSocket and by a script over HTTP. A desktop app reaches it over Iroh and a phone app reaches the desktop app over Iroh. A web app connects to another web app, to the desktop app and to the phone app over WebRTC.</desc>
   <g text-anchor="middle" stroke="currentColor" stroke-width="1.5">
     <g fill="none">
       <path d="M355 140V38H122"/><path d="M65 66V140"/>
       <path d="M200 140L100 66"/><path d="M210 190V270"/><path d="M65 190V270"/>
+      <path d="M116 272L178 190"/><path d="M120 295H155"/>
     </g>
     <g stroke="none">
       <rect x="10" y="10" width="110" height="56" rx="12" fill="#906CAF" fill-opacity=".4"/>

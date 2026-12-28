@@ -6,13 +6,14 @@
 import '../frb_generated.dart';
 import 'app_stream.dart';
 import 'assistant.dart';
+import 'browser_sync.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These functions are ignored because they are not marked as `pub`: `another`, `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -147,6 +148,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Block `agent`: their DMs, messages and notifications are hidden on every
   /// device of this person. Nobody else can see it.
   Future<void> blockPerson({required String agent});
+
+  /// One status per drive that has a room, none while stopped.
+  List<BrowserSyncStatus> browserSyncStatuses();
 
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
@@ -454,6 +458,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
           drive: drive,
           storeKey: storeKey);
 
+  /// The person opens a notification: it is read
+  /// ([`Self::mark_notification_read`]), and what it says was shared with them
+  /// goes on their lists, as an invite they accept does. Not when it cannot be
+  /// read (any more). Also for one that was read before.
+  Future<void> openNotification({required String subject});
+
   /// Open the vault of `drive` with its wrapped key. Takes over from an
   /// earlier opening of the same vault.
   Future<AtomicVault> openVault(
@@ -606,6 +616,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
   /// written, when it is open or was done after that.
   Future<bool> reopenTask({required String subject, required PlatformInt64 at});
+
+  /// Look at the drives now, and retry what waits to be retried: the network
+  /// is back, say.
+  void rescanBrowserSync();
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
@@ -787,6 +801,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<bool> snoozeTask(
       {required String subject, required String from, required String to});
 
+  /// Start syncing this store's drives directly with browsers, and with
+  /// other apps that do the same. From now on `options.portal` is told a hash
+  /// of each drive and this device's network address. Follows a change of
+  /// agent by itself. Already running with these options: looks again now.
+  Future<void> startBrowserSync({required BrowserSyncOptions options});
+
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
   /// one; later handles on other stores get an `Other` error. Search for the
@@ -798,6 +818,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
   /// web task page creates it on its first Play. Synced like any other edit.
   Future<String> startTaskTimer({required String subject});
+
+  /// Close every connection of browser sync. When this returns nothing of it
+  /// runs any more.
+  Future<void> stopBrowserSync();
 
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
@@ -863,6 +887,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Read the search index once so the first keystroke is not cold. Call it
   /// after the first frame; it runs on a blocking thread and never fails.
   Future<void> warmSearch();
+
+  /// [`Self::browser_sync_statuses`] now and after every change, also
+  /// across a stop and a start.
+  Stream<List<BrowserSyncStatus>> watchBrowserSync();
 }
 
 /// A property value. `datatype` says which of the other fields carries it;

@@ -171,6 +171,13 @@ export class TrySteps {
     this.#asides.push(`the app told the person: ${brief(text, NOTE_CHARS)}`);
   }
 
+  /** It asked the person to agree, and a check always does. */
+  agrees(question) {
+    this.#asides.push(
+      `the app asked "${brief(question, NOTE_CHARS)}" with store.ui.confirm, and this check answered yes. A person sees that question`,
+    );
+  }
+
   /** It opened a window that a check closes at once. */
   dismisses(what) {
     this.#asides.push(

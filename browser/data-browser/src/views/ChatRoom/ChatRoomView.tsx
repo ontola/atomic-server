@@ -528,16 +528,34 @@ export function ChatView({
     notifyTyping();
   };
 
-  // Grow the input with its text, to exactly the text's height. Counting
-  // rows at an assumed 30px each left a line-height of 24px short: a few
-  // lines in, the input could be scrolled by a line's worth. Runs on every
-  // change of the value, so it also shrinks back after sending.
+  // Runs on every change of the value, so it also shrinks back after sending.
   useLayoutEffect(() => {
+    if (inputRef.current) fitToText(inputRef.current);
+  }, [newMessageVal, inputRef]);
+
+  // Another width wraps the text, or the placeholder, differently. In the
+  // Flutter app a page can open while it has no width yet: the input measured
+  // there stayed half the screen high until you typed.
+  useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-  }, [newMessageVal, inputRef]);
+    let width = input.offsetWidth;
+    let frame = 0;
+    // Not in the callback itself: that would resize what it observes, which the
+    // browser reports as an error, for example when a dialog around it opens.
+    const observer = new ResizeObserver(() => {
+      if (input.offsetWidth === width) return;
+      width = input.offsetWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitToText(input));
+    });
+    observer.observe(input);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [canCompose, inputRef]);
 
   return (
     <ViewWrapper $fadeEdges={fadeEdges}>
@@ -740,6 +758,14 @@ interface MessageProps {
   subject: string;
   /** Is called when the `reply` button is pressed */
   setReplyTo?: SetReplyToType;
+}
+
+/** Makes the input exactly as high as its text. Counting rows at an assumed
+ * 30px each left a line-height of 24px short: a few lines in, the input could
+ * be scrolled by a line's worth. */
+function fitToText(input: HTMLTextAreaElement) {
+  input.style.height = 'auto';
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
 }
 
 /** How many characters are shown at max by default in a message */

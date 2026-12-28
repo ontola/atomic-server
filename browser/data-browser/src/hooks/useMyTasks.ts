@@ -59,6 +59,8 @@ interface Availability {
   /** The root is in the store. */
   loaded: boolean;
   synced: boolean;
+  /** The server that keeps it. */
+  host: string | undefined;
 }
 
 interface TaskSnapshot {
@@ -136,6 +138,7 @@ function settledFor(store: Store) {
 const availability = (store: Store, drive: string): Availability => ({
   loaded: !!store.resources.get(store.normalizeSubject(drive))?.isReady(),
   synced: store.hasCompletedDriveSyncFor(drive),
+  host: store.getKnownDriveServer(drive),
 });
 
 /** A server answers a query about a drive it does not hold with an empty list.
@@ -322,7 +325,8 @@ function watchTasks(
   }
 
   /** Ask again for a drive that failed and has become available since: its
-   * root loaded, or its sync finished. Each counts only when it was not so
+   * root loaded, its sync finished, or another server turned out to keep it
+   * and is connected. Each counts only when it was not so
    * yet as the failed read began, so a read that keeps failing cannot start
    * itself again. */
   function recover() {
@@ -331,7 +335,11 @@ function watchTasks(
       if (active.has(job)) return false;
       const now = availability(store, job.drive);
 
-      return (now.loaded && !before.loaded) || (now.synced && !before.synced);
+      return (
+        (now.loaded && !before.loaded) ||
+        (now.synced && !before.synced) ||
+        (!!now.host && now.host !== before.host && store.serverConnected)
+      );
     });
     if (!ready.length) return;
     run(ready.map(([job]) => job));

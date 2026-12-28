@@ -129,6 +129,14 @@ msgid "{name} commented"
 msgstr "{name} ha comentado"
 
 #: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone shared something with you"
+msgstr "Alguien ha compartido algo contigo"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} shared something with you"
+msgstr "{name} ha compartido algo contigo"
+
+#: ../../../flutter/lib/atomic/notifications.dart
 msgid "New message"
 msgstr "Nuevo mensaje"
 
@@ -609,22 +617,48 @@ msgid "Drive not synced yet. Try again."
 msgstr "La unidad aún no está sincronizada. Inténtalo de nuevo."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Not a node ID"
-msgstr "No es un ID de nodo"
-
-#: ../../../flutter/lib/screens/login_screen.dart
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Paste node ID"
 msgstr "Pegar ID de nodo"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "No es un ID de nodo"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../lib/src/server_settings_section.dart
-msgid "Connect"
-msgstr "Conectar"
+msgid "Connect by address"
+msgstr "Conectar con una dirección"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not an address"
+msgstr "No es una dirección"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Connecting to {server}…"
+msgstr "Conectando con {server}…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from {server}"
+msgstr "No se pudo obtener tu unidad de {server}"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "This server does not have the drive of this account."
+msgstr "Este servidor no tiene la unidad de esta cuenta."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Check the address, and whether the server is on."
+msgstr "Comprueba la dirección y que el servidor esté encendido."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
 msgstr "Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Conectar"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../atomic_chat/lib/src/search_screen.dart
@@ -3298,6 +3332,10 @@ msgid "Up to date"
 msgstr "Actualizado"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Connected to {name}"
+msgstr "Conectado a {name}"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Can't reach {name}"
 msgstr "No se puede contactar con {name}"
 
@@ -3979,10 +4017,6 @@ msgid "Switching copies this drive to the new server."
 msgstr "Al cambiar, esta unidad se copia al nuevo servidor."
 
 #: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Conectar con una dirección"
-
-#: ../lib/src/server_settings_section.dart
 msgid "Your devices"
 msgstr "Tus dispositivos"
 
@@ -4111,6 +4145,10 @@ msgstr "No accesible"
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
 msgstr "archivos {files} · cambios {edits}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Another device"
+msgstr "Otro dispositivo"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connected to you · not saved"

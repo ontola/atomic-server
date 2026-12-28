@@ -96,7 +96,7 @@ path = "../server"
 
 [dependencies.atomic_lib]
 path = "../lib"
-features = ["db-redb", "iroh", "discovery", "shell", "ws"]
+features = ["db-redb", "iroh", "discovery", "shell", "webrtc", "ws"]
 
 [dependencies.serde]
 features = ["derive"]

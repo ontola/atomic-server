@@ -3,6 +3,7 @@ import {
   taskWorkflowOf,
   useValue,
   type Resource,
+  type TaskWorkflow,
 } from '@tomic/react';
 
 const { statusProperty, todoStatus, doingStatus, doneStatus } =
@@ -68,6 +69,23 @@ export async function toggleTaskRole(
     await table.set(statusProperty, property);
   else table.remove(statusProperty);
 
+  await table.save();
+}
+
+/**
+ * Tells `table` which options of `property` mean Todo, Doing and Done. The
+ * shared task status already has those meanings, so nothing is set for it.
+ */
+export async function setTaskWorkflow(
+  table: Resource,
+  { status, todo, doing, done }: TaskWorkflow,
+) {
+  if (status === taskSchema.properties.status) return;
+
+  await table.set(statusProperty, status);
+  await table.set(todoStatus, todo);
+  await table.set(doingStatus, doing);
+  await table.set(doneStatus, done);
   await table.save();
 }
 

@@ -38,7 +38,8 @@ const NOTHING = 'Nothing was deleted';
  * Moves what the assistant wants gone to the Trash, after one question to the
  * person that names it and counts it. No question for what this conversation
  * made, with nothing of somebody else in it. What is in the Trash already is
- * destroyed, so that always asks: the person may have written in it since.
+ * destroyed, so that always asks: the person may have written in it since. Only
+ * when nothing else is to go: a second try often names what went the first time.
  *
  * Returns what a model reads about it.
  */
@@ -54,7 +55,18 @@ export async function deleteForAssistant({
   if ([...asked].some(each => made.wasRefused(each)))
     return `${NOTHING}: the user already said no to this. Do not ask again.`;
 
-  const { found, refusals } = await whatMayGo(store, drive, asked);
+  const { found: all, refusals } = await whatMayGo(store, drive, asked);
+  // Together with something that still had to go there, what is in the Trash
+  // already is where it was meant to go. Alone, it is meant to go for good.
+  const found =
+    refusals.length > 0 || all.some(each => !each.inTrash)
+      ? all.filter(each => !each.inTrash)
+      : all;
+  const there = all.length - found.length;
+  if (there > 0)
+    refusals.push(
+      `${count(there)} in the Trash already, and left there: that is enough.`,
+    );
   const said = refusals.length > 0 ? ` ${refusals.join(' ')}` : '';
 
   if (found.length === 0) return `${NOTHING}.${said}`;

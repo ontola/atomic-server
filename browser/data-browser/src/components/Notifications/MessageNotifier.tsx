@@ -39,9 +39,13 @@ import {
 import { Button } from '@tomic/ui/components/Button';
 import { ToastBody, ToastCard, ToastText, ToastTitle } from './toastStyles';
 import {
+  ACCESS_GRANTED,
   markReadAbout,
   recordNotification,
+  type NotificationKind,
 } from '../../helpers/notifications/inbox';
+import { fetchShares, type Share } from '../../helpers/notifications/shares';
+import { openShared } from '../../helpers/inviteHostDrive';
 import { actorName } from '../../helpers/notifications/actorName';
 import { itemName } from '../../helpers/notifications/withoutIds';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
@@ -57,6 +61,15 @@ const APP_STARTED = Date.now();
  * a remount used to start from an empty set and announce every entry again.
  */
 const handledEntries = new Set<string>();
+
+/** Shares that are in the Inbox: whose, and the commit. */
+const handledShares = new Set<string>();
+
+const ASK_SHARES_MS = 60_000;
+
+type Shown = Pick<MessageNotification, 'target' | 'author' | 'openComments'> & {
+  kind: NotificationKind;
+};
 
 function factsOf(resource: Resource): MessageFacts {
   const stable = resource.stable;
@@ -96,7 +109,8 @@ async function loadAll(store: Store, subjects: (string | undefined)[]) {
  * to you, while the app is open. A toast when you're looking at the app, an
  * OS notification when you aren't (another tab, window or app), and nothing
  * when you're already looking at the conversation. Only messages created
- * after the app started count: the backlog is not news. In the page inside the
+ * after the app started count: the backlog is not news. What others shared with
+ * you goes in the Inbox too, whenever that was. In the page inside the
  * Flutter app it only keeps what is on screen as read. Renders nothing.
  */
 export function MessageNotifier(): null {
@@ -141,10 +155,18 @@ export function MessageNotifier(): null {
       .catch(e => console.error('Could not mark notifications read:', e));
   });
 
-  const open = useEffectEvent((n: MessageNotification) => {
+  const open = useEffectEvent((n: Shown) => {
     void openTarget(n.target, {
       comments: n.openComments,
-      onOpen: () => readAbout(n.target),
+      onOpen: () => {
+        readAbout(n.target);
+
+        if (n.kind === ACCESS_GRANTED) {
+          void openShared(store, n.target).catch(() =>
+            toast.error('Could not add this to Shared with me.'),
+          );
+        }
+      },
     });
   });
 
@@ -254,6 +276,53 @@ export function MessageNotifier(): null {
     return !n.openComments || activePanel === 'comments';
   });
 
+  /** A toast, or a system notification when the person is elsewhere. */
+  const show = useEffectEvent((n: Shown, title: string, body: string) => {
+    if (!document.hidden && document.hasFocus()) {
+      // The meeting panel covers or crowds the page and has its own chat
+      // open; a bubble over its message box is noise. Still in the Inbox.
+      if (meetingPanelOpen) return;
+
+      // A fresh id each time: react-hot-toast keeps a re-used id's `dismissed`
+      // flag and removes the id a second after its last dismissal, so a
+      // message right after the previous bubble closed vanished at once.
+      const previous = shown.current.get(n.target);
+      if (previous) toast.dismiss(previous);
+
+      const id = [bubbleId(n.target), bubbleCount.current++].join(':');
+      shown.current.set(n.target, id);
+      toast.custom(
+        t => (
+          <ToastCard
+            type='button'
+            onClick={() => {
+              open(n);
+              toast.dismiss(t.id);
+            }}
+          >
+            <AgentAvatar agentSubject={n.author} size='1.8rem' />
+            <ToastBody>
+              <ToastTitle>{title}</ToastTitle>
+              {body && <ToastText>{body}</ToastText>}
+            </ToastBody>
+          </ToastCard>
+        ),
+        { duration: 6000, id },
+      );
+
+      return;
+    }
+
+    if (shouldOfferOsNotifications()) missed.current += 1;
+
+    showOsNotification({
+      title,
+      body,
+      tag: bubbleId(n.target),
+      onClick: () => open(n),
+    });
+  });
+
   const announce = useEffectEvent(
     async (facts: MessageFacts, text: string): Promise<void> => {
       const subject = facts.subject;
@@ -328,51 +397,7 @@ export function MessageNotifier(): null {
         });
       }
 
-      if (seen) return;
-
-      if (!document.hidden && document.hasFocus()) {
-        // The meeting panel covers or crowds the page and has its own chat
-        // open; a bubble over its message box is noise. Still in the Inbox.
-        if (meetingPanelOpen) return;
-
-        // A fresh id each time: react-hot-toast keeps a re-used id's `dismissed`
-        // flag and removes the id a second after its last dismissal, so a
-        // message right after the previous bubble closed vanished at once.
-        const previous = shown.current.get(n.target);
-        if (previous) toast.dismiss(previous);
-
-        const id = [bubbleId(n.target), bubbleCount.current++].join(':');
-        shown.current.set(n.target, id);
-        toast.custom(
-          t => (
-            <ToastCard
-              type='button'
-              onClick={() => {
-                open(n);
-                toast.dismiss(t.id);
-              }}
-            >
-              <AgentAvatar agentSubject={n.author} size='1.8rem' />
-              <ToastBody>
-                <ToastTitle>{title}</ToastTitle>
-                <ToastText>{body}</ToastText>
-              </ToastBody>
-            </ToastCard>
-          ),
-          { duration: 6000, id },
-        );
-
-        return;
-      }
-
-      if (shouldOfferOsNotifications()) missed.current += 1;
-
-      showOsNotification({
-        title,
-        body,
-        tag: bubbleId(n.target),
-        onClick: () => open(n),
-      });
+      if (!seen) show(n, title, body);
     },
   );
 
@@ -427,6 +452,84 @@ export function MessageNotifier(): null {
         | undefined) ?? '',
     );
   });
+
+  const onShare = useEffectEvent(async (share: Share, home: string) => {
+    const by = await store.getResource(share.by);
+    const who = actorName(by.title, share.by) ?? 'Someone';
+    const what = itemName(share.name, share.subject);
+    const title =
+      notificationHeadline(
+        ACCESS_GRANTED,
+        who,
+        what ?? /* @wc-include */ 'an item',
+      ) ?? who;
+
+    await recordNotification(store, home, {
+      source: share.commit,
+      about: share.subject,
+      kind: ACCESS_GRANTED,
+      actor: share.by,
+      title,
+      body: what ?? '',
+      occurredAt: share.at,
+    });
+
+    // What was shared while the app was closed is only in the Inbox.
+    if (share.at < APP_STARTED) return;
+
+    show(
+      {
+        target: share.subject,
+        author: share.by,
+        openComments: false,
+        kind: ACCESS_GRANTED,
+      },
+      title,
+      '',
+    );
+  });
+
+  // What others shared with you, as often as the server is asked for your
+  // conversations. The Flutter app asks itself.
+  useEffect(() => {
+    if (!privateDrive || isEmbedded()) return;
+
+    let asking = false;
+
+    const refresh = async () => {
+      if (asking) return;
+      asking = true;
+
+      try {
+        for (const share of await fetchShares(store, privateDrive)) {
+          const handled = `${privateDrive} ${share.commit}`;
+          if (handledShares.has(handled)) continue;
+          handledShares.add(handled);
+          await onShare(share, privateDrive).catch(e => {
+            handledShares.delete(handled);
+            console.error('Could not add a share to the inbox:', e);
+          });
+        }
+      } finally {
+        asking = false;
+      }
+    };
+
+    const timer = setInterval(refresh, ASK_SHARES_MS);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    const offConnection = store.on(StoreEvents.ConnectionChanged, connected => {
+      if (connected) void refresh();
+    });
+    void refresh();
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      offConnection();
+    };
+  }, [store, privateDrive]);
 
   // Things shared with you out of drives you can't open are only delivered to
   // a subscription on the thing itself; the open drive's subscription never

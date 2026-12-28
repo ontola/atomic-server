@@ -2990,6 +2990,7 @@ msgstr "Rechercher"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Désactivé"
@@ -3184,6 +3185,7 @@ msgid "Could not restore your account."
 msgstr "Impossible de restaurer votre compte."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Restauration…"
 
@@ -3240,6 +3242,7 @@ msgid "Subtract 15 minutes"
 msgstr "Retirer 15 minutes"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3321,6 +3324,7 @@ msgstr "Ligne"
 msgid "Open a resource to see its comments."
 msgstr "Ouvrez une ressource pour voir ses commentaires."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -5892,11 +5896,6 @@ msgstr "Ouvrir le lecteur"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Cette invitation est invalide ou a expiré. Demandez une nouvelle invitation."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Synchronisation entre navigateurs · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Vous êtes invité à modifier ce lecteur"
@@ -7436,7 +7435,6 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8087,6 +8085,7 @@ msgstr "{0} a commenté {1}"
 msgid "{0} in {1}"
 msgstr "{0} dans {1}"
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -9176,6 +9175,7 @@ msgstr "Vous avez manqué {0} messages pendant votre absence"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -10523,7 +10523,7 @@ msgstr "Vous connecter à votre compte {0} n’ouvre pas encore cette identité 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Vous connecter à votre compte {0} n’ouvre pas encore cette identité : cette sauvegarde a été créée avant que cela soit possible. Confirmez une fois avec votre code de récupération pour l’activer."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Une propriété ne peut pas être déplacée vers une autre ontologie."
 
@@ -11258,14 +11258,6 @@ msgstr "Rien ici pour le moment."
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Drive settings"
 msgstr "Paramètres du drive"
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Serveur par lequel les membres se retrouvent pour la synchronisation gratuite entre navigateurs."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Serveur de synchronisation entre navigateurs"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
@@ -12484,7 +12476,6 @@ msgstr "Le modèle s'est arrêté sans écrire de réponse."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Détails"
 
@@ -12984,19 +12975,6 @@ msgstr "Les lecteurs sans serveur sont conservés dans votre navigateur, et ce n
 msgid "This browser can’t store data on this device"
 msgstr "Ce navigateur ne peut pas stocker de données sur cet appareil"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Autres navigateurs"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Connecté à 1 navigateur"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Connecté à {0} navigateurs"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
 msgstr "C’est un code d’appareil. Ouvrez l’app Atomic sur cet appareil pour l’associer ; ici, vous pouvez seulement ajouter l’adresse d’un serveur."
@@ -13460,6 +13438,7 @@ msgstr "Un élément ici se trouve sur un serveur de votre propre ordinateur ou 
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Assigner…"
@@ -13945,10 +13924,6 @@ msgstr "Ces personnes ont déjà accès."
 msgid "Access granted."
 msgstr "Accès accordé."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Les personnes ajoutées par identifiant Atomic ne recevront pas d’e-mail."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Commenter cette ligne"
@@ -14049,7 +14024,6 @@ msgstr "Aucune ontologie dans ce lecteur."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
@@ -14175,7 +14149,6 @@ msgid "Reassign {0}"
 msgstr "Réattribuer {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mes tâches"
 
@@ -14430,10 +14403,6 @@ msgstr "Autres éléments de la barre latérale"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Écrivez une phrase ou sélectionnez du texte et mettez-le en gras."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Commentaires"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Mettre le minuteur en pause et arrêter de lier les modifications de ce lecteur"
@@ -14471,7 +14440,6 @@ msgstr "Aucune tâche en cours"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -16829,7 +16797,6 @@ msgstr "L’application n’a pas encore trouvé le serveur de ce lecteur. Ouvre
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Ignorée"
 
@@ -16965,11 +16932,6 @@ msgstr "Fréquence de répétition"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
 msgstr "Ignorer pour tout le monde"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "À faire"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
@@ -18976,6 +18938,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "Nous envoyons un lien qui fonctionne une seule fois, dans les 24 heures, et un code à saisir là où vous avez demandé l’e-mail. Le code fonctionne une seule fois, pendant 10 minutes, et nulle part ailleurs. Toute personne qui peut lire votre boîte de réception peut se connecter. L’e-mail passe par notre prestataire Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19372,6 +19335,22 @@ msgstr "{0} ne peut pas modifier {1}"
 msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
 msgstr "{0} veut modifier des lignes dans {1} ({2}), mais vous ne pouvez pas modifier cette table vous-même. Demandez l’accès à quelqu’un qui le peut."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Pas encore fait"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Modifier les personnes assignées"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Détails"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Démarrer le minuteur"
+
 #. 0: app; 1: title; 2: place
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
@@ -19504,6 +19483,33 @@ msgstr "avec 1 ligne"
 msgid "1 item in it"
 msgstr "avec 1 élément"
 
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Synchronisation directe · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Autres appareils"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 device"
+msgstr "Connecté à 1 appareil"
+
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} devices"
+msgstr "Connecté à {0} appareils"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Aide les appareils des membres à se trouver pour qu’ils puissent se synchroniser directement. Il ne voit pas vos données."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Serveur de synchronisation directe"
+
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Ce lecteur n’est pas sur un serveur, donc les autres ne peuvent pas ouvrir un lien public"
@@ -19587,10 +19593,6 @@ msgstr "Il peut contacter {0}, pour copier des fichiers et afficher ce qui s’y
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Il n’enregistre rien qui soit chargé depuis d’autres serveurs."
 
-#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
-msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
-msgstr "Le modèle s’est arrêté deux fois après avoir seulement réfléchi, sans donner de réponse. Demandez-lui de continuer, ou demandez une étape plus petite."
-
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
 msgstr "Cela supprime le lecteur et tout son contenu, pour toutes les personnes qui l’utilisent. Cette action est irréversible."
@@ -19607,3 +19609,65 @@ msgstr "Remettre {0}"
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Put back"
 msgstr "Remettre"
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Impossible d’ajouter cet élément à « Partagé avec moi »."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} a partagé {1} avec vous"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Les personnes ajoutées par identifiant Atomic ne sont pas prévenues, car ce drive n’a pas de serveur. Envoyez-leur un lien."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Les personnes ajoutées par identifiant Atomic reçoivent une notification dans l’application, pas un e-mail."
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Le modèle s'est arrêté deux fois après avoir seulement réfléchi, sans donner de réponse. Demandez-lui de continuer, ou demandez une étape plus petite."
+
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "« {0} » ne peut pas être ouvert sur {1}. Son enregistrement public indique qu’il se trouve sur <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Ce serveur recevra ce lecteur et vos modifications. Ne continuez que si vous connaissez ce serveur."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Ouvrir ce lecteur sur {0} ?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Ouvrir sur {0}"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Ce lecteur n’a pas pu être ouvert sur {0}."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Certaines lignes n’ont pas pu être modifiées."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Restaurer les colonnes"

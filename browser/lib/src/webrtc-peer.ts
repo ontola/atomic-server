@@ -3,11 +3,25 @@ import { asError } from './error.js';
 
 const PROTOCOL = 'atomic-sync-v2-framed-v1';
 
+/** How long to go on looking for ways to reach this device. Chromium never
+ * says it is done on a machine without IPv6, and a STUN or TURN server that
+ * does not answer takes 10 to 40 seconds. */
+const GATHERING_MS = 10_000;
+
+/** The same once there is an address from outside this network. A relay takes a
+ * few round trips more than the first of those. */
+const GATHERING_AFTER_OUTSIDE_MS = 2_000;
+
+/** The same once there is an address of any kind, when no server is asked. */
+const GATHERING_AFTER_LOCAL_MS = 500;
+
 /** Explicit, non-trickle offer/answer pairing. Exchange the returned SDP through
  * a user-selected signaling channel. This establishes transport, not authority. */
 export class WebRtcPeer {
   readonly transport: Promise<WebRtcTransport>;
   private readonly connection: RTCPeerConnection;
+  /** Servers are asked for an address from outside this network. */
+  private readonly asksServers: boolean;
   private resolve!: (transport: WebRtcTransport) => void;
   private reject!: (error: Error) => void;
   private channel?: RTCDataChannel;
@@ -18,6 +32,7 @@ export class WebRtcPeer {
 
   constructor(configuration: RTCConfiguration = {}, timeoutMs = 60_000) {
     this.connection = new RTCPeerConnection(configuration);
+    this.asksServers = !!configuration.iceServers?.length;
     this.transport = new Promise((resolve, reject) => {
       this.resolve = resolve;
       this.reject = reject;
@@ -173,10 +188,29 @@ export class WebRtcPeer {
   private async localDescription(
     description: RTCSessionDescriptionInit,
   ): Promise<RTCSessionDescriptionInit> {
+    // Listening before it starts, so no candidate is missed.
+    const gathered = this.gathered();
+    // Setting the description can fail first.
+    void gathered.catch(() => {});
     await this.connection.setLocalDescription(description);
-    await new Promise<void>((resolve, reject) => {
+    await gathered;
+    const local = this.connection.localDescription;
+    if (!local) throw new Error('Missing WebRTC local description');
+
+    return { type: local.type, sdp: local.sdp };
+  }
+
+  /** Resolves once the local description holds every candidate, or enough of
+   * them: see the times above. */
+  private gathered(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let enough: ReturnType<typeof setTimeout> | undefined;
+
       const cleanup = () => {
+        clearTimeout(limit);
+        clearTimeout(enough);
         this.connection.removeEventListener('icegatheringstatechange', check);
+        this.connection.removeEventListener('icecandidate', found);
         this.cancelGathering.delete(cancel);
       };
 
@@ -185,21 +219,31 @@ export class WebRtcPeer {
         reject(new Error('WebRTC pairing closed'));
       };
 
-      const check = () => {
-        if (this.closed) cancel();
-        else if (this.connection.iceGatheringState === 'complete') {
-          cleanup();
-          resolve();
-        }
+      const finish = () => {
+        cleanup();
+        resolve();
       };
 
+      const check = () => {
+        if (this.closed) cancel();
+        else if (this.connection.iceGatheringState === 'complete') finish();
+      };
+
+      const found = ({ candidate }: RTCPeerConnectionIceEvent) => {
+        if (enough || !candidate?.candidate) return;
+        const outside = / typ (srflx|relay)/.test(candidate.candidate);
+        if (this.asksServers && !outside) return;
+        enough = setTimeout(
+          finish,
+          outside ? GATHERING_AFTER_OUTSIDE_MS : GATHERING_AFTER_LOCAL_MS,
+        );
+      };
+
+      const limit = setTimeout(finish, GATHERING_MS);
       this.cancelGathering.add(cancel);
       this.connection.addEventListener('icegatheringstatechange', check);
+      this.connection.addEventListener('icecandidate', found);
       check();
     });
-    const local = this.connection.localDescription;
-    if (!local) throw new Error('Missing WebRTC local description');
-
-    return { type: local.type, sdp: local.sdp };
   }
 }

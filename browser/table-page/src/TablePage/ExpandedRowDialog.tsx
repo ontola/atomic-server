@@ -20,6 +20,7 @@ import {
   useNavigateWithTransition,
   useOptionalResourceUIHost,
   useResourceNavigation,
+  type ResourceUIHost,
 } from '@tomic/resource-ui/ResourceUIHost';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import { rowIsCommentable } from './RowCommentButton.js';
@@ -85,7 +86,11 @@ export function ExpandedRowDialog({
       {isOpen && (
         <>
           <DialogTitle>
-            <DialogHeader resource={resource} close={() => bindOpen(false)} />
+            <DialogHeader
+              resource={resource}
+              TaskTitle={taskRow && !isDraft ? host?.TaskTitle : undefined}
+              close={() => bindOpen(false)}
+            />
           </DialogTitle>
           <DialogContent>
             {calendar && (
@@ -96,7 +101,6 @@ export function ExpandedRowDialog({
                 <TaskFields
                   resource={resource}
                   except={repeatProp ? [repeatProp] : []}
-                  assigneesInComments={showComments}
                 />
               </Suspense>
             ) : (
@@ -122,18 +126,21 @@ export function ExpandedRowDialog({
 /** The row's title, with a way to its own page and its resource menu. */
 function DialogHeader({
   resource,
+  TaskTitle,
   close,
 }: {
   resource: Resource;
+  TaskTitle: ResourceUIHost['TaskTitle'];
   close: () => void;
 }): JSX.Element {
   const { openResourceMenu } = useResourceContextMenu();
   const { constructOpenURL } = useResourceNavigation();
   const navigate = useNavigateWithTransition();
+  const title = <EditableTitle resource={resource} />;
 
   return (
     <Header>
-      <EditableTitle resource={resource} />
+      {TaskTitle ? <TaskTitle resource={resource}>{title}</TaskTitle> : title}
       <HeaderActions>
         <IconButton
           title='Open as page'
@@ -167,7 +174,7 @@ function DialogHeader({
 
 const Header = styled.div`
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 1rem;
   min-width: 0;
 
@@ -177,7 +184,6 @@ const Header = styled.div`
   }
 
   @media (max-width: ${DIALOG_MEDIA_BREAK_POINT}) {
-    align-items: start;
     gap: 0.25rem;
   }
 `;
@@ -189,8 +195,7 @@ const HeaderActions = styled.div`
   flex-shrink: 0;
 
   @media (max-width: ${DIALOG_MEDIA_BREAK_POINT}) {
-    gap: 0;
     /* In line with the close button and the title's first line. */
-    margin-block-start: -0.25rem;
+    margin-block-start: -0.3rem;
   }
 `;

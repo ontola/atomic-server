@@ -895,6 +895,16 @@ fn subject_host_matches(origin: &str, host: &str) -> bool {
     subject_host(&with_scheme).is_some_and(|origin_host| origin_host == host)
 }
 
+/// How the `source_id` of a client of this node's own server starts. The rest
+/// is a number; a peer's id never starts like this.
+pub const CLIENT_SOURCE_PREFIX: &str = "ws-";
+
+/// Whether a write with this `source_id` was made by a client of this node's
+/// own server, instead of received from another node.
+pub fn is_own_client(source_id: &str) -> bool {
+    source_id.starts_with(CLIENT_SOURCE_PREFIX)
+}
+
 /// Policy knobs distinguishing a hub ingesting a client's commit from a peer
 /// replica ingesting another peer's commit. The validation *core* (signature,
 /// schema, timestamp, signer rights) is identical in both roles.
@@ -1445,7 +1455,8 @@ fn hash_sparse_rows<'a, S: Ord + AsRef<str>>(
     hex::encode(hasher.finalize())
 }
 
-type DriveVectors = std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
+pub(crate) type DriveVectors =
+    std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
 
 type DenseRows = Vec<(String, Vec<i32>)>;
 
@@ -1476,6 +1487,7 @@ fn dense_rows(vvs: &DriveVectors) -> (Vec<String>, DenseRows) {
 
 /// Encode a full v1 offer. Iroh translates subjects after hashing the
 /// local rows. Other transports use the identifiers as supplied.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Only native transports send it.
 pub(crate) fn encode_dense_sync(
     drive: &str,
     vvs: &DriveVectors,
@@ -1542,6 +1554,23 @@ pub fn build_drive_vvs(
     drive_subjects: &std::collections::HashSet<String>,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, i32>> {
     drive_vectors(store, drive_subjects).collect()
+}
+
+/// [`build_drive_vvs`] of what `agent` may read: per subject the rule that
+/// decides what a responder pushes to it.
+pub(crate) async fn build_readable_drive_vvs(
+    store: &Db,
+    drive: &str,
+    drive_subjects: &std::collections::HashSet<String>,
+    agent: &crate::agents::ForAgent,
+) -> DriveVectors {
+    let root_readable = agent_may_read_drive(store, drive, agent).await;
+    let mut rows = drive_rows(store, drive_subjects);
+    fill_access(store, &mut rows, agent, root_readable).await;
+    rows.into_iter()
+        .filter(|row| row.readable)
+        .map(|row| (row.subject, row.vv))
+        .collect()
 }
 
 // The sender needs a map. The receiver can build its sorted walk directly.

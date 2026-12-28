@@ -1307,6 +1307,19 @@ describe('Store', () => {
     }
   });
 
+  it('does not claim a drive whose lookup failed', async ({ expect }) => {
+    // A peer that hears we hold it, while its rights are unknown here, looks
+    // like one that lost access: the link that brings the first copy ended.
+    const { store } = await testStore();
+    const drive = 'atomic:not-here';
+    store.registerUnhostedDrive(drive);
+    const missing = await store.getResource(drive);
+    expect(missing.error).toBeDefined();
+    expect(missing.getLoroDoc()).toBeDefined();
+
+    expect((await store.computeDriveSyncState(drive)).resources).toEqual({});
+  });
+
   it('builds a sparse sync state whose size does not grow with the peer count', async ({
     expect,
   }) => {

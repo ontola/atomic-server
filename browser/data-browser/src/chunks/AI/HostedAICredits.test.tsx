@@ -36,7 +36,7 @@ it('shows fractional charges and separates purchased credits from the resetting 
   ).toBeTruthy();
   expect(
     screen.getByRole('link', { name: 'Get more credits' }).getAttribute('href'),
-  ).toBe('https://portal.example/dashboard');
+  ).toBe('https://portal.example/dashboard?tab=ai');
 });
 
 it('does not offer checkout in a FOSS build even when SaaS enables purchases', () => {

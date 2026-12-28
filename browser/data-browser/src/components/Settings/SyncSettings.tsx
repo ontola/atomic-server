@@ -34,9 +34,9 @@ import {
   BrowserPeerPanel,
   usePeerLinkStatus,
 } from '../../components/BrowserPeerPanel';
-import { parseConnectedPeers } from '../../helpers/browserPeerSync';
 import { useSyncStatus } from '../SideBar/syncStatus';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
+import { findRefusedDrive } from '../../helpers/managed/reconcile';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
 import {
   Fragment,
@@ -64,6 +64,8 @@ import {
   nodeSubject,
   core,
   server as serverOntology,
+  isNotFound,
+  isUnauthorized,
 } from '@tomic/react';
 import { styled, keyframes, css, type DefaultTheme } from 'styled-components';
 import {
@@ -102,6 +104,7 @@ import { SyncProblemBanner } from '../../components/SyncProblemBanner';
 import {
   describeChangesElsewhere,
   describeSyncProblem,
+  offerDeclinedServer,
 } from '../../helpers/syncProblem';
 import {
   isErrorReportingEnabled,
@@ -1267,14 +1270,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     ? connectedUnpaired(localInfo.peers, knownPeers, serverNodeId)
     : [];
   const reportedPeers = [...serverPeers, ...foundPeers];
-  const browserPeers = parseConnectedPeers(
-    usePeerLinkStatus(status.drive ?? undefined),
-  );
+  const directPeers =
+    usePeerLinkStatus(status.drive ?? undefined)?.connected ?? 0;
   const connectionCount =
     (showServerConn ? 1 : 0) +
     pairedPeers.length +
     reportedPeers.length +
-    (browserPeers ? 1 : 0);
+    (directPeers ? 1 : 0);
 
   // Every known server, in one stable list — the active one is *styled*, not
   // moved. Rendering the active server as its own card above the rest made the
@@ -1381,7 +1383,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     // A drive made local keeps a copy on the node it came from.
     onlyHere:
       !hasPairedDevice &&
-      !browserPeers &&
+      !directPeers &&
       isOriginWithoutNode(store.getServerUrl()),
     // The provider's node may refuse a drive before the app marks it unhosted.
     onServer: !unhostedDrive && !(refusedByServer && unhostedOnProvider),
@@ -1991,11 +1993,20 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     setKnownServers(serverURLStorage.getKnownServers());
   }
 
+  const agentSubject = store.getAgent()?.subject;
+  const declinedServer =
+    agentSubject && status.drive
+      ? serverURLStorage.getDeclined(agentSubject, status.drive).at(-1)
+      : undefined;
+  // Without changes to send, only the read of the drive shows the refusal.
+  const refusedRead =
+    isUnauthorized(driveRoot.error) || isNotFound(driveRoot.error);
+
   // Why this drive is not syncing, if it is not. An unhosted drive is
   // not supposed to be, so it has nothing to explain.
   const syncProblemInput = {
     status,
-    refusedByServer,
+    refusedByServer: refusedByServer || (!!declinedServer && refusedRead),
     unhostedOnProvider,
     entries: store.outbox.pending(),
     serverName: serverLabel(status.serverUrl ?? ''),
@@ -2016,7 +2027,17 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   };
   const syncProblem = unhostedDrive
     ? describeChangesElsewhere(syncProblemInput)
-    : describeSyncProblem(syncProblemInput);
+    : offerDeclinedServer(
+        describeSyncProblem(syncProblemInput),
+        declinedServer,
+      );
+
+  /** Ask once more, with what it means to open the drive there. */
+  function askAgain(agent: string, drive: string) {
+    serverURLStorage.forgetDeclined(agent, drive);
+    void findRefusedDrive(store, drive);
+  }
+
   const syncProblemKey = syncProblem?.key;
   const syncProblemOurs = syncProblem?.cause === 'ours';
   const syncProblemReported = syncProblem?.reported ?? true;
@@ -2245,7 +2266,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               store.outbox.discard(subject);
             }
           }}
-          onSwitchServer={switchToServer}
+          onSwitchServer={server =>
+            server === declinedServer && agentSubject && status.drive
+              ? askAgain(agentSubject, status.drive)
+              : switchToServer(server)
+          }
         />
       )}
 
@@ -2299,7 +2324,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         !driveMissing &&
         !showCloudBackup &&
         !hasPairedDevice &&
-        !browserPeers && (
+        !directPeers && (
           <LocalDriveNotice>
             {/* Nothing is synced yet, which is the whole point of the notice,
                 so the glyph stays neutral. The button carries the invitation. */}
@@ -2401,16 +2426,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
             ),
           )}
 
-        {/* Other browsers linked over WebRTC, counted as one card. */}
-        {browserPeers && (
+        {/* Browsers and apps linked over WebRTC, counted as one card. */}
+        {directPeers > 0 && (
           <SyncCard
             icon={<FaLaptop />}
-            title='Other browsers'
+            title='Other devices'
             status={{ tone: 'synced', label: 'Connected' }}
             subtitle={
-              browserPeers.browsers === 1
-                ? 'Connected to 1 browser'
-                : `Connected to ${browserPeers.browsers} browsers`
+              directPeers === 1
+                ? 'Connected to 1 device'
+                : `Connected to ${directPeers} devices`
             }
           />
         )}
