@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/notifications.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate, tEn;
+import 'package:atomic_chat/atomic_chat.dart' show HomeSection;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,6 +42,41 @@ class FakeTray implements NotificationTray {
   Future<void> removeAbout(String about) async => calls.add('remove $about');
   @override
   Future<void> removeAll() async => calls.add('remove all');
+}
+
+/// What Android shows, by id and tag, as the plugin's channel sees it.
+class FakeAndroid {
+  final active = <(int, String?), Map<Object?, Object?>>{};
+
+  FakeAndroid() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    AndroidFlutterLocalNotificationsPlugin.registerWith();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('dexterous.com/flutter/local_notifications'),
+            (call) async {
+      final args = call.arguments;
+      switch (call.method) {
+        case 'show':
+          final android = args['platformSpecifics'] as Map;
+          active[(args['id'] as int, android['tag'] as String?)] = {
+            ...android,
+            'payload': args['payload'],
+          };
+        case 'cancel':
+          active.remove((args['id'] as int, args['tag'] as String?));
+        case 'getActiveNotifications':
+          return [
+            for (final MapEntry(key: (id, tag), :value) in active.entries)
+              {'id': id, 'tag': tag, 'groupKey': value['groupKey']}
+          ];
+      }
+      return null;
+    });
+  }
+
+  Map<Object?, Object?>? get summary =>
+      active.values.where((n) => n['setAsGroupSummary'] == true).firstOrNull;
 }
 
 const me = 'did:ad:agent:me';
@@ -184,6 +223,65 @@ void main() {
     active = 'did:ad:agent:other';
     expect(await notifications.pageOf(payload), isNull);
     expect(await notifications.pageOf(jsonEncode([])), isNull);
+  });
+
+  test('a tap on several at once opens the list they are in', () async {
+    final reply = words('reply', {'id': 'a', 'open': 'did:ad:doc'});
+    final mention = words('mention', {'id': 'b', 'open': 'did:ad:other'});
+    final direct = words('message', {'id': 'c', 'open': 'did:ad:dm'});
+    final task = words('task', {'id': 'd', 'open': 'did:ad:task'});
+    final chat = words('chat', {'id': 'e'});
+    Future<HomeSection?> opens(ShownNews news, List<ShownNews> others) async =>
+        (await notifications.pageOf(groupPayload(news, others.map(newsTag))))
+            ?.list;
+    expect(await opens(reply, [mention]), HomeSection.notifications);
+    expect(await opens(direct, [task, mention]), HomeSection.notifications);
+    expect(await opens(direct, [task]), HomeSection.tasks);
+    expect(await opens(chat, [direct]), HomeSection.messages);
+    // Two chats: no list has them, so the app only comes up.
+    final two = words('chat', {'id': 'f', 'open': 'did:ad:room2'});
+    expect(await notifications.pageOf(groupPayload(chat, [newsTag(two)])),
+        isNull);
+    // All about one page: that page, at the newest comment.
+    final again = words('comment',
+        {'id': 'g', 'open': 'did:ad:doc', 'comment': 'did:ad:log#2'});
+    final page = (await notifications
+        .pageOf(groupPayload(again, [newsTag(reply)])))!;
+    expect((page.subject, page.comment, page.list),
+        ('did:ad:doc', 'did:ad:log#2', null));
+    active = 'did:ad:agent:other';
+    expect(await notifications.pageOf(groupPayload(reply, [newsTag(mention)])),
+        isNull);
+  });
+
+  test('on Android two or more get a silent summary that takes none away',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final android = FakeAndroid();
+    final tray = PluginTray();
+    final reply = words('reply', {'id': 'a', 'open': 'did:ad:doc'});
+    final mention = words('mention', {'id': 'b', 'open': 'did:ad:other'});
+    await tray.show(reply, tEn);
+    expect(android.summary, isNull);
+    await tray.show(mention, tEn);
+    final summary = android.summary!;
+    expect(summary['autoCancel'], isFalse);
+    expect(summary['groupAlertBehavior'], GroupAlertBehavior.children.index);
+    expect(android.active.values.map((n) => n['groupKey']).toSet(),
+        hasLength(1));
+    expect(jsonDecode(summary['payload'] as String)['list'], 'notifications');
+
+    // Opening one page takes its line; the summary goes with the last one.
+    await tray.removeAbout(reply.about);
+    expect(android.active, hasLength(2));
+    await tray.removeAbout(mention.about);
+    expect(android.active, isEmpty);
+
+    // A chat line, then a mention in that chat: still one notification.
+    await tray.show(words('chat'), tEn);
+    await tray.show(words('mention'), tEn);
+    expect(android.active, hasLength(1));
   });
 
   test('asks once, and not when it is allowed already', () async {

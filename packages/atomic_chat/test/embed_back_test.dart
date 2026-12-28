@@ -119,6 +119,15 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the page may measure in fractions of a millisecond',
+      (tester) async {
+    await open(tester, resource);
+    page.post({'method': 'painted', 'ms': 12.5});
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   for (final (name, view) in [('a resource', resource), ('My tasks', myTasks)]) {
     for (final size in const [Size(390, 844), Size(1200, 900)]) {
       testWidgets(
@@ -248,5 +257,35 @@ void main() {
     pool.dispose();
     expect(server.asked.single!['back'], '1');
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the page hears whether it is what the person looks at',
+      (tester) async {
+    bool? last() => page.scripts
+        .where((s) => s.contains('setInFront'))
+        .map((s) => s.contains('(true)'))
+        .lastOrNull;
+    await open(tester, resource);
+    page.scripts.clear();
+    page.post({'method': 'header', 'subject': 's'});
+    expect(last(), isTrue);
+
+    // Another page of the app on top of it, and back.
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('x'))));
+    await tester.pump(const Duration(seconds: 1));
+    expect(last(), isFalse);
+    navigator.pop();
+    await tester.pump(const Duration(seconds: 1));
+    expect(last(), isTrue);
+
+    addTearDown(() => tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    expect(last(), isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(last(), isTrue);
+    await close(tester);
   });
 }

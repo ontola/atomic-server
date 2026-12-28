@@ -13,26 +13,37 @@
 //! Two steps: [`News::list`], then [`News::acknowledge`] once it is shown. A
 //! crash in between tells it again instead of never.
 //!
+//! A comment or chat line addressed to the person (`mention`, `reply`,
+//! `comment`) also goes in the Inbox, as the web app does while it is open
+//! ([`notifications::record`]): with every look, also one that tells nothing
+//! because the app is in front. Left out are a mention that the server of both
+//! drives writes itself ([`crate::notify`]), and what the person saw or answered
+//! already. Other chat lines and tasks do not go there: they have a list of
+//! their own.
+//!
 //! A `Message` resource of an old client in a chat is not looked at; those
 //! clients are gone and their messages were moved into the log.
 
 use super::{
     blocked::BlockList,
-    chat_rooms::{line_of_entry, Line},
+    chat_rooms::{line_of_entry, ChatRooms, Line},
     chats::entry_json,
     comments::{mentions, page_doc},
     conversations::{
         held_conversations, members_of, message_subjects, name_from_json_ad, Conversations,
     },
-    drive_sync, notifications,
+    drive_sync,
+    notifications::{self, source_id, Found},
     profiles::{same_agent, AgentProfiles},
     rows::{first_class, name_of, row_resource, title_of, AI_CHAT},
     tasks::{self, Clock, ASSIGNEES},
+    LocalWritePusher,
 };
 use crate::{
     db::trees::{Method, Operation, Tree},
     errors::AtomicResult,
     identifiers::canonicalize_scheme,
+    runtime::AtomicNode,
     storelike::Query,
     sync::{first_transfer, outbox::Outbox},
     urls, Db, Resource, Storelike, Subject,
@@ -83,6 +94,9 @@ pub struct News {
     pending: Mutex<Pending>,
     /// One write of the rows at a time: they are read, merged and written.
     writing: Mutex<()>,
+    /// One look at a time writes in the Inbox, so that two that found the same
+    /// make one Notification.
+    recording: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -130,7 +144,7 @@ enum Standing {
     Waiting,
 }
 
-fn hash(id: &str) -> u64 {
+pub(super) fn hash(id: &str) -> u64 {
     let digest = blake3::hash(id.as_bytes());
     u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("8 bytes"))
 }
@@ -220,7 +234,7 @@ impl Seen {
 impl News {
     /// What is new, oldest first, as JSON `{token, agent, items: [{id, kind,
     /// open, drive, class_url, place, actor, actor_name, text, count, at,
-    /// task?, inbox?}]}`:
+    /// task?, comment?, inbox?}]}`:
     ///
     /// - one item for a conversation (`message`) or chat room (`chat`), with
     ///   its newest line as `text` and how many are new as `count`;
@@ -229,18 +243,14 @@ impl News {
     ///
     /// `id` stays the same for the same conversation, chat, comment or task,
     /// `open` is what a tap shows and `place` its name ("" for a DM), `task`
-    /// the task that is opened, `inbox` the Notification to mark read.
+    /// the task that is opened, `comment` the comment on it to show, `inbox` the
+    /// Notification to mark read.
     /// `actor_name` is "" when this device cannot tell who it was. Hand
     /// `token` to [`Self::acknowledge`] once shown.
-    pub async fn list(
-        &self,
-        store: &Db,
-        conversations: &Conversations,
-        profiles: &AgentProfiles,
-        clock: Clock,
-    ) -> AtomicResult<Json> {
-        let mut look = Look::new(store, conversations, profiles, clock, true).await?;
+    pub async fn list(&self, from: Sources<'_>, clock: Clock) -> AtomicResult<Json> {
+        let mut look = Look::new(from, clock, true).await?;
         look.everything().await?;
+        self.record(&mut look, from).await;
         let agent = look.me.clone();
         let mut items = look.items;
         items.sort_by_key(|i| i["at"].as_i64());
@@ -280,22 +290,41 @@ impl News {
     }
 
     /// Everything here now counts as told: the person has the app open.
-    pub async fn skip(
-        &self,
-        store: &Db,
-        conversations: &Conversations,
-        profiles: &AgentProfiles,
-        clock: Clock,
-    ) -> AtomicResult<()> {
-        let mut look = Look::new(store, conversations, profiles, clock, false).await?;
+    pub async fn skip(&self, from: Sources<'_>, clock: Clock) -> AtomicResult<()> {
+        let mut look = Look::new(from, clock, false).await?;
         look.everything().await?;
-        self.save(store, &look.seen)
+        self.record(&mut look, from).await;
+        self.save(from.node.db(), &look.seen)
+    }
+
+    /// Writes what `look` found for the Inbox. Failing is no reason not to tell
+    /// it.
+    async fn record(&self, look: &mut Look<'_>, from: Sources<'_>) {
+        let found = std::mem::take(&mut look.found);
+        if found.is_empty() {
+            return;
+        }
+        let _one = self.recording.lock().await;
+        match notifications::record(from.node, from.pusher, found).await {
+            Ok(written) => look.link(&written),
+            Err(e) => tracing::warn!("[news] not put in the Inbox: {e}"),
+        }
     }
 
     fn save(&self, store: &Db, seen: &Seen) -> AtomicResult<()> {
         let _one = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         seen.save(store)
     }
+}
+
+/// Where a look reads, and how what it finds gets into the Inbox.
+#[derive(Clone, Copy)]
+pub struct Sources<'a> {
+    pub node: &'a AtomicNode,
+    pub pusher: &'a dyn LocalWritePusher,
+    pub conversations: &'a Conversations,
+    pub chat_rooms: &'a ChatRooms,
+    pub profiles: &'a AgentProfiles,
 }
 
 /// A Notification in the Inbox, by the event it is about.
@@ -311,9 +340,12 @@ struct Recorded {
 struct Look<'a> {
     store: &'a Db,
     conversations: &'a Conversations,
+    chat_rooms: &'a ChatRooms,
     profiles: &'a AgentProfiles,
     clock: Clock,
     me: String,
+    /// The first look of this agent here: nothing is news yet.
+    is_first: bool,
     /// See [`SINCE`].
     since: i64,
     /// Whether anything is told, or only marked.
@@ -324,18 +356,17 @@ struct Look<'a> {
     recorded: HashMap<String, Recorded>,
     seen: Seen,
     items: Vec<Json>,
+    /// The comments and chat lines that each of `items` tells, by its `id`.
+    lines: HashMap<String, Vec<String>>,
+    /// What goes in the Inbox.
+    found: Vec<Found>,
     /// When it stops waiting for the server; see [`ASK_FOR`].
     ask_until: OnceLock<Instant>,
 }
 
 impl<'a> Look<'a> {
-    async fn new(
-        store: &'a Db,
-        conversations: &'a Conversations,
-        profiles: &'a AgentProfiles,
-        clock: Clock,
-        tell: bool,
-    ) -> AtomicResult<Look<'a>> {
+    async fn new(from: Sources<'a>, clock: Clock, tell: bool) -> AtomicResult<Look<'a>> {
+        let store = from.node.db();
         let me = store.get_default_agent()?.subject.to_string();
         let mut seen = Seen::of(&me);
         let since = store
@@ -347,10 +378,12 @@ impl<'a> Look<'a> {
         }
         Ok(Look {
             store,
-            conversations,
-            profiles,
+            conversations: from.conversations,
+            chat_rooms: from.chat_rooms,
+            profiles: from.profiles,
             clock,
             me,
+            is_first: since.is_none(),
             since: since.unwrap_or(clock.now),
             tell: tell && since.is_some(),
             blocked: BlockList::read(store).await,
@@ -359,6 +392,8 @@ impl<'a> Look<'a> {
             recorded: HashMap::new(),
             seen,
             items: Vec::new(),
+            lines: HashMap::new(),
+            found: Vec::new(),
             ask_until: OnceLock::new(),
         })
     }
@@ -369,7 +404,7 @@ impl<'a> Look<'a> {
         for drive in self.store.query(&drives).await?.subjects {
             self.standing(drive.as_str()).await;
         }
-        self.inbox = notifications::list_notifications(self.store, usize::MAX).await?;
+        self.inbox = notifications::inbox_items(self.store).await?;
         for n in &self.inbox {
             let event = event_id(n);
             let recorded = Recorded {
@@ -438,9 +473,14 @@ impl<'a> Look<'a> {
         same_agent(agent, &self.me)
     }
 
-    /// Whether something `author` did in `drive` can be news.
+    /// Whether something `author` did can be told now.
     fn counts(&self, author: &str, at: i64) -> bool {
-        self.tell
+        self.tell && self.is_news(author, at)
+    }
+
+    /// Whether something `author` did is news, told or not.
+    fn is_news(&self, author: &str, at: i64) -> bool {
+        !self.is_first
             && at >= self.since
             && !author.is_empty()
             && !self.is_me(author)
@@ -710,7 +750,7 @@ impl<'a> Look<'a> {
                 .collect();
             self.seen
                 .mark(row, version, new.iter().map(|key| hash(key)).collect());
-            if !self.tell || new.is_empty() || self.is_alone(&drive, held).await {
+            if self.is_first || new.is_empty() || self.is_alone(&drive, held).await {
                 continue;
             }
             if crate::trash::is_in_trash(self.store, held.unwrap_or(&resource)) {
@@ -731,7 +771,7 @@ impl<'a> Look<'a> {
                     *last = (*last).max(line.created_at);
                     continue;
                 }
-                if !self.counts(&line.author, line.created_at) {
+                if !self.is_news(&line.author, line.created_at) {
                     continue;
                 }
                 let is_my_task = crate::chat_log::entry_task(entry).is_some_and(|task| {
@@ -743,25 +783,43 @@ impl<'a> Look<'a> {
                 }
                 let named = mentions(&line.text).iter().any(|who| self.is_me(who));
                 let is_fresh = standing == Standing::Fresh;
-                if !is_comment && held.is_some_and(is_room) && !(is_fresh && named) {
-                    if is_fresh {
-                        continue;
-                    }
-                    rooms.entry(place.clone()).or_default().push(line);
+                let in_room = !is_comment && held.is_some_and(is_room);
+                if in_room && is_fresh && !named {
                     continue;
                 }
                 let kind = if named {
-                    "mention"
+                    Some("mention")
                 } else if answered_author(self.store, &entries, &line)
                     .await
                     .is_some_and(|who| self.is_me(&who))
                 {
-                    "reply"
+                    Some("reply")
                 } else if is_comment && held.is_some_and(|r| self.is_me(&creator_of(r))) {
-                    "comment"
+                    Some("comment")
                 } else {
-                    continue;
+                    None
                 };
+                if let Some(kind) = kind.filter(|k| !self.server_records(k, &drive)) {
+                    self.found.push(Found {
+                        source: line.id.clone(),
+                        about: place.clone(),
+                        place: held.map(title_of).unwrap_or_default(),
+                        kind,
+                        actor: line.author.clone(),
+                        actor_name: String::new(),
+                        text: line.text.clone(),
+                        at: line.created_at,
+                    });
+                }
+                if !self.tell {
+                    continue;
+                }
+                if in_room && !(is_fresh && named) {
+                    rooms.entry(place.clone()).or_default().push(line);
+                    continue;
+                }
+                let Some(kind) = kind else { continue };
+                self.lines.insert(line.id.clone(), vec![line.id.clone()]);
                 let lines = [line];
                 let item = self
                     .item(kind, &lines[0].id, &place, held, &drive, &lines)
@@ -769,6 +827,19 @@ impl<'a> Look<'a> {
                 self.items.extend(item);
             }
         }
+        // Not what the person had on the screen or wrote something after, nor
+        // what is in the Inbox already.
+        let mut found = std::mem::take(&mut self.found);
+        found.retain(|n| {
+            let last = answered.get(&n.about).copied().unwrap_or(0);
+            n.at > last
+                && !self.chat_rooms.was_shown(&n.source)
+                && !self.recorded.contains_key(&source_id(&n.source))
+        });
+        for n in &mut found {
+            n.actor_name = self.name(&n.actor).await;
+        }
+        self.found = found;
         for (room, mut lines) in rooms {
             // Answering there, on any device, is reading it.
             let last = answered.get(&room).copied().unwrap_or(0);
@@ -776,12 +847,36 @@ impl<'a> Look<'a> {
             lines.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
             let held = places[&room].as_ref();
             let drive = held.map(drive_of).unwrap_or_default();
+            let ids = lines.iter().map(|l| l.id.clone()).collect();
+            self.lines.insert(id(&room), ids);
             let item = self
                 .item("chat", &id(&room), &room, held, &drive, &lines)
                 .await;
             self.items.extend(item);
         }
         Ok(())
+    }
+
+    /// Whether the server writes a Notification of `kind` for something in
+    /// `drive` ([`crate::notify`]): it does for a mention, when the private drive
+    /// is on it too. It keeps the unread ones about one thing in one
+    /// Notification, so one per mention of our own would show beside it.
+    fn server_records(&self, kind: &str, drive: &str) -> bool {
+        let server = |drive: &str| Outbox::drive_server(self.store, drive).ok().flatten();
+        let home = self.store.private_drive_subject().unwrap_or_default();
+        kind == "mention" && server(&home).is_some_and(|home| server(drive) == Some(home))
+    }
+
+    /// Has each item name the newest Notification that was just `written` (by
+    /// source) for one of its lines, to mark read with it.
+    fn link(&mut self, written: &HashMap<String, String>) {
+        for item in &mut self.items {
+            let lines = item["id"].as_str().and_then(|id| self.lines.get(id));
+            let newest = lines.and_then(|l| l.iter().rev().find_map(|line| written.get(line)));
+            if let Some(n) = newest {
+                item["inbox"] = json!(n);
+            }
+        }
     }
 
     /// The item for `lines` (oldest first) at `place`; none when each was read
@@ -808,6 +903,7 @@ impl<'a> Look<'a> {
         let newest = newest?;
         Some(json!({
             "id": id,
+            "comment": notifications::comment_on(self.store, place, &newest.id).await,
             "kind": kind,
             "open": place,
             "drive": drive,
@@ -970,6 +1066,7 @@ impl<'a> Look<'a> {
                 "text": if is_task && line.is_empty() { &title } else { &line },
                 "count": 1,
                 "at": at,
+                "comment": notifications::comment_on(self.store, &about, &field("source")).await,
                 "inbox": n["subject"],
             });
             self.items.push(item);
@@ -1022,16 +1119,8 @@ fn event_id(n: &Json) -> String {
     }
 }
 
-/// `<page>#<key>` or a subject, in one spelling.
-fn source_id(source: &str) -> String {
-    match source.split_once('#') {
-        Some((page, key)) => format!("{}#{key}", id(page)),
-        None => id(source),
-    }
-}
-
 fn shown(line: &str) -> String {
-    tasks::text_snippet(&crate::notify::plain_text(line), TEXT_MAX)
+    tasks::text_snippet(line, TEXT_MAX)
 }
 
 fn text(resource: &Resource, property: &str) -> String {
@@ -1145,6 +1234,7 @@ mod tests {
         d: Device,
         news: News,
         conversations: Conversations,
+        chat_rooms: ChatRooms,
         profiles: AgentProfiles,
         me: String,
         other: Agent,
@@ -1177,6 +1267,7 @@ mod tests {
             let phone = Phone {
                 news: News::default(),
                 conversations: Conversations::new(profiles.clone()),
+                chat_rooms: ChatRooms::new(profiles.clone()),
                 profiles,
                 me,
                 other,
@@ -1263,16 +1354,70 @@ mod tests {
                 .unwrap();
         }
 
+        fn sources(&self) -> Sources<'_> {
+            Sources {
+                node: &self.d.node,
+                pusher: &NoPush,
+                conversations: &self.conversations,
+                chat_rooms: &self.chat_rooms,
+                profiles: &self.profiles,
+            }
+        }
+
+        /// Looks with the app in front.
+        async fn skip(&self) {
+            self.news.skip(self.sources(), at(now())).await.unwrap();
+        }
+
+        /// `[(kind, title, body)]` of the Inbox, newest first.
+        async fn inbox(&self) -> Vec<(String, String, String)> {
+            let list = notifications::list_notifications(&self.d.store, 100)
+                .await
+                .unwrap();
+            let field = |n: &Json, f: &str| n[f].as_str().unwrap().to_string();
+            list.iter()
+                .map(|n| (field(n, "kind"), field(n, "title"), field(n, "body")))
+                .collect()
+        }
+
+        /// How many Notifications there are, copies included.
+        async fn notification_count(&self) -> usize {
+            let all = Query::new_prop_val(urls::IS_A, notifications::NOTIFICATION);
+            self.d.store.query(&all).await.unwrap().subjects.len()
+        }
+
+        /// Alice's plan with a question of mine, and her answer as it arrives.
+        async fn answered_question(&self, key: &str) -> String {
+            let plan = self.task_by(&self.other, "Party plan", &[]).await;
+            let drive = Some(self.drive.as_str());
+            let question = post_comment(&self.d.node, &NoPush, &plan, drive, "Why?", None, None)
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+            let mut reply = Entry::new(self.alice(), "Because", now());
+            reply.reply_to = Some(question);
+            let lines = [(key, reply)];
+            self.d.receive_page(&self.drive, Some(&plan), &lines).await;
+            plan
+        }
+
+        /// The comment `key` as an Inbox names it.
+        async fn comment(&self, about: &str, key: &str) -> String {
+            let about = Query::new_prop_val(urls::ABOUT, about);
+            let pages = self.d.store.query(&about).await.unwrap().subjects;
+            let page = pages.iter().find(|p| {
+                page_doc(&self.d.store, p.as_str())
+                    .is_some_and(|doc| doc.entries().contains_key(key))
+            });
+            format!("{}#{key}", page.unwrap())
+        }
+
         async fn list(&self) -> (u64, Vec<Json>) {
             self.list_at(now()).await
         }
 
         async fn list_at(&self, now: i64) -> (u64, Vec<Json>) {
-            let list = self
-                .news
-                .list(&self.d.store, &self.conversations, &self.profiles, at(now))
-                .await
-                .unwrap();
+            let list = self.news.list(self.sources(), at(now)).await.unwrap();
             assert_eq!(list["agent"], self.me.as_str());
             let items = list["items"].as_array().unwrap().clone();
             (list["token"].as_u64().unwrap(), items)
@@ -1447,6 +1592,7 @@ mod tests {
         let source = "did:ad:elsewhere#x";
         notifications::tests::record(&p.d, &inbox, "mention", source, &doc, &alice, t, false).await;
         assert_eq!(p.look().await, Vec::<Json>::new());
+        assert_eq!(p.notification_count().await, 1, "nothing was added");
     }
 
     /// A server that never answers who gave a task.
@@ -1706,10 +1852,202 @@ mod tests {
         let line = [("a", Entry::new(p.alice(), "Hi", now() + 1))];
         p.d.receive_page(&room, None, &line).await;
         new_talk(&p.d, "Bob").await.say_as_other(&p.d, "Hi").await;
-        p.news
-            .skip(&p.d.store, &p.conversations, &p.profiles, at(now()))
+        p.skip().await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+    }
+
+    #[tokio::test]
+    async fn an_answer_to_my_comment_goes_in_the_inbox_once() {
+        let p = Phone::new().await;
+        // There is no Inbox yet.
+        let plan = p.answered_question("a").await;
+        let items = p.look().await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        let expected = [(
+            "reply".to_string(),
+            "Alice replied to you in Party plan".to_string(),
+            "Because".to_string(),
+        )];
+        assert_eq!(p.inbox().await, expected);
+
+        let list = notifications::list_notifications(&p.d.store, 10)
             .await
             .unwrap();
+        let source = p.comment(&plan, "a").await;
+        assert_eq!(list[0]["about"], plan.as_str());
+        assert_eq!(list[0]["source"], source.as_str());
+        assert_eq!(list[0]["comment"], source.as_str());
+        assert_eq!(list[0]["actor"], p.alice().as_str());
+        assert_eq!(list[0]["read"], false);
+        // The system notification reads it, and opens the same comment.
+        assert_eq!(items[0]["inbox"], list[0]["subject"]);
+        assert_eq!(items[0]["comment"], source.as_str());
+
+        // What was written is no news, and is not written again.
         assert_eq!(p.look().await, Vec::<Json>::new());
+        p.skip().await;
+        assert_eq!(p.notification_count().await, 1);
+    }
+
+    /// Two looks at the same time, and one that was never acknowledged.
+    #[tokio::test]
+    async fn looks_that_find_the_same_write_one_notification() {
+        let p = Phone::new().await;
+        p.answered_question("a").await;
+        tokio::join!(p.list(), p.skip());
+        p.list().await;
+        assert_eq!(p.notification_count().await, 1);
+    }
+
+    #[tokio::test]
+    async fn with_the_app_open_an_answer_goes_in_the_inbox_too() {
+        let p = Phone::new().await;
+        p.answered_question("a").await;
+        p.skip().await;
+        assert_eq!(p.inbox().await.len(), 1);
+        assert_eq!(p.look().await, Vec::<Json>::new());
+    }
+
+    #[tokio::test]
+    async fn what_another_device_or_the_web_app_recorded_is_not_recorded_again() {
+        let p = Phone::new().await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        let plan = p.answered_question("a").await;
+        // In the older spelling, and read there.
+        let source = crate::identifiers::to_legacy_scheme(&p.comment(&plan, "a").await);
+        let (alice, at) = (p.alice(), now());
+        let read = true;
+        notifications::tests::record(&p.d, &inbox, "reply", &source, &plan, &alice, at, read).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+        assert_eq!(p.notification_count().await, 1);
+
+        // Or the other way round: theirs arrives after ours.
+        let plan = p.answered_question("b").await;
+        p.look().await;
+        let source = crate::identifiers::to_legacy_scheme(&p.comment(&plan, "b").await);
+        notifications::tests::record(&p.d, &inbox, "reply", &source, &plan, &alice, at, read).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+        assert_eq!(p.notification_count().await, 3);
+        let list = notifications::list_notifications(&p.d.store, 10)
+            .await
+            .unwrap();
+        assert_eq!(list.len(), 2, "{list:?}");
+        assert!(list.iter().all(|n| n["read"] == true));
+        // The page looks the comment up in the current spelling.
+        let comments = list.iter().map(|n| n["comment"].as_str().unwrap());
+        assert!(comments.into_iter().all(|c| c.starts_with("atomic:")));
+    }
+
+    #[tokio::test]
+    async fn a_mention_is_left_to_the_server_that_writes_it() {
+        let p = Phone::new().await;
+        let doc = p.document("Plan").await;
+        let text = format!(r#"[@ id="{}" label="Rik Test"] look"#, p.me);
+        let say = |key: &'static str| {
+            let line = [(key, Entry::new(p.alice(), &text, now() + 1))];
+            let (p, doc) = (&p, doc.clone());
+            async move { p.d.receive_page(&p.drive, Some(&doc), &line).await }
+        };
+        // The private drive is on no server: nobody else writes it.
+        say("a").await;
+        assert_eq!(p.look().await.len(), 1);
+        let expected = (
+            "mention".to_string(),
+            "Alice mentioned you in Plan".to_string(),
+            "@Rik Test look".to_string(),
+        );
+        assert_eq!(p.inbox().await, [expected]);
+
+        // Both drives on one server.
+        let home = p.d.store.private_drive_subject().unwrap();
+        for (drive, server) in [(&home, "https://a.test"), (&p.drive, "https://b.test")] {
+            Outbox::confirm_server(&p.d.store, drive, server, true)
+                .await
+                .unwrap();
+        }
+        say("b").await;
+        assert_eq!(p.look().await.len(), 1);
+        assert_eq!(p.notification_count().await, 2);
+        Outbox::confirm_server(&p.d.store, &p.drive, "https://a.test", true)
+            .await
+            .unwrap();
+        say("c").await;
+        assert_eq!(p.look().await.len(), 1);
+        assert_eq!(p.notification_count().await, 2);
+        // It writes no answers.
+        p.answered_question("d").await;
+        p.look().await;
+        assert_eq!(p.notification_count().await, 3);
+    }
+
+    #[tokio::test]
+    async fn muted_blocked_and_answered_lines_stay_out_of_the_inbox() {
+        let p = Phone::new().await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        let mut settings =
+            p.d.store
+                .get_resource(&inbox.as_str().into())
+                .await
+                .unwrap();
+        settings
+            .set_unsafe(
+                crate::notify::MUTED_KINDS.into(),
+                Value::Json(json!(["reply"])),
+            )
+            .unwrap();
+        p.d.node.save_locally(&mut settings).await.unwrap();
+        p.answered_question("a").await;
+        p.look().await;
+        assert_eq!(p.notification_count().await, 0);
+
+        // Answered on another device before this one looked.
+        let mine = p.document("My plan").await;
+        let t = now() + 1;
+        let lines = [
+            ("b", Entry::new(p.alice(), "Nice", t)),
+            ("c", Entry::new(&p.me, "Thanks", t + 1)),
+        ];
+        p.d.receive_page(&p.drive, Some(&mine), &lines).await;
+        p.look().await;
+        assert_eq!(p.notification_count().await, 0);
+
+        block_person(&p.d.node, &NoPush, &p.alice(), now())
+            .await
+            .unwrap();
+        let line = [("d", Entry::new(p.alice(), "Hello?", t + 2))];
+        p.d.receive_page(&p.drive, Some(&mine), &line).await;
+        p.look().await;
+        assert_eq!(p.notification_count().await, 0);
+    }
+
+    #[tokio::test]
+    async fn of_a_chat_only_what_is_for_me_and_was_not_on_the_screen_is_recorded() {
+        let p = Phone::new().await;
+        let room = p.room("Party chat").await;
+        let named = format!(r#"[@ id="{}" label="Me"] cake?"#, p.me);
+        let line = [("a", Entry::new(p.alice(), &named, now() + 1))];
+        p.d.receive_page(&room, None, &line).await;
+        // The chat is open.
+        let read = p.chat_rooms.read_page(&p.d.store, &room, None, 10).await;
+        assert_eq!(read.unwrap()["messages"].as_array().unwrap().len(), 1);
+        p.skip().await;
+        assert_eq!(p.notification_count().await, 0);
+
+        let t = now() + 1;
+        let lines = [
+            ("b", Entry::new(p.alice(), &named, t)),
+            ("c", Entry::new(p.alice(), "Or pie", t + 1)),
+        ];
+        p.d.receive_page(&room, None, &lines).await;
+        let items = p.look().await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0]["count"], 2);
+        assert!(items[0]["comment"].is_null());
+        let kinds: Vec<_> = p.inbox().await.into_iter().map(|n| (n.0, n.2)).collect();
+        assert_eq!(kinds, [("mention".to_string(), "@Me cake?".to_string())]);
+        let list = notifications::list_notifications(&p.d.store, 10)
+            .await
+            .unwrap();
+        assert!(list[0].get("comment").is_none());
     }
 }

@@ -680,12 +680,24 @@ what is new (first look silent, a new phone that gets its drives later, a drive
 that arrives whole, late lines, own and blocked authors, answered chats,
 mentions, replies and comments, the Trash, sealed direct messages, who gave a
 task, a server that does not answer that, one item for an event that is in the
-Inbox too).
+Inbox too) and what goes in the Inbox (a reply, once per event also with the
+web app, another device or a second look; a mention only when no server writes
+it; muted kinds, blocked people, the Trash, answered lines and lines that were
+on the screen).
 `flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
-acknowledging only after showing, foreground and account rules and taps;
+acknowledging only after showing, foreground and account rules, taps, and the
+summary of a group with what a tap on it opens (over a fake of the plugin's
+channel); `packages/atomic_chat/test/notifications_section_test.dart` the live
+section and full list (on a phone also what is read under another page) and a
+comment's page; `useShowComment.test.tsx` the page opening its comments;
+`views/ChatRoom/showComment.test.tsx` a chat that stays at the message it was
+opened at while the rest loads (jsdom with made-up heights, no real layout);
+`MessageNotifier.test.tsx` that the page in the app reads the Inbox but leaves
+telling and writing to the phone, and that the web app does both;
 `flutter/test/screens/notifications_row_test.dart` the question, a refusal and
 the settings row; `background_sync_test.dart` the look at the end of a run.
-Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, a tap on
+a folded group, Doze),
 iOS, and a background run against a real server.
 
 Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
