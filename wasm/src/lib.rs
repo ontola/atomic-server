@@ -271,6 +271,17 @@ impl ClientDb {
         }
     }
 
+    /// Whether to send this peer the version vectors of the drive now.
+    #[wasm_bindgen(js_name = "peerReconcileDue")]
+    pub async fn peer_reconcile_due(&mut self, session_id: u32) -> bool {
+        let db = self.db().clone();
+        match self.peer_sessions.get_mut(&session_id) {
+            Some(session) => session.reconcile_due(&db).await,
+            // The link finds out that it is gone when it sends.
+            None => true,
+        }
+    }
+
     #[wasm_bindgen(js_name = "closePeerSession")]
     pub fn close_peer_session(&mut self, session_id: u32) {
         self.peer_sessions.remove(&session_id);

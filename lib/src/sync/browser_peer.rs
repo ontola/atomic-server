@@ -1,12 +1,15 @@
 //! Drive-scoped peer ingress for the browser's local node. Transport authentication
 //! is mandatory; cache ingest must never be used for untrusted peer frames.
 use super::{
-    engine, first_transfer, protocol,
+    engine, first_transfer,
+    peer_rounds::Rounds,
+    protocol,
     wanted_blobs::{self, Arrived},
 };
 use crate::{
     agents::ForAgent, errors::AtomicResult, loro::AtomicLoroDoc, Db, Resource, Storelike, Subject,
 };
+use web_time::Instant;
 
 pub struct BrowserPeerSession {
     drive: String,
@@ -28,6 +31,8 @@ pub struct BrowserPeerSession {
     /// peer confirmed, see [`Self::own_profile_frames`].
     profile_sent: Versions,
     profile_confirmed: Versions,
+    /// When to send the next `SYNC`, see [`Self::reconcile_due`].
+    rounds: Rounds,
 }
 
 type Versions = std::collections::HashMap<String, i32>;
@@ -95,6 +100,7 @@ impl BrowserPeerSession {
             takes_profile: false,
             profile_sent: Default::default(),
             profile_confirmed: Default::default(),
+            rounds: Rounds::new(),
         })
     }
 
@@ -380,6 +386,15 @@ impl BrowserPeerSession {
                 .is_ok()
     }
 
+    /// Whether this side should send its `SYNC` now. Ask about every two
+    /// seconds. `false` while both sides are level and nothing was written here
+    /// since, by any tab or connection that uses `db`. A peer that lost its
+    /// access is always due, so that the host finds out and ends the link.
+    pub async fn reconcile_due(&mut self, db: &Db) -> bool {
+        let writes = db.write_log().generation();
+        self.rounds.due(writes, Instant::now()) || !self.can_send(db, &self.drive).await
+    }
+
     /// Who an `AUTH` payload proves the peer to be on this channel. Says
     /// nothing about what that agent may do, and leaves the session as it was.
     pub(crate) async fn verify_auth(&self, db: &Db, payload: &[u8]) -> AtomicResult<ForAgent> {
@@ -450,6 +465,7 @@ impl BrowserPeerSession {
                 if sync.drive != self.drive {
                     return Err("Wrong sync drive".into());
                 }
+                self.rounds.peer_asked(Instant::now());
                 let sparse = sync.vvs.iter().flatten().map(|(subject, _)| subject);
                 self.peer_holds = sync
                     .resources
@@ -587,6 +603,9 @@ impl BrowserPeerSession {
                 if diff.drive != self.drive {
                     return Err("Wrong diff drive".into());
                 }
+                let level = diff.push.is_empty() && diff.pull.is_empty() && diff.remove.is_empty();
+                self.rounds
+                    .answered(level, db.write_log().generation(), Instant::now());
                 if diff.push.is_empty()
                     && self.is_own_device()
                     && first_transfer::is_cut_off(db, &self.drive)
@@ -666,6 +685,7 @@ impl BrowserPeerSession {
                 if !self.may_send(db, &hash).await? {
                     return Err("Blob is not readable in this drive".into());
                 }
+                self.rounds.peer_lacks();
                 // A partial replica may not have the bytes yet. The requester
                 // retries other edges without tearing down healthy connections.
                 if let Some(bytes) = db.get_blob(&hash).await? {

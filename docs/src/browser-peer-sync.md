@@ -5,7 +5,9 @@ A browser tab cannot be dialed by another device. WebRTC gets around that, so th
 Up to eight devices can sync a drive this way without a server holding the data.
 Devices signed in with the same agent find each other by themselves. To sync with
 someone else, share the drive with an invite link: it introduces the devices and
-gives the other person access.
+gives the other person access. The drive also goes on their own list of drives, so
+that their other devices get it too. Open the link in a browser, or paste it in the
+Flutter app under **User > Open an invite**.
 Local browser storage is enabled when connecting so edits survive reloads.
 
 Both devices must be open to exchange changes. Signed edits, presence, document
@@ -40,7 +42,9 @@ is no Pkarr lookup. Each room supports up to eight devices in a full mesh; the a
 one link per drive and agent.
 Each device maintains up to seven independent authenticated connections. Local
 edits and presence go directly to each connected peer; incoming frames are not
-rebroadcast. Reconciliation carries persisted state across reconnects. A failed
+rebroadcast. Reconciliation carries persisted state across reconnects, and what
+another device sent. Each device looks every two seconds whether it is needed: while
+both sides have the same and nothing changes, they compare only about every half minute. A failed
 connection only retries that peer, and the group continues when the invitation
 creator leaves. Larger groups and rotating connections are not implemented.
 

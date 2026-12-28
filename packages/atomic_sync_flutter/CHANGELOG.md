@@ -11,6 +11,13 @@
   A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
   `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
   opens the connections itself.
+* `node.sharing.acceptInvite` and "Open an invite" also open the invite link of a
+  drive on no server that a browser or the atomic.place app made
+  (`https://…/app/invite?token=…`), with `node.browserSync` on. The drive goes on
+  the person's list and opens; without the inviter's device it fails after about
+  half a minute, with a sentence that says so. `openInviteLink`,
+  `acceptInviteOn` and `Sharing.acceptInviteWith` are the parts, for an app with
+  its own `AtomicSettingsBackend`.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

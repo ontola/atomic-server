@@ -346,7 +346,8 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   void _fail(String what, Object e) => showErrorSnack(context, '$what: $e');
 
-  Future<String?> _ask(String title, String hint, {String initial = ''}) {
+  Future<String?> _ask(String title, String hint,
+      {String initial = '', String? action}) {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
@@ -363,7 +364,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
               onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
           TextButton(
               onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: Text(t('Save'))),
+              child: Text(action ?? t('Save'))),
         ],
       ),
     );
@@ -639,14 +640,24 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       );
 
   Future<void> _openInvite() async {
-    final link = await _ask(t('Open an invite'), t('Paste the invite link'));
-    if (link == null || link.isEmpty) return;
+    final link = await _ask(
+        t('Open an invite'), t('Paste the invite link'),
+        action: t('Open'));
+    if (link == null || link.isEmpty || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    // Finding the other device can take half a minute.
+    messenger.showSnackBar(SnackBar(
+        duration: const Duration(minutes: 10),
+        content: Text(t('Opening the invite…'))));
     try {
       final line = await _backend.openInvite!(link);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(line)));
+      if (!mounted) return messenger.clearSnackBars();
+      messenger.clearSnackBars();
+      messenger.showSnackBar(SnackBar(content: Text(line)));
       await _load();
     } catch (e) {
+      messenger.clearSnackBars();
       if (mounted) _fail(t('Could not open the invite'), e);
     }
   }

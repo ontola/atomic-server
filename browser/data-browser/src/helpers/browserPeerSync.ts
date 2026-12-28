@@ -22,6 +22,8 @@ export interface SavedPeerLink {
   signalingUrl: string;
   expectedPeer?: string;
   invitation?: string;
+  /** The drive was put on the person's list, see `listJoinedDrives`. */
+  listed?: boolean;
 }
 
 export interface PeerLinkStatus {
@@ -85,6 +87,14 @@ export function savePeerLink(store: Store, link: SavedPeerLink): void {
   localStorage.setItem(key(store), JSON.stringify([...links, link]));
   closeLink(store, link.drive);
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+}
+
+/** Remembers that the drive of `link` is on the person's list. */
+export function markPeerLinkListed(store: Store, link: SavedPeerLink): void {
+  const links = savedPeerLinks(store).map(saved =>
+    saved.drive === link.drive ? { ...saved, listed: true } : saved,
+  );
+  localStorage.setItem(key(store), JSON.stringify(links));
 }
 
 function closeLink(store: Store, drive: string): void {
@@ -459,7 +469,7 @@ const foundHosted = new Map<string, number>();
  * drive resource, and this is asked every two seconds. */
 const present = new WeakMap<object, Set<string>>();
 
-async function isPresent(
+export async function isPresent(
   db: NonNullable<ReturnType<Store['getClientDb']>>,
   drive: string,
 ): Promise<boolean> {

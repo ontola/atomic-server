@@ -56,6 +56,11 @@ pub(crate) async fn lock_drive_lists() -> futures::lock::MutexGuard<'static, ()>
     LISTING.lock().await
 }
 
+/// `atomic:x` and `did:ad:x` are one drive.
+fn same_drive(a: &str, b: &str) -> bool {
+    crate::identifiers::canonicalize_scheme(a) == crate::identifiers::canonicalize_scheme(b)
+}
+
 fn home_of(agent: &Agent) -> AtomicResult<String> {
     let private_key = agent
         .private_key
@@ -144,7 +149,7 @@ impl Db {
     /// here. Returns whether it was neither listed nor waiting before.
     async fn list_drive_for(&self, agent: &Agent, drive: &str) -> AtomicResult<bool> {
         let (listed, home) = self.home_list_of(agent)?;
-        if home == drive || listed.iter().any(|d| d == drive) {
+        if same_drive(&home, drive) || listed.iter().any(|d| same_drive(d, drive)) {
             return Ok(false);
         }
         self.change_waiting_drives(&home, |waiting| waiting.push(drive.to_string()))?;
@@ -177,7 +182,7 @@ impl Db {
         };
         let before = listed.len();
         for drive in &waiting {
-            if !listed.iter().any(|d| d.to_string() == *drive) {
+            if !listed.iter().any(|d| same_drive(&d.to_string(), drive)) {
                 listed.push(drive.as_str().into());
             }
         }

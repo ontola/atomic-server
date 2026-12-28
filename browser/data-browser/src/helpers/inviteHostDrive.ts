@@ -1,4 +1,5 @@
 import {
+  canonicalizeScheme,
   core,
   SaveQueuedError,
   server,
@@ -45,6 +46,10 @@ export async function listShared(
     home.push(server.properties.drives, [drive], true);
   }
 
+  await saveLists(home);
+}
+
+async function saveLists(home: Resource): Promise<void> {
   try {
     await home.save();
   } catch (e) {
@@ -94,20 +99,29 @@ export async function knownInviteDrive(
  * Save `drive` on the signed-in agent's private drive, the list behind the
  * drive switcher and Settings → drives. For someone who opens an invite they
  * already accepted, e.g. on another device: accepting saves it, this path
- * skips accepting.
+ * skips accepting. And for a drive that came from another device.
+ *
+ * `false` when the private drive is not on this device (yet). Nothing is
+ * written then: a list made here would take the place of the real one.
  */
 export async function bookmarkDrive(
   store: Store,
   drive: string,
-): Promise<void> {
+): Promise<boolean> {
   const home = await store.getResource(await store.privateDriveSubject());
+  if (home.error || home.new || !home.isReady()) return false;
 
-  if (home.error || home.subject === drive) return;
+  const id = canonicalizeScheme(drive);
+  const saved = home.getSubjects(server.properties.drives);
 
-  const saved =
-    (home.get(server.properties.drives) as string[] | undefined) ?? [];
-  if (saved.includes(drive)) return;
+  if (![home.subject, ...saved].some(s => canonicalizeScheme(s) === id)) {
+    home.push(server.properties.drives, [drive], true);
+  } else if (!home.hasUnsavedChanges()) {
+    // Otherwise an earlier try may have changed the list and not saved it.
+    return true;
+  }
 
-  home.push(server.properties.drives, [drive], true);
-  await home.save();
+  await saveLists(home);
+
+  return true;
 }

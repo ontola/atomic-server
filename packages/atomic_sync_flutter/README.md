@@ -624,6 +624,10 @@ Two link forms carry the same token:
 | `https://<server>/app/invite?token=<token>` | the server's web app (or its `/invites` endpoint) |
 | `atomic:invite?token=<token>` (no server) | `node.sharing.acceptInvite(link)` |
 
+A browser and the atomic.place app make the first form too for a drive on no
+server. `acceptInvite` gets such a drive over `node.browserSync`, which has to
+be started; without the inviter's device it fails after about half a minute.
+
 `inviteLink` gives the first when the node is connected to a server and the
 second when you pass a `null` origin (the user panel does this on its own).
 The `atomic:` form needs no server address: `acceptInvite` looks the target
@@ -634,9 +638,8 @@ still write the drive, signs the right for the invitee and answers; the drive
 then syncs from it like from any peer. So the inviter's device (or another one
 signed in as the same agent) has to be online when the link is opened; if not,
 the error says so. A usage limit (`maxUsages`) is not counted for this form.
-`acceptInvite` also takes a server link or a bare token, but it opens those
-through the inviter's devices as well: this package has no client for a
-server's `/invites` endpoint.
+`acceptInvite` also takes a bare token, and the link of the server that the node
+is connected to.
 
 ```dart
 final link = node.sharing.inviteLink(null, drive);          // atomic:invite?token=…

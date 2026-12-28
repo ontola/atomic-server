@@ -3,8 +3,8 @@
 //!
 //! The browser drives its side of a link from TypeScript (`BrowserPeerSync`):
 //! it opens an ordered data channel, exchanges a channel-bound `CHALLENGE`,
-//! answers it with a signed `AUTH`, then reconciles with `SYNC` every two
-//! seconds and forwards its own commits. Everything the browser does with
+//! answers it with a signed `AUTH`, then reconciles with `SYNC` (every two
+//! seconds until both sides are level) and forwards its own commits. Everything the browser does with
 //! *received* frames is [`BrowserPeerSession`]. This type is the other half
 //! for a host that has an agent key and an `atomic_lib` database but no
 //! TypeScript: frames in, frames out, the host only moves bytes (the data
@@ -27,8 +27,8 @@
 //! 2. each answers the other's challenge with `AUTH` over `{drive}#{challenge}`;
 //! 3. each acknowledges a verified `AUTH` with `AUTH_OK`;
 //! 4. once it has verified the peer's `AUTH` and received its `AUTH_OK`, a side
-//!    is *ready*: the host then sends [`WebRtcPeerLink::reconcile_frame`]
-//!    periodically and the frames of [`WebRtcPeerLink::next_live_frames`].
+//!    is *ready*: the host then sends a [`WebRtcPeerLink::reconcile_frame`]
+//!    whenever [`WebRtcPeerLink::reconcile_due`], and the frames of [`WebRtcPeerLink::next_live_frames`].
 
 use super::browser_peer::BrowserPeerSession;
 use super::{engine, protocol, ws_apply};
@@ -296,10 +296,22 @@ impl WebRtcPeerLink {
         Ok(true)
     }
 
+    /// Whether it is time for a [`Self::reconcile_frame`]. Ask about every two
+    /// seconds. `false` while the two sides are level.
+    pub async fn reconcile_due(&self) -> bool {
+        self.state
+            .lock()
+            .await
+            .session
+            .reconcile_due(&self.db)
+            .await
+    }
+
     /// The `SYNC` frame that tells the peer what this node holds of the drive,
     /// built as the browser's `computeDriveSyncState` does. Send it right
-    /// after the link is ready and then about every two seconds: it is the
-    /// catch-up path for everything the live frames miss. `None` before ready.
+    /// after the link is ready and then about every two seconds, when
+    /// [`Self::reconcile_due`] says so: it is the catch-up path for everything
+    /// the live frames miss. `None` before ready.
     ///
     /// It carries no drive hash, so the peer always compares the vectors, which
     /// are in the frame anyway. The hash that goes with this form of the frame

@@ -2,12 +2,16 @@ import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show InviteAcceptorVia, Sharing, acceptInviteOn, openInviteLink;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' show AtomicStore;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'accounts.dart';
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_profile.dart';
+import 'peer_sync_host.dart';
 import 'move_drive.dart' as move;
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
@@ -126,10 +130,31 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
         }
         final result = await AtomicClient.peerSync(nodeId)
             .timeout(const Duration(seconds: 30));
-        return result.describe(
-            null,
-            shared.tFor(shared.AtomicLocale.override ??
-                PlatformDispatcher.instance.locale.languageCode));
+        return result.describe(null, _t);
+      };
+
+  static shared.Translate get _t => shared.tFor(shared.AtomicLocale.override ??
+      PlatformDispatcher.instance.locale.languageCode);
+
+  /// Replaced in tests.
+  @visibleForTesting
+  InviteAcceptorVia acceptInvite = (token, nodes) =>
+      acceptInviteOn(AtomicStore.defaultStore(), token, nodes);
+
+  @override
+  Future<String> Function(String linkOrToken) get openInvite =>
+      (linkOrToken) async {
+        // The drive of a browser invite comes over browser sync.
+        await PeerSyncHost.instance.start();
+        final line = await openInviteLink(_t, () async {
+          final joined =
+              await Sharing.acceptInviteWith(acceptInvite, linkOrToken);
+          // Open again after a restart of the app.
+          if (getActiveDrive() == joined.drive) await switchDrive(joined.drive);
+          return joined;
+        }, openDrive: getActiveDrive, nameOf: getDriveName);
+        AtomicClient.notifyStoreChanged();
+        return line;
       };
 
   @override

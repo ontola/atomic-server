@@ -18,10 +18,14 @@ class TestBackend extends AtomicSettingsBackend {
   bool failInvite = false;
   bool opening = false;
   String? openedInvite;
+
+  /// Set: opening the invite waits for it.
+  Completer<void>? inviteOpens;
   @override
   Future<String> Function(String linkOrToken)? get openInvite => opening
       ? (link) async {
           openedInvite = link;
+          await inviteOpens?.future;
           return 'You can now read "Music", and it is open.';
         }
       : null;
@@ -332,7 +336,10 @@ void main() {
 
   testWidgets('Open an invite asks for a link and says what it did',
       (tester) async {
-    final backend = TestBackend()..opening = true;
+    final found = Completer<void>();
+    final backend = TestBackend()
+      ..opening = true
+      ..inviteOpens = found;
     await showSettings(tester, backend);
     await tester.tap(find.text('Open an invite'));
     await tester.pumpAndSettle();
@@ -340,6 +347,10 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(backend.openedInvite, 'atomic:invite?token=abc');
+    expect(find.text('Opening the invite…'), findsOneWidget);
+    found.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Opening the invite…'), findsNothing);
     expect(
         find.text('You can now read "Music", and it is open.'), findsOneWidget);
   });

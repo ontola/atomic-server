@@ -1766,6 +1766,12 @@ export class ClientDbWorker {
     return this.call('canSendPeerFrame', { session, subject });
   }
 
+  /** Whether to send this peer the version vectors of the drive now. Counts the
+   * writes of every tab, as they all go through this database. */
+  peerReconcileDue(session: number): Promise<boolean> {
+    return this.call('peerReconcileDue', { session });
+  }
+
   closePeerSession(session: number): Promise<void> {
     return this.call('closePeerSession', { session });
   }

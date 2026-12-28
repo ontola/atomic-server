@@ -48,12 +48,13 @@ mod tests;
 
 pub use connection::IceServer;
 pub use identity::{automatic_room, random_token, signaling_url};
+pub use peer::holds;
 
 use crate::errors::AtomicResult;
 use crate::storelike::Storelike;
 use crate::{urls, Db, DbEvent, Subject};
 use mesh::Mesh;
-use peer::{holds, Shared};
+use peer::Shared;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;

@@ -140,13 +140,10 @@ it('authenticates to a browser peer with the canonical agent subject', async () 
   expect(auth[AUTH_AGENT]).toBe(agent.subject);
 });
 
-/**
- * The hash that goes with this `SYNC` lists counters by position, without
- * naming their Loro peers. Two devices that each made one edit apart can hash
- * the same; a peer that got the hash then answers "level" and both edits stay
- * where they were made.
- */
-it('sends its version vectors without a drive hash', async () => {
+/** Opens a link that gets ready; returns the tags of the handled frames. */
+async function connectReady(
+  peerReconcileDue: () => Promise<boolean>,
+): Promise<number[]> {
   const agent = await Agent.generateNonExtractable();
   const handled: number[] = [];
   const db = {
@@ -154,6 +151,7 @@ it('sends its version vectors without a drive hash', async () => {
     createPeerSession: async () => 1,
     closePeerSession: async () => {},
     canSendPeerFrame: async () => true,
+    peerReconcileDue,
     handlePeerFrame: async (_session: number, frame: Uint8Array) => {
       handled.push(frame[0]);
 
@@ -188,16 +186,61 @@ it('sends its version vectors without a drive hash', async () => {
     type: 'joined',
     peers: ['f'.repeat(64)],
   });
-  await vi.waitUntil(() => sent.some(frame => frame[0] === Tag.SYNC));
 
-  const frame = new TextDecoder().decode(
-    sent.find(candidate => candidate[0] === Tag.SYNC)!,
-  );
+  return handled;
+}
+
+const syncs = () => sent.filter(frame => frame[0] === Tag.SYNC);
+
+/**
+ * The hash that goes with this `SYNC` lists counters by position, without
+ * naming their Loro peers. Two devices that each made one edit apart can hash
+ * the same; a peer that got the hash then answers "level" and both edits stay
+ * where they were made.
+ */
+it('sends its version vectors without a drive hash', async () => {
+  const handled = await connectReady(async () => true);
+  await vi.waitUntil(() => syncs().length > 0);
+
+  const frame = new TextDecoder().decode(syncs()[0]);
   expect(frame).toContain('atomic:drive');
   expect(frame).toContain('{"peers":["1","2"],"resources"');
   expect(frame).not.toContain('the-same-on-both-sides');
   // It says there that it takes the person's own profile.
   expect(handled).toEqual([Tag.AUTH, Tag.AUTH_OK]);
+});
+
+it('compares only when the session says that it is time', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const due = vi.fn(async () => true);
+
+  const tick = async () => {
+    const asked = due.mock.calls.length;
+    vi.advanceTimersByTime(2000);
+    await vi.waitUntil(() => due.mock.calls.length > asked);
+    // Whatever it decided to send is out by then.
+    await new Promise(resolve => setTimeout(resolve, 20));
+  };
+
+  try {
+    await connectReady(due);
+    await vi.waitUntil(() => syncs().length === 1);
+    due.mockResolvedValue(false);
+    await tick();
+    await tick();
+    expect(syncs()).toHaveLength(1);
+
+    due.mockResolvedValue(true);
+    await tick();
+    expect(syncs()).toHaveLength(2);
+
+    // The database is in another tab, of a version without the question.
+    due.mockRejectedValue(new Error('Unknown request'));
+    await tick();
+    expect(syncs()).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('starts nothing for a connection that closed during its last setup step', async () => {
