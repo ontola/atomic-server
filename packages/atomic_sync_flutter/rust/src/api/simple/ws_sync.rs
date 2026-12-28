@@ -637,6 +637,9 @@ impl SyncSession {
         {
             return Err(elsewhere(&owner));
         }
+        if current.as_deref() != Some(origin) {
+            crate::api::browser_sync::server_changed(&account);
+        }
         refresh().await?;
         if moves {
             let mut link = link.lock().unwrap();

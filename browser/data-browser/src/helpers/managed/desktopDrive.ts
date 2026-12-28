@@ -90,6 +90,15 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
 // returns an origin; the node authenticates reads with the current agent.
 // The web sign-in uses it too (`reconcile.ts`).
 export async function sharedHost(api: string, drive: string) {
+  return (await directoryHost(api, drive))?.origin;
+}
+
+/** The directory's answer: undefined when it has no host for the drive, and an
+ * entry without `origin` when it has one that cannot be used from here. */
+export async function directoryHost(
+  api: string,
+  drive: string,
+): Promise<{ origin?: string } | undefined> {
   const signal = AbortSignal.timeout(1800);
 
   for (const id of [drive, schemeAlias(drive)]) {
@@ -104,7 +113,7 @@ export async function sharedHost(api: string, drive: string) {
     if (response.status === 204) continue;
     if (!response.ok) throw new Error('Could not look up the drive’s host.');
 
-    return nodeOrigin((await response.json()).http_origin, api);
+    return { origin: nodeOrigin((await response.json()).http_origin, api) };
   }
 }
 
@@ -1123,6 +1132,21 @@ function desktopRouter(store: Store) {
     isOnThisComputer,
     trustedServers,
     serverForDrive,
+    /** The drives that are on a server, for as far as known. Not on the word of
+     * the drive's own public record, which can name a former host. */
+    onServers(): string[] {
+      const here = getLocalServerOrigin();
+      const servers = Object.entries(savedDriveServers()).filter(
+        ([, origin]) => origin !== here,
+      );
+      const hosts = Object.entries(savedHosts(hostScope())).filter(
+        ([, { by }]) => by !== 'genesis',
+      );
+
+      return [...new Set([...servers, ...hosts].map(([drive]) => drive))]
+        .filter(drive => !store.isDriveRefusedByServer(drive))
+        .sort();
+    },
     /** Only a drive away from this app's usual server needs remembering. */
     rememberServer(drive: string, origin: string) {
       saveDriveServer(drive, origin === home() ? undefined : origin);
@@ -1251,6 +1275,12 @@ export async function isDriveOnThisComputer(
   drive: string,
 ): Promise<boolean> {
   return (await routers.get(store)?.isOnThisComputer(drive)) ?? false;
+}
+
+/** The drives of the person that a server has, so that everyone gets them there.
+ * Empty outside the desktop app. */
+export function drivesOnServers(store: Store): string[] {
+  return routers.get(store)?.onServers() ?? [];
 }
 
 /** Every server this app trusts with the person's drives. For what no list of

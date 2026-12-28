@@ -6,6 +6,7 @@ mod mcp_stdio;
 mod mcp_store;
 #[cfg(not(windows))]
 mod menu;
+mod peer_sync;
 mod system_tray;
 mod updates;
 mod vault_blobs;
@@ -769,6 +770,7 @@ pub fn run() {
     .manage(node)
     .manage(vault_blobs::BlobCache::default())
     .manage(folder_backup::FolderBackup::default())
+    .manage(peer_sync::PeerSync::default())
     .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
@@ -801,6 +803,7 @@ pub fn run() {
       folder_backup::folder_backup_run,
       folder_backup::folder_backup_open,
       folder_backup::folder_backup_restore,
+      peer_sync::peer_sync,
       virtual_drive_start,
       virtual_drive_stop,
       virtual_drive_status,
@@ -848,6 +851,7 @@ pub fn run() {
     folder_backup::folder_backup_run,
     folder_backup::folder_backup_open,
     folder_backup::folder_backup_restore,
+    peer_sync::peer_sync,
     mcp_stdio::mcp_stdio_list,
     mcp_stdio::mcp_stdio_add,
     mcp_stdio::mcp_stdio_add_many,
@@ -979,8 +983,20 @@ pub fn run() {
     .build(context)
     .expect("Tauri Error.")
     .run(move |app, event| match event {
-      // Local MCP servers must not outlive the app.
-      tauri::RunEvent::Exit => mcp_stdio_for_exit.kill_all(),
+      tauri::RunEvent::Exit => {
+        use tauri::Manager;
+        // Local MCP servers must not outlive the app.
+        mcp_stdio_for_exit.kill_all();
+        tauri::async_runtime::block_on(app.state::<peer_sync::PeerSync>().quit());
+      }
+      tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::Focused(true),
+        ..
+      } if label == "main" => {
+        use tauri::Manager;
+        app.state::<peer_sync::PeerSync>().retry_now();
+      }
       // Quitting (Cmd+Q, the tray, a restart after an update) does not come
       // through here: it ends the event loop without closing windows.
       tauri::RunEvent::WindowEvent {

@@ -356,6 +356,18 @@ export function ConnectDeviceStep({
       : undefined;
   }
 
+  /** The drive, once another device of this person brought it over a direct
+   * connection (`BrowserPeerWatcher`). Looks on this device only. */
+  async function driveCameFromPeer(): Promise<string | undefined> {
+    const candidate = drive ?? (await store.privateDriveSubject());
+    const db = store.getClientDb();
+
+    if (!db || !(await db.getResourceWithSnapshot(candidate)).snapshot)
+      return undefined;
+
+    return (await deviceHasDriveData(store, candidate)) ? candidate : undefined;
+  }
+
   /** Wait for the drive to land, and say why when it doesn't. */
   async function awaitWorkspace(): Promise<WorkspaceResult> {
     const candidate = await resolveDriveSubject();
@@ -418,15 +430,18 @@ export function ConnectDeviceStep({
 
   // A scan pushes from the other device, which changes nothing here to react
   // to — so watch. Without this the workspace lands and the screen sits there,
-  // still asking for it. The same goes for a server that starts to answer.
+  // still asking for it. The same goes for a server that starts to answer, and
+  // for a drive that another open device brings.
   const watching = isNode ? hosted : !!reachableNodeDid;
   useEffect(() => {
-    if (!watching || restoring) return;
+    if ((isNode && !watching) || restoring) return;
 
     let cancelled = false;
 
     const timer = setInterval(async () => {
-      const arrived = await driveIsHere();
+      const arrived =
+        (await driveCameFromPeer().catch(() => undefined)) ??
+        (watching ? await driveIsHere() : undefined);
 
       if (!cancelled && arrived) {
         clearInterval(timer);
@@ -438,7 +453,7 @@ export function ConnectDeviceStep({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [watching, restoring]);
+  }, [isNode, watching, restoring]);
 
   function connectWithCode(code: string) {
     // The dialog owns the progress and the outcome from here: connect, then

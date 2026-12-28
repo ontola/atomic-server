@@ -332,7 +332,8 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
       'open': field('open'),
       'drive': field('drive'),
       'class': field('class_url'),
-      'title': place,
+      // A direct message has no name of its own: who it is with.
+      'title': place.isEmpty && kind == 'message' ? who : place,
       if (item['task'] != null) 'task': item['task'],
       if (item['comment'] != null) 'comment': item['comment'],
       if (item['inbox'] != null) 'inbox': item['inbox'],

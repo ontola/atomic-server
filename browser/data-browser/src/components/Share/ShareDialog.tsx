@@ -582,7 +582,7 @@ function InviteLinkField({
             title={link}
           >
             {link ??
-              (isEmbedded()
+              (isEmbedded() || !canLimit
                 ? 'Invite link'
                 : inviteLinkPrefix(store.getServerUrl()))}
           </LinkText>

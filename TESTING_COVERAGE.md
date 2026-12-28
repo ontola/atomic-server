@@ -1223,6 +1223,21 @@ late snapshots and delayed pulls after deletion (unknown pulls still fail), and 
 `browserPeerSync.test.ts` checks that another member can mint an invitation for
 the existing room without restarting its connection.
 `verify-peer-ui.mjs` checks invitation creation and disconnect in the Sync page.
+`verify-native-peer-sync.mjs` runs `atomic_lib`'s `webrtc_peer` example against Chromium: the same
+flows between a native node and a browser, an invite while only the native node is online, and the
+first copy on a new device of the same person (native to browser, browser to native, browser to
+browser), each with a stranger in the room who is refused. In Rust `sync/webrtc/tests.rs`,
+`webrtc_link.rs` and `browser_peer.rs` cover that first copy, also from a stranger who holds a changed
+copy, and a change to a drive that is not here yet. `peer-arrived-edit.test.ts` covers the first edit
+of what arrived over a link, `webrtc-peer.test.ts` candidate gathering that never ends, and
+`browserPeerSync.test.ts` which rooms a new device opens. Not automated: the "Bring your data back"
+step that opens the drive when it lands (checked by hand against `webrtc_peer`, December 2026).
+In the desktop app the node does this sync: `desktop/src/peer_sync.rs` tests what it follows (who is
+signed in, hosted drives, peer links, sign-out), `browserPeerSync.test.ts` what the page asks and shows,
+`desktopDrive.test.ts` which drives a server has, `useCreateInviteLink.test.ts` the invite link, and
+`webrtc_link.rs` that an edit in the window crosses as a live frame. Checked by hand in a Linux debug
+build against Chromium (December 2026), not automated: first copy, live edits both ways, edits made
+apart, a restart, a hidden window and an invite. Not covered: macOS, Windows, two real networks and TURN.
 These scripts require built WASM and `ATOMIC_PEER_SIGNALING_URL` pointing to the
 SaaS signaling handler; neither starts an AtomicServer data process. The UI script requires
 a running app at its configured test URL. They are not wired into CI yet.
@@ -1692,7 +1707,8 @@ Both matter because `iroh_transport` holds the router and node identity in
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
 | Dart pairing-code parser, peer-sync result formatting | `flutter/test/atomic/` | pure parsers |
 | Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, nothing while the app is open, errors never thrown) and the schedule/switch logic, through fakes. Whose session a run closes, also with an app that signs in, opens or signs out during it, against a real localhost socket | `flutter/test/background_sync_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | not covered: a run and an app in two isolates of one process, WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
-| The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up, WebRTC peer links (they report no status) |
+| The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up |
+| Browser sync in the Flutter packages and app: a new device gets the account from a "browser" (a second node) over real WebRTC, drives that waited are listed then, it counts as a device, stops cleanly, refuses an address it cannot use; the app starts it during sign-in, ends the wait however the drive arrives, and stops it on going back and in the background | `packages/atomic_sync_flutter/rust/src/api/browser_sync_tests.rs`, `flutter/test/screens/login_screen_test.dart`, `flutter/test/atomic/peer_sync_host_test.dart` | Not automated: the app against a real browser (done by hand on Linux, December 2026), phones |
 | Rotation does not treat a metrics-change pop as "back to gallery" | `flutter/test/canvas/rotation_pop_test.dart` | |
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |
 | Bridge end to end: every assistant/home/context/embed function through the process-global store and `push_local_write` | `packages/atomic_sync_flutter/rust/src/api/assistant/tests.rs`, `api/context/tests.rs`, `src/embed.rs` | real temp store shared by the bridge tests |

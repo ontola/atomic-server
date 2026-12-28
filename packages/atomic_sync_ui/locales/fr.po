@@ -3290,6 +3290,10 @@ msgid "Up to date"
 msgstr "À jour"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Connected to {name}"
+msgstr "Connecté à {name}"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Can't reach {name}"
 msgstr "Impossible de joindre {name}"
 
@@ -4103,6 +4107,10 @@ msgstr "Injoignable"
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
 msgstr "fichiers {files} · modifications {edits}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Another device"
+msgstr "Un autre appareil"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connected to you · not saved"

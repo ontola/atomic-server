@@ -157,6 +157,14 @@ void main() {
     expect(host, ['skip', 'skip', 'skip']);
   });
 
+  test('a direct message opens under the name of who sent it', () {
+    String title(Map<String, dynamic> more, [String kind = 'message']) =>
+        (jsonDecode(words(kind, more).payload) as Map)['title'] as String;
+    expect(title({'place': '', 'actor_name': 'Anna'}), 'Anna');
+    expect(title({'place': 'Family', 'actor_name': 'Anna'}), 'Family');
+    expect(title({'place': '', 'actor_name': 'Anna'}, 'task'), '');
+  });
+
   test('shows nothing of an account that is not the active one', () async {
     active = 'did:ad:agent:other';
     await notifications.lookForNews();
