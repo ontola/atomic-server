@@ -11,6 +11,7 @@ import { archiveStoredAgent } from '../helpers/agentStorage';
 import {
   evaluateIdentityReconciliation,
   evaluateServerReconciliation,
+  findRefusedDrive,
   linkAgentToAccount,
   localAgentWorkspace,
   needsIdentityChoice,
@@ -241,6 +242,8 @@ export function IdentityReconcileGate({
   // the doc comment's intent of not flashing the wrong agent; later
   // re-checks resolve in the background without disturbing the mounted UI.
   const hasCheckedOnceRef = useRef(false);
+  // The check runs again on every page; one look per drive in view is enough.
+  const lookedForRef = useRef<string | undefined>(undefined);
 
   // Identity setup owns its transition. Reconciling a half-created dev agent
   // can classify it as disposable and redirect before its drive is saved.
@@ -399,20 +402,42 @@ export function IdentityReconcileGate({
             : await evaluateServerReconciliation(current, drive, known);
         if (!isCurrent()) return;
 
+        // Nobody names a server for this drive: ask the one the app was on,
+        // not the one that only the previous drive needed. A drive just made
+        // on this one has its first edits waiting for it.
+        const before = expectedOrigin
+          ? undefined
+          : serverURLStorage.getBefore(current);
+        const route = before && store.routeOf(drive);
+        const isQueuedHere =
+          route && route.at === 'server' && route.url === current;
+        const origin = expectedOrigin ?? (isQueuedHere ? undefined : before);
+
         if (
-          expectedOrigin &&
+          origin &&
           drive === store.getDrive() &&
           !store.isUnhostedDrive(drive) &&
           current === store.getServerUrl() &&
           known === store.getKnownDriveServer(drive)
         ) {
-          store.setDriveServer(drive, expectedOrigin);
+          if (expectedOrigin) store.setDriveServer(drive, expectedOrigin);
 
-          if (current !== expectedOrigin) {
-            store.setServerUrl(expectedOrigin);
-            if (!explicit) serverURLStorage.set(expectedOrigin);
+          if (current !== origin) {
+            store.setServerUrl(origin);
+            if (!explicit) serverURLStorage.set(origin);
           }
         }
+
+        // In the background, as it asks servers that can be slow. Not tied to
+        // this check, which ends when the person goes to another page.
+        const looking = JSON.stringify([localAgent, drive]);
+
+        if (lookedForRef.current !== looking) {
+          lookedForRef.current = looking;
+          void findRefusedDrive(store, drive);
+        }
+      } else {
+        lookedForRef.current = undefined;
       }
 
       // Announce this device to the account's device directory, seed KnownPeers

@@ -63,6 +63,7 @@ vi.mock('../helpers/managed', async () => ({
   evaluateIdentityReconciliation: state.evaluate,
   localAgentWorkspace: state.workspace,
   evaluateServerReconciliation: state.server,
+  findRefusedDrive: vi.fn(),
   syncDeviceDirectory: state.sync,
   linkAgentToAccount: state.link,
   writeManagedAccountBinding: state.binding,

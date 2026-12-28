@@ -1,9 +1,19 @@
-import { core, isNotFound } from '@tomic/react';
+import {
+  core,
+  isAtomicIdentifier,
+  isNotFound,
+  isUnauthorized,
+  type Store,
+} from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
-import type { DriveConnectionStore } from '../discoverHomeServer';
+import {
+  verifiedDriveOrigin,
+  type DriveConnectionStore,
+} from '../discoverHomeServer';
+import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
-import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { connectDesktopHome, rootErrorAt, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
 import {
   clearManagedAccountBinding,
@@ -366,6 +376,105 @@ export async function evaluateServerReconciliation(
   }
 
   return { ok: expectedOrigin === actualOrigin, expectedOrigin };
+}
+
+/** Whether the account service is sure that it hosts `drive` nowhere. Not being
+ * able to say throws; a placement that is off or not ready yet is a no. */
+async function hostedByNobody(drive: string): Promise<boolean> {
+  // The directory is only asked for someone who is signed in to the service.
+  if (!(await getManagedAccount())) return true;
+
+  const key = canonicalizeScheme(drive);
+  const enrollments = await getManagedEnrollments(true);
+
+  if (
+    enrollments.some(
+      e =>
+        e.status !== 'Disabled' && canonicalizeScheme(e.drive_subject) === key,
+    )
+  )
+    return false;
+
+  return !(await sharedHost(getManagedApiBase(), drive));
+}
+
+/**
+ * Route a drive to the server its public record names, when the server it is
+ * asked from says no: it can hold a leftover under the same id, or the person
+ * came to it for another drive. Resolves whether the drive moved.
+ *
+ * A refusal has to come from that server itself, now. The copy on this device
+ * proves nothing about it, and silence is no refusal. The server found has to
+ * give this person the drive: a verified genesis only proves that it holds it.
+ */
+export async function findRefusedDrive(
+  store: Pick<
+    Store,
+    | 'getAgent'
+    | 'getDrive'
+    | 'getServerUrl'
+    | 'getKnownDriveServer'
+    | 'isUnhostedDrive'
+    | 'fetchResourceFromServer'
+    | 'setDriveServer'
+    | 'setServerUrl'
+    | 'resources'
+    | 'normalizeSubject'
+  >,
+  drive: string,
+): Promise<boolean> {
+  const agent = store.getAgent()?.subject;
+  const current = store.getServerUrl();
+  const known = store.getKnownDriveServer(drive);
+
+  // Asked again before the switch: a late answer must not undo what the person
+  // or a finished sync decided meanwhile.
+  const mayMove = () =>
+    !!agent &&
+    agent === store.getAgent()?.subject &&
+    drive === store.getDrive() &&
+    !store.isUnhostedDrive(drive) &&
+    current === store.getServerUrl() &&
+    known === store.getKnownDriveServer(drive) &&
+    !(
+      known &&
+      known === serverURLStorage.get() &&
+      serverURLStorage.wasExplicitlyChosen()
+    );
+
+  if (isRunningInTauri() || !isAtomicIdentifier(drive) || !mayMove())
+    return false;
+
+  try {
+    let refusal = await rootErrorAt(store, known ?? current, drive);
+    // The read went out unsigned if an answer without a version, such as that
+    // of a gateway, made the server look too old for a signature. Its own
+    // answer has corrected that.
+    if (isUnauthorized(refusal))
+      refusal = await rootErrorAt(store, known ?? current, drive);
+    if (!isUnauthorized(refusal) && !isNotFound(refusal)) return false;
+    if (!(await hostedByNobody(drive)) || !mayMove()) return false;
+    const origin = await verifiedDriveOrigin(drive, known ?? current);
+    if (!origin || (await rootErrorAt(store, origin, drive))) return false;
+    if (!mayMove()) return false;
+
+    // First the drive, so that its queued edits go along.
+    store.setDriveServer(drive, origin);
+    store.setServerUrl(origin);
+    serverURLStorage.setBefore(origin, current);
+    if (!serverURLStorage.wasExplicitlyChosen()) serverURLStorage.set(origin);
+
+    // A reconnect only repeats reads that got no answer, not refused ones.
+    if (store.resources.get(store.normalizeSubject(drive))?.error)
+      await store.fetchResourceFromServer(drive, {
+        noWebSocket: true,
+        setLoading: true,
+      });
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

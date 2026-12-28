@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- When the server you are connected to refuses your drive or does not have it, the web app looks up which server does, and opens the drive there if you may read it. My tasks said that you had no access, and new tasks were refused. Changes that were refused before are sent to the right server.
+- `@tomic/lib`: HTTP queries to `https://atomicdata.dev` are signed, like those to any other server you use. They went out without your identity, so a private drive there looked empty.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
 - Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.

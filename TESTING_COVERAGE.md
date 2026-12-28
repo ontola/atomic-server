@@ -1231,6 +1231,13 @@ while the app decides, and that the person is told once, by drive name, only whe
 Not covered: a real 429 from the account
 service end to end, and a phone (Flutter) meeting the browser for such a drive.
 
+A drive that the server in use refuses while it lives elsewhere (2026-12-28):
+`IdentityReconcileGate.refusedDrive.test.tsx` runs the gate with a real Store: the drive moves on a signed 401 or 404,
+remembered there or not, and never on silence, for a drive that is served, unhosted or placed by the account, on a server
+chosen for it, or when the server found refuses the person. It also covers the way back to the previous server for the next drive.
+`drive-routing.test.ts` sends a parked refused write to the new server, and `useMyTasks.test.ts` asks again there.
+The lookup itself is stubbed there; `discoverHomeServer.test.ts` covers it. Not covered: two real servers and a real pkarr relay in a browser.
+
 ## How to read this
 
 ### Interface translations
