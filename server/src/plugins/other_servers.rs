@@ -93,12 +93,20 @@ impl Servers {
             if VOCABULARY.contains(&property) && Subject::is_published_vocabulary(&address) {
                 continue;
             }
-            if let Some(url) = self.not_allowed(store, &address, loads) {
-                return Err(format!(
-                    "Saving what is shown from {} has to be allowed first: {}",
-                    url.host_str().unwrap_or_default(),
-                    self.remedy
-                ));
+            match self.not_allowed(store, &address, loads) {
+                None => (),
+                Some(Ok(url)) => {
+                    return Err(format!(
+                        "Saving what is shown from {} has to be allowed first: {}",
+                        url.host_str().unwrap_or_default(),
+                        self.remedy
+                    ))
+                }
+                Some(Err(Unclear(address))) => {
+                    return Err(format!(
+                        "It is not clear which server {address:?} is on. Write it as https://example.com/path"
+                    ))
+                }
             }
         }
         Ok(())
@@ -114,12 +122,16 @@ impl Servers {
         self.not_allowed(store, address, true).is_none()
     }
 
-    fn not_allowed(&self, store: &Db, address: &str, loads: bool) -> Option<Url> {
-        elsewhere(store, address, loads).into_iter().find(|url| {
-            !self.allowed.iter().any(|allowed| {
-                url.host_str() == Some(allowed) || url.origin().ascii_serialization() == *allowed
+    fn not_allowed(&self, store: &Db, address: &str, loads: bool) -> Option<Address> {
+        elsewhere(store, address, loads)
+            .into_iter()
+            .find(|address| match address {
+                Ok(url) => !self.allowed.iter().any(|allowed| {
+                    url.host_str() == Some(allowed)
+                        || url.origin().ascii_serialization() == *allowed
+                }),
+                Err(_) => true,
             })
-        })
     }
 }
 
@@ -128,36 +140,74 @@ pub fn is_elsewhere(store: &Db, subject: &str) -> bool {
     !elsewhere(store, subject, false).is_empty()
 }
 
+/// An address, as written, that readers could take for different servers.
+struct Unclear(String);
+type Address = Result<Url, Unclear>;
+
+/// Reads an address only when its server is written plainly. Without that,
+/// what is checked here and what a browser loads could be two servers.
+fn read_address(address: &str, own: Option<&Url>) -> Address {
+    // A browser drops these wherever they are.
+    let plain = address.replace(['\t', '\n', '\r'], "");
+    let plain = plain.trim_matches(|c: char| c <= ' ');
+    let unclear = || Unclear(address.to_string());
+    // Markdown writes `\` as `%5C`, and drops what is around a line break.
+    if address.trim().contains(['\\', '\n', '\r'])
+        || SPLIT.is_match(address)
+        || SERVER
+            .captures(plain)
+            .is_some_and(|server| !PLAIN_SERVER.is_match(&server[1]))
+    {
+        return Err(unclear());
+    }
+    Url::parse(plain)
+        .ok()
+        .or_else(|| own?.join(plain).ok())
+        .ok_or_else(unclear)
+}
+
+/// The texts in `value`, which may be JSON, without the escapes of JSON.
+fn texts_in(value: &str) -> Vec<String> {
+    use serde_json::Value as Json;
+    fn walk(json: Json) -> Vec<String> {
+        match json {
+            Json::String(text) => texts_in(&text),
+            Json::Array(items) => items.into_iter().flat_map(walk).collect(),
+            Json::Object(fields) => fields
+                .into_iter()
+                .flat_map(|(key, value)| [texts_in(&key), walk(value)].concat())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+    serde_json::from_str(value).map_or_else(|_| vec![value.to_string()], walk)
+}
+
 /// The other servers that are asked when `address` is looked up, or loaded.
-fn elsewhere(store: &Db, address: &str, loads: bool) -> Vec<Url> {
+fn elsewhere(store: &Db, address: &str, loads: bool) -> Vec<Address> {
     let base = store
         .get_base_domain()
         .unwrap_or_else(|| "http://localhost".into());
     let own = Url::parse(&base).ok();
-    let url = Url::parse(address)
-        .ok()
-        .or_else(|| own.as_ref()?.join(address).ok());
-    let Some(url) = url.filter(is_http) else {
-        return Vec::new();
+    let url = match read_address(address, own.as_ref()) {
+        Ok(url) if is_http(&url) => url,
+        Ok(_) => return Vec::new(),
+        unclear => return vec![unclear],
     };
     let subject = Subject::from_raw(url.as_str(), Some(&base));
     if subject.is_local() || own.is_some_and(|own| own.origin() == url.origin()) {
         // An endpoint here can look up what it is given.
         return url
             .query_pairs()
-            .flat_map(|(_, value)| {
-                // Without the escapes JSON may have in it.
-                let text = serde_json::from_str::<serde_json::Value>(&value)
-                    .map_or_else(|_| value.to_string(), |json| json.to_string());
-                addresses(&text)
-            })
+            .flat_map(|(_, value)| texts_in(&value))
+            .flat_map(|text| addresses(&text))
             .flat_map(|address| elsewhere(store, &address, false))
             .collect();
     }
     if !loads && store.has_stored_resource(&subject) {
         return Vec::new();
     }
-    vec![url]
+    vec![Ok(url)]
 }
 
 fn is_http(url: &Url) -> bool {
@@ -201,13 +251,24 @@ static IMAGE: LazyLock<Regex> =
 static NO_IMAGE: LazyLock<Regex> = LazyLock::new(|| regex(r"!\[[^\[\]`\\<$\n]*\](?:[^(\[]|$)"));
 static IMAGE_TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<\s*ima?ge?\b"));
 static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"<[a-zA-Z/!?]"));
+/// An address in a text. Where something else follows the server's name, that
+/// is part of the match, as it may be part of the address: `https://a,@b/c`.
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r#"(?i)https?:[/\\]*[^\s"'<>()\[\]{}`\\,]+|[/\\]{2}[^\s"'<>()\[\]{}`\\,/]+"#)
+    regex(
+        r#"(?is)(?:https?:[/\\]*|[/\\]\s*[/\\]+)[a-z0-9._:-]*(?:[/\\?#][^\s"'<>()\[\]{}`\\,]*|\s+\S|.)?"#,
+    )
 });
+/// `//` with a line break between, which a browser drops.
+static SPLIT: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s*/\s+/"));
+/// The server in an address, up to where a browser ends it.
+static SERVER: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)^(?:https?:[/\\]*|[/\\]{2,})([^/\\?#]*)"));
+static PLAIN_SERVER: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d+)?$"));
 static MENTION: LazyLock<Regex> = LazyLock::new(|| regex(r"\[[@/]"));
-static MENTIONED: LazyLock<Regex> = LazyLock::new(|| regex(r#"id="([^"]+)""#));
 static ESCAPED: LazyLock<Regex> = LazyLock::new(|| regex(r"\\([[:punct:]])"));
-static ENTITY: LazyLock<Regex> = LazyLock::new(|| regex(r"&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(\w+));"));
+static ENTITY: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"&(?:#(\d+);?|#[xX]([0-9a-fA-F]+);?|(\w+);)"));
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
@@ -215,7 +276,10 @@ fn regex(pattern: &str) -> Regex {
 
 fn addresses(text: &str) -> Vec<String> {
     let found = ADDRESS.find_iter(text);
-    found.map(|address| address.as_str().to_string()).collect()
+    // Not a line break, which a browser would drop.
+    found
+        .map(|address| address.as_str().replace(char::is_whitespace, " "))
+        .collect()
 }
 
 /// The pictures in a Markdown value, and what it mentions. Not a second
@@ -251,11 +315,11 @@ fn contacts_in_markdown(text: &str) -> Vec<Contact> {
         };
         found.extend(loaded.into_iter().map(|address| (address, true)));
         if MENTION.is_match(text) {
-            found.extend(
-                MENTIONED
-                    .captures_iter(text)
-                    .map(|c| (c[1].to_string(), false)),
-            );
+            // Each one, also where the text before it has a loose `id="`.
+            found.extend(text.match_indices("id=\"").filter_map(|(at, start)| {
+                let (id, _) = text[at + start.len()..].split_once('"')?;
+                Some((id.to_string(), false))
+            }));
         }
     }
     found
@@ -305,7 +369,10 @@ mod tests {
             .into_iter()
             .filter_map(|(address, _)| {
                 let base = Url::parse("https://here.example").unwrap();
-                Some(base.join(&address).ok()?.host_str()?.to_string())
+                match read_address(&address, Some(&base)) {
+                    Ok(url) => url.host_str().map(String::from),
+                    Err(Unclear(_)) => Some("unclear".into()),
+                }
             })
             .filter(|host| host != "here.example")
             .collect()
@@ -317,7 +384,6 @@ mod tests {
             "![a](https://there.example/x.png)",
             "![](https://there.example/x.png \"title\")",
             "![a](//there.example/x.png)",
-            "![a](\\\\\\\\there.example/x.png)",
             "![a](<https://there.example/x y.png>)",
             "![a](<ht\ttps://there.example/x.png>)",
             "![a](https://there.example/x.png 'title')",
@@ -345,6 +411,40 @@ mod tests {
         ] {
             assert!(
                 hosts(text).contains(&"there.example".to_string()),
+                "{text}: {:?}",
+                contacts_in_markdown(text)
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_that_is_not_written_plainly_is_not_taken_for_ours() {
+        for text in [
+            "![a](<https://here.example,@there.example/x.png>)",
+            "![a](<https://here.example @there.example/x.png>)",
+            "![a](<https://here.example{@there.example/x.png>)",
+            "![a](<https://here.example'@there.example/x.png>)",
+            "![a](<https://here.example)@there.example/x.png>)",
+            "![a](<https://here.example\\>@there.example/x.png>)",
+            "![a](<https://here.example{.there.example/x.png>)",
+            "![a](<//here.example,@there.example/x.png>)",
+            "![a](<// @there.example/x.png>)",
+            "![a](https://here.example@there.example/x.png)",
+            "![a](https://here.example:80@there.example/x.png)",
+            "![a](https://here.example%2F@there.example/x.png)",
+            "![a](https://there.example&num;@here.example/x.png)",
+            "![a](https://there.example&quest;@here.example/x.png)",
+            "<img src=\"https://here.example\n.there.example/x.png\">",
+            "<img src=\"&#47&#47there.example/x.png\">",
+            "[@id=\"https://here.example,@there.example/x\" label=\"a\"]",
+            "![a](\\\\\\\\there.example/x.png)",
+            "![a](<https://here.example\\\\@there.example/x.png>)",
+            "`[@id=\"` [@id=\"https://there.example/x\" label=\"a\"]",
+            "[@id=\"/\n /there.example/x\" label=\"a\"]",
+            "<img src=\"/\n/there.example/x.png\">",
+        ] {
+            assert!(
+                !hosts(text).is_empty(),
                 "{text}: {:?}",
                 contacts_in_markdown(text)
             );
@@ -385,6 +485,22 @@ mod tests {
             ("did:ad:abc?drive=https://there.example", false, false),
             ("atomic:abc", false, false),
             ("data:image/png;base64,AA", false, false),
+            ("https://localhost@there.example/x", true, true),
+            ("https://localhost,@there.example/x", true, true),
+            ("https://local\thost/x", false, false),
+            ("https://localhost:port/x", true, true),
+            ("/path?path=https://localhost,@there.example/x", true, true),
+            // JSON: {"a":"https://localhost\"@there.example/x"}
+            (
+                "/query?q=%7B%22a%22%3A%22https%3A%2F%2Flocalhost%5C%22%40there.example%2Fx%22%7D",
+                true,
+                true,
+            ),
+            (
+                "/query?q=%7B%22a%22%3A%22https%3A%2F%2Flocalhost%22%7D",
+                false,
+                false,
+            ),
             (
                 "/path?path=https%3A%2F%2Fthere.example%2Fx",
                 true,
