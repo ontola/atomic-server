@@ -17,6 +17,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.
 - A server in owner mode answered "no new Drives" to everyone, its owner included, and the app hides such a server from the new-drive dialog — so a server could be missing from the one person whose drive it would take. The app of the owner, and of the members of `ATOMIC_MEMBER_DRIVE`, now sees it: a signed probe from them is answered yes. Everyone else still hears no.
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
+- Tighten who may bind a host name to a drive.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - Avatars in the sidebar and at the top of a page go away when someone no longer uses that tab. See the [browser changelog](browser/CHANGELOG.md).
