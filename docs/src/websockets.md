@@ -560,7 +560,12 @@ order: `AUTH_OK`, its own `HELLO`, then an `AUTH` of its own back to the
 initiator, signed for the remote node key. Best effort: a node with no
 default agent does not send it and stays unidentified, with `Public`
 semantics. The initiator's own order is `AUTH`, wait for `AUTH_OK`, `HELLO`,
-`SYNC`.
+`SYNC`. An initiator that picked the responder by itself (nobody asked for the
+sync, paired the two or invited the device) also waits for the responder's
+`AUTH`, for a few seconds at most. If the initiator holds the drive and the agent
+in that `AUTH` may read nothing of it, the initiator closes the stream. Otherwise
+it leaves the name in its `HELLO` empty unless that agent may read the drive, and
+its full `SYNC` lists only the resources that agent may read.
 
 ## What is refused before AUTH
 
@@ -970,7 +975,7 @@ correct. On `SYNC_RESEND` the initiator sends the full `SYNC`, in the sparse
 encoding with hash version 2 when the responder advertises `sparse-sync` and
 otherwise the dense table with hash version 1 (one counter per resource per
 peer in the drive). A responder without `sync-probe` gets the full `SYNC`
-straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
+instead of the probe. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
 
