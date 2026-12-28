@@ -198,6 +198,21 @@ describe('Ollama in a chat', () => {
     ]);
   });
 
+  it('leaves thoughts that got too long as they are', async () => {
+    const cutOff = { ...done, done_reason: 'length' };
+    const TOO_LONG = [says({ thinking: 'Round and round' }), cutOff];
+    const first = await reply([TOO_LONG]);
+
+    expect(first.bodies).toHaveLength(1);
+    expect(first.errors).toEqual([]);
+
+    // The same for the step that was asked for once more.
+    const second = await reply([[says({ thinking: 'Hmm' }), done], TOO_LONG]);
+
+    expect(second.bodies).toHaveLength(2);
+    expect(second.errors).toEqual([]);
+  });
+
   it('never repeats a step that called a tool, but goes on from there', async () => {
     const execute = vi.fn(async () => 'made');
     const { bodies, text, errors } = await reply(

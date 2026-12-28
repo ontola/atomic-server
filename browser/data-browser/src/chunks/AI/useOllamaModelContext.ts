@@ -181,7 +181,8 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * be again.
  *
  * A step in which it only thought is asked for once more too, however long it
- * took, and says so ({@link ONLY_THOUGHT}).
+ * took, and says so ({@link ONLY_THOUGHT}). Not when its thoughts were cut off
+ * for their length: the chat says so, and the person decides.
  *
  * With `think` it thinks before it answers, if it can. Building an app goes much
  * better that way. Left out it does not, for what has to be quick.
@@ -217,6 +218,9 @@ export function ollamaModel(
           said ||= part.type === 'text-delta' && part.delta.trim() !== '';
         };
 
+        const stoppedItself = (part: StreamPart) =>
+          part.type === 'finish' && part.finishReason.unified !== 'length';
+
         const failure = () => ({
           type: 'error' as const,
           error: new Error(
@@ -230,7 +234,8 @@ export function ollamaModel(
             new TransformStream({
               async transform(part, controller) {
                 hear(part);
-                const onlyThought = thought && !said && !error;
+                const onlyThought =
+                  stoppedItself(part) && thought && !said && !error;
 
                 if (
                   part.type !== 'finish' ||
@@ -271,7 +276,7 @@ export function ollamaModel(
 
                   if (value.type === 'finish' && !called) {
                     if (error) controller.enqueue(failure());
-                    else if (onlyThought && !said)
+                    else if (onlyThought && !said && stoppedItself(value))
                       controller.enqueue({
                         type: 'error',
                         error: new Error(
