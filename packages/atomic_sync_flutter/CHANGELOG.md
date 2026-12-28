@@ -11,6 +11,9 @@
   A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
   `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
   opens the connections itself.
+* **Changed:** `ServerSync.discover` and `HomeServerDiscovery.discover` need
+  `agree`, which says whether the server that was found may be used. It gets the
+  origin and may wait for the person; until it returns true nothing is connected.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

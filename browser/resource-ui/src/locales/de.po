@@ -19512,7 +19512,6 @@ msgstr "Hilft den Geräten der Mitglieder, einander zu finden, damit sie direkt 
 msgid "Direct sync server"
 msgstr "Server für direkte Synchronisierung"
 
-
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Dieses Laufwerk liegt nicht auf einem Server, daher können andere einen öffentlichen Link nicht öffnen"
@@ -19614,6 +19613,22 @@ msgstr "Wer per Atomic-ID hinzugefügt wird, erfährt es nicht, weil dieses Driv
 msgid "People added by Atomic ID get a notification in the app, not an email."
 msgstr "Wer per Atomic-ID hinzugefügt wird, erhält eine Benachrichtigung in der App, keine E-Mail."
 
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Einige Zeilen konnten nicht geändert werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "Die Spalteneinstellungen dieser Tabelle fehlen. Diese Spalten stammen aus ihren Zeilen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Einige Zeilen haben noch die alten Spalteneinstellungen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Spalten wiederherstellen"
+
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "Das Modell hat zweimal nur nachgedacht und dann aufgehört, ohne zu antworten. Bitte es, weiterzumachen, oder bitte um einen kleineren Schritt."
@@ -19642,18 +19657,10 @@ msgstr "Auf {0} öffnen"
 msgid "This drive could not be opened on {0}."
 msgstr "Dieses Laufwerk konnte auf {0} nicht geöffnet werden."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows could not be changed."
-msgstr "Einige Zeilen konnten nicht geändert werden."
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf <0/>."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "The column setup of this table is missing. These columns come from its rows."
-msgstr "Die Spalteneinstellungen dieser Tabelle fehlen. Diese Spalten stammen aus ihren Zeilen."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows still have the old column setup."
-msgstr "Einige Zeilen haben noch die alten Spalteneinstellungen."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Restore columns"
-msgstr "Spalten wiederherstellen"
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst."

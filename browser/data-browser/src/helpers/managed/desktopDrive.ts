@@ -20,9 +20,11 @@ import {
 } from '@tomic/lib';
 import {
   publicNodeOrigin,
+  serverServesGenesis,
   verifiedDriveOrigin,
   type DriveConnectionStore,
 } from '../discoverHomeServer';
+import { agreeToDriveServer, isKnownServer } from '../agreeToDriveServer';
 import { getLocalServerOrigin } from '../tauri';
 import { serverURLStorage } from '../serverURLStorage';
 import { getManagedApiBase, hasManagedApi } from './api';
@@ -266,10 +268,37 @@ function desktopRouter(store: Store) {
       currentApi(),
     ]);
 
-  function savedHost(key: string): DriveHost | undefined {
+  /** This app's own node, where drives were made, and the hosts that the
+   * account service named. Not one that only the genesis of a drive names. */
+  function trustedHosts(): string[] {
+    const saved = Object.values(savedHosts(hostScope())).flatMap(
+      ({ origin, by }) =>
+        by !== 'genesis' && nodeOrigin(origin, currentApi()) === origin
+          ? [origin]
+          : [],
+    );
+
+    return [
+      ...new Set([home(), ...Object.values(savedDriveServers()), ...saved]),
+    ];
+  }
+
+  const isKnown = (origin: string) =>
+    isKnownServer(origin) || trustedHosts().includes(origin);
+
+  /** Where `key` was found before, also when nobody agreed to that server. */
+  function foundHost(key: string): DriveHost | undefined {
     const saved = savedHosts(hostScope())[key];
 
     return saved && nodeOrigin(saved.origin, currentApi()) === saved.origin
+      ? saved
+      : undefined;
+  }
+
+  function savedHost(key: string): DriveHost | undefined {
+    const saved = foundHost(key);
+
+    return saved && (saved.by !== 'genesis' || isKnown(saved.origin))
       ? saved
       : undefined;
   }
@@ -422,17 +451,8 @@ function desktopRouter(store: Store) {
         place,
       };
 
-    const api = currentApi();
-    const saved = Object.values(savedHosts(hostScope())).flatMap(
-      // Any host can name itself in the genesis of a drive.
-      ({ origin, by }) =>
-        by !== 'genesis' && nodeOrigin(origin, api) === origin ? [origin] : [],
-    );
-
     return {
-      known: [
-        ...new Set([home(), ...Object.values(savedDriveServers()), ...saved]),
-      ],
+      known: trustedHosts(),
       account: accountPlacements().then(
         read => [
           ...new Set(read.servers.flatMap(e => host(e, read.api) ?? [])),
@@ -1105,11 +1125,29 @@ function desktopRouter(store: Store) {
       if (here === undefined) unread = true;
       if (here !== false || !current() || availableLocally()) return;
 
-      const verified = await verifiedDriveOrigin(drive, home());
+      let verified = await verifiedDriveOrigin(drive, home()).catch(
+        () => undefined,
+      );
+      // The one of last time still counts when the record gives no answer now.
+      const before = verified ? undefined : foundHost(key)?.origin;
+      if (before && (await serverServesGenesis(before, drive, 1800)))
+        verified = before;
+      if (!verified || !current() || availableLocally()) return;
 
-      return verified && !availableLocally()
-        ? { origin: verified, by: 'genesis' }
-        : undefined;
+      if (!isKnown(verified)) {
+        const agreed = await agreeToDriveServer(store, {
+          drive,
+          agent: agentSubject,
+          current: store.getServerUrl(),
+          found: verified,
+        });
+        if (agreed === 'no' || !current()) return;
+        // Asked once, also when it does not answer now.
+        serverURLStorage.addKnownServer(verified);
+        if (availableLocally()) return;
+      }
+
+      return { origin: verified, by: 'genesis' };
     }
 
     // The page only waits this long. `follow` takes an answer that is later.
@@ -1125,6 +1163,11 @@ function desktopRouter(store: Store) {
 
   return {
     select,
+    lookAgain(drive: string) {
+      if (active?.drive !== drive) return;
+      active = undefined;
+      select(drive);
+    },
     locate,
     isOnThisComputer,
     trustedServers,
@@ -1218,6 +1261,15 @@ export function rememberDesktopDriveServer(
 /** Set the temporary destination before React builds the next drive's queries. */
 export function selectDesktopDrive(store: Store, drive: string) {
   routers.get(store)?.select(drive);
+}
+
+/** Look once more for the host of the open drive. False outside the desktop
+ * app. */
+export function lookAgainForDesktopDrive(store: Store, drive: string): boolean {
+  const router = routers.get(store);
+  router?.lookAgain(drive);
+
+  return !!router;
 }
 
 /** Reuse the per-drive route, without writing a global server preference. */

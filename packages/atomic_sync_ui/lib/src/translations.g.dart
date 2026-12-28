@@ -133,6 +133,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent, begint hij als nieuw.',
     'Close the app': 'App sluiten',
+    'Open this drive on {server}?': 'Deze drive openen op {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent.',
+    'Not now': 'Niet nu',
+    'Open on {server}': 'Openen op {server}',
     'Change photo': 'Foto wijzigen',
     'Add photo': 'Foto toevoegen',
     'Profile': 'Profiel',
@@ -206,7 +213,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Meldingen aanzetten?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Krijg een seintje als iemand je een bericht stuurt of een taak geeft.',
-    'Not now': 'Niet nu',
     'Turn on': 'Inschakelen',
     'Sync in the background': 'Synchroniseren op de achtergrond',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -1246,6 +1252,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
     'Self-hosted': 'Zelf gehost',
+    'Named in the public record of this drive, not in use':
+        'Staat in het openbare adresrecord van deze drive, niet in gebruik',
     'Not connected': 'Niet verbonden',
     'Sync drive here': 'Drive hierheen synchroniseren',
     'Switch to this': 'Hierop overschakelen',
@@ -1467,6 +1475,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Schließe die App in der App-Übersicht, um den Vorgang abzuschließen. Beim nächsten Öffnen startet sie wie neu.',
     'Close the app': 'App schließen',
+    'Open this drive on {server}?': 'Dieses Laufwerk auf {server} öffnen?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst.',
+    'Not now': 'Nicht jetzt',
+    'Open on {server}': 'Auf {server} öffnen',
     'Change photo': 'Foto ändern',
     'Add photo': 'Foto hinzufügen',
     'Profile': 'Profil',
@@ -1541,7 +1556,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Benachrichtigungen einschalten?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Erfahre es, wenn dir jemand eine Nachricht schickt oder eine Aufgabe gibt.',
-    'Not now': 'Nicht jetzt',
     'Turn on': 'Einschalten',
     'Sync in the background': 'Im Hintergrund synchronisieren',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -2604,6 +2618,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Erneut suchen',
     'In use': 'In Verwendung',
     'Self-hosted': 'Selbst gehostet',
+    'Named in the public record of this drive, not in use':
+        'Im öffentlichen Eintrag dieses Laufwerks genannt, nicht in Verwendung',
     'Not connected': 'Nicht verbunden',
     'Sync drive here': 'Laufwerk hierhin synchronisieren',
     'Switch to this': 'Hierzu wechseln',
@@ -2830,6 +2846,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Fermez l’application dans le sélecteur d’applications pour terminer. À la prochaine ouverture, elle repartira de zéro.',
     'Close the app': 'Fermer l’application',
+    'Open this drive on {server}?': 'Ouvrir ce lecteur sur {server} ?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur.',
+    'Not now': 'Pas maintenant',
+    'Open on {server}': 'Ouvrir sur {server}',
     'Change photo': 'Changer la photo',
     'Add photo': 'Ajouter une photo',
     'Profile': 'Profil',
@@ -2904,7 +2927,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Activer les notifications ?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Soyez prévenu quand quelqu’un vous envoie un message ou vous confie une tâche.',
-    'Not now': 'Pas maintenant',
     'Turn on': 'Activer',
     'Sync in the background': 'Synchroniser en arrière-plan',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -3958,6 +3980,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Rechercher à nouveau',
     'In use': 'Utilisé',
     'Self-hosted': 'Auto-hébergé',
+    'Named in the public record of this drive, not in use':
+        'Indiqué dans l’enregistrement public de ce lecteur, non utilisé',
     'Not connected': 'Non connecté',
     'Sync drive here': 'Synchroniser le lecteur ici',
     'Switch to this': 'Passer à celui-ci',
@@ -4180,6 +4204,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Cierra la aplicación en el selector de aplicaciones para terminar. Cuando la abras de nuevo, empezará desde cero.',
     'Close the app': 'Cerrar la aplicación',
+    'Open this drive on {server}?': '¿Abrir esta unidad en {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'No se encontró esta unidad en este dispositivo. Su registro público indica que está en {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor.',
+    'Not now': 'Ahora no',
+    'Open on {server}': 'Abrir en {server}',
     'Change photo': 'Cambiar foto',
     'Add photo': 'Añadir foto',
     'Profile': 'Perfil',
@@ -4254,7 +4285,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': '¿Activar las notificaciones?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Entérate cuando alguien te envíe un mensaje o te asigne una tarea.',
-    'Not now': 'Ahora no',
     'Turn on': 'Activar',
     'Sync in the background': 'Sincronizar en segundo plano',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -5302,6 +5332,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Buscar de nuevo',
     'In use': 'En uso',
     'Self-hosted': 'Autoalojado',
+    'Named in the public record of this drive, not in use':
+        'Figura en el registro público de esta unidad, no está en uso',
     'Not connected': 'Sin conexión',
     'Sync drive here': 'Sincronizar la unidad aquí',
     'Switch to this': 'Cambiar a este',
@@ -5526,6 +5558,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal.',
     'Close the app': 'Tutup aplikasi',
+    'Open this drive on {server}?': 'Buka drive ini di {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini.',
+    'Not now': 'Jangan sekarang',
+    'Open on {server}': 'Buka di {server}',
     'Change photo': 'Ganti foto',
     'Add photo': 'Tambah foto',
     'Profile': 'Profil',
@@ -5597,7 +5636,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Aktifkan notifikasi?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas.',
-    'Not now': 'Jangan sekarang',
     'Turn on': 'Aktifkan',
     'Sync in the background': 'Sinkronkan di latar belakang',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -6625,6 +6663,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Cari lagi',
     'In use': 'Sedang dipakai',
     'Self-hosted': 'Dihosting sendiri',
+    'Named in the public record of this drive, not in use':
+        'Tercantum di catatan publik drive ini, tidak sedang dipakai',
     'Not connected': 'Tidak terhubung',
     'Sync drive here': 'Sinkronkan drive ke sini',
     'Switch to this': 'Beralih ke ini',

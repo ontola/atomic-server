@@ -12,8 +12,13 @@ import {
 } from './driveServerQuestionState';
 
 /** Shows the question of `askDriveServer` for as long as it is about the drive,
- * the person and the server in use. */
-export function DriveServerQuestionHost(): JSX.Element | null {
+ * the person and the server in use. With `onlySignIn` one about the drive in
+ * view waits. */
+export function DriveServerQuestionHost({
+  onlySignIn = false,
+}: {
+  onlySignIn?: boolean;
+}): JSX.Element | null {
   const asked = useSyncExternalStore(
     subscribeDriveServerQuestion,
     currentDriveServerQuestion,
@@ -23,7 +28,7 @@ export function DriveServerQuestionHost(): JSX.Element | null {
   const { agent } = useSettings();
   const gone =
     !!asked &&
-    (asked.question.drive !== drive ||
+    ((!asked.question.signingIn && asked.question.drive !== drive) ||
       asked.question.agent !== agent?.subject ||
       asked.question.current !== server);
 
@@ -31,7 +36,7 @@ export function DriveServerQuestionHost(): JSX.Element | null {
     if (gone) asked.answer('gone');
   }, [gone, asked]);
 
-  if (!asked || gone) return null;
+  if (!asked || gone || (onlySignIn && !asked.question.signingIn)) return null;
 
   return <Ask key={asked.id} {...asked} />;
 }
@@ -51,13 +56,29 @@ function Ask({ question, answer }: AskedDriveServer): JSX.Element {
       onCancel={() => answer('no')}
     >
       <Text data-testid='drive-server-question'>
-        “{title}” can’t be opened on {serverLabel(refusedBy)}. Its public record
-        says it is on <Host>{host}</Host>.
+        {refusedBy ? (
+          <>
+            “{title}” can’t be opened on {serverLabel(refusedBy)}. Its public
+            record says it is on <Host>{host}</Host>.
+          </>
+        ) : (
+          <>
+            This drive was not found on this device. Its public record says it
+            is on <Host>{host}</Host>.
+          </>
+        )}
       </Text>
-      <Text>
-        That server will receive this drive and your changes to it. Only
-        continue if you know this server.
-      </Text>
+      {refusedBy ? (
+        <Text>
+          That server will receive this drive and your changes to it. Only
+          continue if you know this server.
+        </Text>
+      ) : (
+        <Text>
+          That server will receive the changes you make to this drive. Only
+          continue if you know this server.
+        </Text>
+      )}
     </ConfirmationDialog>
   );
 }

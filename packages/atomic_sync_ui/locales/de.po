@@ -471,6 +471,27 @@ msgstr "Schließe die App in der App-Übersicht, um den Vorgang abzuschließen. 
 msgid "Close the app"
 msgstr "App schließen"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "Dieses Laufwerk auf {server} öffnen?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Auf {server} öffnen"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Foto ändern"
@@ -716,10 +737,6 @@ msgstr "Benachrichtigungen einschalten?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Erfahre es, wenn dir jemand eine Nachricht schickt oder eine Aufgabe gibt."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Nicht jetzt"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -4109,6 +4126,10 @@ msgstr "In Verwendung"
 #: ../lib/src/server_settings_section.dart
 msgid "Self-hosted"
 msgstr "Selbst gehostet"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Im öffentlichen Eintrag dieses Laufwerks genannt, nicht in Verwendung"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not connected"

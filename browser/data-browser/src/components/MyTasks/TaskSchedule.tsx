@@ -8,7 +8,7 @@ import {
 } from '@tomic/lib';
 import { useLocale } from '../LocaleContext';
 import { frequencyLabel } from '../../helpers/tasks/routines';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   LuCalendarDays,
   LuCalendarPlus,
@@ -20,6 +20,7 @@ import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
+import { TaskDateInput } from '../TaskDateInput';
 import { DueLabel } from '../DueDateChip';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
@@ -409,51 +410,6 @@ export function DraftSchedule({
   );
 }
 
-function TaskDateInput({
-  min,
-  value,
-  onChange,
-  onClose,
-}: {
-  min?: string;
-  value?: string;
-  onChange: (date: string) => void;
-  onClose: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-
-    try {
-      input.current?.showPicker?.();
-    } catch {
-      // The visible date input also works without a system picker.
-    }
-  }, []);
-
-  return (
-    <DateInput
-      ref={input}
-      type='date'
-      min={min}
-      aria-label={min ? 'First due date' : 'Due date'}
-      defaultValue={value}
-      onBlur={onClose}
-      onKeyDown={event => {
-        if (event.key === 'Escape' || event.key === 'Enter') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-      onChange={event => {
-        if (!event.target.value || !event.target.validity.valid) return;
-        onChange(event.target.value);
-        onClose();
-      }}
-    />
-  );
-}
-
 const Summary = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
@@ -499,14 +455,4 @@ export const TaskAction = styled.button`
     min-width: 2.5rem;
     min-height: 2.5rem;
   }
-`;
-
-const DateInput = styled.input`
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.35rem;
-  border-radius: ${p => p.theme.radius};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  background: ${p => p.theme.colors.bg};
-  color: ${p => p.theme.colors.text};
 `;

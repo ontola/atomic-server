@@ -70,13 +70,11 @@ export function DropEdge({
 }
 
 /**
- * Hit area is 12px tall but the visible bar is only 3px (centred via
- * a flex column). Without the larger hit zone, dnd-kit's
- * `closestCenter` picks the adjacent 30px row over the 3px edge
- * almost every time — that's how "drop at the top of a folder" used
- * to land on the parent row's "drop onto folder" target and append at
- * the end instead of prepending. Z-index keeps the edge above
- * neighbouring rows when their hit areas overlap.
+ * The visible bar is 3px, centred in a 12px box that is itself centred on
+ * the border between two rows. `sidebarCollisionDetection` compares vertical
+ * centres, so that position decides when the edge wins, not the height of the
+ * box. The height must not be 0 though: targets without one count as hidden.
+ * Z-index keeps the bar above the neighbouring rows.
  */
 const DropEdgeElement = styled.div<{ $visible: boolean; $active: boolean }>`
   display: ${p => (p.$visible ? 'flex' : 'none')};
