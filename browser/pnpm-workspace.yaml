@@ -36,7 +36,7 @@ overrides:
   fast-uri: '>=3.1.9 <4.0.0'
   find-my-way: '>=9.7.0 <10.0.0'
   form-data: '>=4.0.6 <5.0.0'
-  hono: '>=4.13.16 <5.0.0'
+  hono: '>=4.13.26 <5.0.0'
   http-proxy-middleware: '>=3.0.11 <4.0.0'
   linkify-it: '>=5.0.2 <6.0.0'
   sharp: '>=0.35.5 <0.36.0'
@@ -70,6 +70,9 @@ overrides:
   'glob@13': '>=13.0.7 <14.0.0'
   image-size: '>=2.0.3 <3.0.0'
   node-forge: '>=1.4.4 <2.0.0'
+  # hast-util-from-html 2.1.0 is the first with parse5 8; parse5 7 has no fix.
+  hast-util-from-html: '>=2.1.0 <3.0.0'
+  'parse5@8': '>=8.1.1 <9.0.0'
   proxy-addr: '>=2.0.8 <3.0.0'
   qs: '>=6.16.1 <7.0.0'
   'semver@6': '>=6.3.2 <7.0.0'

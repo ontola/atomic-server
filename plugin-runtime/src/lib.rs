@@ -15,7 +15,7 @@ wit_bindgen::generate!({
 });
 
 use crate::atomic::plugin_runtime::host;
-use rquickjs::{Context, Function, Module, Runtime};
+use rquickjs::{promise::PromiseState, qjs, Context, Function, Module, Runtime};
 
 struct Component;
 
@@ -325,7 +325,7 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
     // What the view started without waiting for it: its pending jobs, and the
     // timers of its first moments (a first drawing in an animation frame).
     for _ in 0..100 {
-        while ctx.execute_pending_job() {}
+        while run_job(ctx) {}
         match ctx.eval::<bool, _>("__check.fire(200)") {
             Ok(true) => {}
             Ok(false) => break,
@@ -406,7 +406,7 @@ fn open(
     // To the end of a promise of the app's; `Some` when that is the verdict.
     let finish = |promise: &rquickjs::Promise<'_>, phase: &str| -> Result<Option<String>, String> {
         loop {
-            match promise.finish::<rquickjs::Value>() {
+            match finish_jobs::<rquickjs::Value>(promise) {
                 Ok(_) => return Ok(None),
                 Err(rquickjs::Error::WouldBlock) => {
                     match ctx.eval::<bool, _>("__atomicNextTimer()") {
@@ -563,7 +563,7 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
                 true => watch.over_since(20),
                 false => watch.busy(),
             };
-            while !enough() && ctx.execute_pending_job() {
+            while !enough() && run_job(&ctx) {
                 watch.did(JOB);
             }
             match ctx.eval::<String, _>("__try.turn()") {
@@ -646,9 +646,56 @@ fn open_page(
     Ok(context)
 }
 
+/// Runs one waiting job of any context of the runtime. False when none waits.
+///
+/// One at a time, so that a [`Watch`] can stop an endless chain of `await`
+/// between two jobs; `Ctx::drain_jobs` only stops when nothing is left. A job
+/// that throws (a callback of `queueMicrotask`, or one that was interrupted)
+/// counts as run, and what it threw is dropped.
+fn run_job(ctx: &rquickjs::Ctx<'_>) -> bool {
+    let mut ran_in = std::ptr::null_mut();
+    // SAFETY: a `Ctx` only exists while its runtime is alive and locked, and
+    // `ran_in` is written before the call returns.
+    let ran = unsafe {
+        let runtime = qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+        qjs::JS_ExecutePendingJob(runtime, &mut ran_in)
+    };
+    if ran < 0 {
+        ctx.catch();
+    }
+    ran != 0
+}
+
+/// Runs waiting jobs until the promise settles, or `Error::WouldBlock` when no
+/// job is left.
+///
+/// Not `Promise::finish`: that gives up at the first job that throws, whoever's
+/// it is, and marks a rejection as handled, so that a try would no longer hear
+/// of what an app rejected while it opened.
+fn finish_jobs<'js, T: rquickjs::FromJs<'js>>(
+    promise: &rquickjs::Promise<'js>,
+) -> rquickjs::Result<T> {
+    let ctx = promise.ctx();
+    while promise.state() == PromiseState::Pending {
+        if !run_job(ctx) {
+            return Err(rquickjs::Error::WouldBlock);
+        }
+    }
+    if promise.state() == PromiseState::Rejected {
+        // SAFETY: both pointers belong to the live context of the promise, and
+        // `JS_PromiseResult` returns a reference that `from_raw` takes over.
+        let reason = unsafe {
+            let reason = qjs::JS_PromiseResult(ctx.as_raw().as_ptr(), promise.as_raw());
+            rquickjs::Value::from_raw(ctx.clone(), reason)
+        };
+        return Err(ctx.throw(reason));
+    }
+    promise.result().unwrap_or(Err(rquickjs::Error::WouldBlock))
+}
+
 /// Drives a promise to its end: `run` may be async.
 ///
-/// `finish` runs the pending promise jobs. When none are left and the promise
+/// `finish_jobs` runs the pending promise jobs. When none are left and the promise
 /// has not settled, the next timer fires (`setTimeout`, `sleep`; waiting for
 /// it happens in the host). With no timer either, nothing can ever settle the
 /// promise, and that is reported instead of waiting forever.
@@ -658,7 +705,7 @@ fn settle<'js, T: rquickjs::FromJs<'js>>(
     during: &str,
 ) -> Result<T, String> {
     loop {
-        match promise.finish::<T>() {
+        match finish_jobs::<T>(promise) {
             Ok(value) => return Ok(value),
             Err(rquickjs::Error::WouldBlock) => {
                 let fired = ctx

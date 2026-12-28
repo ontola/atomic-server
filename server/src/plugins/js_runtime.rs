@@ -890,6 +890,26 @@ mod tests {
         assert!(error.contains("no column called email"), "{error}");
     }
 
+    /// Nobody waits for a callback of `queueMicrotask`, so what it throws is
+    /// not the outcome of the run.
+    #[tokio::test]
+    async fn a_microtask_that_throws_does_not_end_the_run() {
+        let runtime = runtime();
+        let (h, _) = host();
+
+        let verdict = runtime
+            .run(
+                "export async function run() { queueMicrotask(() => { throw new Error('aside'); }); await null; await null; return { intents: [], problems: [], done: 1 }; }",
+                INPUT,
+                h,
+            )
+            .await
+            .unwrap()
+            .expect("ran");
+
+        assert!(verdict.contains("\"done\":1"), "{verdict}");
+    }
+
     #[tokio::test]
     async fn a_plugin_with_a_syntax_error_says_so() {
         let runtime = runtime();
