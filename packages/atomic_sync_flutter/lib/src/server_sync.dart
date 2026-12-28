@@ -106,10 +106,18 @@ abstract interface class ServerSync {
   Future<List<String>> verifiedOrigins(String drive);
 
   /// Finds the first server that hosts [drive] and proves it (see
-  /// [verifiedOrigins]) and [connect]s to it. Returns its origin, or `null`
-  /// when none verified. [log] says what was tried, for showing to the person
-  /// when it did not work out.
-  Future<String?> discover(String drive);
+  /// [verifiedOrigins]) and, when [agree] says yes to its origin, [connect]s
+  /// to it. Returns its origin, or `null` when none verified or [agree] said
+  /// no. [log] says what was tried, for showing to the person when it did not
+  /// work out.
+  ///
+  /// A public record names the server, and the server then receives the
+  /// person's changes. So [agree] should ask the person about one that this app
+  /// has not used before. It may take as long as they need; until it says yes
+  /// the server only gets the unsigned request for `/genesis`. Say no when the
+  /// person or the drive changed in the meantime.
+  Future<String?> discover(String drive,
+      {required Future<bool> Function(String origin) agree});
 
   /// What the last [discover] did, one line per step.
   List<String> get log;
@@ -196,8 +204,10 @@ class BridgeServerSync implements ServerSync {
       _discovery.verifiedOrigins(drive);
 
   @override
-  Future<String?> discover(String drive) => _discovery.discover(drive,
-      connect: (origin) => _open(origin, chosen: false));
+  Future<String?> discover(String drive,
+          {required Future<bool> Function(String origin) agree}) =>
+      _discovery.discover(drive,
+          agree: agree, connect: (origin) => _open(origin, chosen: false));
 
   @override
   List<String> get log => _discovery.log;
@@ -234,10 +244,12 @@ class HomeServerDiscovery {
   /// What the last [discover] did, one line per step.
   List<String> get log => List.unmodifiable(_log);
 
-  /// The first verified origin, [connect]ed; `null` when none verified.
-  /// Rethrows what [connect] throws (after logging it).
+  /// The first verified origin, [connect]ed once [agree] says yes to it; `null`
+  /// when none verified or [agree] says no. See [ServerSync.discover]. Rethrows
+  /// what [connect] throws (after logging it).
   Future<String?> discover(
     String drive, {
+    required Future<bool> Function(String origin) agree,
     required Future<void> Function(String origin) connect,
     int maxOrigins = 3,
   }) async {
@@ -271,7 +283,7 @@ class HomeServerDiscovery {
     }
     final origin = await found.future;
     if (client == null) http_.close();
-    if (origin == null) return null;
+    if (origin == null || !await agree(origin)) return null;
     _log.add('$origin: certificate verified, connecting');
     try {
       await connect(origin);

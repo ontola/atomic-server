@@ -6,10 +6,13 @@ export interface DriveServerQuestion {
   agent: string;
   /** The server that the app is connected to. */
   current: string;
-  /** The server that refuses the drive. Usually the same one. */
-  refusedBy: string;
+  /** The server that refuses the drive. Usually the same one. Without it, the
+   * drive is just not on this device. */
+  refusedBy?: string;
   /** Where the public record of the drive says it is. */
   found: string;
+  /** Part of signing in, which looks for a drive that is not in view yet. */
+  signingIn?: boolean;
 }
 
 export type DriveServerAnswer =
@@ -36,12 +39,15 @@ function show(next: AskedDriveServer | undefined): void {
 }
 
 /**
- * Asks the person. Only about the drive in view, so a later question takes the
- * place of the one before. During sign-in nothing shows it, and it waits.
+ * Asks the person. Only about the drive in view or the one they sign in to, so
+ * a later question takes the place of the one before. On the sign-in screens
+ * the question about the drive in view waits. `signal` ends the question.
  */
 export function askDriveServer(
   question: DriveServerQuestion,
+  signal?: AbortSignal,
 ): Promise<DriveServerAnswer> {
+  if (signal?.aborted) return Promise.resolve('gone');
   asked?.answer('gone');
 
   return new Promise(resolve => {
@@ -53,6 +59,9 @@ export function askDriveServer(
         resolve(given);
       },
     };
+    signal?.addEventListener('abort', () => mine.answer('gone'), {
+      once: true,
+    });
     show(mine);
   });
 }

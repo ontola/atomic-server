@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'account_store.dart';
+import 'agree_to_drive_server.dart' show declinedServersKey;
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_ai.dart';
@@ -101,6 +102,7 @@ class Accounts {
     MeetingLead.prefsKey,
     newResourceDriveKey,
     vaultRequestsKey,
+    declinedServersKey,
   ];
 
   /// In secure storage: the account sessions and AI keys of the other

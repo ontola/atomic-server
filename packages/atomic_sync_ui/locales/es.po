@@ -471,6 +471,27 @@ msgstr "Cierra la aplicación en el selector de aplicaciones para terminar. Cuan
 msgid "Close the app"
 msgstr "Cerrar la aplicación"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "¿Abrir esta unidad en {server}?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "No se encontró esta unidad en este dispositivo. Su registro público indica que está en {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Ahora no"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Abrir en {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Cambiar foto"
@@ -716,10 +737,6 @@ msgstr "¿Activar las notificaciones?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Entérate cuando alguien te envíe un mensaje o te asigne una tarea."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Ahora no"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -4109,6 +4126,10 @@ msgstr "En uso"
 #: ../lib/src/server_settings_section.dart
 msgid "Self-hosted"
 msgstr "Autoalojado"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Figura en el registro público de esta unidad, no está en uso"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not connected"

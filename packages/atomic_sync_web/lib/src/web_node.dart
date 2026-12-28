@@ -287,7 +287,9 @@ class _WebSync implements ServerSync {
   Future<List<String>> verifiedOrigins(String drive) async => const [];
 
   @override
-  Future<String?> discover(String drive) async => null;
+  Future<String?> discover(String drive,
+          {required Future<bool> Function(String origin) agree}) async =>
+      null;
 
   @override
   List<String> get log => const [];

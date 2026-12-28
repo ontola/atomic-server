@@ -448,8 +448,8 @@ Buildings) keeps the plain list.
 
 - **Whose server is it.** By address only (`belongsToProvider`: https, on the
   portal's host or a subdomain), or because the linked account names it. Never
-  by the server's own `/server` answer: servers join the list from public pkarr
-  records, and any of them can claim to be atomic.place.
+  by the server's own `/server` answer: the list also shows servers from public
+  pkarr records, and any of them can claim to be atomic.place.
 - **Hosted, not in use:** accent border, "Recommended", and the one primary
   button "Switch to atomic.place". An enrollment without data yet counts, and so
   does a node of it that proved to hold the drive (somebody else's drive, which
@@ -771,7 +771,7 @@ was connected to `atomicdata.dev`. The handback names the drive the browser
 had open, not the personal drive; the session had no server, so the
 needs-sync screen asked pkarr, took the first server that verified that
 drive's genesis (`HomeServerDiscovery.discover`), and saved it as the active
-server. The personal drive, the list of all the others, was never fetched,
+server (since 2026-12-28 it asks first, see below). The personal drive, the list of all the others, was never fetched,
 so `list_drives` named only the open drive.
 
 - **The account first, then pkarr.** `hostedDriveOrigin`
@@ -797,3 +797,26 @@ so `list_drives` named only the open drive.
 - Same principle as the desktop fix (PR #2920): automatic repoints are
   stored as inferred, a hand-picked server wins.
 
+### Agree to a server before it is used (2026-12-28)
+
+A server that only a drive's public record names, and that this device does
+not know, is only connected to at its web address after the person agrees
+(`agreeToDriveServer.ts`).
+That goes for a refused drive, signing in with a key and opening a drive in the
+desktop app. Known is a server this device used, or one the account service
+named. "Not now" is remembered per person, drive and server. Signing in with
+the key again asks again, and so does the Sync page.
+
+Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
+`drive_server_question.dart`), on the needs-sync screen:
+
+- Known is a server in `AtomicSession.knownServers`, or the one the account names.
+  Lists from earlier versions can also hold servers that were only found; they
+  cannot be told apart and stay known.
+- After "Not now" the device search goes on. A cold start does not ask again;
+  signing in and "Try again" do, since that screen has no other way back.
+- The question ends when the screen is left or another account comes in.
+- The Sync page shows a server that the record names as "not in use", and
+  forgets it when it closes. "Switch to this" is the person's choice, so it asks
+  nothing more.
+- `ServerSync.discover(drive, agree:)` leaves the decision to the app.
