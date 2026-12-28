@@ -1283,7 +1283,8 @@ service end to end, and a phone (Flutter) meeting the browser for such a drive.
 A drive that the server in use refuses while it lives elsewhere (2026-12-28):
 `IdentityReconcileGate.refusedDrive.test.tsx` runs the gate with a real Store: the drive moves on a signed 401 or 404,
 remembered there or not, and never on silence, for a drive that is served, unhosted or placed by the account, on a server
-chosen for it, or when the server found refuses the person. It also covers the way back to the previous server for the next drive.
+chosen for it, or when the server found refuses the person. Someone who was given a part of a drive, on a server that shows the drive's
+genesis certificate, gets no lookup and no refused read. It also covers the way back to the previous server for the next drive.
 A server this device does not know is only used after the person says so: the same file checks that it gets no signed request
 before a yes, that a no changes nothing and is kept, and that an answer about another drive, person or server does nothing.
 `drive-routing.test.ts` sends a parked refused write to the new server, and `useMyTasks.test.ts` asks again there.

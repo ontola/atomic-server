@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   pathname: '/app/show',
   tauri: false,
   verified: vi.fn(),
+  genesis: vi.fn(),
   sharedHost: vi.fn(),
   account: vi.fn(),
   enrollments: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('../helpers/tauri', async importOriginal => ({
 vi.mock('../helpers/discoverHomeServer', async importOriginal => ({
   ...(await importOriginal<typeof import('../helpers/discoverHomeServer')>()),
   verifiedDriveOrigin: state.verified,
+  serverServesGenesis: state.genesis,
 }));
 vi.mock('../helpers/managed/desktopDrive', async importOriginal => ({
   ...(await importOriginal<typeof import('../helpers/managed/desktopDrive')>()),
@@ -140,6 +142,7 @@ beforeEach(async () => {
   state.pathname = '/app/show';
   state.tauri = false;
   state.verified.mockResolvedValue(home);
+  state.genesis.mockResolvedValue(false);
   state.sharedHost.mockResolvedValue(undefined);
   state.account.mockResolvedValue({ email: 'a@example.com' });
   state.enrollments.mockResolvedValue([]);
@@ -240,6 +243,18 @@ it.each([500, 503, 0])(
     expect(store.getKnownDriveServer(D)).toBeUndefined();
   },
 );
+
+it('looks nothing up for someone who was given a part of a drive of its server', async () => {
+  state.genesis.mockResolvedValue(true);
+  answers[node][D] = 401;
+  render(view());
+  await settle();
+  expect(state.genesis).toHaveBeenCalledExactlyOnceWith(node, D);
+  // Each refused read is an error in the browser console.
+  expect(rootReads(node)).toHaveLength(0);
+  expect(state.verified).not.toHaveBeenCalled();
+  expect(store.getServerUrl()).toBe(node);
+});
 
 it('does not take the refusal of an unsigned read for an answer', async () => {
   // A gateway answered for the server a moment ago.

@@ -7,6 +7,7 @@ import {
 } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import {
+  serverServesGenesis,
   verifiedDriveOrigin,
   type DriveConnectionStore,
 } from '../discoverHomeServer';
@@ -440,6 +441,10 @@ const isKnownServer = (origin: string): boolean =>
  * asked from says no: it can hold a leftover under the same id, or the person
  * came to it for another drive. Resolves whether the drive moved.
  *
+ * A server that shows the drive's own genesis certificate is a host of it. When
+ * it refuses the root, this person has a part of the drive or nothing: they are
+ * in the right place. A leftover has no certificate that verifies.
+ *
  * A refusal has to come from that server itself, now. The copy on this device
  * proves nothing about it, and silence is no refusal. A server this device does
  * not know is only used after the person says so: until then it gets no signed
@@ -486,6 +491,8 @@ export async function findRefusedDrive(
     return false;
 
   try {
+    if (await serverServesGenesis(known ?? current, drive)) return false;
+
     let refusal = await rootErrorAt(store, known ?? current, drive);
     // The read went out unsigned if an answer without a version, such as that
     // of a gateway, made the server look too old for a signature. Its own
