@@ -1,4 +1,4 @@
-# TEMPORARY: read-only disk measurement of the self-hosted runners. Deleted after use.
+# TEMPORARY: free regenerable build cache on Hetzner-CPX42. Deleted after use.
 name: CI disk cleanup (temporary)
 on:
   push:
@@ -14,34 +14,35 @@ jobs:
     runs-on:
       group: mac-linux
       labels: [self-hosted, Linux, X64]
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Measure Hetzner-CPX42 (read-only)
+      - name: Clean Hetzner-CPX42 only
         shell: bash
         env:
           RUNNER_LABEL: ${{ runner.name }}
         run: |
-          set +e
-          echo "runner=$RUNNER_LABEL host=$(hostname) user=$(id -un) groups=$(id -Gn)"; date -u
-          df -hT / 
-          # Not the target: hold this runner briefly so a sibling job reaches the target.
-          if [ "$RUNNER_LABEL" != Hetzner-CPX42 ]; then sleep 40; exit 0; fi
-          LOCK="$RUNNER_TEMP/../.disk-measure-$GITHUB_RUN_ID"; mkdir "$LOCK" 2>/dev/null || { echo "already measured"; exit 0; }
+          set -u
+          echo "runner=$RUNNER_LABEL host=$(hostname)"; date -u; df -h /
+          # Not the target: change nothing, hold briefly so a sibling job reaches the target.
+          if [ "$RUNNER_LABEL" != Hetzner-CPX42 ] || [ "$(hostname)" != ontola-ci-01 ]; then sleep 40; exit 0; fi
+          LOCK="$RUNNER_TEMP/../.disk-clean-$GITHUB_RUN_ID"; mkdir "$LOCK" 2>/dev/null || { echo "already cleaned"; exit 0; }
           trap 'rmdir "$LOCK"' EXIT
-          echo "## inodes"; df -i /
-          echo "## runner processes"; ps -eo pid,user,etime,args | grep -E 'Runner\.(Listener|Worker)' | grep -v grep | cut -c1-160
-          echo "## containers"; docker ps -a --size --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.Size}}'
-          echo "## docker df"; timeout 120 docker system df
-          echo "## volumes"; timeout 120 docker system df -v | sed -n '/^Local Volumes/,/^Build cache/p' | head -60
-          echo "## images"; docker images --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}|{{.CreatedSince}}'
-          echo "## mounts of dagger engines"; for c in $(docker ps -aq --filter name=dagger); do docker inspect -f '{{.Name}} {{range .Mounts}}{{.Type}}:{{.Name}}->{{.Destination}} {{end}}' $c; done
-          echo "## engine"; for c in $(docker ps -q --filter name=dagger-engine); do docker exec $c sh -c 'ls /usr/local/bin; ls /etc/dagger; du -xhd2 /var/lib/dagger 2>/dev/null | sort -h | tail -12'; done
-          echo "## dagger cli"; command -v dagger; find "$HOME" -maxdepth 7 -name dagger -type f 2>/dev/null | head; 
-          W=$(dirname "$RUNNER_WORKSPACE"); R=$(dirname "$W"); echo "work=$W root=$R"
-          echo "## top of /"; timeout 200 du -xhd1 / 2>/dev/null | sort -h | tail -8
-          echo "## home"; timeout 100 du -xhd2 "$HOME" 2>/dev/null | sort -h | tail -25
-          echo "## _diag"; du -sh "$R/_diag"; find "$R/_diag" -type f -mtime +0 -printf '%s\n' | awk '{s+=$1}END{print NR" files older than a day, "s/1e6" MB"}'
-          echo "## work"; timeout 100 du -xhd3 "$W" 2>/dev/null | sort -h | tail -40
-          echo "## atomic target dirs"; find "$W/atomic-saas" "$W/atomic-server" "$HOME/.cache/atomic-downstream" -name target -type d -prune 2>/dev/null | while read d; do du -xhd2 "$d" | sort -h | tail -8; ls -ld --time-style=long-iso "$d"; done
-          echo "## tmp"; timeout 60 du -xhd1 /tmp 2>/dev/null | sort -h | tail -15
-          exit 0
+          n=$(pgrep -fc 'Runner\.Worker' || true); echo "runner workers: $n"; [ "$n" -le 1 ] || { echo "another job is running, stop"; exit 1; }
+          if pgrep -x 'cargo|rustc|cargo-llvm-cov' >/dev/null; then echo "a cargo build is running, stop"; exit 1; fi
+          findmnt -no OPTIONS /
+          W=/home/runner/actions-runner/_work
+          [ "$(dirname "$RUNNER_WORKSPACE")" = "$W" ] || exit 1
+          # Cargo outputs in the atomic-saas workspace nobody read or wrote for 3 days.
+          for d in atomic-saas/target/debug/deps atomic-saas/target/debug/examples atomic-saas/target/llvm-cov-target/debug/deps atomic-saas/integration-proxy/target/debug/deps atomic-server/target/debug/deps; do
+            p="$W/atomic-saas/atomic-saas/$d"
+            [ -d "$p" ] && [ ! -L "$p" ] && [ "$(realpath "$p")" = "$p" ] || { echo "skip $d"; continue; }
+            find "$p" -xdev -maxdepth 1 -type f -printf '%s %A@ %T@\n' | awk -v n="$(date +%s)" -v d="$d" '{a=(n-$2)/86400; m=(n-$3)/86400; b=a<m?a:m; t+=$1; if(b>1)x+=$1; if(b>3)y+=$1; if(b>7)z+=$1} END{printf "%s: total %.1fG, unused >1d %.1fG, >3d %.1fG, >7d %.1fG\n",d,t/2^30,x/2^30,y/2^30,z/2^30}'
+            find "$p" -xdev -maxdepth 1 -type f -amin +4320 -mmin +4320 -delete
+          done
+          echo "after cargo outputs:"; df -h / | tail -1
+          D=/home/runner/actions-runner/_diag
+          find "$D" -xdev -type f -name '*.log' -mmin +1440 -printf '%s\n' | awk '{s+=$1}END{printf "_diag: %d logs, %.0f MB\n",NR,s/1e6}'
+          find "$D" -xdev -type f -name '*.log' -mmin +1440 -delete
+          echo "docker build cache unused for 24h:"; timeout 300 docker builder prune -f --filter until=24h | tail -1
+          echo "## after"; df -h /; timeout 100 du -xhd1 "$W/atomic-saas/atomic-saas" | sort -h
+          docker ps --format '{{.Names}}|{{.Status}}'
