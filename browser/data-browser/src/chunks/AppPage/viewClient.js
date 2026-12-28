@@ -1628,6 +1628,7 @@ export const store = {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
     const table = subjectOf(of?.table ?? of);
     const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
+    rowClasses.set(table, rowClass);
     const rows = [];
 
     // In pages: a query without one stops at 500.
@@ -1649,7 +1650,8 @@ export const store = {
 
   /**
    * Creates a resource. `parent` defaults to the app, which is the one place
-   * a view may always write.
+   * a view may always write. Without `isA`, what is made in a table of
+   * `getData()` is a row of it: it gets the class of those.
    */
   async newResource({ parent: given, isA: classes, propVals = {} } = {}) {
     refuseUnknown(propVals);
@@ -1678,11 +1680,17 @@ export const store = {
     for (const intent of Array.isArray(intents) ? intents : [])
       refuseUnknown(intent?.set);
     if (!Array.isArray(intents)) return send('apply', { intents });
-    intents = intents.map(intent => {
+    intents = intents.map((intent, nth) => {
       if (intent?.op !== 'create') return intent;
       const parent = subjectOf(intent.parent);
 
-      return { ...intent, parent, isA: classesOfNew(parent, intent.isA) };
+      return {
+        ...intent,
+        // The host wants one. An app only needs it to refer to.
+        localId: intent.localId ?? `unnamed-${nth}`,
+        parent,
+        isA: classesOfNew(parent, intent.isA),
+      };
     });
     await learn([...new Set(intents.flatMap(intent => intent?.isA ?? []))]);
 

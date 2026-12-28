@@ -1979,7 +1979,8 @@ export class Resource<C extends OptionalClass = any> {
    * adds the creator to `write` itself, and right after a page load the copy on
    * this device can lack that. A list made here and the one the server made
    * exclude each other, so one of the two would be lost without an error. A
-   * copy that has a `write` merges, and needs no request.
+   * copy that has a `write` merges, and needs no request. Without a connection
+   * there is only the copy on this device, and this resolves all the same.
    */
   public async loadRights(): Promise<void> {
     if (

@@ -586,7 +586,7 @@ describe('newCheckHost', () => {
       ask('apply', {
         intents: [
           { ...create, localId: 'a', set: { 'atomic:notation': 'e4' } },
-          { ...create, set: { nope: 1 } },
+          { ...create, localId: 'b', set: { nope: 1 } },
         ],
       }).error,
     ).toContain('Nothing was changed: "nope"');

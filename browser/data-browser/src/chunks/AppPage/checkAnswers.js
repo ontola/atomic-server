@@ -647,12 +647,16 @@ export function checkHost(known, { validate, changed } = {}) {
         : given;
 
     const run = {
-      create: ({ localId, parent, isA, set }) =>
-        create(subjects[localId] ?? newSubject(), {
+      create: ({ localId, parent, isA, set }) => {
+        // As the real host.
+        if (!localId) invalid('create needs a localId');
+        if (!parent) invalid('create needs a parent');
+        create(subjects[localId], {
           parent: local(parent),
           isA: local(isA),
           propVals: all(set),
-        }),
+        });
+      },
       set: ({ subject, set }) => change(local(subject), all(set)),
       remove: ({ subject, properties }) =>
         change(local(subject), {}, properties),

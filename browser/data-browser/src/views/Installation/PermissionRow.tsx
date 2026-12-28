@@ -26,22 +26,25 @@ export const PermissionRow = ({
   const isRead = reads.includes(pluginAgent);
   const isWrite = writes.includes(pluginAgent);
 
+  /** From the resource, as `loadRights` may just have brought others. */
+  const agentsWith = (right: string) => resource.getSubjects(right);
+
+  const removeFrom = (right: string) =>
+    resource.set(
+      right,
+      agentsWith(right).filter(agent => agent !== pluginAgent),
+    );
+
   const changeRead = async (checked: boolean) => {
     await resource.loadRights();
 
     if (checked) {
       resource.push(core.properties.read, [pluginAgent], true);
     } else {
-      await resource.set(
-        core.properties.read,
-        reads.filter(agent => agent !== pluginAgent),
-      );
+      await removeFrom(core.properties.read);
 
-      if (isWrite) {
-        await resource.set(
-          core.properties.write,
-          writes.filter(agent => agent !== pluginAgent),
-        );
+      if (agentsWith(core.properties.write).includes(pluginAgent)) {
+        await removeFrom(core.properties.write);
       }
     }
 
@@ -53,16 +56,10 @@ export const PermissionRow = ({
     await resource.loadRights();
 
     if (checked) {
-      if (!isRead) {
-        resource.push(core.properties.read, [pluginAgent], true);
-      }
-
+      resource.push(core.properties.read, [pluginAgent], true);
       resource.push(core.properties.write, [pluginAgent], true);
     } else {
-      await resource.set(
-        core.properties.write,
-        writes.filter(agent => agent !== pluginAgent),
-      );
+      await removeFrom(core.properties.write);
     }
 
     await resource.save();

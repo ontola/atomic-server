@@ -228,5 +228,9 @@ it('takes a whole table or row where its subject is meant', async () => {
       { op: 'create', parent: tafels, set: { [name]: 'Lang' } },
     ]);
     expect(await store.getRows(tafels)).toHaveLength(before + 2);
+    // As the real host.
+    await expect(
+      store.apply([{ op: 'create', set: { [name]: 'Los' } }]),
+    ).rejects.toThrow('create needs a parent');
   });
 });
