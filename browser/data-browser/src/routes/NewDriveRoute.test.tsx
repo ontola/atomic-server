@@ -29,6 +29,8 @@ const { places, store } = vi.hoisted(() => ({
     createDrive: vi.fn(),
     notifyResourceManuallyCreated: vi.fn(),
     getClientDb: () => undefined,
+    privateDriveSubject: async () => 'atomic:home',
+    getResource: async () => ({ get: () => undefined, getSubjects: () => [] }),
     getServerUrl: () => 'https://a.example',
   },
 }));
@@ -36,13 +38,11 @@ const { places, store } = vi.hoisted(() => ({
 vi.mock('@tomic/react', async original => ({
   ...(await original<typeof import('@tomic/react')>()),
   useStore: () => store,
-  useResources: () => new Map(),
 }));
 vi.mock('./RootRoutes', () => ({ appRoute: {} }));
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: {}, setDrive: vi.fn() }),
 }));
-vi.mock('../hooks/useSavedDrives', () => ({ useSavedDrives: () => [[]] }));
 vi.mock('../chunks/Templates/prepareTemplateDrive', () => ({
   prepareTemplateDrive: async () => undefined,
 }));
