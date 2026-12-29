@@ -25,7 +25,6 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
-export const CONNECTION_KEY_HEADER = 'x-connection-key';
 export const GRANT_INFO = 'integration-proxy-connection-key-grant-v1';
 const DERIVATION_LABEL = 'atomic-integration-proxy-connection-key-v1';
 
@@ -254,14 +253,4 @@ export async function sealGrant(grant: {
   );
 
   return `s1.${base64url(sealed)}`;
-}
-
-/**
- * The lines a v2 request signature covers when the request presents
- * `x-connection-key`: Atomic's five, plus the header value's SHA-256 (hex).
- */
-export function connectionKeyLine(headerValue: string): string {
-  return Array.from(sha256(utf8(headerValue)), b =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
 }

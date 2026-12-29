@@ -24,8 +24,6 @@ import type { Agent } from '@tomic/lib';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
-const DEVICE_ID_KEY = 'atomic-device-id';
-
 export type DeviceRecord = {
   device_id: string;
   name: string;
@@ -36,24 +34,6 @@ export type DeviceRecord = {
   created_at: number;
   last_seen: number;
 };
-
-/** Stable per-install identifier; the key of our own directory record. */
-export function getOrCreateDeviceId(): string | null {
-  if (typeof localStorage === 'undefined') return null;
-
-  try {
-    const existing = localStorage.getItem(DEVICE_ID_KEY);
-
-    if (existing) return existing;
-
-    const fresh = crypto.randomUUID();
-    localStorage.setItem(DEVICE_ID_KEY, fresh);
-
-    return fresh;
-  } catch {
-    return null;
-  }
-}
 
 function describeThisDevice(): { name: string; platform: string } {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';

@@ -27,11 +27,6 @@ export {
   type QuickAddSpec,
 } from '@tomic/table';
 
-/** Whether pressing the button can do anything yet. */
-export function isQuickAddComplete(spec: QuickAddSpec): boolean {
-  return spec.label !== '';
-}
-
 /**
  * Creates one row from a quick-add, and saves it.
  *
