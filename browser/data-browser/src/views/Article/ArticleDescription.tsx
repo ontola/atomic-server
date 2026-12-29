@@ -1,4 +1,4 @@
-import { Resource, useString, core } from '@tomic/react';
+import { Resource, isReadOnlyRefusal, useString, core } from '@tomic/react';
 import { useState, type JSX } from 'react';
 
 import toast from 'react-hot-toast';
@@ -31,7 +31,8 @@ export function ArticleDescription({
       setEditMode(false);
     } catch (e) {
       setEditMode(true);
-      toast.error('Could not save resource...');
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(e)) toast.error('Could not save resource...');
     }
   };
 

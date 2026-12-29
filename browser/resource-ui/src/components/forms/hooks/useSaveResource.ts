@@ -1,4 +1,4 @@
-import { Resource, useStore } from '@tomic/react';
+import { isReadOnlyRefusal, Resource, useStore } from '@tomic/react';
 import { useCallback, useState } from 'react';
 import toast from 'react-hot-toast';
 
@@ -41,7 +41,8 @@ export const useSaveResource = (
       } catch (err) {
         setErr(err);
         setSaving(false);
-        toast.error('Could not save resource');
+        // The store said that the person can only read this.
+        if (!isReadOnlyRefusal(err)) toast.error('Could not save resource');
       }
     },
     [resource, store, onSaveSucces, saveWith],
