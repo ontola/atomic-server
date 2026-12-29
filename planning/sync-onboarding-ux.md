@@ -807,6 +807,11 @@ desktop app. Known is a server this device used, or one the account service
 named. "Not now" is remembered per person, drive and server. Signing in with
 the key again asks again, and so does the Sync page.
 
+At sign-in the desktop app asks last (`connectDesktopRecordedHome`): first the
+copy on the computer, the account's own list and Cloud Vault, since such a server
+can have an older copy than the backup. When the account service gives no
+answer, it asks before the screen with "Try again".
+
 Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
 `drive_server_question.dart`), on the needs-sync screen:
 
