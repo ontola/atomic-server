@@ -139,13 +139,12 @@ fn record_key(store: &Db, drive: &str) -> AtomicResult<Vec<u8>> {
 /// the drive, as with [`only_from_own`].
 pub fn named_by_record(store: &Db, drive: &str, origins: &[String]) -> AtomicResult<()> {
     let key = record_key(store, drive)?;
-    let declined = lines(store, declined_servers_key(store));
-    let named: Vec<_> = origins.iter().filter(|o| declined.contains(o)).collect();
-    if named.is_empty() || !is_missing(store, drive) {
+    if origins.is_empty() || !is_missing(store, drive) {
         return store.kv.remove(Tree::PluginMeta, &key).map(|_| ());
     }
-    let named = named.into_iter().cloned().collect::<Vec<_>>().join("\n");
-    store.kv.insert(Tree::PluginMeta, &key, named.as_bytes())
+    // All of them: the answer about a server can come after this look.
+    let origins = origins.join("\n");
+    store.kv.insert(Tree::PluginMeta, &key, origins.as_bytes())
 }
 
 fn is_missing(store: &Db, drive: &str) -> bool {
@@ -234,9 +233,12 @@ mod tests {
                 .collect()
         };
         let (shared, private) = ("atomic:shared", "atomic:not-named");
-        set_declined_servers(&db, &origins(&["home"])).unwrap();
         named_by_record(&db, shared, &origins(&["else", "home"])).unwrap();
         named_by_record(&db, private, &origins(&["else"])).unwrap();
+        assert!(may_bring(&db, shared, &other));
+
+        // The answer can come after the look at the record.
+        set_declined_servers(&db, &origins(&["home"])).unwrap();
         assert!(!may_bring(&db, shared, &other));
         assert!(may_bring(&db, "did:ad:shared", &ForAgent::from(&me)));
         assert!(may_bring(&db, private, &other));
