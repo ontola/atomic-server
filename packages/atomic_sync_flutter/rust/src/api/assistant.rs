@@ -245,7 +245,9 @@ impl AtomicStore {
     /// Puts what was shared with the person on their lists.
     #[frb(ignore)]
     pub(crate) async fn list_shared(&self, target: &str) -> Result<(), AtomicError> {
-        lists::list_shared(&self.node(), self.pusher().as_ref(), target)
+        // Finding a server or another device can take half a minute. The list is
+        // stored and queued by then, and nobody has to wait for that.
+        lists::list_shared(&self.node(), &ShortWaitPusher(self.pusher()), target)
             .await
             .map_err(AtomicError::from)
     }

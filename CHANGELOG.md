@@ -51,6 +51,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: you can open an invite link. Paste it under **User > Open an invite**, also for a drive that is on no server. The drive goes on your list and opens. When the device of the person who invited you is not online, the app says so within a minute.
 - Devices that sync directly with each other compare only when something changed, and otherwise about every half minute. They did that every two seconds, also while nobody used them.
 - Flutter app: a phone that signs in while your account is only in a browser gets your drives from that browser. It stopped at "Couldn't reach your devices". The User page shows that a browser is connected.
+- An invite to edit a drive on no server also works when you could already read that drive. It changed nothing.
+- Flutter app: in a drive that you may only read, the app says so when you add or change something, and saves nothing. The change stayed on your phone, where nobody else saw it.
+- Flutter app: the drive of an invite opens on the home also when you leave the User page while the app looks for the other device, and the app says sooner that it is open.
+- Devices that sync directly keep getting new pages within seconds when one of them has something the others refuse. That could take most of a minute.
 - Flutter app: direct sync with browsers is part of the Rust node now, so the app no longer carries a second WebRTC library. Other apps can use it too: `node.browserSync` in `atomic_sync_flutter`, off until you start it.
 - Desktop app: a drive that you open through an invite between devices goes on your list of drives, so your other devices get it too.
 - Desktop app: your drives sync directly with a browser on another computer or phone, with no server in between. Both must be open, but the window may be closed to the tray. Settings > Sync shows how many devices are connected. A drive that is only in the app can be shared with a link too. See the [docs](docs/src/browser-peer-sync.md).

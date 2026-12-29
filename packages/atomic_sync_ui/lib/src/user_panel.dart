@@ -649,23 +649,28 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         t('Open an invite'), t('Paste the invite link'),
         action: t('Open'));
     if (link == null || link.isEmpty || !mounted) return;
+    // Finding the other device can take half a minute. Whoever leaves this page
+    // meanwhile still hears how it went, and the host opens the drive.
     final messenger = ScaffoldMessenger.of(context);
+    final (translate, opened) = (t, widget.onInviteOpened);
+    final failed = t('Could not open the invite');
+    void say(String line) {
+      if (!messenger.mounted) return;
+      messenger.clearSnackBars();
+      messenger.showSnackBar(SnackBar(content: Text(line)));
+    }
+
     messenger.clearSnackBars();
-    // Finding the other device can take half a minute.
     messenger.showSnackBar(SnackBar(
         duration: const Duration(minutes: 10),
         content: Text(t('Opening the invite…'))));
     try {
       final line = await _backend.openInvite!(link);
-      if (!mounted) return messenger.clearSnackBars();
-      messenger.clearSnackBars();
-      messenger.showSnackBar(SnackBar(content: Text(line)));
-      widget.onInviteOpened?.call();
-      if (!mounted) return;
-      await _load();
+      say(line);
+      opened?.call();
+      if (mounted) await _load();
     } catch (e) {
-      messenger.clearSnackBars();
-      if (mounted) _fail(t('Could not open the invite'), e);
+      mounted ? _fail(failed, e) : say('$failed: ${shownError(translate, e)}');
     }
   }
 

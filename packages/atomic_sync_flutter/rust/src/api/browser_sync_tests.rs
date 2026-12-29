@@ -251,9 +251,16 @@ async fn a_pasted_invite_brings_the_drive_and_lists_it() {
     let joined = bob.accept_invite(read.encode().unwrap()).await.unwrap();
     assert_eq!(key(&bob.drive().unwrap()), key(&private));
     assert!(!joined.write);
-    // The drive is here now, so a link to edit it gives no new right.
+    // A link to edit gives the right that is missing, on both sides.
     let edit = invite(&alice, &private, in_an_hour).encode().unwrap();
-    assert!(!bob.accept_invite(edit).await.unwrap().write);
+    assert!(bob.accept_invite(edit.clone()).await.unwrap().write);
+    let bobs = atomic_lib::agents::ForAgent::from(bob.db.get_default_agent().unwrap());
+    for db in [&alice.db, &bob.db] {
+        let drive = db.get_resource(&private.as_str().into()).await.unwrap();
+        let plain = db.with_own_agent(None);
+        atomic_lib::hierarchy::check_write(&plain, &drive, &bobs).await.unwrap();
+    }
+    assert!(bob.accept_invite(edit).await.unwrap().write, "it can be opened again");
     // A link to read takes no rights away.
     let read = InviteToken::new_for_peers(&shared, false, in_an_hour, &me).unwrap();
     assert!(bob.accept_invite(read.encode().unwrap()).await.unwrap().write);
@@ -289,5 +296,60 @@ async fn an_invite_that_cannot_be_opened_says_why() {
     assert_eq!(error.message, atomic_lib::sync::invite::OFFLINE);
     assert!(listed(&bob, &home).iter().all(|drive| key(drive) != key(&shared)));
     assert_eq!(bob.drive(), open);
+    bob.stop_browser_sync().await;
+}
+
+/// Bob may read the drive and has it. What does not open the drive for editing
+/// says so in time, and leaves the drive as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_to_edit_a_drive_that_is_here_can_fail_too() {
+    let portal = signalling().await;
+    let alice = device("owner").await;
+    alice.setup("Alice".into()).await.unwrap();
+    let shared = alice.db.create_drive("Household").await.unwrap();
+    let me = alice.db.get_default_agent().unwrap();
+    let in_an_hour = atomic_lib::utils::now() + 3_600_000;
+    let bob = device("reader").await;
+    bob.setup("Bob".into()).await.unwrap();
+    bob.start_browser_sync(options(&portal)).await.unwrap();
+    let browser = Options { portal: Some(portal), ice_servers: Some(vec![]), ..Default::default() };
+    let browser = WebRtcSync::start(alice.db.as_ref().clone(), browser);
+    let read = InviteToken::new_for_peers(&shared, false, in_an_hour, &me).unwrap();
+    assert!(!bob.accept_invite(read.encode().unwrap()).await.unwrap().write);
+
+    // What the app wants to make there is refused before it is stored.
+    let document = |parent: String| {
+        let node = bob.node();
+        async move {
+            let push = atomic_lib::host::NoPush;
+            atomic_lib::host::create::create_document(&node, &push, &parent, "By Bob", "").await
+        }
+    };
+    let refused = AtomicError::from(document(shared.clone()).await.unwrap_err());
+    assert_eq!(refused.kind, super::super::error::ErrorKind::Unauthorized);
+    assert_eq!(refused.message, "You can only read this, so nothing was changed.");
+    document(bob.db.private_drive_subject().unwrap()).await.unwrap();
+
+    let edit = invite(&alice, &shared, in_an_hour);
+    let expired = invite(&alice, &shared, atomic_lib::utils::now() - 1);
+    let mut changed = read.clone();
+    changed.write = true;
+    // Bob cannot let themself in, and neither can a stranger.
+    let stranger = atomic_lib::agents::Agent::new(Some("Stranger")).unwrap();
+    let own = invite(&bob, &shared, in_an_hour);
+    for token in [&expired, &changed, &own] {
+        let accepted = bob.accept_invite(token.encode().unwrap()).await;
+        assert!(accepted.map_or(true, |accepted| !accepted.write));
+    }
+    let other = InviteToken::new_for_peers(&shared, true, in_an_hour, &stranger).unwrap();
+    let refused = bob.accept_invite(other.encode().unwrap()).await.unwrap_err();
+    assert_eq!(refused.message, native::NO_RIGHT_YET);
+    let drive = alice.db.get_resource(&shared.as_str().into()).await.unwrap();
+    assert!(!drive.get_subjects(urls::WRITE).contains(&bob.agent_subject().unwrap()));
+
+    browser.stop().await;
+    let refused = bob.accept_invite(edit.encode().unwrap()).await.unwrap_err();
+    assert_eq!(refused.message, atomic_lib::sync::invite::OFFLINE);
+    assert!(!atomic_lib::sync::webrtc::may_write(&bob.db, &shared).await);
     bob.stop_browser_sync().await;
 }

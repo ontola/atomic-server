@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { expect, it, vi } from 'vitest';
+import toast from 'react-hot-toast';
 import {
   core,
   dataBrowser,
@@ -201,4 +202,40 @@ it('asks again for what the app did not have, whatever it says changed', async (
   const found = store.getResourceLoading(LATE);
   expect(found.error).toBeUndefined();
   expect(found.get(core.properties.name)).toBe('Chore');
+});
+
+// Seen in the app: New > Document on a drive the person may only read did
+// nothing at all. Nobody listened to the store's errors in the page.
+it('says that a drive is read-only when making something in it is refused', async () => {
+  const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+  // Any signature will do: this host refuses before it looks at one.
+  const signature = encodeB64(new Uint8Array(64));
+  const { channel } = host();
+  const { store } = await createEmbedStore({
+    async call(method, args) {
+      switch (method) {
+        case 'publicKey':
+          return AGENT.replace('atomic:agent:', '');
+        case 'sign':
+        case 'signBytes':
+          return signature;
+        case 'applyCommit':
+          throw new Error('You can only read this, so nothing was changed.');
+        default:
+          return channel.call(method, args);
+      }
+    },
+  });
+  await enableLoro();
+  const page = await store.newResource({
+    isA: dataBrowser.classes.documentV2,
+    parent: DRIVE,
+    propVals: { [core.properties.name]: 'Document' },
+  });
+
+  await expect(page.save()).rejects.toThrow('You can only read this');
+  expect(error).toHaveBeenCalledWith(
+    'You can only read this, so nothing was changed.',
+    { id: 'read-only' },
+  );
 });

@@ -4,6 +4,7 @@ import type { ClientDbWorker } from './client-db.js';
 import { pageDatabaseOf } from './client-db.native.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
+import { canonicalizeScheme } from './subject.js';
 import { isLoopbackHost } from './urls.js';
 import {
   hasLocalNetworkConsent,
@@ -28,6 +29,10 @@ export interface BrowserPeerOptions {
   expectedPeer?: string;
   /** Signed bearer invite; sent only after authenticating expectedPeer. */
   invitation?: string;
+  /** Use the invitation, once, for a drive that is here but that the agent may
+   * only read. For when the person opens the invite, not for a link that is
+   * resumed: the owner may have taken the right back since. */
+  asksToEdit?: boolean;
   iceServers?: RTCIceServer[];
   /** `connected`: how many devices are connected now, browsers and apps. */
   onStatus?: (status: string, connected: number) => void;
@@ -96,6 +101,8 @@ export class BrowserPeerSync {
   private reconnect?: ReturnType<typeof setTimeout>;
   private unsubLocalNetwork?: () => void;
   private stopped = false;
+  /** The invitation was shown to who made it. */
+  private asked = false;
   private lastError = '';
   private iceServers: RTCIceServer[] = [];
   private peerId = randomPeerToken();
@@ -349,13 +356,24 @@ export class BrowserPeerSync {
       this.store,
       this.agent,
       this.db,
-      { ...this.options, onStatus: undefined, iceServers: this.iceServers },
+      {
+        ...this.options,
+        asksToEdit: this.options.asksToEdit && !this.asked,
+        onStatus: undefined,
+        iceServers: this.iceServers,
+      },
       () => {
         this.readyAt.set(id, Date.now());
         this.lastError = '';
         this.status();
       },
       error => this.failed(id, connection, error),
+      () => {
+        const first = !this.asked;
+        this.asked = true;
+
+        return first;
+      },
     );
     this.connections.set(id, connection);
 
@@ -440,6 +458,8 @@ class BrowserPeerConnection {
     private readonly options: BrowserPeerOptions,
     private readonly changed: () => void,
     private readonly failure: (error: unknown) => void,
+    /** The invite is about to be shown. `false`: another connection did. */
+    private readonly invited: () => boolean,
   ) {
     this.peer = new WebRtcPeer({ iceServers: options.iceServers });
     void this.peer.transport
@@ -473,10 +493,14 @@ class BrowserPeerConnection {
     const hasSnapshot = !!(
       await this.db.getResourceWithSnapshot(this.options.drive)
     ).snapshot;
-    const invitation = hasSnapshot ? undefined : this.options.invitation;
+    const invitation =
+      hasSnapshot && !(await this.lacksEditRight())
+        ? undefined
+        : this.options.invitation;
+    // Once the drive is here its own rights say who may join, not the invite.
     const session = await this.db!.createPeerSession(
       this.options.drive,
-      hasSnapshot && !invitation ? undefined : this.options.expectedPeer,
+      hasSnapshot ? undefined : this.options.expectedPeer,
       challenge,
       this.agent!.subject,
     );
@@ -529,7 +553,7 @@ class BrowserPeerConnection {
           if (invitation) {
             if (!this.options.expectedPeer)
               throw new Error('Invite issuer is required');
-            pendingAuth = { ...auth, browserInvite: invitation };
+            pendingAuth = { ...auth };
           } else {
             await pipe.send(encodeAuth(JSON.stringify(auth)));
           }
@@ -567,9 +591,23 @@ class BrowserPeerConnection {
             authenticated = true;
             pipe.peerAuthenticated();
 
-            // Rust verified the issuer against the link's pinned identity. Only
-            // now may this connection receive the bearer invitation.
+            // Rust verified who this is. Only the issuer may receive the bearer
+            // invitation; anyone else in the room gets a plain proof.
             if (pendingAuth) {
+              const remote = JSON.parse(
+                new TextDecoder().decode(frame.subarray(1)),
+              )['https://atomicdata.dev/properties/auth/agent'];
+
+              if (
+                typeof remote === 'string' &&
+                canonicalizeScheme(remote) ===
+                  canonicalizeScheme(this.options.expectedPeer!) &&
+                // The first copy may take more than one try.
+                (this.invited() || !hasSnapshot)
+              ) {
+                pendingAuth.browserInvite = invitation;
+              }
+
               await pipe.send(encodeAuth(JSON.stringify(pendingAuth)));
               pendingAuth = undefined;
             }
@@ -703,6 +741,14 @@ class BrowserPeerConnection {
     }
 
     if (current()) this.fail(new Error('Peer disconnected; reconnecting'));
+  }
+
+  /** Whether the person opened an invite to edit and may only read the drive. */
+  private async lacksEditRight(): Promise<boolean> {
+    if (!this.options.asksToEdit || !this.options.invitation) return false;
+    const drive = await this.store.getResource(this.options.drive);
+
+    return !(await drive.canWrite(this.agent.subject))[0];
   }
 
   private fail(error: unknown): void {

@@ -3786,6 +3786,14 @@ msgid "Couldn’t connect. Check your internet connection and try again."
 msgstr "Connexion impossible. Vérifiez votre connexion Internet et réessayez."
 
 #: ../lib/src/error_texts.dart
+msgid "You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Vous pouvez toujours seulement lire ce drive. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation."
+
+#: ../lib/src/error_texts.dart
+msgid "You can only read this, so nothing was changed."
+msgstr "Vous pouvez seulement lire ceci, donc rien n’a été modifié."
+
+#: ../lib/src/error_texts.dart
 msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
 msgstr "La synchronisation a expiré après 25 s. Gardez les deux appareils ouverts en Wi-Fi et réessayez."
 

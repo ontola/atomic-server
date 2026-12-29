@@ -112,13 +112,15 @@ impl BrowserPeerSession {
         self
     }
 
-    fn is_own_device(&self) -> bool {
+    /// Whether the peer proved to be `agent`.
+    pub(crate) fn is_with(&self, agent: &str) -> bool {
         let canonical = crate::identifiers::canonicalize_scheme;
         !matches!(self.agent, ForAgent::Public)
-            && self
-                .own_agent
-                .as_ref()
-                .is_some_and(|own| canonical(own) == canonical(&self.agent.to_string()))
+            && canonical(agent) == canonical(&self.agent.to_string())
+    }
+
+    fn is_own_device(&self) -> bool {
+        self.own_agent.as_ref().is_some_and(|own| self.is_with(own))
     }
 
     async fn may_write(&self, db: &Db, drive: &Resource) -> bool {
@@ -530,8 +532,19 @@ impl BrowserPeerSession {
                 // the drive changes by commits, which carry the signature of
                 // someone who may write it.
                 let first_copy = own_device && first_transfer::is_cut_off(db, &self.drive);
-                if own_device && read_only && !first_copy {
-                    out.frames.push(protocol::encode_sync_ok(&self.drive));
+                if read_only && !first_copy {
+                    // Left out, as ending the link over it would hold up the
+                    // rest of the drive. Only their other device hears that it
+                    // arrived; anyone else keeps it, for when they may write.
+                    if own_device {
+                        out.frames.push(protocol::encode_sync_ok(&self.drive));
+                    } else {
+                        tracing::info!(
+                            "[browser_peer] left out what {} sent: it may not write {}",
+                            self.agent,
+                            self.drive
+                        );
+                    }
                     return Ok(out);
                 }
                 // Preflight the entire batch before the shared importer writes.
@@ -603,7 +616,16 @@ impl BrowserPeerSession {
                 if diff.drive != self.drive {
                     return Err("Wrong diff drive".into());
                 }
-                let level = diff.push.is_empty() && diff.pull.is_empty() && diff.remove.is_empty();
+                // What the peer may not write is not taken, now or next time.
+                let refused = match db.get_resource(&self.drive.as_str().into()).await {
+                    Ok(root) => {
+                        !self.may_write(db, &root).await
+                            && !first_transfer::is_cut_off(db, &self.drive)
+                    }
+                    Err(_) => false,
+                };
+                let level = diff.pull.is_empty()
+                    && (refused || diff.push.is_empty() && diff.remove.is_empty());
                 self.rounds
                     .answered(level, db.write_log().generation(), Instant::now());
                 if diff.push.is_empty()
@@ -757,7 +779,7 @@ impl BrowserPeerSession {
     }
 
     /// Whether the commit is settled here. Not when it changes something this
-    /// device does not have.
+    /// device does not have, or when its signer may not write that.
     async fn apply_commit(
         &self,
         db: &Db,
@@ -781,7 +803,9 @@ impl BrowserPeerSession {
                     return Ok(true);
                 }
             }
-            let resource = db.get_resource(&subject.into()).await?;
+            let Ok(resource) = db.get_resource(&subject.into()).await else {
+                return Ok(false);
+            };
             if !self.in_drive(db, &resource) {
                 return Err("Wrong deletion drive".into());
             }
@@ -806,6 +830,12 @@ impl BrowserPeerSession {
                 if is_destroy && err.code == crate::sync::protocol::error_code::DESTROY_SETTLED =>
             {
                 Ok(true)
+            }
+            // Signed by someone who may not do this here. It changes nothing,
+            // and is no reason to end the link for the rest of the drive.
+            Err(err) if err.code == protocol::error_code::UNAUTHORIZED_WRITE => {
+                tracing::info!("[browser_peer] left out a commit on {subject}: {err}");
+                Ok(false)
             }
             result => {
                 result?;
@@ -998,10 +1028,15 @@ mod tests {
             .get(Tree::LoroSnapshots, drive.as_bytes())
             .unwrap()
             .unwrap();
+        let doc = AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+        doc.set_property(crate::urls::NAME, &crate::Value::String("Theirs".into()))
+            .unwrap();
+        let changed = doc.export_snapshot();
         let frame =
-            protocol::encode_sync_push_chunks(&drive, &[(drive.as_str(), bytes.as_slice())])
+            protocol::encode_sync_push_chunks(&drive, &[(drive.as_str(), changed.as_slice())])
                 .remove(0);
-        assert!(session.handle(&db, &frame).await.is_err());
+        let output = session.handle(&db, &frame).await.unwrap();
+        assert!(output.changed.is_empty() && output.frames.is_empty());
         assert_eq!(
             db.kv
                 .get(Tree::LoroSnapshots, drive.as_bytes())
@@ -1083,6 +1118,75 @@ mod tests {
         let mut session = session.with_own_agent(Some(reader.subject.to_string()));
         authenticate(&db, reader, &mut session).await;
         (db, drive, session)
+    }
+
+    /// A reader's app can have something in the drive that its owner refuses. It
+    /// offers that at every round, and the rest must keep going.
+    #[tokio::test]
+    async fn what_a_reader_may_not_write_is_left_out_and_the_link_stays() {
+        let reader = crate::agents::Agent::new(Some("Reader")).unwrap();
+        let (db, drive, session) = read_only_drive(&reader, 1).await;
+        let mut session = session.with_own_agent(None);
+        // The reader's device: the same drive, and a document of their own.
+        let (theirs, _, _, _) = fixture().await;
+        let whole = db.get_loro_snapshot_bytes(&drive).unwrap();
+        let push = protocol::encode_sync_push(&drive, &[(drive.as_str(), &whole)], true);
+        let push = protocol::decode_sync_push(&push[1..]).unwrap();
+        engine::import_sync_push(&push, &theirs, &ForAgent::Sudo, false)
+            .await
+            .unwrap();
+        theirs.set_default_agent(reader.clone());
+        let doc = theirs
+            .create_resource(crate::urls::FOLDER, &drive, "By the reader", None)
+            .await
+            .unwrap();
+        let bytes = theirs.get_loro_snapshot_bytes(&doc).unwrap();
+
+        let none = Default::default();
+        let subjects = [doc.clone()];
+        let offer =
+            protocol::encode_sync_diff(&drive, &[], &subjects, &[], &none, &Default::default());
+        let push = protocol::encode_sync_push(&drive, &[(doc.as_str(), &bytes)], true);
+        let destroy = serde_json::json!({
+            crate::urls::SUBJECT: doc,
+            crate::urls::SIGNER: reader.subject.to_string(),
+            crate::urls::DESTROY: true,
+        });
+        let destroy = protocol::encode_commit(1, &destroy.to_string());
+        session.rounds = Rounds::settled_for_test(db.write_log().generation());
+        assert!(session.reconcile_due(&db).await);
+        for frame in [&push, &offer, &push, &destroy] {
+            let output = session.handle(&db, frame).await.unwrap();
+            assert!(output.changed.is_empty() && output.frames.is_empty());
+        }
+        assert!(!db.has_resource_locally(&doc));
+        assert!(session.can_send(&db, &drive).await);
+        assert!(!session.reconcile_due(&db).await, "nothing left to ask");
+    }
+
+    /// The same for a commit: a real one, on something the owner has.
+    #[tokio::test]
+    async fn a_readers_deletion_is_left_out_and_the_link_stays() {
+        let reader = crate::agents::Agent::new(Some("Reader")).unwrap();
+        let (db, drive, mut session) = read_only_drive(&reader, 0).await;
+        let item = db
+            .create_resource(crate::urls::FOLDER, &drive, "Kept", None)
+            .await
+            .unwrap();
+        let resource = db.get_resource(&item.as_str().into()).await.unwrap();
+        let mut builder = crate::commit::CommitBuilder::new(item.as_str().into());
+        builder.destroy(true);
+        let commit = builder.sign(&reader, &db, &resource).await.unwrap();
+        let json = crate::client::commit_to_wire_json(&commit, &db)
+            .await
+            .unwrap();
+        let output = session
+            .handle(&db, &protocol::encode_commit(1, &json))
+            .await
+            .unwrap();
+        assert!(output.changed.is_empty() && output.frames.is_empty());
+        assert!(db.has_resource_locally(&item));
+        assert!(session.can_send(&db, &drive).await);
     }
 
     /// What this device says it has of the drive.
