@@ -243,6 +243,17 @@ async fn a_pasted_invite_brings_the_drive_and_lists_it() {
     assert_eq!(times_listed(), 1);
     bob.accept_invite(token).await.expect("it can be opened again");
     assert_eq!(times_listed(), 1);
+
+    // The app's own agent has root access in its store; that is no right to edit.
+    let private = alice.db.create_drive("Read only").await.unwrap();
+    let me = alice.db.get_default_agent().unwrap();
+    let read = InviteToken::new_for_peers(&private, false, in_an_hour, &me).unwrap();
+    let joined = bob.accept_invite(read.encode().unwrap()).await.unwrap();
+    assert_eq!(key(&bob.drive().unwrap()), key(&private));
+    assert!(!joined.write);
+    // A link to read takes no rights away.
+    let read = InviteToken::new_for_peers(&shared, false, in_an_hour, &me).unwrap();
+    assert!(bob.accept_invite(read.encode().unwrap()).await.unwrap().write);
     bob.stop_browser_sync().await;
     browser.stop().await;
 }

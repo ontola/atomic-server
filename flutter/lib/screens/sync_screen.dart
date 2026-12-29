@@ -402,6 +402,11 @@ class _SyncScreenState extends State<SyncScreen> {
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),
+                // The home shows the drive of the shell.
+                onInviteOpened: shell == null
+                    ? null
+                    : () => shell.drive.value =
+                        _backend.getActiveDrive() ?? shell.drive.value,
                 avatarBuilder: (agent, radius) =>
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,

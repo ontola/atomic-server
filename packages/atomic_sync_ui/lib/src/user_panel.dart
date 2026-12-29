@@ -68,6 +68,7 @@ class AtomicUserPanel extends StatefulWidget {
     this.syncingDrives = false,
     this.driveSync = const [],
     this.openDrives,
+    this.onInviteOpened,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
@@ -95,6 +96,10 @@ class AtomicUserPanel extends StatefulWidget {
 
   /// Opens the host's drive list. Standalone panels use their own picker.
   final VoidCallback? openDrives;
+
+  /// An invite was opened here, and its drive may be the active one now. For
+  /// an app that keeps the open drive itself.
+  final VoidCallback? onInviteOpened;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -655,6 +660,8 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       if (!mounted) return messenger.clearSnackBars();
       messenger.clearSnackBars();
       messenger.showSnackBar(SnackBar(content: Text(line)));
+      widget.onInviteOpened?.call();
+      if (!mounted) return;
       await _load();
     } catch (e) {
       messenger.clearSnackBars();
