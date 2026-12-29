@@ -32,8 +32,12 @@ const definition = {
   [core.properties.datatype]: STRING,
 };
 
-function storeWith(answer: (url: string) => Response) {
-  const store = new Store({ serverUrl: SERVER, connect: false });
+function storeWith(answer: (url: string) => Response, runsServer = true) {
+  const store = new Store({
+    serverUrl: SERVER,
+    connect: false,
+    runsServer: () => runsServer,
+  });
   const calls: { url: string; headers: Headers }[] = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
   store.injectFetch(async (input, init) => {
@@ -53,8 +57,11 @@ function storeWith(answer: (url: string) => Response) {
 }
 
 describe('a content-addressed Property of a Class on another host', () => {
-  it('is read from the host of the Class', async () => {
-    const { store, calls } = storeWith(() => json(definition));
+  it.each([
+    ['', true],
+    [' when the own origin runs no server', false],
+  ])('is read from the host of the Class%s', async (_, runsServer) => {
+    const { store, calls } = storeWith(() => json(definition), runsServer);
     await store.fetchResourceFromServer(CLASS);
 
     await store.fetchResourceFromServer(PROPERTY);
