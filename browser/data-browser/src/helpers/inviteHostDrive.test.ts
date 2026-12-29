@@ -12,6 +12,7 @@ vi.mock('../hooks/useAccountDriveCatalog', () => ({
   restoreOnAccountList: restore,
 }));
 vi.mock('@tomic/react', () => ({
+  canonicalizeScheme: (s: string) => s.replace(/^did:ad:/, 'atomic:'),
   core: { properties: { parent: 'parent', sharedWithMe: 'sharedWithMe' } },
   SaveQueuedError: class extends Error {},
   server: { classes: { drive: 'Drive' }, properties: { drives: 'drives' } },
@@ -99,7 +100,9 @@ describe('saving the drive of an invite already accepted', () => {
     const home = {
       subject: 'did:ad:home',
       error: undefined,
-      get: (p: string) => (p === 'drives' ? drives : undefined),
+      isReady: () => true,
+      hasUnsavedChanges: () => false,
+      getSubjects: (p: string) => (p === 'drives' ? drives : []),
       push: vi.fn((_p: string, values: string[]) => drives.push(...values)),
       save: vi.fn().mockResolvedValue(undefined),
     };

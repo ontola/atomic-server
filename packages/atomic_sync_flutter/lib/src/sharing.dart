@@ -298,6 +298,13 @@ class Sharing {
       throw const StoreException(StoreErrorKind.invalid,
           'This app cannot open invites without the native node.');
     }
+    return acceptInviteWith(accept, linkOrToken);
+  }
+
+  /// [acceptInvite] for an app that has the node's store but no [Sharing]:
+  /// [accept] is `(token, nodes) => acceptInviteOn(store, token, nodes)`.
+  static Future<AcceptedInvite> acceptInviteWith(
+      InviteAcceptorVia accept, String linkOrToken) async {
     final link = parseInvite(linkOrToken);
     if (link == null) {
       throw const StoreException(StoreErrorKind.invalid,

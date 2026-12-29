@@ -217,14 +217,6 @@ msgid "That secret is damaged: its private key is the wrong length. Copy the who
 msgstr "Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici."
 
 #: ../../../flutter/lib/main.dart
-msgid "Link this account?"
-msgstr "Lier ce compte ?"
-
-#: ../../../flutter/lib/main.dart
-msgid "Use {address} as the linked account on this device?"
-msgstr "Utiliser {address} comme compte lié sur cet appareil ?"
-
-#: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../../flutter/lib/screens/login_screen.dart
@@ -244,8 +236,35 @@ msgid "Cancel"
 msgstr "Annuler"
 
 #: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Lier ce compte ?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "Utiliser {address} comme compte lié sur cet appareil ?"
+
+#: ../../../flutter/lib/main.dart
 msgid "Link account"
 msgstr "Lier le compte"
+
+#: ../../../flutter/lib/main.dart
+msgid "Open this invite?"
+msgstr "Ouvrir cette invitation ?"
+
+#: ../../../flutter/lib/main.dart
+msgid "The drive goes on your list of drives and opens."
+msgstr "Le drive est ajouté à votre liste de drives et s’ouvre."
+
+#: ../../../flutter/lib/main.dart
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
+msgid "Open"
+msgstr "Ouvrir"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/user_panel.dart
+msgid "Opening the invite…"
+msgstr "Ouverture de l’invitation…"
 
 #: ../../../flutter/lib/main.dart
 msgid "Signed in"
@@ -2324,10 +2343,6 @@ msgid "Live meeting"
 msgstr "Réunion en direct"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
-msgid "Open"
-msgstr "Ouvrir"
-
-#: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Join"
 msgstr "Rejoindre"
 
@@ -2999,12 +3014,12 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Cet appareil n’est pas joignable par les autres pour l’instant. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Invitation accepted."
-msgstr "Invitation acceptée."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
 msgstr "Le chargement depuis l’autre appareil est encore en cours."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Invitation acceptée."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
@@ -3625,6 +3640,26 @@ msgstr "Ce n’est pas un code d’association Atomic"
 #: ../lib/src/error_texts.dart
 msgid "That is not an invite link. Paste the whole link you were sent."
 msgstr "Ce n’est pas un lien d’invitation. Collez le lien entier que vous avez reçu."
+
+#: ../lib/src/error_texts.dart
+msgid "This is not a valid invite. Check the link and try again."
+msgstr "Cette invitation n’est pas valide. Vérifiez le lien et réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "This invite has expired. Ask for a new one."
+msgstr "Cette invitation a expiré. Demandez-en une nouvelle."
+
+#: ../lib/src/error_texts.dart
+msgid "The device that made this invite is offline. Ask them to open the app, then try again."
+msgstr "L’appareil qui a créé cette invitation est hors ligne. Demandez à la personne d’ouvrir l’application, puis réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Le drive n’est pas arrivé. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation."
+
+#: ../lib/src/error_texts.dart
+msgid "This app cannot open this invite. Open the link in a browser."
+msgstr "Cette application ne peut pas ouvrir cette invitation. Ouvrez le lien dans un navigateur."
 
 #: ../lib/src/error_texts.dart
 msgid "This account is not kept on this device."

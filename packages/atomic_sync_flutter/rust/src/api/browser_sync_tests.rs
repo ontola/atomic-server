@@ -4,9 +4,10 @@
 use super::super::resources::AtomicStore;
 use super::*;
 use crate::api::simple::{peers, tests::shared_drive, tests::PRIVATE_DRIVE};
+use atomic_lib::invite_token::InviteToken;
 use atomic_lib::sync::outbox::Outbox;
 use atomic_lib::sync::webrtc::{Options, WebRtcSync};
-use atomic_lib::urls;
+use atomic_lib::{urls, Storelike};
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
@@ -137,7 +138,6 @@ async fn a_new_device_gets_the_account_from_a_browser() {
         ..Default::default()
     };
     let browser = WebRtcSync::start(other.db.as_ref().clone(), browser);
-    let key = |drive: &str| drive.rsplit(':').next().unwrap().to_string();
     let lists = |store: &AtomicStore, drive: &str| {
         listed(store, &home).iter().any(|listed| key(listed) == key(drive))
     };
@@ -202,4 +202,92 @@ async fn an_address_that_cannot_be_used_is_refused() {
         assert!(refused.is_err(), "{portal}");
         assert!(native::running(&store.db).is_none());
     }
+}
+
+fn key(drive: &str) -> String {
+    drive.rsplit(':').next().unwrap().into()
+}
+
+/// An invite for `drive` as a browser and the app make it.
+fn invite(from: &AtomicStore, drive: &str, expires: i64) -> InviteToken {
+    let me = from.db.get_default_agent().unwrap();
+    InviteToken::new_for_peers(drive, true, expires, &me).unwrap()
+}
+
+/// Someone with another account opens the link: they get the drive from the
+/// inviter's browser, it goes on their own list, and it is open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pasted_invite_brings_the_drive_and_lists_it() {
+    let portal = signalling().await;
+    let alice = device("inviter").await;
+    alice.setup("Alice".into()).await.unwrap();
+    let shared = alice.db.create_drive("Household").await.unwrap();
+    let in_an_hour = atomic_lib::utils::now() + 3_600_000;
+    let token = invite(&alice, &shared, in_an_hour).encode().unwrap();
+
+    let bob = device("invited").await;
+    let home = bob.setup("Bob".into()).await.unwrap().drive;
+    let off = bob.accept_invite(token.clone()).await.unwrap_err();
+    assert!(off.message.contains("in a browser"), "{}", off.message);
+
+    bob.start_browser_sync(options(&portal)).await.unwrap();
+    let browser = Options { portal: Some(portal), ice_servers: Some(vec![]), ..Default::default() };
+    let browser = WebRtcSync::start(alice.db.as_ref().clone(), browser);
+    let joined = bob.accept_invite(token.clone()).await.unwrap();
+    assert!(joined.write && !joined.sync_pending);
+    assert_eq!(key(&bob.drive().unwrap()), key(&shared));
+    let times_listed = || {
+        let drives = listed(&bob, &home);
+        drives.iter().filter(|drive| key(drive) == key(&shared)).count()
+    };
+    assert_eq!(times_listed(), 1);
+    bob.accept_invite(token).await.expect("it can be opened again");
+    assert_eq!(times_listed(), 1);
+
+    // The app's own agent has root access in its store; that is no right to edit.
+    let private = alice.db.create_drive("Read only").await.unwrap();
+    let me = alice.db.get_default_agent().unwrap();
+    let read = InviteToken::new_for_peers(&private, false, in_an_hour, &me).unwrap();
+    let joined = bob.accept_invite(read.encode().unwrap()).await.unwrap();
+    assert_eq!(key(&bob.drive().unwrap()), key(&private));
+    assert!(!joined.write);
+    // The drive is here now, so a link to edit it gives no new right.
+    let edit = invite(&alice, &private, in_an_hour).encode().unwrap();
+    assert!(!bob.accept_invite(edit).await.unwrap().write);
+    // A link to read takes no rights away.
+    let read = InviteToken::new_for_peers(&shared, false, in_an_hour, &me).unwrap();
+    assert!(bob.accept_invite(read.encode().unwrap()).await.unwrap().write);
+    bob.stop_browser_sync().await;
+    browser.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_invite_that_cannot_be_opened_says_why() {
+    let alice = device("away").await;
+    alice.setup("Alice".into()).await.unwrap();
+    let shared = alice.db.create_drive("Household").await.unwrap();
+    let bob = device("waiting").await;
+    let home = bob.setup("Bob".into()).await.unwrap().drive;
+    let open = bob.drive();
+    bob.start_browser_sync(options(&signalling().await)).await.unwrap();
+
+    let now = atomic_lib::utils::now();
+    let good = invite(&alice, &shared, now + 3_600_000);
+    let old = invite(&alice, &shared, now - 1).encode().unwrap();
+    let mut changed = good.clone();
+    changed.write = false;
+    let quickly = Duration::from_secs(1);
+    for (token, why) in [(old, "expired"), (changed.encode().unwrap(), "signature")] {
+        let refused = tokio::time::timeout(quickly, bob.accept_invite(token)).await;
+        let error = refused.expect("before anyone is contacted").unwrap_err();
+        assert!(error.message.contains(why), "{}", error.message);
+    }
+
+    let alone = bob.accept_invite(good.encode().unwrap());
+    let error = tokio::time::timeout(Duration::from_secs(45), alone).await;
+    let error = error.expect("within a bounded time").unwrap_err();
+    assert_eq!(error.message, atomic_lib::sync::invite::OFFLINE);
+    assert!(listed(&bob, &home).iter().all(|drive| key(drive) != key(&shared)));
+    assert_eq!(bob.drive(), open);
+    bob.stop_browser_sync().await;
 }

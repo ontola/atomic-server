@@ -84,6 +84,13 @@ const vite = await createServer({
   appType: 'custom',
   root,
   cacheDir: join(root, 'browser/node_modules/.vite/peer-acceptance'),
+  // The helpers of the web app use the same copy of these as the harness.
+  resolve: {
+    alias: {
+      '@tomic/lib': join(root, 'browser/lib/src/index.ts'),
+      '@tomic/react': join(root, 'browser/react/src/index.ts'),
+    },
+  },
   optimizeDeps: { entries: ['browser/e2e/scripts/peer-sync-harness.ts'] },
   server: { host: 'localhost', port: 6772, strictPort: true, watch: null },
 });
@@ -448,14 +455,22 @@ try {
 
   await stranger.disconnect();
 
-  // An invite made on the native node, with nobody else online.
+  // An invite made on the native node, with nobody else online. The guest has
+  // an account and a private drive of their own.
   const guest = await open('guest');
+  const guestHome = await guest.page.evaluate(async () => {
+    const home = await window.state.store.ensurePrivateDrive('Guest home', {
+      unhosted: true,
+    });
+
+    return home.subject.replace(/^did:ad:/, 'atomic:');
+  });
   const invited = await native.run('drive', 'Invited');
   const inside = await native.run('folder', invited, 'Inside');
+  const invitation = await native.run('invite', invited);
   await timed(
     'an invited browser gets the drive from the native node alone',
-    async () =>
-      guest.connect(invited, nativeAgent, await native.run('invite', invited)),
+    () => guest.connect(invited, nativeAgent, invitation),
     async () => {
       await guest.has(invited, NAME, 'Invited');
       await guest.has(inside, NAME, 'Inside');
@@ -469,6 +484,52 @@ try {
     () => native.run('wait', inside, NAME, 'Guest'),
     NO_RECONNECT_MS,
   );
+  // Its own list has the private drive too.
+  const guestLists = () =>
+    guest.page.evaluate(
+      ([home, drives]) =>
+        (window.state.store.resources.get(home).get(drives) ?? [])
+          .map(id => id.replace(/^did:ad:/, 'atomic:'))
+          .filter(id => id !== home),
+      [guestHome, DRIVES],
+    );
+  await guest.page.evaluate(
+    async link => {
+      const { harness, state } = window;
+      harness.savePeerLink(state.store, link);
+      await harness.listJoinedDrives(state.store);
+      await harness.listJoinedDrives(state.store, { atOnce: true });
+    },
+    {
+      drive: invited,
+      room: roomOf(invited),
+      signalingUrl,
+      expectedPeer: nativeAgent,
+      invitation,
+    },
+  );
+  if ((await guestLists()).join() !== invited)
+    throw new Error(`The guest lists ${await guestLists()}`);
+  log('PASS the invited drive is on the list of the guest, once');
+
+  // The guest signs in on a new device, which is told nothing but the key.
+  await guest.connect(guestHome, guest.agent);
+  const guestSecond = startNative();
+  await guestSecond.run('sign-in', guest.secret);
+
+  try {
+    await timed(
+      'a new device of the guest gets the shared drive by itself',
+      () => guestSecond.run('start'),
+      async () => {
+        await guestSecond.run('wait', guestHome, NAME, 'Guest home');
+        await guestSecond.run('wait', inside, NAME, 'Guest');
+      },
+    );
+  } finally {
+    await guestSecond.close();
+  }
+
   await guest.disconnect();
 
   // The person signs in on a new device: it knows the private drive's id from

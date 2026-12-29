@@ -91,6 +91,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// inviter's devices, as an invite link can carry them (`&node=`). Such an
   /// invite also works when the inviter's device never announced the drive,
   /// or the directory cannot be reached.
+  ///
+  /// An invite that meets over WebRTC, as browsers and the app make for a
+  /// drive without a server, goes through browser sync, which must be on.
+  /// Such an invite fails after about half a minute without the inviter.
   Future<AcceptedInvite> acceptInviteVia(
       {required String token, required List<String> nodes});
 

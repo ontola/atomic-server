@@ -4,7 +4,7 @@
 /// See the README for the five-line start.
 library;
 
-export 'src/settings_backend.dart' show AtomicAccountButton, AtomicNodeSettings;
+export 'src/settings_backend.dart' show AtomicAccountButton, AtomicNodeSettings, openInviteLink;
 export 'src/account_session.dart' show SecureAccountSessionStore;
 export 'src/agent_secrets.dart'
     show
@@ -13,7 +13,8 @@ export 'src/agent_secrets.dart'
         SecureAgentSecrets,
         MemoryAgentSecrets,
         sameAgent;
-export 'src/atomic_flutter.dart' show AtomicFlutter, AtomicNode, AtomicParts;
+export 'src/atomic_flutter.dart'
+    show AtomicFlutter, AtomicNode, AtomicParts, acceptInviteOn;
 export 'src/app_streams.dart' show AppStreams;
 export 'src/browser_sync.dart' show BrowserSync;
 export 'src/log.dart' show AtomicLog;

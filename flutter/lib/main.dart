@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
-    show nativeLibrary;
+    show Sharing, nativeLibrary;
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppShell,
@@ -58,6 +58,7 @@ import 'atomic/peer_sync_host.dart';
 import 'atomic/push.dart';
 import 'atomic/removed_drives.dart';
 import 'atomic/session.dart';
+import 'atomic/settings_backend.dart';
 import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
@@ -198,6 +199,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   /// The notification that was tapped, until someone is signed in.
   String? _tapped;
+
+  /// The invite link that was opened, until someone is signed in.
+  String? _invite;
   Timer? _newsTimer;
   int _syncFailures = 0;
   Timer? _syncRetry;
@@ -432,6 +436,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       _pendingSignIn = _pendingSignIn.then((_) => _redeemSignInLink(uri));
       return;
     }
+    if (Sharing.parseInvite(uri) != null) {
+      _invite = uri;
+      unawaited(_openInvite());
+      return;
+    }
     final peer = PairScreen.parsePeerInfo(uri);
     if (peer == null) {
       // "Open on phone" of the watch; the home opens it once it is there.
@@ -459,28 +468,73 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   Future<void> _pendingSignIn = Future<void>.value();
 
-  Future<bool> _confirmLinkedAccount(String address) async {
+  /// Any page or app can open a link, so the person decides first.
+  Future<bool> _confirm(String Function(Translate t) title,
+      String Function(Translate t) text, String Function(Translate t) yes) async {
     await WidgetsBinding.instance.endOfFrame;
     final context = _navKey.currentContext;
     if (!mounted || context == null || !context.mounted) return false;
     return await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text(tOf(ctx)('Link this account?')),
-            content: Text(tOf(ctx)(
-                'Use {address} as the linked account on this device?',
-                {'address': address})),
+            title: Text(title(tOf(ctx))),
+            content: Text(text(tOf(ctx))),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(tOf(ctx)('Cancel'))),
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(tOf(ctx)('Link account'))),
+                  child: Text(yes(tOf(ctx)))),
             ],
           ),
         ) ??
         false;
+  }
+
+  Future<bool> _confirmLinkedAccount(String address) => _confirm(
+      (t) => t('Link this account?'),
+      (t) => t('Use {address} as the linked account on this device?',
+          {'address': address}),
+      (t) => t('Link account'));
+
+  Future<void> _openInvite() async {
+    final link = _invite;
+    if (link == null || !_loggedIn) return;
+    _invite = null;
+    if (!await _confirm(
+        (t) => t('Open this invite?'),
+        (t) => t('The drive goes on your list of drives and opens.'),
+        (t) => t('Open'))) {
+      return;
+    }
+    const wait = Duration(minutes: 10);
+    _toasts.resolve('invite:error');
+    _toasts.show('invite:busy', t('Opening the invite…'), duration: wait);
+    try {
+      final backend = AppSettingsBackend();
+      final line = await backend.openInvite(link);
+      if (!mounted) return;
+      _toasts.show('invite:ok', line, icon: Icons.check);
+      final drive = backend.getActiveDrive();
+      if (drive == null || !_loggedIn) return;
+      _linkedPage.value = (
+        drive: drive,
+        subject: drive,
+        title: '',
+        classUrl: '',
+        task: null,
+        comment: null,
+        inbox: null,
+        list: null,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _toasts.show('invite:error', shownError(t, e),
+          icon: Icons.error_outline, duration: const Duration(seconds: 12));
+    } finally {
+      if (mounted) _toasts.resolve('invite:busy');
+    }
   }
 
   Future<void> _redeemSignInLink(String link) async {
@@ -520,6 +574,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       // The lifecycle says it only when it changes.
       AtomicClient.setAppForeground(_inForeground);
       unawaited(_openTapped());
+      unawaited(_openInvite());
       _askForNotifications();
     }
     _watch.connect();

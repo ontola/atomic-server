@@ -8782,7 +8782,6 @@ msgstr "Forms"
 msgid "Tag name"
 msgstr "Tag name"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "No server connected"
@@ -14614,6 +14613,7 @@ msgstr "Cloud Vault details"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "The connection finished, but your workspace is not available here yet."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Looking for your drive…"
@@ -19686,6 +19686,14 @@ msgstr "This drive was not found on this device. Its public record says it is on
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "That server will receive the changes you make to this drive. Only continue if you know this server."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "No other device connected"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
 
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."

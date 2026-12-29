@@ -49,6 +49,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
 - A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
+- A drive that you open through an invite to a drive on no server goes on your list of drives, so your other devices get it too. Drives you opened that way before are added when both the drive and your private drive are in this browser.
+- Devices that sync directly with each other compare only when something changed, and otherwise about every half minute, instead of every two seconds.
+- Desktop app: after signing in on a new computer the app first says that it is looking for your drive. It said "Couldn't open your drive" for a few seconds, also when another device was about to bring it.
+- On atomic.place without a server the sidebar says "No other device connected" when none of your other devices is open. It said "No server connected".
 - For library users: `onStatus` of `BrowserPeerSync` gets the number of connected devices as a second argument. Its text says "device" where it said "browser".
 - For library users: `readDriveOrigins` finds the servers that announced a drive, like `resolveDriveOrigins`, and throws when it could not find out.
 - Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.

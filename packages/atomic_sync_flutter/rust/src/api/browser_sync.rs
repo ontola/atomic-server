@@ -106,17 +106,22 @@ pub(crate) fn server_changed(db: &atomic_lib::Db) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use native::{devices_without_id, linked_devices, linked_drives, linked_to};
+pub(crate) use native::{devices_without_id, get_invited_drive, linked_devices, linked_drives, linked_to};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use super::super::node::other;
     use super::*;
     use crate::api::simple::{peer_search, peers::store_key, sync::same_drive};
     use atomic_lib::sync::outbox::Outbox;
-    use atomic_lib::sync::webrtc::{signaling_url, DriveStatus, IceServer, Options, WebRtcSync};
-    use atomic_lib::Db;
+    use atomic_lib::invite_token::InviteToken;
+    use atomic_lib::sync::webrtc::{
+        automatic_room, holds, signaling_url, DriveStatus, IceServer, Options, PeerRoom, WebRtcSync,
+    };
+    use atomic_lib::{Db, Storelike};
     use std::collections::HashMap;
     use std::sync::{Arc, LazyLock};
+    use std::time::{Duration, Instant};
     use tokio::sync::watch;
 
     type Running = HashMap<usize, (BrowserSyncOptions, Arc<WebRtcSync>)>;
@@ -132,10 +137,87 @@ mod native {
         running.get(&store_key(db)).map(|(_, sync)| sync.clone())
     }
 
+    /// The portal and the signalling service of `options`: one of the two.
+    fn meeting_place(options: &BrowserSyncOptions) -> (Option<String>, Option<String>) {
+        let address = Some(options.portal.clone());
+        match options.portal.starts_with("ws") {
+            true => (None, address),
+            false => (address, None),
+        }
+    }
+
+    /// How long nobody may be connected before the inviter counts as offline.
+    const FIND: Duration = Duration::from_secs(30);
+    /// How long the first copy may take in all.
+    const COPY: Duration = Duration::from_secs(180);
+
+    /// Get the drive of a checked peer invite from the device of the person who
+    /// made it. Returns once the drive is here; the rest of it follows, now and
+    /// after a restart, like that of any drive on the person's list. Nothing is
+    /// kept when it fails: the link can be opened again.
+    pub(crate) async fn get_invited_drive(db: &Db, invite: &InviteToken) -> Result<(), AtomicError> {
+        let drive = invite.target.to_string();
+        let here = || holds(db, &drive);
+        let room = PeerRoom {
+            room: automatic_room(&drive),
+            signaling_url: String::new(),
+            expected_peer: Some(invite.signer.to_string()),
+            invitation: Some(invite.encode().map_err(other)?),
+            drive: drive.clone(),
+        };
+        let agent = db.get_default_agent().map_err(other)?.subject;
+        let began = Instant::now();
+        let mut alone_since = began;
+        let mut joined: Option<Arc<WebRtcSync>> = None;
+        while !here() {
+            if db.get_default_agent().map(|now| now.subject).ok().as_ref() != Some(&agent) {
+                return Err(AtomicError::invalid("Another account is signed in now"));
+            }
+            // An app stops the sync in the background and starts another later.
+            let now = RUNNING.borrow().get(&store_key(db)).cloned();
+            if let Some((options, sync)) = now {
+                if !joined.as_ref().is_some_and(|earlier| Arc::ptr_eq(earlier, &sync)) {
+                    let (portal, service) = meeting_place(&options);
+                    let url = signaling_url(service.as_deref(), portal.as_deref());
+                    let signaling_url = url.map(String::from).unwrap_or_default();
+                    sync.join(PeerRoom { signaling_url, ..room.clone() }).map_err(other)?;
+                    joined = Some(sync);
+                }
+            } else if joined.is_none() {
+                return Err(AtomicError::invalid(
+                    "This app cannot open this invite. Open the link in a browser.",
+                ));
+            }
+            if linked_to(db, &drive) > 0 {
+                alone_since = Instant::now();
+            }
+            if alone_since.elapsed() > FIND || began.elapsed() > COPY {
+                let all = statuses(db);
+                let status = all.iter().find(|s| same_drive(&s.drive, &drive));
+                let why = match status {
+                    Some(s) if s.discoverable && s.connected == 0 && s.last_error.is_none() => {
+                        atomic_lib::sync::invite::OFFLINE
+                    }
+                    Some(s) if s.discoverable => NOT_ARRIVED,
+                    _ => NO_CONNECTION,
+                };
+                if let Some(sync) = joined {
+                    sync.leave(&drive);
+                }
+                return Err(AtomicError::invalid(why));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Ok(())
+    }
+
+    pub(super) const NOT_ARRIVED: &str = "The drive did not arrive. Check that the person who \
+        invited you has the app open, or ask them for a new invite.";
+    pub(super) const NO_CONNECTION: &str =
+        "Couldn’t connect. Check your internet connection and try again.";
+
     pub(super) async fn start(db: &Db, options: BrowserSyncOptions) -> Result<(), AtomicError> {
-        let portal = Some(options.portal.clone());
-        let is_service = options.portal.starts_with("ws");
-        let (portal, service) = if is_service { (None, portal) } else { (portal, None) };
+        let (portal, service) = meeting_place(&options);
         if signaling_url(service.as_deref(), portal.as_deref()).is_none() {
             return Err(AtomicError::invalid(format!(
                 "Browser sync needs an https:// or wss:// address, not {:?}",

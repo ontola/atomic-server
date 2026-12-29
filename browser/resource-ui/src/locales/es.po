@@ -8776,7 +8776,6 @@ msgstr "Formularios"
 msgid "Tag name"
 msgstr "Nombre de la etiqueta"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "No hay ningún servidor conectado"
@@ -14608,6 +14607,7 @@ msgstr "Detalles de Cloud Vault"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "La conexión ha terminado, pero tu espacio de trabajo aún no está disponible aquí."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Buscando tu unidad…"
@@ -19680,6 +19680,14 @@ msgstr "No se encontró esta unidad en este dispositivo. Su registro público in
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Ningún otro dispositivo conectado"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Si uno de tus otros dispositivos tiene Atomic abierto, tu unidad llega desde ahí y se abre sola."
 
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."

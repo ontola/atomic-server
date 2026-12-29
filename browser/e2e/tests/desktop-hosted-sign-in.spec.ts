@@ -152,8 +152,10 @@ for (const retry of [false, true]) {
         return route.fulfill({ json: portal[pathname] ?? [] });
       });
       // Without an account the app looks here once more, before it asks the
-      // public record of the drive where it is.
-      const localMisses = retry ? 3 : 1;
+      // public record of the drive where it is. Then it looks every 3 seconds
+      // whether another device brought the drive, for the 8 seconds in which it
+      // says that it is looking.
+      const localMisses = retry ? 6 : 1;
       browserDiagnostics.expect(
         'error',
         /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
@@ -225,6 +227,9 @@ for (const retry of [false, true]) {
       }
 
       if (retry) {
+        await expect(
+          page.getByText('Looking for your drive…', { exact: true }),
+        ).toBeVisible({ timeout: 20_000 });
         await expect(
           page.getByText('Couldn’t open your drive', { exact: true }),
         ).toBeVisible({ timeout: 20_000 });

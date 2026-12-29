@@ -75,6 +75,10 @@ const DRIVE_POLL_INTERVAL_MS = 1_000;
 /** How often to look while a code is on screen, waiting for a scan to push. */
 const WATCH_INTERVAL_MS = 3_000;
 
+/** How long another open device gets to bring the drive before the screen says
+ * that it could not be opened. It usually takes about three seconds. */
+const FIRST_LOOK_MS = 8_000;
+
 interface ConnectDeviceStepProps {
   /** The drive that should be here but isn't. Absent if none resolved. */
   drive?: string;
@@ -457,6 +461,13 @@ export function ConnectDeviceStep({
   // A failed restore can leave part of the drive in the app's own node, and
   // while its server is looked up that node is not the place to open it from.
   const fromPeer = !isNode || (route === 'default' && !restoreError);
+  const [firstLook, setFirstLook] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setFirstLook(false), FIRST_LOOK_MS);
+
+    return () => clearTimeout(timer);
+  }, []);
+  const looking = firstLook && isNode && fromPeer && nodeSyncsPeers();
   const paused = restoring || pairing || fetching || !(watching || fromPeer);
   useEffect(() => {
     if (paused) return;
@@ -679,13 +690,17 @@ export function ConnectDeviceStep({
       <DatabaseBlockedNotice />
       {retry ? (
         <>
-          <Title>Couldn’t open your drive</Title>
+          <Title>
+            {looking ? 'Looking for your drive…' : 'Couldn’t open your drive'}
+          </Title>
           <Subtitle>
             {hosted
               ? 'Its server did not answer. The drive opens by itself as soon as it does.'
-              : provider
-                ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
-                : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
+              : looking
+                ? 'If one of your other devices has Atomic open, your drive comes from there and opens by itself.'
+                : provider
+                  ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
+                  : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
           </Subtitle>
           <ButtonStack>
             <PillButton type='button' onClick={() => retry()}>

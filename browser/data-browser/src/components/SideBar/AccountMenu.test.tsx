@@ -77,7 +77,7 @@ it('spins while a drive is restored, also where the app has no server', () => {
   rememberOriginWithoutNode(APP);
   const view = render(menu());
   const button = screen.getByTestId('sidebar-sync-button');
-  expect(button.title).toBe('Sync: No server connected');
+  expect(button.title).toBe('Sync: No other device connected');
 
   let finish!: () => void;
   act(() => {
@@ -89,13 +89,13 @@ it('spins while a drive is restored, also where the app has no server', () => {
   // What one person fetches is not the next one's.
   agent.subject = 'someone else';
   view.rerender(menu());
-  expect(button.title).toBe('Sync: No server connected');
+  expect(button.title).toBe('Sync: No other device connected');
   agent.subject = 'me';
   view.rerender(menu());
 
   expect(button.getAttribute('href')).toBe(paths.sync);
   act(finish);
-  expect(button.title).toBe('Sync: No server connected');
+  expect(button.title).toBe('Sync: No other device connected');
 });
 
 it('says so when the account of this identity needs signing in again', () => {

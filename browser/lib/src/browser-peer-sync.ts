@@ -616,6 +616,9 @@ class BrowserPeerConnection {
             syncing = true;
 
             try {
+              // The database may be another tab's, of an older version.
+              if (!(await this.db.peerReconcileDue(session).catch(() => true)))
+                return;
               const state = await this.store.computeDriveSyncState(
                 this.options.drive,
               );
@@ -687,6 +690,7 @@ class BrowserPeerConnection {
                   .catch(error => this.fail(error));
             },
           );
+          // Often, but nothing is sent while both sides are level.
           this.reconcileTimer = setInterval(() => {
             void reconcile().catch(error => this.fail(error));
           }, 2000);

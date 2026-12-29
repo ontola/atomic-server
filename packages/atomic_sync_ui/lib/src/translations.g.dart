@@ -68,11 +68,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'In die secret staat niet bij welk account hij hoort.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier.',
+    'Cancel': 'Annuleren',
     'Link this account?': 'Dit account koppelen?',
     'Use {address} as the linked account on this device?':
         '{address} gebruiken als gekoppeld account op dit apparaat?',
-    'Cancel': 'Annuleren',
     'Link account': 'Account koppelen',
+    'Open this invite?': 'Deze uitnodiging openen?',
+    'The drive goes on your list of drives and opens.':
+        'De drive komt in je lijst met drives en wordt geopend.',
+    'Open': 'Openen',
+    'Opening the invite…': 'Uitnodiging openen…',
     'Signed in': 'Ingelogd',
     'Could not sign in with the link': 'Inloggen met de link is niet gelukt',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -658,7 +663,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Microfoon aanzetten',
     'Turn microphone off': 'Microfoon uitzetten',
     'Live meeting': 'Live vergadering',
-    'Open': 'Openen',
     'Join': 'Deelnemen',
     'Following': 'Je volgt mee',
     'Following {name}': 'Je volgt {name}',
@@ -843,9 +847,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er is geen drive om voor uit te nodigen.',
     'This device cannot be reached by others right now. {why}':
         'Andere apparaten kunnen dit apparaat nu niet bereiken. {why}',
-    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'It is still loading from the other device.':
         'Hij wordt nog geladen vanaf het andere apparaat.',
+    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'the drive': 'de drive',
     'You can now edit {what}, and it is open.':
         'Je kunt {what} nu bewerken en de drive is geopend.',
@@ -1077,6 +1081,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Dit is geen koppelcode van Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Dat is geen uitnodigingslink. Plak de hele link die je hebt gekregen.',
+    'This is not a valid invite. Check the link and try again.':
+        'Dit is geen geldige uitnodiging. Controleer de link en probeer het opnieuw.',
+    'This invite has expired. Ask for a new one.':
+        'Deze uitnodiging is verlopen. Vraag om een nieuwe.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Het apparaat dat deze uitnodiging maakte is offline. Vraag de ander om de app te openen en probeer het dan opnieuw.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'De drive is niet aangekomen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Deze app kan deze uitnodiging niet openen. Open de link in een browser.',
     'This account is not kept on this device.':
         'Dit account is niet bewaard op dit apparaat.',
     'Sign in with an account, or with the secret key of a device.':
@@ -1416,11 +1430,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'In diesem Geheimnis steht nicht, zu welchem Konto es gehört.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Das Geheimnis ist beschädigt: Der private Schlüssel hat die falsche Länge. Kopiere das ganze Geheimnis noch einmal und füge es hier ein.',
+    'Cancel': 'Abbrechen',
     'Link this account?': 'Dieses Konto verknüpfen?',
     'Use {address} as the linked account on this device?':
         '{address} als verknüpftes Konto auf diesem Gerät verwenden?',
-    'Cancel': 'Abbrechen',
     'Link account': 'Konto verknüpfen',
+    'Open this invite?': 'Diese Einladung öffnen?',
+    'The drive goes on your list of drives and opens.':
+        'Das Drive kommt in deine Liste der Drives und wird geöffnet.',
+    'Open': 'Öffnen',
+    'Opening the invite…': 'Einladung wird geöffnet…',
     'Signed in': 'Angemeldet',
     'Could not sign in with the link': 'Anmeldung mit dem Link fehlgeschlagen',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -2016,7 +2035,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Mikrofon einschalten',
     'Turn microphone off': 'Mikrofon ausschalten',
     'Live meeting': 'Live-Besprechung',
-    'Open': 'Öffnen',
     'Join': 'Teilnehmen',
     'Following': 'Du folgst',
     'Following {name}': 'Du folgst {name}',
@@ -2206,9 +2224,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Es gibt kein Laufwerk, zu dem du einladen kannst.',
     'This device cannot be reached by others right now. {why}':
         'Dieses Gerät ist für andere gerade nicht erreichbar. {why}',
-    'Invitation accepted.': 'Einladung angenommen.',
     'It is still loading from the other device.':
         'Es wird noch vom anderen Gerät geladen.',
+    'Invitation accepted.': 'Einladung angenommen.',
     'the drive': 'das Laufwerk',
     'You can now edit {what}, and it is open.':
         'Du kannst {what} jetzt bearbeiten, und es ist geöffnet.',
@@ -2443,6 +2461,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Das ist kein Kopplungscode von Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Das ist kein Einladungslink. Füge den ganzen Link ein, den du bekommen hast.',
+    'This is not a valid invite. Check the link and try again.':
+        'Das ist keine gültige Einladung. Prüfe den Link und versuche es erneut.',
+    'This invite has expired. Ask for a new one.':
+        'Diese Einladung ist abgelaufen. Bitte um eine neue.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Das Gerät, das diese Einladung erstellt hat, ist offline. Bitte die Person, die App zu öffnen, und versuche es dann erneut.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Das Drive ist nicht angekommen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Diese App kann diese Einladung nicht öffnen. Öffne den Link in einem Browser.',
     'This account is not kept on this device.':
         'Dieses Konto ist nicht auf diesem Gerät gespeichert.',
     'Sign in with an account, or with the secret key of a device.':
@@ -2790,11 +2818,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce secret n’indique pas à quel compte il appartient.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici.',
+    'Cancel': 'Annuler',
     'Link this account?': 'Lier ce compte ?',
     'Use {address} as the linked account on this device?':
         'Utiliser {address} comme compte lié sur cet appareil ?',
-    'Cancel': 'Annuler',
     'Link account': 'Lier le compte',
+    'Open this invite?': 'Ouvrir cette invitation ?',
+    'The drive goes on your list of drives and opens.':
+        'Le drive est ajouté à votre liste de drives et s’ouvre.',
+    'Open': 'Ouvrir',
+    'Opening the invite…': 'Ouverture de l’invitation…',
     'Signed in': 'Connecté',
     'Could not sign in with the link':
         'Impossible de se connecter avec le lien',
@@ -3386,7 +3419,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activer le micro',
     'Turn microphone off': 'Couper le micro',
     'Live meeting': 'Réunion en direct',
-    'Open': 'Ouvrir',
     'Join': 'Rejoindre',
     'Following': 'Suivi en cours',
     'Following {name}': 'Vous suivez {name}',
@@ -3575,9 +3607,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Il n’y a pas de lecteur auquel inviter.',
     'This device cannot be reached by others right now. {why}':
         'Cet appareil n’est pas joignable par les autres pour l’instant. {why}',
-    'Invitation accepted.': 'Invitation acceptée.',
     'It is still loading from the other device.':
         'Le chargement depuis l’autre appareil est encore en cours.',
+    'Invitation accepted.': 'Invitation acceptée.',
     'the drive': 'le lecteur',
     'You can now edit {what}, and it is open.':
         'Vous pouvez maintenant modifier {what}, et il est ouvert.',
@@ -3811,6 +3843,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce n’est pas un code d’association Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Ce n’est pas un lien d’invitation. Collez le lien entier que vous avez reçu.',
+    'This is not a valid invite. Check the link and try again.':
+        'Cette invitation n’est pas valide. Vérifiez le lien et réessayez.',
+    'This invite has expired. Ask for a new one.':
+        'Cette invitation a expiré. Demandez-en une nouvelle.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'L’appareil qui a créé cette invitation est hors ligne. Demandez à la personne d’ouvrir l’application, puis réessayez.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Le drive n’est pas arrivé. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Cette application ne peut pas ouvrir cette invitation. Ouvrez le lien dans un navigateur.',
     'This account is not kept on this device.':
         'Ce compte n’est pas conservé sur cet appareil.',
     'Sign in with an account, or with the secret key of a device.':
@@ -4153,11 +4195,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ese secreto no indica a qué cuenta pertenece.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí.',
+    'Cancel': 'Cancelar',
     'Link this account?': '¿Vincular esta cuenta?',
     'Use {address} as the linked account on this device?':
         '¿Usar {address} como cuenta vinculada en este dispositivo?',
-    'Cancel': 'Cancelar',
     'Link account': 'Vincular cuenta',
+    'Open this invite?': '¿Abrir esta invitación?',
+    'The drive goes on your list of drives and opens.':
+        'El drive se añade a tu lista de drives y se abre.',
+    'Open': 'Abrir',
+    'Opening the invite…': 'Abriendo la invitación…',
     'Signed in': 'Sesión iniciada',
     'Could not sign in with the link':
         'No se pudo iniciar sesión con el enlace',
@@ -4743,7 +4790,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activar el micrófono',
     'Turn microphone off': 'Desactivar el micrófono',
     'Live meeting': 'Reunión en directo',
-    'Open': 'Abrir',
     'Join': 'Unirse',
     'Following': 'Siguiendo',
     'Following {name}': 'Siguiendo a {name}',
@@ -4931,9 +4977,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'No hay ninguna unidad a la que invitar.',
     'This device cannot be reached by others right now. {why}':
         'Ahora mismo otros no pueden acceder a este dispositivo. {why}',
-    'Invitation accepted.': 'Invitación aceptada.',
     'It is still loading from the other device.':
         'Todavía se está cargando desde el otro dispositivo.',
+    'Invitation accepted.': 'Invitación aceptada.',
     'the drive': 'la unidad',
     'You can now edit {what}, and it is open.':
         'Ahora puedes editar {what}, y ya está abierta.',
@@ -5166,6 +5212,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Esto no es un código de vinculación de Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Eso no es un enlace de invitación. Pega el enlace completo que te enviaron.',
+    'This is not a valid invite. Check the link and try again.':
+        'Esta invitación no es válida. Comprueba el enlace e inténtalo de nuevo.',
+    'This invite has expired. Ask for a new one.':
+        'Esta invitación ha caducado. Pide una nueva.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'El dispositivo que creó esta invitación está sin conexión. Pide a esa persona que abra la app y vuelve a intentarlo.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'El drive no ha llegado. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Esta app no puede abrir esta invitación. Abre el enlace en un navegador.',
     'This account is not kept on this device.':
         'Esta cuenta no está guardada en este dispositivo.',
     'Sign in with an account, or with the secret key of a device.':
@@ -5514,11 +5570,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Kunci rahasia itu tidak menyebutkan milik akun mana.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini.',
+    'Cancel': 'Batal',
     'Link this account?': 'Tautkan akun ini?',
     'Use {address} as the linked account on this device?':
         'Gunakan {address} sebagai akun tertaut di perangkat ini?',
-    'Cancel': 'Batal',
     'Link account': 'Tautkan akun',
+    'Open this invite?': 'Buka undangan ini?',
+    'The drive goes on your list of drives and opens.':
+        'Drive masuk ke daftar drive Anda dan dibuka.',
+    'Open': 'Buka',
+    'Opening the invite…': 'Membuka undangan…',
     'Signed in': 'Sudah masuk',
     'Could not sign in with the link': 'Tidak dapat masuk dengan tautan itu',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -6100,7 +6161,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Nyalakan mikrofon',
     'Turn microphone off': 'Matikan mikrofon',
     'Live meeting': 'Rapat langsung',
-    'Open': 'Buka',
     'Join': 'Gabung',
     'Following': 'Mengikuti',
     'Following {name}': 'Mengikuti {name}',
@@ -6287,9 +6347,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tidak ada drive untuk dibagikan lewat undangan.',
     'This device cannot be reached by others right now. {why}':
         'Perangkat ini sedang tidak dapat dijangkau orang lain. {why}',
-    'Invitation accepted.': 'Undangan diterima.',
     'It is still loading from the other device.':
         'Masih dimuat dari perangkat lain.',
+    'Invitation accepted.': 'Undangan diterima.',
     'the drive': 'drive itu',
     'You can now edit {what}, and it is open.':
         'Sekarang kamu dapat mengedit {what}, dan sudah terbuka.',
@@ -6514,6 +6574,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Ini bukan kode pemasangan Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima.',
+    'This is not a valid invite. Check the link and try again.':
+        'Undangan ini tidak valid. Periksa tautannya dan coba lagi.',
+    'This invite has expired. Ask for a new one.':
+        'Undangan ini sudah kedaluwarsa. Minta yang baru.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Perangkat yang membuat undangan ini sedang offline. Minta orangnya membuka aplikasi, lalu coba lagi.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Drive tidak sampai. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Aplikasi ini tidak dapat membuka undangan ini. Buka tautannya di browser.',
     'This account is not kept on this device.':
         'Akun ini tidak disimpan di perangkat ini.',
     'Sign in with an account, or with the secret key of a device.':

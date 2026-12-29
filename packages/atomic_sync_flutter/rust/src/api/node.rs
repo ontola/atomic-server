@@ -95,7 +95,7 @@ pub struct ProfileInfo {
     pub image_url: Option<String>,
 }
 
-fn other(e: impl ToString) -> AtomicError {
+pub(super) fn other(e: impl ToString) -> AtomicError {
     AtomicError {
         kind: super::error::ErrorKind::Other,
         message: e.to_string(),
@@ -332,6 +332,10 @@ impl AtomicStore {
     /// inviter's devices, as an invite link can carry them (`&node=`). Such an
     /// invite also works when the inviter's device never announced the drive,
     /// or the directory cannot be reached.
+    ///
+    /// An invite that meets over WebRTC, as browsers and the app make for a
+    /// drive without a server, goes through browser sync, which must be on.
+    /// Such an invite fails after about half a minute without the inviter.
     pub async fn accept_invite_via(
         &self,
         token: String,
@@ -382,6 +386,29 @@ impl AtomicStore {
             });
         }
         parsed.check_peer_redemption().map_err(other)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if parsed.transport.as_deref() == Some("webrtc") {
+            super::browser_sync::get_invited_drive(&self.db, &parsed).await?;
+            self.db.list_drive_in_home(&target).await.map_err(other)?;
+            let me = self.db.get_default_agent().map_err(other)?;
+            if me.subject != parsed.signer {
+                let _ = self.list_shared(&target).await;
+            }
+            self.switch_drive(target.clone())?;
+            // The drive's own rights: a link to a drive that was here already
+            // gives none and takes none. Asked without the store's default
+            // agent: that is the person here, with root access to every drive.
+            let agent = atomic_lib::agents::ForAgent::from(me);
+            let drive = self.db.get_resource(&target.as_str().into()).await.map_err(other)?;
+            let plain = self.db.with_own_agent(None);
+            let write = atomic_lib::hierarchy::check_write(&plain, &drive, &agent).await;
+            return Ok(AcceptedInvite {
+                drive: target,
+                write: write.is_ok(),
+                imported: 1,
+                sync_pending: false,
+            });
+        }
         let mine = self.start_peer().await?;
         let endpoint = atomic_lib::sync::peer::endpoint()
             .ok_or_else(|| AtomicError::network("Peer not started."))?;

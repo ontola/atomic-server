@@ -388,6 +388,16 @@ describe('in the desktop app, a drive that another open device brings', () => {
     expect(state.connect).not.toHaveBeenCalled();
   });
 
+  it('says it is looking first, and that it could not open the drive after that', async () => {
+    await act(async () => show());
+    await later(5_000);
+    expect(screen.getByText('Looking for your drive…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    await later(4_000);
+    expect(screen.queryByText('Looking for your drive…')).toBeNull();
+    expect(screen.getByText('Couldn’t open your drive')).toBeTruthy();
+  });
+
   it('leaves it to the pairing dialog until that closes', async () => {
     await act(async () => show());
     fireEvent.click(screen.getByText('Use another device or server'));

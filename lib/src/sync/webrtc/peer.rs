@@ -4,6 +4,8 @@
 use super::connection::{opened, Connection, IceServer, NO_ROUTE};
 use super::framing::{Framed, Received};
 use super::identity::channel_binding;
+#[cfg(test)]
+use super::tests;
 use crate::sync::{protocol, webrtc_link::WebRtcPeerLink};
 use crate::{Db, Storelike};
 use std::sync::Arc;
@@ -15,7 +17,8 @@ use webrtc::data_channel::DataChannel;
 /// From the first description to an open channel, the other side included.
 const PAIRING: Duration = Duration::from_secs(60);
 const AUTHENTICATION: Duration = Duration::from_secs(15);
-/// As the browser: this repairs whatever the live frames missed.
+/// As the browser: how often to see whether a reconcile is due, which repairs
+/// whatever the live frames missed.
 const RECONCILE: Duration = Duration::from_secs(2);
 
 /// What every peer of one room shares.
@@ -124,7 +127,7 @@ async fn sync(
 }
 
 /// Whether this device has the drive itself, not only a mention of it.
-pub(super) fn holds(db: &Db, drive: &str) -> bool {
+pub fn holds(db: &Db, drive: &str) -> bool {
     db.get_loro_snapshot_bytes(drive)
         .is_some_and(|snapshot| !snapshot.is_empty())
 }
@@ -221,7 +224,12 @@ async fn send_changes(
                     report(Progress::Relayed(relayed));
                 }
             }
+            if !link.reconcile_due().await {
+                continue;
+            }
             if let Some(frame) = link.reconcile_frame().await.map_err(|e| e.to_string())? {
+                #[cfg(test)]
+                tests::note_sync(&shared.drive);
                 framed.send(&frame).await?;
             }
         }

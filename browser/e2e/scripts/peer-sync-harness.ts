@@ -67,3 +67,6 @@ export async function createDrive(store: Store) {
 }
 export { BrowserPeerSync, core };
 export { generateInviteToken } from '../../lib/src/invites.js';
+// What the web app does with a drive that came with an invite.
+export { savePeerLink } from '../../data-browser/src/helpers/browserPeerSync.js';
+export { listJoinedDrives } from '../../data-browser/src/helpers/joinedDrives.js';

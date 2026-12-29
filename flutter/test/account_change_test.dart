@@ -6,12 +6,14 @@ import 'package:atomic_app/main.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/screens/needs_sync_view.dart';
 import 'package:atomic_app/screens/sync_screen.dart' show addAccount;
-import 'package:atomic_chat/atomic_chat.dart' show AppBottomBar, AppShell;
+import 'package:atomic_chat/atomic_chat.dart' show AppBottomBar, AppShell, ResourceView;
+import 'package:atomic_sync_flutter/bridge/api/node.dart' show AcceptedInvite;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' show AtomicStore;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart';
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' show MockClient;
@@ -28,6 +30,20 @@ String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
 
 /// The handle of the store: empty lists, and it refuses the rest.
 class _Store implements AtomicStore {
+  _Store(this._bridge);
+  final _Bridge _bridge;
+
+  @override
+  Future<AcceptedInvite> acceptInviteVia(
+      {required String token, required List<String> nodes}) async {
+    _bridge.invites.add('$token from $nodes');
+    return AcceptedInvite(
+        drive: _bridge.drive = 'did:ad:shared',
+        write: true,
+        imported: 1,
+        syncPending: false);
+  }
+
   @override
   dynamic noSuchMethod(Invocation call) => switch (call.memberName) {
         #hasOnboardingBoard || #syncOnboarding => Future.value(false),
@@ -57,6 +73,9 @@ class _Bridge implements RustLibApi {
   /// The connect to the right address returns after this.
   final connected = Completer<void>();
 
+  /// The invites that were opened.
+  final invites = <String>[];
+
   /// Set: signing in waits for it.
   Completer<void>? slow;
 
@@ -65,7 +84,7 @@ class _Bridge implements RustLibApi {
     final args = call.namedArguments;
     switch (call.memberName) {
       case #crateApiResourcesAtomicStoreDefaultStore:
-        return _Store();
+        return _Store(this);
       case #crateApiSimpleAgentGetActiveAgent:
         final secret = active;
         return Future<AgentInfo?>.value(secret == null
@@ -82,6 +101,9 @@ class _Bridge implements RustLibApi {
         }();
       case #crateApiSimpleAgentClearAgent:
         active = null;
+        return Future<void>.value();
+      case #crateApiSimpleDriveSetActiveDrive:
+        drive = args[#subject] as String;
         return Future<void>.value();
       case #crateApiSimpleDriveGetActiveDrive:
         return drive;
@@ -100,6 +122,7 @@ class _Bridge implements RustLibApi {
           await lookup?.future;
           return [if (lookup != null) 'https://other.example'];
         }();
+      case #crateApiSimplePeersIsAppInForeground:
       case #crateApiSimpleSyncGenesisAnswerVerifies:
         return true;
       case #crateApiSimpleSyncConnectHomeServer:
@@ -335,6 +358,31 @@ void main() {
     expect(prefs.getString(AtomicSession.serverUrlKey), server);
     await expectLater(
         shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
+
+    // An invite link opens the app: nothing happens before the person agrees.
+    Future<void> openInvite(String answer) async {
+      const channel = 'app.atomicdata.app/deeplink';
+      final call = const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onNewLink', 'atomic:invite?token=abc&node=n'));
+      unawaited(tester.binding.defaultBinaryMessenger
+          .handlePlatformMessage(channel, call, (_) {}));
+      await settle();
+      expect(find.text('Open this invite?'), findsOneWidget);
+      expect(bridge.invites, isEmpty);
+      await tester.tap(find.text(answer));
+      await settle();
+    }
+
+    // The page of the drive needs no server here; one would keep a timer.
+    final serve = ResourceView.serverFactory;
+    ResourceView.serverFactory = () => Completer<Never>().future;
+    addTearDown(() => ResourceView.serverFactory = serve);
+    await openInvite('Cancel');
+    expect(bridge.invites, isEmpty);
+    await openInvite('Open');
+    expect(bridge.invites, ['abc from [n]']);
+    expect(find.textContaining('You can now edit'), findsOneWidget);
+    expect(prefs.getString(AtomicSession.driveKey), 'did:ad:shared');
 
     // Signed out, from a page that may be gone by then.
     open(const Text('a page of c'));

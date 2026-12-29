@@ -16,6 +16,13 @@
   A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
   `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
   opens the connections itself.
+* `node.sharing.acceptInvite` and "Open an invite" also open the invite link of a
+  drive on no server that a browser or the atomic.place app made
+  (`https://…/app/invite?token=…`), with `node.browserSync` on. The drive goes on
+  the person's list and opens; without the inviter's device it fails after about
+  half a minute, with a sentence that says so. `openInviteLink`,
+  `acceptInviteOn` and `Sharing.acceptInviteWith` are the parts, for an app with
+  its own `AtomicSettingsBackend`.
 * **Changed:** `ServerSync.discover` and `HomeServerDiscovery.discover` need
   `agree`, which says whether the server that was found may be used. It gets the
   origin and may wait for the person; until it returns true nothing is connected.

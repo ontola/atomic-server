@@ -8782,7 +8782,6 @@ msgstr "Formulieren"
 msgid "Tag name"
 msgstr "Tagnaam"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Geen server verbonden"
@@ -14614,6 +14613,7 @@ msgstr "Details van Cloud Vault"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "De verbinding is klaar, maar je werkruimte is hier nog niet beschikbaar."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Je drive zoeken…"
@@ -19686,6 +19686,14 @@ msgstr "Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord 
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Geen ander apparaat verbonden"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Staat Atomic open op een van je andere apparaten, dan komt je drive daarvandaan en opent die vanzelf."
 
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."

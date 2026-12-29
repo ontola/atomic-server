@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { decodeBrowserInvite } from '@tomic/lib';
 import { useStore } from '@tomic/react';
 import { claimInvitedTask } from '../helpers/tasks/inviteTask';
+import { listJoinedDrives } from '../helpers/joinedDrives';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
 import { Spinner } from '../components/Spinner';
@@ -32,6 +33,10 @@ const LOCAL_STORAGE_WAIT = 20_000;
  * arrives in parts; a task that comes later is still assigned, but then the
  * drive opens instead (see `watchInvitedTasks`). */
 const TASK_WAIT = 3_000;
+
+/** How long opening the drive waits until it is on the person's list. Then it
+ * opens anyway; `BrowserPeerWatcher` goes on trying. */
+const LIST_WAIT = 5_000;
 
 export function PeerInvitePage({ token }: { token: string }) {
   const store = useStore();
@@ -117,6 +122,11 @@ export function PeerInvitePage({ token }: { token: string }) {
   const open = async () => {
     if (!drive || opening) return;
     setOpening(true);
+    // Opening loads the page again, which would cut this off halfway.
+    const listed = Promise.race([
+      listJoinedDrives(store, { atOnce: true }),
+      new Promise(resolve => setTimeout(resolve, LIST_WAIT)),
+    ]);
     const until = (readyAt.current ?? Date.now()) + TASK_WAIT;
     let task: string | undefined;
 
@@ -131,6 +141,7 @@ export function PeerInvitePage({ token }: { token: string }) {
       store.notifyError(e as Error);
     }
 
+    await listed;
     setDrive(drive);
     window.location.assign(
       `/app/show?${new URLSearchParams({ subject: task ?? drive })}`,

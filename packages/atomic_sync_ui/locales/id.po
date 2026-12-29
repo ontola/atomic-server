@@ -217,14 +217,6 @@ msgid "That secret is damaged: its private key is the wrong length. Copy the who
 msgstr "Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini."
 
 #: ../../../flutter/lib/main.dart
-msgid "Link this account?"
-msgstr "Tautkan akun ini?"
-
-#: ../../../flutter/lib/main.dart
-msgid "Use {address} as the linked account on this device?"
-msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
-
-#: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../../flutter/lib/screens/login_screen.dart
@@ -244,8 +236,35 @@ msgid "Cancel"
 msgstr "Batal"
 
 #: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Tautkan akun ini?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
+
+#: ../../../flutter/lib/main.dart
 msgid "Link account"
 msgstr "Tautkan akun"
+
+#: ../../../flutter/lib/main.dart
+msgid "Open this invite?"
+msgstr "Buka undangan ini?"
+
+#: ../../../flutter/lib/main.dart
+msgid "The drive goes on your list of drives and opens."
+msgstr "Drive masuk ke daftar drive Anda dan dibuka."
+
+#: ../../../flutter/lib/main.dart
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
+msgid "Open"
+msgstr "Buka"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/user_panel.dart
+msgid "Opening the invite…"
+msgstr "Membuka undangan…"
 
 #: ../../../flutter/lib/main.dart
 msgid "Signed in"
@@ -2324,10 +2343,6 @@ msgid "Live meeting"
 msgstr "Rapat langsung"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
-msgid "Open"
-msgstr "Buka"
-
-#: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Join"
 msgstr "Gabung"
 
@@ -2999,12 +3014,12 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Perangkat ini sedang tidak dapat dijangkau orang lain. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Invitation accepted."
-msgstr "Undangan diterima."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
 msgstr "Masih dimuat dari perangkat lain."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Undangan diterima."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
@@ -3625,6 +3640,26 @@ msgstr "Ini bukan kode pemasangan Atomic"
 #: ../lib/src/error_texts.dart
 msgid "That is not an invite link. Paste the whole link you were sent."
 msgstr "Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima."
+
+#: ../lib/src/error_texts.dart
+msgid "This is not a valid invite. Check the link and try again."
+msgstr "Undangan ini tidak valid. Periksa tautannya dan coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "This invite has expired. Ask for a new one."
+msgstr "Undangan ini sudah kedaluwarsa. Minta yang baru."
+
+#: ../lib/src/error_texts.dart
+msgid "The device that made this invite is offline. Ask them to open the app, then try again."
+msgstr "Perangkat yang membuat undangan ini sedang offline. Minta orangnya membuka aplikasi, lalu coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Drive tidak sampai. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru."
+
+#: ../lib/src/error_texts.dart
+msgid "This app cannot open this invite. Open the link in a browser."
+msgstr "Aplikasi ini tidak dapat membuka undangan ini. Buka tautannya di browser."
 
 #: ../lib/src/error_texts.dart
 msgid "This account is not kept on this device."

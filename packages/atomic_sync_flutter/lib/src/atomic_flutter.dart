@@ -22,6 +22,21 @@ import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
 import '../bridge/api/simple/store.dart' as bridge_store;
 
+/// Opens an invite [token] with [handle]; see [Sharing.acceptInviteWith].
+Future<AcceptedInvite> acceptInviteOn(
+    bridge.AtomicStore handle, String token, List<String> nodes) async {
+  try {
+    final r = await handle.acceptInviteVia(token: token, nodes: nodes);
+    return AcceptedInvite(
+        drive: r.drive,
+        write: r.write,
+        imported: r.imported,
+        syncPending: r.syncPending);
+  } on bridge.AtomicError catch (e) {
+    throw storeExceptionFromBridge(e);
+  }
+}
+
 /// Entry point of `package:atomic_sync_flutter`.
 ///
 /// ```dart
@@ -270,18 +285,10 @@ class AtomicNode implements AtomicParts {
                 maxUsages: _int64(maxUsages),
                 serverOrigin: origin),
         acceptorVia: (token, nodes) async {
-          try {
-            final r = await handle.acceptInviteVia(token: token, nodes: nodes);
-            // A hosted invite can also target a resource inside a drive.
-            store.drive = handle.drive();
-            return AcceptedInvite(
-                drive: r.drive,
-                write: r.write,
-                imported: r.imported,
-                syncPending: r.syncPending);
-          } on bridge.AtomicError catch (e) {
-            throw storeExceptionFromBridge(e);
-          }
+          final accepted = await acceptInviteOn(handle, token, nodes);
+          // A hosted invite can also target a resource inside a drive.
+          store.drive = handle.drive();
+          return accepted;
         });
   }
 
