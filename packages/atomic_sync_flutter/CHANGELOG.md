@@ -18,6 +18,9 @@
   half a minute, with a sentence that says so. `openInviteLink`,
   `acceptInviteOn` and `Sharing.acceptInviteWith` are the parts, for an app with
   its own `AtomicSettingsBackend`.
+* **Changed:** `ServerSync.discover` and `HomeServerDiscovery.discover` need
+  `agree`, which says whether the server that was found may be used. It gets the
+  origin and may wait for the person; until it returns true nothing is connected.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

@@ -22,6 +22,7 @@ class _Servers extends AtomicServerBackend {
   String? Function()? own;
   Set<String> others = {};
   final switches = <String>[];
+  final asked = <String>[];
   final removed = <String>[];
 
   /// Ends the switch; an error text makes it fail.
@@ -35,8 +36,11 @@ class _Servers extends AtomicServerBackend {
   @override
   Future<String?> activeServer() async => active;
   @override
-  Future<ServerInfo> serverInfo(String url) async =>
-      infos[url] ?? ServerInfo.unknown;
+  Future<ServerInfo> serverInfo(String url) async {
+    asked.add(url);
+    return infos[url] ?? ServerInfo.unknown;
+  }
+
   @override
   Future<DriveUsage?> driveUsage(String url) async => null;
   @override
@@ -277,6 +281,28 @@ void main() {
           ..holding = [_node]);
     expect(find.textContaining('needs Cloud Server'), findsNothing);
     expect(_switchButton, findsOneWidget);
+  });
+
+  testWidgets('a server that is only found is shown as not in use',
+      (tester) async {
+    const found = 'https://found.example';
+    final servers = _Servers(known: [_own])..holding = [found, _own];
+    await _pump(tester, servers);
+    const note = 'Named in the public record of this drive, not in use';
+    expect(find.text('found.example'), findsOneWidget);
+    expect(find.text('own.example'), findsOneWidget);
+    expect(find.text(note), findsOneWidget);
+    // Nothing to remove, and it was asked nothing about itself.
+    expect(find.text('Remove'), findsOneWidget);
+    expect(servers.asked, isNot(contains(found)));
+
+    // Choosing it is the person's own choice: no second question.
+    servers.known.add(found);
+    await tester.tap(find.text('Switch to this'));
+    await tester.pumpAndSettle();
+    expect(servers.switches, [found]);
+    expect(find.text(note), findsNothing);
+    expect(find.text('Remove'), findsNWidgets(2));
   });
 
   testWidgets('a slow account holds neither the list nor its card back',

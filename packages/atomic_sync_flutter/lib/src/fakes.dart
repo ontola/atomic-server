@@ -293,8 +293,9 @@ class FakeServerSync implements ServerSync {
   Future<List<String>> verifiedOrigins(String drive) async => List.of(hosting);
 
   @override
-  Future<String?> discover(String drive) async {
-    if (hosting.isEmpty) return null;
+  Future<String?> discover(String drive,
+      {required Future<bool> Function(String origin) agree}) async {
+    if (hosting.isEmpty || !await agree(hosting.first)) return null;
     await connect(hosting.first);
     return hosting.first;
   }

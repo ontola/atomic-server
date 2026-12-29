@@ -25,12 +25,7 @@ class _Servers extends AtomicServerBackend {
   Future<ServerInfo> serverInfo(String url) async =>
       infos[url] ?? ServerInfo.unknown;
   @override
-  Future<List<String>> discoverServers() async {
-    for (final url in discovered) {
-      if (!servers.contains(url)) servers.add(url);
-    }
-    return discovered;
-  }
+  Future<List<String>> discoverServers() async => discovered;
 
   @override
   Future<DriveUsage?> driveUsage(String url) async => null;

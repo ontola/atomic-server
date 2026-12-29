@@ -1295,6 +1295,13 @@ A server this device does not know is only used after the person says so: the sa
 before a yes, that a no changes nothing and is kept, and that an answer about another drive, person or server does nothing.
 `drive-routing.test.ts` sends a parked refused write to the new server, and `useMyTasks.test.ts` asks again there.
 The lookup itself is stubbed there; `discoverHomeServer.test.ts` covers it. Not covered: two real servers and a real pkarr relay in a browser.
+Signing in with a key and the desktop app follow the same rule (`agreeToDriveServer.ts`). `discoverHomeServer.test.ts` and
+`GettingStartedFlow.test.tsx` cover sign-in: known without a question, nothing set before a yes, an answer after the search deadline, a no that
+goes on to Cloud Vault, and leaving or another person ending the question. `desktopDrive.test.ts` covers the desktop app, with a host saved
+earlier that is asked about once. Not covered: the question in a real desktop app.
+In Flutter, `flutter/test/screens/drive_server_question_test.dart` signs in on a fake bridge and network: known, asked, "Not now", the next
+start, "Try again", and the ways the question ends. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
+package's `agree`, and `hosting_provider_test.dart` a found server on the Sync page. Not covered: a phone with a real server and pkarr relay.
 
 ## How to read this
 

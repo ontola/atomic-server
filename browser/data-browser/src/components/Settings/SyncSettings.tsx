@@ -157,7 +157,10 @@ import {
   isClientDbEnabled,
   setClientDbEnabled,
 } from '../../helpers/clientDbMode';
-import { rememberDesktopDriveServer } from '../../helpers/managed/desktopDrive';
+import {
+  lookAgainForDesktopDrive,
+  rememberDesktopDriveServer,
+} from '../../helpers/managed/desktopDrive';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
 import {
   enableCloudSyncForDrive,
@@ -2035,7 +2038,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   /** Ask once more, with what it means to open the drive there. */
   function askAgain(agent: string, drive: string) {
     serverURLStorage.forgetDeclined(agent, drive);
-    void findRefusedDrive(store, drive);
+    if (!lookAgainForDesktopDrive(store, drive))
+      void findRefusedDrive(store, drive);
   }
 
   const syncProblemKey = syncProblem?.key;

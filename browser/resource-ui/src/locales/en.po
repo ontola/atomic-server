@@ -19638,6 +19638,7 @@ msgstr "Restore columns"
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+
 #. 0: title; 1: serverLabel(refusedBy)
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
@@ -19661,3 +19662,11 @@ msgstr "Open on {0}"
 #: ../data-browser/src/helpers/managed/reconcile.ts
 msgid "This drive could not be opened on {0}."
 msgstr "This drive could not be opened on {0}."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "This drive was not found on this device. Its public record says it is on <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "That server will receive the changes you make to this drive. Only continue if you know this server."

@@ -19619,6 +19619,22 @@ msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen bericht, want deze drive 
 msgid "People added by Atomic ID get a notification in the app, not an email."
 msgstr "Wie je via een Atomic-ID toevoegt, krijgt een melding in de app, geen e-mail."
 
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Sommige rijen konden niet worden gewijzigd."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "De kolominstellingen van deze tabel ontbreken. Deze kolommen komen uit de rijen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Sommige rijen hebben nog de oude kolominstellingen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Kolommen herstellen"
+
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "Het model stopte twee keer na alleen nadenken en gaf geen antwoord. Vraag het om verder te gaan, of vraag een kleinere stap."
@@ -19647,18 +19663,10 @@ msgstr "Openen op {0}"
 msgid "This drive could not be opened on {0}."
 msgstr "Deze drive kon niet worden geopend op {0}."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows could not be changed."
-msgstr "Sommige rijen konden niet worden gewijzigd."
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op <0/>."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "The column setup of this table is missing. These columns come from its rows."
-msgstr "De kolominstellingen van deze tabel ontbreken. Deze kolommen komen uit de rijen."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows still have the old column setup."
-msgstr "Sommige rijen hebben nog de oude kolominstellingen."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Restore columns"
-msgstr "Kolommen herstellen"
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent."

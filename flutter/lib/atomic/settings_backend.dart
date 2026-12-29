@@ -319,17 +319,14 @@ class AppServerBackend extends shared.AtomicServerBackend {
   Future<int> pushWorkspace(String url) => AtomicClient.syncDriveToServer(url);
 
   /// The servers the active drive's pkarr record names and that prove they
-  /// hold it: added to the known list (not put in use), so a server that hosts
-  /// the drive (an atomic.place node, a self-hosted one) is listed without
-  /// being typed in.
+  /// hold it, so one that hosts the drive (an atomic.place node, a self-hosted
+  /// one) is listed without being typed in. Only shown: a known server is
+  /// connected to without a question ([AtomicClient.connectKnownServer]), so
+  /// it is remembered once the person switches to it.
   @override
   Future<List<String>> discoverServers() async {
     final drive = AtomicClient.getActiveDrive();
     if (drive == null) return const [];
-    final found = await AtomicClient.verifiedDriveOrigins(drive);
-    for (final origin in found) {
-      await AtomicSession.addKnownServer(origin);
-    }
-    return found;
+    return AtomicClient.verifiedDriveOrigins(drive);
   }
 }

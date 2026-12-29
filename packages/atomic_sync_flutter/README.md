@@ -422,8 +422,11 @@ final status = await node.sync.resume(savedOrigin);  // on app start, 10 s at mo
 node.sync.watchStatus().listen((s) => print(s.connected));
 
 // A drive that is not here and no server is saved: look it up. Its public
-// record (pkarr) names servers; each must prove it hosts the drive.
-final origin = await node.sync.discover(drive);      // connects to the first that proves it
+// record (pkarr) names servers; each must prove it hosts the drive. The first
+// that does is connected once you agree: it will receive the person's changes,
+// so ask them about a server your app has not used before.
+final origin = await node.sync.discover(drive,
+    agree: (origin) async => known.contains(origin) || await askPerson(origin));
 ```
 
 `resume` never throws for an unreachable server (`offline`: writes wait on
@@ -671,7 +674,8 @@ final sharing = Sharing(store, (t, w, e, m) => 'token');      // real rights log
 ## Still on you
 
 - Which server to use and remembering it: `sync.connect` takes an origin you
-  choose, `sync.discover(drive)` finds one for a drive.
+  choose, `sync.discover(drive, agree: ...)` finds one for a drive and leaves it
+  to you whether it may be used.
 - Catching an `atomic:invite` link opened from outside the app (a URL scheme or
   app link in your manifest); pass it to `acceptInvite`.
 - Files/blobs, history and the assistant/chat calls exist in the raw bridge

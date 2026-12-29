@@ -121,6 +121,7 @@ it('keeps a specific date on a failed save and returns to the preset on success'
   fireEvent.change(screen.getByLabelText('Due date'), {
     target: { value: '2027-01-13' },
   });
+  fireEvent.blur(screen.getByLabelText('Due date'));
   create.mockResolvedValueOnce(false);
   const custom = ['Follow up', { due: '2027-01-13' }];
   expect(await submit()).toEqual(custom);
@@ -194,6 +195,7 @@ it('picks a first date for a longer interval, and can go back to no repeat', asy
   fireEvent.change(screen.getByLabelText('First due date'), {
     target: { value: '2027-01-31' },
   });
+  fireEvent.blur(screen.getByLabelText('First due date'));
   choose('Do not repeat');
   expect(await submit()).toEqual(['Follow up', { due: undefined }]);
 });

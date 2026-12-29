@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
   setServer: vi.fn(),
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
+  discover: vi.fn(),
+  setBaseURL: vi.fn(),
   recovery: vi.fn(),
   kept: [] as {
     subject: string;
@@ -92,7 +94,7 @@ vi.mock('../../helpers/AppSettings', () => ({
     setAgent: state.setAgent,
     setDrive: state.setDrive,
     setServer: state.setServer,
-    setBaseURL: vi.fn(),
+    setBaseURL: state.setBaseURL,
   }),
 }));
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
@@ -177,7 +179,7 @@ vi.mock('../../helpers/managed/reconcile', () => ({
   shortDid: (subject: string) => subject,
 }));
 vi.mock('../../helpers/discoverHomeServer', () => ({
-  discoverHomeServerForApp: async () => false,
+  discoverHomeServerForApp: state.discover,
 }));
 vi.mock('../../helpers/agentStorage', () => ({ saveAgentToIDB: vi.fn() }));
 vi.mock('../../helpers/bringAlong', () => ({
@@ -266,6 +268,7 @@ vi.mock('./chrome', () => ({
     <p role='status'>{caption}</p>
   ),
 }));
+import { currentDriveServerQuestion } from '../../components/DriveServerQuestion/driveServerQuestionState';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { promptForPasskey } from '../../helpers/passkeyPrompt';
@@ -303,6 +306,7 @@ beforeEach(() => {
   state.account = null;
   state.accountReady.mockResolvedValue('signed-in');
   state.connectHosted.mockResolvedValue(true);
+  state.discover.mockResolvedValue(false);
   state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
   state.drive = 'did:ad:home';
@@ -1034,6 +1038,137 @@ async function signInOnDesktop() {
     });
   });
 }
+
+describe('a home on a server this device does not know', () => {
+  const FOUND = 'https://found.example';
+  const setDriveServer = vi.fn();
+  const setServerUrl = vi.fn();
+
+  /** The real lookup, with a stand-in for the network. */
+  beforeEach(async () => {
+    localStorage.clear();
+    setDriveServer.mockClear();
+    setServerUrl.mockClear();
+    const { discoverHomeServerForApp } = await vi.importActual<
+      typeof import('../../helpers/discoverHomeServer')
+    >('../../helpers/discoverHomeServer');
+    state.connectHosted.mockResolvedValue(false);
+    state.hasData = false;
+    state.discover.mockImplementation((_, drive, setBaseURL, _has, options) =>
+      discoverHomeServerForApp(
+        {
+          ...state.store,
+          getAgent: () => state.agent as Agent,
+          getKnownDriveServer: () => undefined,
+          setDriveServer,
+          setServerUrl,
+          waitForServerConnected: async () => true,
+          resources: new Map(),
+          normalizeSubject: (subject: string) => subject,
+          getClientDb: () => undefined,
+        },
+        drive,
+        setBaseURL,
+        async () => state.hasData,
+        options,
+        {
+          resolveOrigins: async () => [FOUND],
+          verifyGenesis: async () => true,
+        },
+      ),
+    );
+  });
+  afterEach(() => {
+    act(() => currentDriveServerQuestion()?.answer('gone'));
+    localStorage.clear();
+  });
+
+  const signIn = async () => {
+    await show('?step=signin');
+    await act(async () => {
+      fireEvent.input(screen.getByLabelText('Agent secret'), {
+        target: { value: 'test-secret' },
+        inputType: 'insertText',
+      });
+    });
+  };
+
+  const question = () =>
+    waitFor(() => {
+      expect(currentDriveServerQuestion()).toBeDefined();
+
+      return currentDriveServerQuestion()!;
+    });
+
+  const nothingSet = () => {
+    expect(setDriveServer).not.toHaveBeenCalled();
+    expect(setServerUrl).not.toHaveBeenCalled();
+    expect(state.setBaseURL).not.toHaveBeenCalled();
+    expect(serverURLStorage.getKnownServers()).toEqual([]);
+  };
+
+  it('opens there after a yes, and changes nothing before it', async () => {
+    await signIn();
+    const asked = await question();
+    nothingSet();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    state.hasData = true;
+    await act(async () => asked.answer('yes'));
+    expect(setDriveServer).toHaveBeenCalledWith('did:ad:home', FOUND);
+    expect(setServerUrl).toHaveBeenCalledWith(FOUND);
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith(
+        '/app/show?subject=did:ad:home',
+      ),
+    );
+  });
+
+  it('goes on to Cloud Vault and the other device after a no, and asks again at the next sign-in only', async () => {
+    state.restoreVault.mockResolvedValue({
+      status: 'failed',
+      error: new Error('offline'),
+    });
+    await signIn();
+    const first = await question();
+    await act(async () => first.answer('no'));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).toHaveBeenCalled();
+    nothingSet();
+
+    // Trying the same sign-in once more is no new answer.
+    await act(async () => fireEvent.click(screen.getByText('Connect device')));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.discover).toHaveBeenCalledTimes(2);
+    expect(currentDriveServerQuestion()).toBeUndefined();
+
+    cleanup();
+    await signIn();
+    expect((await question()).question.found).toBe(FOUND);
+  });
+
+  it('ends the question when the person leaves', async () => {
+    await signIn();
+    const asked = await question();
+    cleanup();
+    expect(currentDriveServerQuestion()).toBeUndefined();
+    await act(async () => asked.answer('yes'));
+    nothingSet();
+    expect(
+      serverURLStorage.getDeclined('did:ad:agent:test', 'did:ad:home'),
+    ).toEqual([]);
+  });
+
+  it('does not connect on a yes once someone else is signed in', async () => {
+    await signIn();
+    const asked = await question();
+    state.agent = { subject: 'did:ad:agent:other' };
+    await act(async () => asked.answer('yes'));
+    nothingSet();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+});
 
 it('waits for the desktop account and opens its host before attempting a Vault restore', async () => {
   state.hasData = false;

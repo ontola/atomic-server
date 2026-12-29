@@ -19613,6 +19613,22 @@ msgstr "Les personnes ajoutées par identifiant Atomic ne sont pas prévenues, c
 msgid "People added by Atomic ID get a notification in the app, not an email."
 msgstr "Les personnes ajoutées par identifiant Atomic reçoivent une notification dans l’application, pas un e-mail."
 
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Certaines lignes n’ont pas pu être modifiées."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Restaurer les colonnes"
+
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "Le modèle s'est arrêté deux fois après avoir seulement réfléchi, sans donner de réponse. Demandez-lui de continuer, ou demandez une étape plus petite."
@@ -19641,18 +19657,10 @@ msgstr "Ouvrir sur {0}"
 msgid "This drive could not be opened on {0}."
 msgstr "Ce lecteur n’a pas pu être ouvert sur {0}."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows could not be changed."
-msgstr "Certaines lignes n’ont pas pu être modifiées."
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur <0/>."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "The column setup of this table is missing. These columns come from its rows."
-msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows still have the old column setup."
-msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
-
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Restore columns"
-msgstr "Restaurer les colonnes"
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur."

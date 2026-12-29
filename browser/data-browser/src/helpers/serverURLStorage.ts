@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '@tomic/lib';
+import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { isDev } from '../config';
 import { isAccountServiceNode } from './managed/cloudSync';
 
@@ -51,6 +51,10 @@ function readDeclinedServers(): [string, string, string][] {
     return [];
   }
 }
+
+/** A drive has two spellings, and each route has its own. */
+const sameDrive = (a: string, b: string) =>
+  canonicalizeScheme(a) === canonicalizeScheme(b);
 
 export const serverURLStorage = {
   /**
@@ -136,7 +140,7 @@ export const serverURLStorage = {
       DeclinedServersKEY,
       JSON.stringify([
         ...readDeclinedServers().filter(
-          ([a, d, u]) => a !== agent || d !== drive || u !== url,
+          ([a, d, u]) => a !== agent || !sameDrive(d, drive) || u !== url,
         ),
         [agent, drive, url],
       ]),
@@ -146,7 +150,7 @@ export const serverURLStorage = {
    * one at the end. */
   getDeclined(agent: string, drive: string): string[] {
     return readDeclinedServers()
-      .filter(([a, d]) => a === agent && d === drive)
+      .filter(([a, d]) => a === agent && sameDrive(d, drive))
       .map(([, , url]) => url)
       .filter(isValidServerUrl);
   },
@@ -154,7 +158,9 @@ export const serverURLStorage = {
     localStorage.setItem(
       DeclinedServersKEY,
       JSON.stringify(
-        readDeclinedServers().filter(([a, d]) => a !== agent || d !== drive),
+        readDeclinedServers().filter(
+          ([a, d]) => a !== agent || !sameDrive(d, drive),
+        ),
       ),
     );
   },

@@ -19618,6 +19618,7 @@ msgstr "Pulihkan kolom"
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "Model berhenti dua kali setelah hanya berpikir dan tidak memberi jawaban. Minta untuk melanjutkan, atau minta langkah yang lebih kecil."
+
 #. 0: title; 1: serverLabel(refusedBy)
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
@@ -19641,3 +19642,11 @@ msgstr "Buka di {0}"
 #: ../data-browser/src/helpers/managed/reconcile.ts
 msgid "This drive could not be opened on {0}."
 msgstr "Drive ini tidak dapat dibuka di {0}."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini."
