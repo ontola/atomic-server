@@ -28,8 +28,9 @@ const PROTOCOL: &str = "atomic-sync-v2-framed-v1";
 /// there is by then.
 const GATHERING: Duration = Duration::from_secs(4);
 
-/// The same once there is an address from outside this network.
-const GATHERING_AFTER_OUTSIDE: Duration = Duration::from_secs(1);
+/// The same once there is an address from outside this network. Not shorter:
+/// a TURN address takes more round trips, and none is sent later.
+const GATHERING_AFTER_OUTSIDE: Duration = Duration::from_secs(2);
 
 /// How long a closing channel may take to tell the peer.
 const GOODBYE: Duration = Duration::from_millis(300);
@@ -418,7 +419,7 @@ mod tests {
         };
         let (time, sdp) = took(servers.to_vec()).await;
         assert!(sdp.contains("198.51.100.7 4000 typ srflx"), "{sdp}");
-        assert!(time < Duration::from_secs(3), "{time:?}");
+        assert!(time < Duration::from_millis(3500), "{time:?}");
         let (time, sdp) = took(vec![servers[1].clone()]).await;
         assert!(sdp.contains("typ host"), "{sdp}");
         assert!(time < Duration::from_secs(6), "{time:?}");
