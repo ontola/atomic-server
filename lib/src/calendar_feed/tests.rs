@@ -593,6 +593,48 @@ fn whole_days_end_the_day_after() {
     assert!(dates(&When::At(NOW - 400 * DAY_MS), None, 60, NOW).is_none());
 }
 
+/// #3384: `event-v1` keeps its start as an RFC 3339 string with its offset.
+#[test]
+fn a_date_time_string_with_an_offset_is_an_instant() {
+    let at = |s: &str| when_of(&Value::String(s.into()));
+    // 19 December 2026, 17:00 UTC.
+    let utc = 1_797_699_600_000;
+    assert_eq!(at("2026-12-19T18:00:00+01:00"), Some(When::At(utc)));
+    assert_eq!(at("2026-12-19T17:00:00Z"), Some(When::At(utc)));
+    assert_eq!(at("2026-12-19t17:00:00z"), Some(When::At(utc)));
+    assert_eq!(at("2026-12-19 17:00:00Z"), Some(When::At(utc)));
+    assert_eq!(at("2026-12-19T12:30:00-04:30"), Some(When::At(utc)));
+    assert_eq!(at("2026-12-19T17:00:00.250Z"), Some(When::At(utc + 250)));
+    assert_eq!(at("2026-12-19T17:00:00.5+00:00"), Some(When::At(utc + 500)));
+    // Past midnight in UTC: the day before in the calendar.
+    assert_eq!(
+        at("2026-12-20T00:30:00+01:00"),
+        Some(When::At(utc + 6 * 3_600_000 + 30 * 60_000))
+    );
+    // A date stays a whole day.
+    assert_eq!(at("2026-12-19"), Some(When::Day("2026-12-19".into())));
+    assert_eq!(
+        when_of(&Value::Date("2026-12-19".into())),
+        Some(When::Day("2026-12-19".into()))
+    );
+    // No offset is no instant: the reader could not know whose 18:00.
+    for bad in [
+        "2026-12-19T18:00:00",
+        "2026-12-19T25:00:00Z",
+        "2026-12-19T18:00:00+1:00",
+        "2026-12-19T18:00Z",
+        "2026-12-19T18:00:00+01:00 ",
+        "tomorrow",
+    ] {
+        assert_eq!(at(bad), None, "{bad}");
+    }
+    let (_, lines) = dates(&at("2026-12-19T18:00:00+01:00").unwrap(), None, 60, utc).unwrap();
+    assert_eq!(
+        lines,
+        ["DTSTART:20261219T170000Z", "DTEND:20261219T180000Z"]
+    );
+}
+
 #[test]
 fn long_lines_fold_and_text_cannot_add_lines() {
     let long = format!("SUMMARY:{}", "é€".repeat(80));

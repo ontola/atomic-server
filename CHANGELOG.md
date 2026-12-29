@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Calendar feeds show events whose start or end is a date and time with its offset, written as text (`2026-12-19T18:00:00+01:00`), as the shared `event-v1` class keeps them. Such events were left out, so a feed of them was empty.
 - Accepting an invite writes your agent the same way (`atomic:agent:…`) in the drive's read and write lists, in the Agent it creates and in the invite's record, however your app signed in. A link field filled from the Share dialog's list now holds the same value as the creator of what you made. Entries written before keep their spelling.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
 - Flutter app: pages of an account you just added open right away. When its drive was not on the phone yet and you left the waiting screen through the bottom bar, they said "This page could not be found" until you restarted the app. The waiting screen now covers the bottom bar and has "Connect by address" for a drive on your own server; the back arrow and Android's back button return to the account you came from, also while it is still searching.
