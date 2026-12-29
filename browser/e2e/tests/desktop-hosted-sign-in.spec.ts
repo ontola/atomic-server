@@ -151,11 +151,14 @@ for (const retry of [false, true]) {
 
         return route.fulfill({ json: portal[pathname] ?? [] });
       });
+      // Without an account the app looks here once more, before it asks the
+      // public record of the drive where it is.
+      const localMisses = retry ? 3 : 1;
       browserDiagnostics.expect(
         'error',
         /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
         'The fresh embedded node does not have the hosted home.',
-        retry ? 2 : 1,
+        localMisses,
         new RegExp(`^${local}/resource\\?subject=${encodeURIComponent(home)}$`),
         { optional: true },
       );
@@ -163,7 +166,7 @@ for (const retry of [false, true]) {
         'error',
         new RegExp(`^${home} .*Not found`),
         'The SDK reports the missing home on the embedded node.',
-        retry ? 2 : 1,
+        localMisses,
         undefined,
         { optional: true },
       );
