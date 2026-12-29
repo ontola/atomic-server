@@ -19699,3 +19699,11 @@ msgstr "Cloud Server und ein eventuelles Abo für dieses Laufwerk laufen weiter,
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "Dieses Laufwerk ist auf diesem Gerät. Diese App kennt keinen Server dafür."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Du kannst dies nur lesen, daher wurde nichts geändert."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Du kannst dies nur lesen, deshalb kannst du hier nichts hinzufügen."

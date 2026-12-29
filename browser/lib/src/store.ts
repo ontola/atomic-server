@@ -70,6 +70,7 @@ import {
 import {
   AtomicError,
   OutboxPermissionError,
+  isReadOnlyRefusal,
   asError,
   RequestCancelledError,
   ErrorType,
@@ -2706,12 +2707,22 @@ export class Store {
         drainSubject: this.drainOutboxSubject,
         // The outbox records the refusal's message and code on the entry
         // before it calls any of these hooks.
-        isTerminalError: entry =>
+        isTerminalError: (entry, e) =>
+          isReadOnlyRefusal(e) ||
           isTerminalCommitError(
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           ),
-        onTerminalDrop: entry => {
+        onTerminalDrop: (entry, e) => {
+          if (isReadOnlyRefusal(e)) {
+            this.undoRefusedWrite(entry).catch(error =>
+              console.warn('Could not undo a refused change', error),
+            );
+            this.notifyError(e);
+
+            return;
+          }
+
           const msg = entry.lastAttemptError ?? '';
 
           // A redundant genesis (the resource already exists on the server)
@@ -4514,6 +4525,27 @@ export class Store {
       this._withoutLoroHistory.delete(subject);
       this.addResource(resource, { skipCommitCompare: true });
     }
+  }
+
+  /**
+   * The app's node refused a change and keeps nothing of it: show again what
+   * the node has. A resource that was never saved goes back to being a draft,
+   * so saving it again is refused again instead of finding nothing to do.
+   */
+  private async undoRefusedWrite({
+    subject,
+    signedGenesis,
+    signedDestroy,
+  }: OutboxEntry): Promise<void> {
+    if (signedGenesis) {
+      this.resources.get(subject)?.stashGenesis(signedGenesis);
+
+      return;
+    }
+
+    await this.mergeFromLocalDatabase([subject], [], [subject]);
+
+    if (signedDestroy) await this.getResource(subject);
   }
 
   /**

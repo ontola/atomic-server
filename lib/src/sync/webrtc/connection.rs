@@ -14,15 +14,22 @@ use tokio::sync::{mpsc, watch, Mutex};
 use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
-    RTCIceCandidateType, RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState,
-    RTCSessionDescription, RTCStatsReportEntry, SettingEngineBuilder, StatsSelector,
+    RTCIceCandidateType, RTCIceGatheringState, RTCIceServer, RTCPeerConnectionIceEvent,
+    RTCPeerConnectionState, RTCSessionDescription, RTCStatsReportEntry, SettingEngineBuilder,
+    StatsSelector,
 };
 
 const LABEL: &str = "atomic-sync";
 const PROTOCOL: &str = "atomic-sync-v2-framed-v1";
 
-/// A device behind a strict NAT may never finish; go with what there is.
-const GATHERING: Duration = Duration::from_secs(10);
+/// Asking the servers from every address of this device ends when the last one
+/// answers, and from some of them none ever does: a phone has addresses that
+/// lead nowhere. Both sides wait for this, one after the other, so go with what
+/// there is by then.
+const GATHERING: Duration = Duration::from_secs(4);
+
+/// The same once there is an address from outside this network.
+const GATHERING_AFTER_OUTSIDE: Duration = Duration::from_secs(1);
 
 /// How long a closing channel may take to tell the peer.
 const GOODBYE: Duration = Duration::from_millis(300);
@@ -51,6 +58,7 @@ impl std::fmt::Debug for IceServer {
 /// The driver of the connection calls these, and waits for them.
 struct Events {
     gathered: watch::Sender<bool>,
+    outside: watch::Sender<bool>,
     failed: watch::Sender<bool>,
     channels: mpsc::UnboundedSender<Arc<dyn DataChannel>>,
 }
@@ -60,6 +68,12 @@ impl PeerConnectionEventHandler for Events {
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
         if state == RTCIceGatheringState::Complete {
             self.gathered.send_replace(true);
+        }
+    }
+
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if event.candidate.typ != RTCIceCandidateType::Host {
+            self.outside.send_replace(true);
         }
     }
 
@@ -80,6 +94,7 @@ impl PeerConnectionEventHandler for Events {
 pub(super) struct Connection {
     peer: Option<Arc<dyn PeerConnection>>,
     gathered: watch::Receiver<bool>,
+    outside: watch::Receiver<bool>,
     failed: watch::Receiver<bool>,
     channels: Mutex<mpsc::UnboundedReceiver<Arc<dyn DataChannel>>>,
 }
@@ -87,6 +102,7 @@ pub(super) struct Connection {
 impl Connection {
     pub async fn new(ice_servers: &[IceServer]) -> Result<Self, String> {
         let (gathered_tx, gathered) = watch::channel(false);
+        let (outside_tx, outside) = watch::channel(false);
         let (failed_tx, failed) = watch::channel(false);
         let (channels_tx, channels) = mpsc::unbounded_channel();
         let ice_servers = ice_servers.iter().filter_map(usable).collect();
@@ -113,6 +129,7 @@ impl Connection {
             )
             .with_handler(Arc::new(Events {
                 gathered: gathered_tx,
+                outside: outside_tx,
                 failed: failed_tx,
                 channels: channels_tx,
             }))
@@ -124,6 +141,7 @@ impl Connection {
         Ok(Self {
             peer: Some(Arc::new(peer)),
             gathered,
+            outside,
             failed,
             channels: Mutex::new(channels),
         })
@@ -179,8 +197,17 @@ impl Connection {
         peer.set_local_description(description)
             .await
             .map_err(|e| e.to_string())?;
-        let mut gathered = self.gathered.clone();
-        let _ = tokio::time::timeout(GATHERING, gathered.wait_for(|done| *done)).await;
+        let (mut gathered, mut outside) = (self.gathered.clone(), self.outside.clone());
+        let enough = async {
+            // The sender lives as long as the connection.
+            let _ = outside.wait_for(|found| *found).await;
+            tokio::time::sleep(GATHERING_AFTER_OUTSIDE).await;
+        };
+        tokio::select! {
+            _ = gathered.wait_for(|done| *done) => {}
+            _ = enough => {}
+            _ = tokio::time::sleep(GATHERING) => {}
+        }
         Ok(peer
             .local_description()
             .await
@@ -354,6 +381,47 @@ mod tests {
             assert!(!line.contains(".local"), "{line}");
         }
         connection.close(None).await;
+    }
+
+    /// One server answers and one never does, as on a phone where some address
+    /// leads nowhere.
+    #[tokio::test]
+    async fn a_server_that_is_silent_does_not_hold_up_the_offer() {
+        let answers = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let server = |socket: &tokio::net::UdpSocket| IceServer {
+            urls: vec![format!("stun:{}", socket.local_addr().unwrap())],
+            username: String::new(),
+            credential: String::new(),
+        };
+        let servers = [server(&answers), server(&silent)];
+        tokio::spawn(async move {
+            let mut request = [0; 1500];
+            while let Ok((_, from)) = answers.recv_from(&mut request).await {
+                // Binding success with MAPPED-ADDRESS 198.51.100.7:4000, XORed.
+                let mut reply = vec![1, 1, 0, 12];
+                reply.extend(&request[4..20]);
+                reply.extend([0, 0x20, 0, 8, 0, 1]);
+                let port = 4000u16.to_be_bytes();
+                let mapped = [port[0], port[1], 198, 51, 100, 7];
+                let magic = [0x21, 0x12, 0x21, 0x12, 0xa4, 0x42];
+                reply.extend(mapped.iter().zip(magic).map(|(a, b)| a ^ b));
+                let _ = answers.send_to(&reply, from).await;
+            }
+        });
+        let took = |servers: Vec<IceServer>| async move {
+            let connection = Connection::new(&servers).await.unwrap();
+            let began = Instant::now();
+            let (_channel, sdp) = connection.offer().await.unwrap();
+            connection.close(None).await;
+            (began.elapsed(), sdp)
+        };
+        let (time, sdp) = took(servers.to_vec()).await;
+        assert!(sdp.contains("198.51.100.7 4000 typ srflx"), "{sdp}");
+        assert!(time < Duration::from_secs(3), "{time:?}");
+        let (time, sdp) = took(vec![servers[1].clone()]).await;
+        assert!(sdp.contains("typ host"), "{sdp}");
+        assert!(time < Duration::from_secs(6), "{time:?}");
     }
 
     /// Whatever a stranger writes in a description: an error or a connection

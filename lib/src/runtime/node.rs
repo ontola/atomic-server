@@ -74,6 +74,8 @@ pub struct AtomicNode {
 }
 
 /// What a person sees when they try to change what they may only read.
+/// `READ_ONLY_REFUSAL` in `browser/lib/src/error.ts` recognises these words:
+/// change both.
 pub const READ_ONLY: &str = "You can only read this, so nothing was changed.";
 
 impl AtomicNode {

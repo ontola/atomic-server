@@ -48,6 +48,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
+- In a drive that you can only read, New says so, and a title that you may not change no longer opens for editing. In the mobile app a refused change now shows a message and is undone; it said nothing. For library users: `useWriteAccess` tells what someone may do with a resource.
 - An invite to edit a drive on no server also works when you could already read that drive. It changed nothing.
 - A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
 - A drive that you open through an invite to a drive on no server goes on your list of drives, so your other devices get it too. Drives you opened that way before are added when both the drive and your private drive are in this browser.

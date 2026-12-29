@@ -2,6 +2,7 @@ import {
   useResource,
   useStore,
   useServerSearch,
+  useWriteAccess,
   core,
   dataBrowser,
   ai,
@@ -112,6 +113,7 @@ function NewResourceSelector() {
   const { drive, hideTemplates } = useSettings();
   const destination = parentSubject || parent || drive;
   const parentResource = useResource(destination);
+  const readOnly = useWriteAccess(parentResource) === 'read';
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const showNewResourceUI = useNewResourceUI();
@@ -294,26 +296,43 @@ function NewResourceSelector() {
     }
   };
 
+  const heading = (
+    <Column gap='0.4rem'>
+      <h1>Create something new</h1>
+      <CreationDestination
+        destination={destination}
+        drive={destinationDrive}
+        onDriveChange={subject =>
+          void navigateHere({
+            search: prev => ({
+              ...prev,
+              parent: undefined,
+              parentSubject: subject,
+            }),
+            replace: true,
+          })
+        }
+      />
+    </Column>
+  );
+
+  if (readOnly) {
+    return (
+      <CatalogContainer>
+        <Column gap='1.75rem'>
+          {heading}
+          <p role='status'>
+            You can only read this, so you cannot add anything here.
+          </p>
+        </Column>
+      </CatalogContainer>
+    );
+  }
+
   return (
     <CatalogContainer ref={catalogRef}>
       <Column gap='1.75rem'>
-        <Column gap='0.4rem'>
-          <h1>Create something new</h1>
-          <CreationDestination
-            destination={destination}
-            drive={destinationDrive}
-            onDriveChange={subject =>
-              void navigateHere({
-                search: prev => ({
-                  ...prev,
-                  parent: undefined,
-                  parentSubject: subject,
-                }),
-                replace: true,
-              })
-            }
-          />
-        </Column>
+        {heading}
         <Column gap='0.75rem'>
           <SearchInput hasPrefix>
             <FaMagnifyingGlass aria-hidden />

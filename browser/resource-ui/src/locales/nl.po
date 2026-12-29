@@ -19702,3 +19702,11 @@ msgstr "Cloud Server en een eventueel abonnement voor deze drive lopen door tot 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "Deze drive staat op dit apparaat. Deze app kent er geen server voor."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Je kunt dit alleen lezen, dus er is niets gewijzigd."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Je kunt dit alleen lezen, dus je kunt hier niets toevoegen."
