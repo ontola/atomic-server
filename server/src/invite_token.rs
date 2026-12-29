@@ -1,4 +1,6 @@
-use atomic_lib::{db::trees::Tree, errors::AtomicResult, identifiers::canonicalize_scheme, Db};
+use atomic_lib::{
+    agents::same_agent, db::trees::Tree, errors::AtomicResult, identifiers::canonicalize_scheme, Db,
+};
 
 /// Error shown when an invite has been accepted by as many agents as it allows.
 pub const INVITE_EXHAUSTED: &str = "This invite has no usages left. Ask for a new one.";
@@ -96,11 +98,6 @@ impl InviteTokenExt for InviteToken {
             &serde_json::to_vec(&accepted).map_err(|e| e.to_string())?,
         )
     }
-}
-
-/// Older acceptances can be in either spelling of the agent.
-fn same_agent(a: &str, b: &str) -> bool {
-    canonicalize_scheme(a) == canonicalize_scheme(b)
 }
 
 #[cfg(test)]

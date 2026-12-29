@@ -462,7 +462,7 @@ pub async fn grant_rights(
     let listed = target
         .get_subjects(right)
         .iter()
-        .any(|s| crate::identifiers::canonicalize_scheme(s) == agent);
+        .any(|s| crate::agents::same_agent(s, &agent));
     if !listed {
         target.push(right, agent.as_str().into(), true)?;
     }

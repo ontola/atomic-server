@@ -163,12 +163,17 @@ function Crumbs({
 const isIdentifierTitle = (title: string) => /^(atomic|did):/.test(title);
 
 /** What to call an ancestor that has no name here. A drive the person may
- * read is a drive without a name; one that only lent them what is under it
- * is where a share comes from. */
+ * read is a drive without a name. Something of which nothing could be read
+ * only lent them what is under it: that is where a share comes from. Anything
+ * else is their own page or folder without a title. */
 function unnamedAncestor(resource: Resource): string {
-  return !resource.error && resource.hasClasses(server.classes.drive)
-    ? UNNAMED_DRIVE
-    : 'Shared with me';
+  const classes = resource.getClasses();
+
+  if (resource.error || resource.isUnauthorized() || classes.length === 0) {
+    return 'Shared with me';
+  }
+
+  return classes.includes(server.classes.drive) ? UNNAMED_DRIVE : 'Untitled';
 }
 
 const Scroller = styled.nav`
