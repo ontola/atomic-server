@@ -1886,7 +1886,8 @@ servers) cover creating on a server the store is not connected to, and
 `new-drive-place.spec.ts` the dialog and the page. The dialog with two real
 servers, and a desktop drive on another server, are not covered end to end.
 That choosing Cloud Server starts nothing is in the same spec, signed in and out,
-and in `useCreateDrive.place.test.ts`. For the Flutter app, `hostActions.test.ts`
+and in `useCreateDrive.place.test.ts`. `NewDriveRoute.test.tsx` covers that going
+back after making a drive makes no second one. For the Flutter app, `hostActions.test.ts`
 covers the page's calls and `flutter/test/atomic/new_drive_server_test.dart` the
 answers with a fake client; the copy to a real server through the bridge is not covered.
 
