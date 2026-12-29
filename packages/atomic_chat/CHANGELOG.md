@@ -1,5 +1,7 @@
 ## Unreleased
 
+* The drive list has a folded "Removed from your list" with "Put back" per drive,
+  when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * `AssistantApi.openNotification` is called when the person opens a notification,
   instead of `markNotificationRead`. By default it only marks it read; a host that
   tells about shares (kind `access-granted`) also adds what was shared to the

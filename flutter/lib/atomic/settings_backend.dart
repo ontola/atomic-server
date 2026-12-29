@@ -69,7 +69,10 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   }
 
   @override
-  Future<List<String>> listDrives() => AtomicClient.listDrives();
+  Future<List<String>> listDrives() async => [
+        for (final drive in await AtomicClient.listDrivesWithNames())
+          drive.subject,
+      ];
   @override
   String? getActiveDrive() => AtomicClient.getActiveDrive();
   @override

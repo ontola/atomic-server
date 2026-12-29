@@ -1,4 +1,5 @@
 import toast from 'react-hot-toast';
+import { canonicalizeScheme } from '@tomic/lib';
 import {
   canvas,
   conversations,
@@ -50,6 +51,7 @@ import {
   historyURL,
   importerURL,
 } from '../helpers/navigation';
+import { sameDrive } from '../helpers/driveSubjects';
 import { isContentAddressed } from '../helpers/propertyIdentity';
 import { paths } from '../routes/paths';
 import { shortcuts } from './shortcuts';
@@ -95,10 +97,32 @@ const inTrash = (ctx: ActionContext): boolean =>
   ctx.parent === ctx.trashFolder &&
   ctx.subject !== ctx.trashFolder;
 
-/** The drive itself and its Trash folder cannot be moved to the Trash. */
+const isDrive = (ctx: ActionContext): boolean =>
+  ctx.resource.getClasses().includes(server.classes.drive);
+
+/** Whether this may go for good. Of a drive: never the person's own one, and
+ * not one that somebody else made. */
+export const isDeletable = (ctx: ActionContext): boolean => {
+  // Members of a conversation can't delete it, see `leave-conversation`.
+  if (!ctx.canWrite || isConversation(ctx)) return false;
+  if (!isDrive(ctx)) return true;
+
+  const creator = ctx.resource.getCreatedBy();
+  const me = ctx.store.getAgent()?.subject;
+
+  return (
+    !!ctx.privateDrive &&
+    !sameDrive(ctx.subject, ctx.privateDrive) &&
+    (!creator ||
+      (!!me && canonicalizeScheme(creator) === canonicalizeScheme(me)))
+  );
+};
+
+/** A drive and the Trash folder cannot be moved to the Trash. */
 const isTrashable = (ctx: ActionContext): boolean => {
   if (
     isConversation(ctx) ||
+    isDrive(ctx) ||
     !ctx.drive ||
     ctx.subject === ctx.drive ||
     inTrash(ctx)
@@ -282,7 +306,7 @@ export const resourceActions: ActionDefinition[] = [
     available: ctx =>
       ctx.canWrite &&
       !ctx.resource.isFork &&
-      !ctx.resource.getClasses().includes(server.classes.drive) &&
+      !isDrive(ctx) &&
       !ctx.resource.getClasses().includes(canvas.classes.canvas) &&
       !!ctx.drive,
     run: async ctx => {
@@ -525,9 +549,7 @@ export const resourceActions: ActionDefinition[] = [
     // Not just `!!getParent`: a stub after goBack can lack `parent` while
     // the table is already on screen. Dropping the action there ate Cmd+Up.
     // Drives have no parent — hide it once we know that's what this is.
-    available: ctx =>
-      !!getParent(ctx) ||
-      !ctx.resource.getClasses().includes(server.classes.drive),
+    available: ctx => !!getParent(ctx) || !isDrive(ctx),
     run: async ctx => {
       let parent = getParent(ctx);
 
@@ -554,7 +576,7 @@ export const resourceActions: ActionDefinition[] = [
       ctx.canWrite &&
       ctx.openMoveDialog !== undefined &&
       !isContentAddressed(ctx.subject) &&
-      !ctx.resource.getClasses().includes(server.classes.drive),
+      !isDrive(ctx),
     run: ctx => ctx.openMoveDialog?.(),
   },
   {
@@ -650,8 +672,7 @@ export const resourceActions: ActionDefinition[] = [
     helper: () => 'Delete this resource permanently. This cannot be undone.',
     keywords: ['remove', 'destroy'],
     icon: () => <FaTrash />,
-    // Members of a conversation can't delete it, see `leave-conversation`.
-    available: ctx => ctx.canWrite && !isTrashable(ctx) && !isConversation(ctx),
+    available: ctx => isDeletable(ctx) && !isTrashable(ctx),
     danger: true,
     dangerLabel: () => 'Confirm Delete',
     confirmation: {

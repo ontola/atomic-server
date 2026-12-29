@@ -13273,12 +13273,12 @@ msgstr "Cloud Vault, Cloud Server, votre abonnement et la connexion d’un appar
 msgid "Current drive"
 msgstr "Lecteur actuel"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Impossible de supprimer {0} : {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Supprimer le lecteur"
@@ -13292,8 +13292,8 @@ msgstr "Retirer de ma liste"
 msgid "The drive itself stays as it is."
 msgstr "Le lecteur lui-même reste tel quel."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "Supprimer {0} ?"
 
@@ -16676,11 +16676,11 @@ msgstr "Base de données locale en cours de préparation"
 msgid "Local copy not confirmed"
 msgstr "Copie locale non confirmée"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Aucune sauvegarde ni aucun appareil associé trouvé. Il s’agit peut-être de votre seule copie. La suppression de ce lecteur est irréversible."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "La suppression de ce lecteur est irréversible. Elle peut aussi supprimer des données sur les appareils associés et dans Cloud Vault."
 
@@ -19493,11 +19493,14 @@ msgid "Other devices"
 msgstr "Autres appareils"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to 1 device"
 msgstr "Connecté à 1 appareil"
 
 #. 0: directPeers
+#. 0: directPeers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to {0} devices"
 msgstr "Connecté à {0} appareils"
 
@@ -19591,6 +19594,23 @@ msgstr "Il peut contacter {0}, pour copier des fichiers et afficher ce qui s’y
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Il n’enregistre rien qui soit chargé depuis d’autres serveurs."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Cela supprime le lecteur et tout son contenu, pour toutes les personnes qui l’utilisent. Cette action est irréversible."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Retirés de votre liste"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Remettre {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Remettre"
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx

@@ -311,6 +311,16 @@ async fn a_new_device_takes_its_first_copy_from_its_own_agent_only() {
         text(&new, &home, urls::NAME).await.as_deref(),
         Some("Eve's")
     );
+    // The name of the person comes along, and a later one goes back.
+    let me = crate::identifiers::canonicalize_scheme(&alice.subject.to_string());
+    has(&new, &me, urls::NAME, "Alice").await;
+    edit(&new, &me, urls::NAME, "Alice B").await;
+    has(&a, &me, urls::NAME, "Alice B").await;
+    assert_ne!(
+        text(&e, &me, urls::NAME).await.as_deref(),
+        Some("Alice B"),
+        "nobody else gets it"
+    );
     // The rooms stayed open through it, and carry on as ordinary ones.
     edit(&new, &note, urls::NAME, "From the new device").await;
     has(&a, &note, urls::NAME, "From the new device").await;

@@ -37,6 +37,9 @@ class _Bridge implements RustLibApi {
   bool driveHere = false;
   List<String> origins = const [_host];
 
+  /// Set: the lookup of the public record waits for it.
+  Completer<void>? slowLookup;
+
   /// Set: the connect waits for it.
   Completer<void>? slow;
 
@@ -56,7 +59,10 @@ class _Bridge implements RustLibApi {
       case #crateApiSimpleSyncResumeAppSession:
         return Future.value('needs_sync');
       case #crateApiSimpleSyncResolveDriveOrigins:
-        return Future.value(origins);
+        return () async {
+          await slowLookup?.future;
+          return origins;
+        }();
       case #crateApiSimpleSyncGenesisAnswerVerifies:
         return args[#body] == 'genesis';
       case #crateApiSimpleSyncConnectHomeServer:
@@ -104,6 +110,7 @@ void main() {
       ..searchedOnlyOwn.clear()
       ..driveHere = false
       ..origins = const [_host]
+      ..slowLookup = null
       ..slow = null;
     requests.clear();
     accounts = _Accounts();
@@ -285,6 +292,17 @@ void main() {
     expect(bridge.searchedOnlyOwn, [false]);
   });
 
+  onNetwork('leaving before there is a question keeps nothing', (tester) async {
+    bridge.slowLookup = Completer();
+    await signIn(tester);
+    expect(bridge.onlyOwn, isTrue);
+    await tester.pumpWidget(const MaterialApp(home: Text('Other')));
+    bridge.slowLookup!.complete();
+    await settle(tester);
+    expect(question, findsNothing);
+    expect(bridge.onlyOwn, isFalse);
+  });
+
   group('a late yes does nothing', () {
     for (final (name, change)
         in <(String, Future<void> Function(WidgetTester))>[
@@ -305,6 +323,7 @@ void main() {
         await settle(tester);
         expect(question, findsNothing);
         expect(bridge.deviceSearches, 0);
+        expect(bridge.onlyOwn, isTrue);
         await expectUntouched();
         // It was no answer.
         expect((await SharedPreferences.getInstance()).get(declinedServersKey),

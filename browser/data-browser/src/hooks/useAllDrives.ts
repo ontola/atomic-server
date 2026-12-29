@@ -3,6 +3,7 @@ import { canonicalizeScheme } from '@tomic/lib';
 import { useSettings } from '../helpers/AppSettings';
 import { getHomeDrive } from '../helpers/homeDrive';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
+import { useDeletedDrives } from './useDeletedDrives';
 import { useDriveHistory } from './useDriveHistory';
 import { useDriveVisits } from './useDriveVisits';
 import { useSavedDrives } from './useSavedDrives';
@@ -37,6 +38,9 @@ export function orderDrives(
  * catalog's names. The drive switcher shows the first few, the Drives
  * settings all of them.
  *
+ * Drives that were taken off the list are in `removedDrives` instead, for as
+ * long as they are not open.
+ *
  * The drive that is open and this server's home drive (`ATOMIC_HOME_DRIVE`,
  * the root of atomicdata.dev) are always in it. The history only learns a
  * drive opened while signed in, so the drive someone signed in on was missing
@@ -45,6 +49,7 @@ export function orderDrives(
 export function useAllDrives() {
   const { drive } = useSettings();
   const [visits] = useDriveVisits();
+  const [deleted] = useDeletedDrives();
   const [history, addToHistory, removeFromHistory] = useDriveHistory();
   const [savedDrives, save, unsave, { privateDrive, loading }] =
     useSavedDrives();
@@ -52,6 +57,8 @@ export function useAllDrives() {
     subjects,
     entries,
     removed,
+    removedDrives,
+    canPutBack,
     loading: catalogLoading,
   } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
@@ -89,9 +96,17 @@ export function useAllDrives() {
     drives: orderDrives(
       [...subjects, ...history, ...[drive, getHomeDrive()].filter(isDrive)],
       privateDrive,
-      removed,
+      distinctDrives([...removed, ...deleted], [drive].filter(isDrive)),
       visits,
     ),
+    removedDrives: removedDrives.filter(
+      ({ drive_subject }) =>
+        ![drive, privateDrive, ...deleted].some(s =>
+          sameDrive(drive_subject, s),
+        ),
+    ),
+    canPutBack,
+    putBack: save,
     privateDrive,
     loading: loading || catalogLoading,
     favorite,

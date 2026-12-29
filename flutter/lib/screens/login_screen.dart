@@ -199,6 +199,9 @@ class LoginScreenState extends State<LoginScreen> {
   /// may not act any more: another account can be signed in by then.
   int _search = 0;
 
+  /// The search that last kept a drive to the person's own devices.
+  int _onlyOwnSetBy = 0;
+
   /// Why the address that was typed in did not give the drive.
   SyncFailure? _addressFailure;
   bool _leaving = false;
@@ -410,48 +413,64 @@ class LoginScreenState extends State<LoginScreen> {
             () => _status = t('Looking for the server your drive lives on…'));
         // Until it is clear whether the person wants the server of the record.
         AtomicClient.onlyFromOwnDevices(wanted, true);
-        // The account knows where it hosts the drives; pkarr only names
-        // servers that announced this one drive, so it is asked second.
+        _onlyOwnSetBy = search;
+        var unanswered = false;
         try {
-          await AtomicClient.adoptAccountServer(wanted);
-        } catch (e) {
-          debugPrint('Account server lookup failed: $e');
-        }
-        if (left() || await _finishIfHere()) return;
-        bool stillHere() =>
-            !left() &&
-            identical(account, AtomicClient.account) &&
-            AtomicClient.getActiveDrive() == wanted;
-        try {
-          await AtomicClient.discoverHomeServer(
-            wanted,
-            agree: (server) => agreeToDriveServer(
-              drive: wanted,
-              server: server,
-              askAgain: askAgain,
-              hostedServer: widget.hostedServer,
-              stillHere: stillHere,
-              ask: () => _askDriveServer(server),
-            ),
-            connect: (origin) => _connect(
-              search: search,
-              account: account,
-              drive: wanted,
-              open: () => AtomicClient.connectFound(origin),
-              // Remember where it lives, so the next start reconnects there.
-              // Found, not chosen: the account's answer replaces it on a later
-              // start. A server the person picked before stays a pick.
-              keep: () => AtomicSession.useDriveServer(origin),
-            ),
-          );
-        } catch (e) {
-          debugPrint('Home server lookup failed: $e');
+          // The account knows where it hosts the drives; pkarr only names
+          // servers that announced this one drive, so it is asked second.
+          try {
+            await AtomicClient.adoptAccountServer(wanted);
+          } catch (e) {
+            debugPrint('Account server lookup failed: $e');
+          }
+          if (left() || await _finishIfHere()) return;
+          bool stillHere() =>
+              !left() &&
+              identical(account, AtomicClient.account) &&
+              AtomicClient.getActiveDrive() == wanted;
+          try {
+            await AtomicClient.discoverHomeServer(
+              wanted,
+              agree: (server) => agreeToDriveServer(
+                drive: wanted,
+                server: server,
+                askAgain: askAgain,
+                hostedServer: widget.hostedServer,
+                stillHere: stillHere,
+                ask: () async {
+                  unanswered = true;
+                  final answer = await _askDriveServer(server);
+                  unanswered = answer == DriveServerAnswer.gone || !stillHere();
+                  return answer;
+                },
+              ),
+              connect: (origin) => _connect(
+                search: search,
+                account: account,
+                drive: wanted,
+                open: () => AtomicClient.connectFound(origin),
+                // Remember where it lives, so the next start reconnects there.
+                // Found, not chosen: the account's answer replaces it on a later
+                // start. A server the person picked before stays a pick.
+                keep: () => AtomicSession.useDriveServer(origin),
+              ),
+            );
+          } catch (e) {
+            debugPrint('Home server lookup failed: $e');
+          }
+        } finally {
+          // Also when the screen was left. A question without an answer keeps
+          // it, and so does a newer search or another person.
+          bool mine() =>
+              _onlyOwnSetBy == search &&
+              identical(account, AtomicClient.account);
+          if (!unanswered && mine()) {
+            final only = await declinedServerFor(wanted);
+            if (mine()) AtomicClient.onlyFromOwnDevices(wanted, only);
+          }
         }
         // Left, or somebody else signed in: nothing to look for anymore.
         if (left() || !identical(account, AtomicClient.account)) return;
-        AtomicClient.onlyFromOwnDevices(
-            wanted, await declinedServerFor(wanted));
-        if (left()) return;
         // Said on screen if the devices fail to help either: it is the answer
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');

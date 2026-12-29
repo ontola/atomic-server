@@ -6,6 +6,8 @@ import {
   type Store,
 } from '@tomic/react';
 import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { restoreOnAccountList } from '../hooks/useAccountDriveCatalog';
+import { sameDrive } from './driveSubjects';
 import { desktopServers } from './managed/desktopDrive';
 
 /**
@@ -35,15 +37,16 @@ export async function inviteHostDrive(
  * private drive: Shared with me, and its `drive` in the drive switcher.
  */
 export async function listShared(
+  store: Store,
   home: Resource,
   target: string,
   drive: string | undefined,
 ): Promise<void> {
   home.push(core.properties.sharedWithMe, [target], true);
 
-  if (drive && drive !== home.subject) {
-    home.push(server.properties.drives, [drive], true);
-  }
+  const listed = drive && !sameDrive(drive, home.subject);
+
+  if (listed) home.push(server.properties.drives, [drive], true);
 
   try {
     await home.save();
@@ -52,6 +55,8 @@ export async function listShared(
     // keep it on this device; the lists are written and come along.
     if (!(e instanceof SaveQueuedError)) throw e;
   }
+
+  if (listed) restoreOnAccountList(store, drive);
 }
 
 /**
@@ -68,7 +73,7 @@ export async function openShared(store: Store, target: string): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
   if (home.error) throw home.error;
 
-  await listShared(home, target, drive);
+  await listShared(store, home, target, drive);
 }
 
 /**
@@ -102,12 +107,15 @@ export async function bookmarkDrive(
 ): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
 
-  if (home.error || home.subject === drive) return;
+  if (home.error || sameDrive(home.subject, drive)) return;
 
   const saved =
     (home.get(server.properties.drives) as string[] | undefined) ?? [];
-  if (saved.includes(drive)) return;
 
-  home.push(server.properties.drives, [drive], true);
-  await home.save();
+  if (!saved.some(subject => sameDrive(subject, drive))) {
+    home.push(server.properties.drives, [drive], true);
+    await home.save();
+  }
+
+  restoreOnAccountList(store, drive);
 }

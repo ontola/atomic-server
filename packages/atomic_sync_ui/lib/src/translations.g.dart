@@ -540,6 +540,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Uit de lijst halen',
     'Couldn’t remove “{name}” from the list.':
         'Kon “{name}” niet uit de lijst halen.',
+    'Couldn’t put “{name}” back on the list.':
+        'Kon “{name}” niet terugzetten in de lijst.',
+    'Removed from your list': 'Uit je lijst verwijderd',
+    'Put back': 'Terugzetten',
+    'Put back {name}': '{name} terugzetten',
     'Current drive, {name}': 'Huidige drive, {name}',
     'Switch to {name}': 'Wisselen naar {name}',
     'Removing drive': 'Drive weghalen',
@@ -1890,6 +1895,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Aus der Liste entfernen',
     'Couldn’t remove “{name}” from the list.':
         '„{name}“ konnte nicht aus der Liste entfernt werden.',
+    'Couldn’t put “{name}” back on the list.':
+        '„{name}“ konnte nicht in die Liste zurückgeholt werden.',
+    'Removed from your list': 'Aus deiner Liste entfernt',
+    'Put back': 'Zurückholen',
+    'Put back {name}': '{name} zurückholen',
     'Current drive, {name}': 'Aktuelles Laufwerk, {name}',
     'Switch to {name}': 'Zu {name} wechseln',
     'Removing drive': 'Laufwerk wird entfernt',
@@ -3257,6 +3267,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Retirer de la liste',
     'Couldn’t remove “{name}” from the list.':
         'Impossible de retirer « {name} » de la liste.',
+    'Couldn’t put “{name}” back on the list.':
+        'Impossible de remettre « {name} » dans la liste.',
+    'Removed from your list': 'Retirés de votre liste',
+    'Put back': 'Remettre',
+    'Put back {name}': 'Remettre {name}',
     'Current drive, {name}': 'Lecteur actuel, {name}',
     'Switch to {name}': 'Passer à {name}',
     'Removing drive': 'Retrait du lecteur',
@@ -4610,6 +4625,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Quitar de la lista',
     'Couldn’t remove “{name}” from the list.':
         'No se pudo quitar «{name}» de la lista.',
+    'Couldn’t put “{name}” back on the list.':
+        'No se pudo volver a añadir «{name}» a la lista.',
+    'Removed from your list': 'Quitadas de tu lista',
+    'Put back': 'Volver a añadir',
+    'Put back {name}': 'Volver a añadir {name}',
     'Current drive, {name}': 'Unidad actual, {name}',
     'Switch to {name}': 'Cambiar a {name}',
     'Removing drive': 'Quitando la unidad',
@@ -5963,6 +5983,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Hapus dari daftar',
     'Couldn’t remove “{name}” from the list.':
         'Tidak dapat menghapus “{name}” dari daftar.',
+    'Couldn’t put “{name}” back on the list.':
+        'Tidak dapat mengembalikan “{name}” ke daftar.',
+    'Removed from your list': 'Dihapus dari daftar Anda',
+    'Put back': 'Kembalikan',
+    'Put back {name}': 'Kembalikan {name}',
     'Current drive, {name}': 'Drive saat ini, {name}',
     'Switch to {name}': 'Beralih ke {name}',
     'Removing drive': 'Menghapus drive',
