@@ -68,17 +68,36 @@ const declinedServersKey = 'atomic_declined_servers';
 /// Whether the person said "Not now" to a server for [drive], and did not
 /// agree to it or pick it since.
 Future<bool> declinedServerFor(String drive,
-    {Future<String?> Function()? person}) async {
+        {Future<String?> Function()? person}) async =>
+    (await _declinedServers(person, drive: drive)).isNotEmpty;
+
+/// Tells the node which servers the person said "Not now" to, for whatever
+/// drive. Their devices do not supply other drives that are missing here
+/// either. [asking]: the server that the person is being asked about.
+Future<void> tellDeclinedServers(
+    {String? asking, Future<String?> Function()? person}) async {
+  final declined = await _declinedServers(person);
+  AtomicClient.setDeclinedServers(
+      {...declined, if (asking != null) asking}.toList());
+}
+
+/// Without the servers that this device knows by now.
+Future<Set<String>> _declinedServers(Future<String?> Function()? person,
+    {String? drive}) async {
   final agent = await (person ?? _signedInPerson)();
-  if (agent == null) return false;
+  if (agent == null) return const {};
   final prefs = await SharedPreferences.getInstance();
-  final start =
-      '${AtomicClient.driveKey(agent)} ${AtomicClient.driveKey(drive)} ';
   final known = await AtomicSession.knownServers();
-  return (prefs.getStringList(declinedServersKey) ?? const <String>[])
-      .where((declined) => declined.startsWith(start))
-      .map((declined) => declined.substring(start.length))
-      .any((server) => !known.any((s) => sameOrigin(s, server)));
+  final of = AtomicClient.driveKey(agent);
+  return {
+    for (final declined
+        in prefs.getStringList(declinedServersKey) ?? const <String>[])
+      if (declined.split(' ') case [final who, final what, final server]
+          when who == of &&
+              (drive == null || what == AtomicClient.driveKey(drive)) &&
+              !known.any((s) => sameOrigin(s, server)))
+        server,
+  };
 }
 
 /// Agents and drives have two spellings.

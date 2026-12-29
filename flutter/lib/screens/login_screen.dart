@@ -440,6 +440,7 @@ class LoginScreenState extends State<LoginScreen> {
                 stillHere: stillHere,
                 ask: () async {
                   unanswered = true;
+                  await tellDeclinedServers(asking: server);
                   final answer = await _askDriveServer(server);
                   unanswered = answer == DriveServerAnswer.gone || !stillHere();
                   return answer;
@@ -467,7 +468,10 @@ class LoginScreenState extends State<LoginScreen> {
               identical(account, AtomicClient.account);
           if (!unanswered && mine()) {
             final only = await declinedServerFor(wanted);
-            if (mine()) AtomicClient.onlyFromOwnDevices(wanted, only);
+            if (mine()) {
+              AtomicClient.onlyFromOwnDevices(wanted, only);
+              await tellDeclinedServers();
+            }
           }
         }
         // Left, or somebody else signed in: nothing to look for anymore.
@@ -1293,7 +1297,10 @@ class LoginScreenState extends State<LoginScreen> {
         account: AtomicClient.account,
         drive: AtomicClient.getActiveDrive(),
         open: () => AtomicClient.openWsSync(url, chosen: true),
-        keep: () => AtomicSession.setActiveServer(url, chosen: true),
+        keep: () async {
+          await AtomicSession.setActiveServer(url, chosen: true);
+          await tellDeclinedServers();
+        },
       );
     } catch (e) {
       failure = e;
