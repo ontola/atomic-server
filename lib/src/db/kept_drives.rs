@@ -390,10 +390,12 @@ mod tests {
         // A peer cannot bring it back until the device keeps all drives again.
         let agent = ForAgent::AgentSubject(db.get_default_agent().unwrap().subject);
         assert!(!crate::sync::engine::admit_unknown_drive(
-            &db, &work, &agent
+            &db, &work, &agent, false
         ));
         db.keep_all_drives().unwrap();
-        assert!(crate::sync::engine::admit_unknown_drive(&db, &work, &agent));
+        assert!(crate::sync::engine::admit_unknown_drive(
+            &db, &work, &agent, false
+        ));
     }
 
     /// `subject` below a folder that is not on this device.

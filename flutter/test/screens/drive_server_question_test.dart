@@ -303,6 +303,20 @@ void main() {
     expect(bridge.onlyOwn, isFalse);
   });
 
+  onNetwork('a closed screen leaves the search of the next one alone',
+      (tester) async {
+    final first = bridge.slowLookup = Completer();
+    await signIn(tester);
+    bridge.slowLookup = null;
+    await AtomicSession.save(serverUrl: '', secret: _me, drive: _drive);
+    await open(tester);
+    expect(question, findsOneWidget);
+    first.complete();
+    await settle(tester);
+    expect(question, findsOneWidget);
+    expect(bridge.onlyOwn, isTrue);
+  });
+
   group('a late yes does nothing', () {
     for (final (name, change)
         in <(String, Future<void> Function(WidgetTester))>[
