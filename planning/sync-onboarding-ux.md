@@ -814,7 +814,8 @@ answer, it asks before the screen with "Try again".
 
 After "Not now" no empty personal drive is made, on the web and in the desktop
 app, when nothing else has the drive. That would hide that the real one exists.
-Known limit: after a yes the person can see an older copy than the backup.
+Known limits: after a yes the person can see an older copy than the backup, and
+making a drive or accepting an invite still makes a personal drive.
 
 Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
 `drive_server_question.dart`), on the needs-sync screen:

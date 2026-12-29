@@ -6,6 +6,7 @@ import {
   restoreFromVault,
   type VaultRestoreOutcome,
 } from './managed/vaultAutoBackup';
+import { serverURLStorage } from './serverURLStorage';
 import { withDeadline } from './withDeadline';
 
 const pending = new WeakMap<
@@ -60,6 +61,14 @@ async function prepare(
   // A slow or unreadable backup may still contain this drive. Leave recovery
   // available until the vault answers that there is no backup to restore.
   if (outcome?.status !== 'no-backup' || outcome.otherBackupAvailable) return;
+
+  // After "Not now" to a server that has this drive, a new empty one would hide
+  // that: the next sign-in finds it and looks no further.
+  if (
+    agent.subject &&
+    serverURLStorage.getDeclined(agent.subject, subject).length > 0
+  )
+    return;
 
   const name = agent.subject
     ? await ownerName(store, agent.subject)
