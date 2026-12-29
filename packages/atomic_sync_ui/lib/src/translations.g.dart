@@ -1142,6 +1142,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er ging iets mis bij het synchroniseren. Probeer het zo opnieuw.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbinden is niet gelukt. Controleer je internetverbinding en probeer het opnieuw.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Je kunt deze drive nog steeds alleen lezen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'You can only read this, so nothing was changed.':
+        'Je kunt dit alleen lezen, dus er is niets gewijzigd.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Synchroniseren is na 25 seconden gestopt. Houd beide apparaten open op wifi en probeer het opnieuw.',
     'Link your atomic.place account to use this.':
@@ -2523,6 +2527,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Beim Synchronisieren ist etwas schiefgelaufen. Versuche es gleich noch einmal.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbindung fehlgeschlagen. Prüfe deine Internetverbindung und versuche es noch einmal.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Du kannst dieses Drive weiterhin nur lesen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'You can only read this, so nothing was changed.':
+        'Du kannst dies nur lesen, daher wurde nichts geändert.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Die Synchronisierung wurde nach 25 Sekunden abgebrochen. Lass beide Geräte im WLAN geöffnet und versuche es noch einmal.',
     'Link your atomic.place account to use this.':
@@ -3906,6 +3914,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un problème est survenu pendant la synchronisation. Réessayez dans un instant.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Connexion impossible. Vérifiez votre connexion Internet et réessayez.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Vous pouvez toujours seulement lire ce drive. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'You can only read this, so nothing was changed.':
+        'Vous pouvez seulement lire ceci, donc rien n’a été modifié.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La synchronisation a expiré après 25 s. Gardez les deux appareils ouverts en Wi-Fi et réessayez.',
     'Link your atomic.place account to use this.':
@@ -5276,6 +5288,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Algo salió mal al sincronizar. Inténtalo de nuevo en un momento.',
     'Couldn’t connect. Check your internet connection and try again.':
         'No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Todavía solo puedes leer este drive. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'You can only read this, so nothing was changed.':
+        'Solo puedes leer esto, así que no se ha cambiado nada.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La sincronización se agotó tras 25 s. Mantén los dos dispositivos abiertos con wifi e inténtalo de nuevo.',
     'Link your atomic.place account to use this.':
@@ -6633,6 +6649,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Terjadi masalah saat menyinkronkan. Coba lagi sebentar lagi.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Tidak dapat terhubung. Periksa koneksi internetmu dan coba lagi.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Anda masih hanya dapat membaca drive ini. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'You can only read this, so nothing was changed.':
+        'Anda hanya dapat membaca ini, jadi tidak ada yang diubah.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Waktu sinkronisasi habis setelah 25 detik. Biarkan kedua perangkat terbuka di Wi-Fi dan coba lagi.',
     'Link your atomic.place account to use this.':

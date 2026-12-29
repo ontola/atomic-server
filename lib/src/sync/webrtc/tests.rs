@@ -59,6 +59,7 @@ impl Signalling {
             signaling_url: format!("{}/webrtc-signal", self.portal),
             expected_peer: expected_peer.map(|agent| agent.subject.to_string()),
             invitation: None,
+            asks_to_edit: false,
         }
     }
 
@@ -491,6 +492,77 @@ async fn an_invited_device_gets_the_drive() {
     let sync_other = WebRtcSync::start(other.clone(), signalling.options());
     has(&other, &note, urls::NAME, "By Bob").await;
     for sync in [&sync_a, &sync_b, &sync_other] {
+        sync.stop().await;
+    }
+}
+
+/// Someone who may read a drive and has it. What the owner refuses from them
+/// holds nothing up. An invite to edit gives them the right after all, once:
+/// not again when the owner took it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reader_becomes_a_writer_with_an_invite() {
+    let signalling = Signalling::start().await;
+    let (a, alice, drive) = with_drive().await;
+    let b = new_db().await;
+    let (bob, _) = b.setup("Bob").await.unwrap();
+    let grant = |right: &'static str, with: Vec<String>| {
+        let (a, drive) = (a.clone(), drive.clone());
+        async move {
+            let mut resource = a.get_resource(&drive.as_str().into()).await.unwrap();
+            resource.set_unsafe(right.into(), with.into()).unwrap();
+            resource.save_locally(&a).await.unwrap();
+        }
+    };
+    let (alice_id, bob_id) = (alice.subject.to_string(), bob.subject.to_string());
+    grant(urls::READ, vec![alice_id.clone(), bob_id]).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    let sync_b = WebRtcSync::start(b.clone(), signalling.options());
+    let room = signalling.room(&drive, Some(&alice));
+    sync_b.join(room.clone()).unwrap();
+    eventually("the drive arrives", || async { holds(&b, &drive) }).await;
+    assert!(!may_write(&b, &drive).await);
+
+    let refused = folder(&b, &drive, "By Bob").await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let started = Instant::now();
+    let note = folder(&a, &drive, "By Alice").await;
+    has(&b, &note, urls::NAME, "By Alice").await;
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(!a.has_resource_locally(&refused));
+    let status = &sync_a.statuses()[&drive];
+    assert_eq!((status.connected, &status.last_error), (1, &None));
+
+    let expires = crate::utils::now() + 60_000;
+    let invite = crate::invite_token::InviteToken::new_for_peers(&drive, true, expires, &alice)
+        .and_then(|token| token.encode())
+        .unwrap();
+    let mut asking = PeerRoom {
+        invitation: Some(invite),
+        ..room
+    };
+    // A link that is only joined again asks for nothing.
+    sync_b.join(asking.clone()).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    meet([&sync_a, &sync_b], &drive).await;
+    assert!(!may_write(&b, &drive).await);
+    asking.asks_to_edit = true;
+    sync_b.join(asking).unwrap();
+    eventually("Bob may edit", || may_write(&b, &drive)).await;
+    has(&a, &refused, urls::NAME, "By Bob").await;
+
+    grant(urls::WRITE, vec![alice_id]).await;
+    eventually("Bob may not edit", || async {
+        !may_write(&b, &drive).await
+    })
+    .await;
+    sync_a.stop().await;
+    eventually("they part", || async { connected(&sync_b, &drive) == 0 }).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    meet([&sync_a, &sync_b], &drive).await;
+    let note = folder(&a, &drive, "Later").await;
+    has(&b, &note, urls::NAME, "Later").await;
+    assert!(!may_write(&b, &drive).await);
+    for sync in [&sync_a, &sync_b] {
         sync.stop().await;
     }
 }

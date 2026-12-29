@@ -617,7 +617,7 @@ impl AtomicStore {
 
     #[flutter_rust_bridge::frb(ignore)]
     pub(crate) fn node(&self) -> atomic_lib::runtime::AtomicNode {
-        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone())
+        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone()).for_person()
     }
 
     /// Set the `changes` properties and remove the `remove` ones of an

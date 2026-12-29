@@ -8,6 +8,7 @@ use super::identity::channel_binding;
 use super::tests;
 use crate::sync::{protocol, webrtc_link::WebRtcPeerLink};
 use crate::{Db, Storelike};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -31,6 +32,11 @@ pub(super) struct Shared {
     pub expected_peer: Option<String>,
     /// Shown to that agent, to be let in.
     pub invitation: Option<String>,
+    /// Also when the drive is here but the agent may not write it.
+    pub asks_to_edit: bool,
+    /// That was done. Once is enough: again would undo it when the owner took
+    /// the right back.
+    pub asked: AtomicBool,
 }
 
 impl Shared {
@@ -100,10 +106,15 @@ async fn sync(
     // on the drive's own rights do.
     let held = holds(&shared.db, &shared.drive);
     let expected_peer = shared.expected_peer.clone().filter(|_| !held);
-    let invitation = shared
-        .invitation
-        .clone()
-        .filter(|_| expected_peer.is_some());
+    let shows_invitation = match held {
+        false => expected_peer.is_some(),
+        true => {
+            shared.asks_to_edit
+                && !shared.asked.load(Ordering::Relaxed)
+                && !may_write(&shared.db, &shared.drive).await
+        }
+    };
+    let invitation = shared.invitation.clone().filter(|_| shows_invitation);
     let (link, challenge) =
         WebRtcPeerLink::new(shared.db.clone(), &shared.drive, &binding, expected_peer)
             .map_err(|e| e.to_string())?;
@@ -122,6 +133,9 @@ async fn sync(
         }
         error = connection.failed() => Err(error),
     };
+    if link.showed_invitation().await {
+        shared.asked.store(true, Ordering::Relaxed);
+    }
     link.close().await;
     result
 }
@@ -130,6 +144,19 @@ async fn sync(
 pub fn holds(db: &Db, drive: &str) -> bool {
     db.get_loro_snapshot_bytes(drive)
         .is_some_and(|snapshot| !snapshot.is_empty())
+}
+
+/// Whether the drive's own rights let the signed-in agent change it. The
+/// store itself lets that agent do anything on this device.
+pub async fn may_write(db: &Db, drive: &str) -> bool {
+    let (Ok(agent), Ok(drive)) = (db.get_default_agent(), db.get_resource(&drive.into()).await)
+    else {
+        return false;
+    };
+    let plain = db.with_own_agent(None);
+    crate::hierarchy::check_write(&plain, &drive, &agent.into())
+        .await
+        .is_ok()
 }
 
 /// Trades descriptions and opens the channel. Returns it with the binding.

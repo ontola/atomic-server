@@ -116,7 +116,7 @@ mod native {
     use atomic_lib::sync::outbox::Outbox;
     use atomic_lib::invite_token::InviteToken;
     use atomic_lib::sync::webrtc::{
-        automatic_room, holds, signaling_url, DriveStatus, IceServer, Options, PeerRoom, WebRtcSync,
+        automatic_room, holds, may_write, signaling_url, DriveStatus, IceServer, Options, PeerRoom, WebRtcSync,
     };
     use atomic_lib::{Db, Storelike};
     use std::collections::HashMap;
@@ -154,22 +154,30 @@ mod native {
     /// Get the drive of a checked peer invite from the device of the person who
     /// made it. Returns once the drive is here; the rest of it follows, now and
     /// after a restart, like that of any drive on the person's list. Nothing is
-    /// kept when it fails: the link can be opened again.
+    /// kept when it fails: the link can be opened again. The invite may also be
+    /// one to edit a drive that is here already, but only to read: then that
+    /// person's device is asked for the right, and this waits for it.
     pub(crate) async fn get_invited_drive(db: &Db, invite: &InviteToken) -> Result<(), AtomicError> {
         let drive = invite.target.to_string();
-        let here = || holds(db, &drive);
+        let agent = db.get_default_agent().map_err(other)?.subject;
+        let held = holds(db, &drive);
+        let asks_to_edit =
+            held && invite.write && invite.signer != agent && !may_write(db, &drive).await;
+        if held && !asks_to_edit {
+            return Ok(());
+        }
         let room = PeerRoom {
             room: automatic_room(&drive),
             signaling_url: String::new(),
             expected_peer: Some(invite.signer.to_string()),
             invitation: Some(invite.encode().map_err(other)?),
+            asks_to_edit,
             drive: drive.clone(),
         };
-        let agent = db.get_default_agent().map_err(other)?.subject;
         let began = Instant::now();
         let mut alone_since = began;
         let mut joined: Option<Arc<WebRtcSync>> = None;
-        while !here() {
+        while !holds(db, &drive) || (asks_to_edit && !may_write(db, &drive).await) {
             if db.get_default_agent().map(|now| now.subject).ok().as_ref() != Some(&agent) {
                 return Err(AtomicError::invalid("Another account is signed in now"));
             }
@@ -188,7 +196,8 @@ mod native {
                     "This app cannot open this invite. Open the link in a browser.",
                 ));
             }
-            if linked_to(db, &drive) > 0 {
+            // Whoever is connected may not be the one who can give the right.
+            if linked_to(db, &drive) > 0 && !asks_to_edit {
                 alone_since = Instant::now();
             }
             if alone_since.elapsed() > FIND || began.elapsed() > COPY {
@@ -198,6 +207,7 @@ mod native {
                     Some(s) if s.discoverable && s.connected == 0 && s.last_error.is_none() => {
                         atomic_lib::sync::invite::OFFLINE
                     }
+                    Some(s) if s.discoverable && asks_to_edit => NO_RIGHT_YET,
                     Some(s) if s.discoverable => NOT_ARRIVED,
                     _ => NO_CONNECTION,
                 };
@@ -208,11 +218,17 @@ mod native {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
+        // Used, so it is not kept: the drive meets its devices as before.
+        if let Some(sync) = joined.filter(|_| asks_to_edit) {
+            sync.leave(&drive);
+        }
         Ok(())
     }
 
     pub(super) const NOT_ARRIVED: &str = "The drive did not arrive. Check that the person who \
         invited you has the app open, or ask them for a new invite.";
+    pub(super) const NO_RIGHT_YET: &str = "You can still only read this drive. Check that the \
+        person who invited you has the app open, or ask them for a new invite.";
     pub(super) const NO_CONNECTION: &str =
         "Couldn’t connect. Check your internet connection and try again.";
 

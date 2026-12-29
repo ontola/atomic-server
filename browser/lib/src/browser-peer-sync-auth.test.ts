@@ -290,3 +290,80 @@ it('does not answer its own challenge', async () => {
 
   expect(sent.map(frame => frame[0])).toEqual([Tag.CHALLENGE]);
 });
+
+/** Opens a link to `peer` for a drive that is here, with an invite to edit. */
+async function askToEdit(peer: string, canWrite: boolean, asksToEdit = true) {
+  const agent = await Agent.generateNonExtractable();
+  const createPeerSession = vi.fn(async (..._args: unknown[]) => 1);
+  const db = {
+    getResourceWithSnapshot: async () => ({ snapshot: new Uint8Array([1]) }),
+    createPeerSession,
+    closePeerSession: async () => {},
+    handlePeerFrame: async () => ({ frames: [], changed: [] }),
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    getResource: async () => ({ canWrite: async () => [canWrite, undefined] }),
+  } as unknown as Store;
+  later.push(encodeAuth(JSON.stringify({ [AUTH_AGENT]: peer })));
+
+  link = new BrowserPeerSync(store, {
+    drive: 'atomic:drive',
+    room: 'a'.repeat(64),
+    signalingUrl: 'ws://localhost/webrtc-signal',
+    expectedPeer: 'atomic:agent:owner',
+    invitation: 'the-invite',
+    asksToEdit,
+  });
+  (link as unknown as { peerId: string }).peerId = '0'.repeat(64);
+
+  /** What the next connection to the peer proves itself with. */
+  const nextAuth = async () => {
+    const before = sent.length;
+    const [socket] = SignalSocket.instances;
+    socket.message({ type: 'left', peer: 'f'.repeat(64) });
+    socket.message({ type: 'joined', peers: ['f'.repeat(64)] });
+    const auths = () => sent.slice(before).filter(f => f[0] === Tag.AUTH);
+    await vi.waitUntil(() => auths().length > 0);
+
+    return JSON.parse(new TextDecoder().decode(auths()[0].subarray(1)));
+  };
+
+  return { nextAuth, createPeerSession };
+}
+
+it('asks who made an invite for the right to edit a drive that is here', async () => {
+  const { nextAuth, createPeerSession } = await askToEdit(
+    'did:ad:agent:owner',
+    false,
+  );
+  expect((await nextAuth()).browserInvite).toBe('the-invite');
+  // The rights of the drive decide who may join, not the invite.
+  expect(createPeerSession.mock.calls[0][1]).toBeUndefined();
+
+  // Only once: the owner may take the right back.
+  later.push(
+    encodeAuth(JSON.stringify({ [AUTH_AGENT]: 'atomic:agent:owner' })),
+  );
+  expect((await nextAuth()).browserInvite).toBeUndefined();
+});
+
+it('keeps an invite from everyone who did not make it', async () => {
+  const { nextAuth } = await askToEdit('atomic:agent:member', false);
+  const auth = await nextAuth();
+  expect(auth[AUTH_AGENT]).toMatch(/^atomic:agent:/);
+  expect(auth.browserInvite).toBeUndefined();
+});
+
+it.each([
+  ['who can edit already', true, true],
+  ['when a saved link is resumed', false, false],
+])('does not use an invite again %s', async (_when, canWrite, asksToEdit) => {
+  const { nextAuth } = await askToEdit(
+    'atomic:agent:owner',
+    canWrite,
+    asksToEdit,
+  );
+  expect((await nextAuth()).browserInvite).toBeUndefined();
+});

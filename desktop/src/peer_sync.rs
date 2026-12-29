@@ -43,6 +43,9 @@ struct Link {
   signaling_url: String,
   expected_peer: Option<String>,
   invitation: Option<String>,
+  /// The person just opened the invite, of a drive that may be here already.
+  #[serde(default)]
+  asks_to_edit: bool,
 }
 
 struct Running {
@@ -144,6 +147,7 @@ impl Running {
         signaling_url: link.signaling_url,
         expected_peer: link.expected_peer,
         invitation: link.invitation,
+        asks_to_edit: link.asks_to_edit,
       });
       if let Err(e) = joined {
         eprintln!("[peer sync] skipped a saved link: {e}");
@@ -238,6 +242,7 @@ mod tests {
       signaling_url: "ws://127.0.0.1:1/webrtc-signal".into(),
       expected_peer: None,
       invitation: None,
+      asks_to_edit: false,
     });
     settles(&sync, &store, &plan, &[&drive]).await;
     plan.links.clear();

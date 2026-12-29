@@ -33,6 +33,15 @@ impl Rounds {
         }
     }
 
+    /// As if nothing was written here for a while.
+    #[cfg(test)]
+    pub fn settled_for_test(writes: u64) -> Self {
+        let mut rounds = Self::new();
+        rounds.writes = writes;
+        rounds.written -= SETTLED;
+        rounds
+    }
+
     fn look(&mut self, writes: u64, now: Instant) {
         if writes != self.writes {
             self.writes = writes;

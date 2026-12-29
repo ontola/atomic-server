@@ -68,8 +68,11 @@ struct LinkState {
     /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
     send_schema: bool,
     authenticated: bool,
-    /// Our `AUTH` with the invite in it, until the peer proved who it is.
+    /// Our `AUTH`, until the peer proved who it is: the invite goes along when
+    /// that is who made it.
     held_auth: Option<Vec<u8>>,
+    /// The peer was sent the invite.
+    invited: bool,
 }
 
 impl LinkState {
@@ -145,6 +148,7 @@ impl WebRtcPeerLink {
                     send_schema: false,
                     authenticated: false,
                     held_auth: None,
+                    invited: false,
                 }),
                 events,
                 ephemeral,
@@ -155,12 +159,16 @@ impl WebRtcPeerLink {
         ))
     }
 
-    /// Asks to be let in with this invite. Only for a link whose
-    /// `expected_peer` is the invite's issuer: whoever holds the invite can use
-    /// it, so nobody else may see it.
+    /// Asks to be let in with this invite. It is only sent to a peer that
+    /// proves to be the one that made it: whoever holds an invite can use it.
     pub fn with_invitation(mut self, invitation: Option<String>) -> Self {
         self.invitation = invitation;
         self
+    }
+
+    /// Whether the peer was sent the invite.
+    pub async fn showed_invitation(&self) -> bool {
+        self.state.lock().await.invited
     }
 
     /// End the link: nothing more is forwarded, and a pending
@@ -202,13 +210,7 @@ impl WebRtcPeerLink {
                 let auth = protocol::encode_auth(&self.agent, &format!("{}#{remote}", self.drive))?;
                 match &self.invitation {
                     None => out.frames.push(auth),
-                    Some(invitation) => {
-                        let mut proof: serde_json::Value = serde_json::from_slice(&auth[1..])?;
-                        proof[INVITE_FIELD] = invitation.as_str().into();
-                        let mut auth = vec![protocol::tag::AUTH];
-                        serde_json::to_writer(&mut auth, &proof)?;
-                        state.held_auth = Some(auth);
-                    }
+                    Some(_) => state.held_auth = Some(auth),
                 }
             }
             protocol::tag::AUTH_OK => {
@@ -233,7 +235,10 @@ impl WebRtcPeerLink {
                 self.db.flush()?;
                 if tag == protocol::tag::AUTH {
                     state.authenticated = true;
-                    out.frames.extend(state.held_auth.take());
+                    if let Some(auth) = state.held_auth.take() {
+                        let auth = self.invite_along(&mut state, auth)?;
+                        out.frames.push(auth);
+                    }
                 }
                 out.frames.extend(result.frames);
                 out.changed = result.changed;
@@ -265,6 +270,23 @@ impl WebRtcPeerLink {
                 .extend(super::schema::drive_schema_frames(&self.db, &self.drive).await);
         }
         Ok(out)
+    }
+
+    /// `auth` with the invite in it, when the peer is who made that.
+    fn invite_along(&self, state: &mut LinkState, auth: Vec<u8>) -> AtomicResult<Vec<u8>> {
+        let made_it = |invitation: &&String| {
+            InviteToken::decode(invitation)
+                .is_ok_and(|token| state.session.is_with(&token.signer.to_string()))
+        };
+        let Some(invitation) = self.invitation.as_ref().filter(made_it) else {
+            return Ok(auth);
+        };
+        let mut proof: serde_json::Value = serde_json::from_slice(&auth[1..])?;
+        proof[INVITE_FIELD] = invitation.as_str().into();
+        let mut auth = vec![protocol::tag::AUTH];
+        serde_json::to_writer(&mut auth, &proof)?;
+        state.invited = true;
+        Ok(auth)
     }
 
     /// Honours the invite a newcomer sends along with its `AUTH`, as the
@@ -977,6 +999,29 @@ mod tests {
                 arrived.unwrap().get(crate::urls::NAME).unwrap().to_string(),
                 name.to_string()
             );
+        }
+    }
+
+    /// Whoever holds an invite can use it, and in the room of a drive that is
+    /// here anyone who may read it can answer.
+    #[tokio::test]
+    async fn an_invite_is_shown_only_to_who_made_it() {
+        let s = invited().await;
+        let binding = "ab".repeat(32);
+        for (signer, shown) in [(&s.alice, true), (&s.bob, false)] {
+            let token = s.token(signer, &s.drive);
+            let link = |db: &Db| WebRtcPeerLink::new(db.clone(), &s.drive, &binding, None).unwrap();
+            let (alice, challenge) = link(&s.alice_db);
+            // Another device that holds the drive.
+            let (other, theirs) = link(&s.alice_db);
+            let other = other.with_invitation(Some(token));
+            assert!(deliver(&other, vec![challenge]).await.is_empty(), "waits");
+            let proof = deliver(&alice, vec![theirs]).await;
+            let answer = deliver(&other, proof).await;
+            assert_eq!(answer[0][0], protocol::tag::AUTH);
+            let auth: serde_json::Value = serde_json::from_slice(&answer[0][1..]).unwrap();
+            assert_eq!(auth[INVITE_FIELD].is_string(), shown);
+            assert_eq!(other.showed_invitation().await, shown);
         }
     }
 

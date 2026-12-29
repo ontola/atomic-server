@@ -136,6 +136,8 @@ List<String> errorTexts(Translate t) => [
       t('Could not reach your other devices.'),
       t('Something went wrong while syncing. Try again in a moment.'),
       t('Couldn’t connect. Check your internet connection and try again.'),
+      t('You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.'),
+      t('You can only read this, so nothing was changed.'),
       t('Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.'),
       // Voice and the included AI (atomic_chat).
       t('Link your atomic.place account to use this.'),
