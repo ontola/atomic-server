@@ -19690,3 +19690,7 @@ msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
 msgstr "Cloud Server en een eventueel abonnement voor deze drive lopen door tot je ze stopt in je atomic.place-account."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Deze drive staat op dit apparaat. Deze app kent er geen server voor."

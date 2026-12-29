@@ -166,6 +166,7 @@ const store = new Store({
   agent: initalAgent,
   serverUrl,
   connect: !isOriginWithoutNode(serverUrl),
+  runsServer: url => !isOriginWithoutNode(url),
   requireOnlineWrites: isRunningInTauri(),
 });
 

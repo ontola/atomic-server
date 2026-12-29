@@ -11,6 +11,7 @@ import {
   verifiedDriveOrigin,
   type DriveConnectionStore,
 } from '../discoverHomeServer';
+import { isOriginWithoutNode } from '../originNode';
 import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
 import { agreeToDriveServer } from '../agreeToDriveServer';
@@ -460,7 +461,13 @@ export async function findRefusedDrive(
       serverURLStorage.wasExplicitlyChosen()
     );
 
-  if (isRunningInTauri() || !isAtomicIdentifier(drive) || !mayMove())
+  // A static host that serves the app has no say in it: nobody refused.
+  if (
+    isRunningInTauri() ||
+    isOriginWithoutNode(known ?? current) ||
+    !isAtomicIdentifier(drive) ||
+    !mayMove()
+  )
     return false;
 
   try {

@@ -19670,3 +19670,7 @@ msgstr "Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutka
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
 msgstr "Cloud Server dan langganan untuk drive ini, jika ada, tetap aktif sampai Anda menghentikannya di akun atomic.place Anda."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Drive ini ada di perangkat ini. Aplikasi ini tidak mengetahui server untuknya."

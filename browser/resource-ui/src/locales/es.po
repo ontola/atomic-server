@@ -19684,3 +19684,7 @@ msgstr "Ese servidor recibirá los cambios que hagas en esta unidad. Continúa s
 #: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
 msgstr "Cloud Server y la suscripción que pueda tener esta unidad siguen activos hasta que los detengas en tu cuenta de atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Esta unidad está en este dispositivo. Esta aplicación no conoce ningún servidor para ella."
