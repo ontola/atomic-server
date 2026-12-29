@@ -21,17 +21,3 @@ export const getOrCreateTrashFolder = (
   store: Store,
   driveSubject: string,
 ): Promise<string> => store.getOrCreateTrashFolder(driveSubject);
-
-/** The Drive's follow-sessions ChatRoom: while an agent is being followed,
- *  their client logs which resources they visit here (issue #1229). */
-export async function getOrCreateFollowSessionsChatroom(
-  store: Store,
-  driveSubject: string,
-): Promise<string> {
-  return getOrCreateDriveLocation(
-    store,
-    driveSubject,
-    dataBrowser.properties.followSessionsChatroom,
-    standardSlots.followSessions,
-  );
-}
