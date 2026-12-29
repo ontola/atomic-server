@@ -1,6 +1,9 @@
+import { Agent, signRequest } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   before,
+  getDevDriveSecret,
+  SERVER_URL,
   waitForClientDbReady,
   waitForServerConnected,
   waitForSynced,
@@ -238,3 +241,94 @@ for (const existing of [false, true]) {
       .toEqual({ title, pending: false, accepted: true });
   });
 }
+
+test('deleting offline after losing the create acknowledgement removes the server copy', async ({
+  page,
+}) => {
+  await before({ page });
+  await waitForClientDbReady(page);
+  await waitForServerConnected(page);
+  await waitForSynced(page);
+
+  const subject = await page.evaluate(async () => {
+    const store = window.store;
+    const name = 'https://atomicdata.dev/properties/name';
+    const folder = await store.newResource({
+      parent: store.getDrive(),
+      isA: 'https://atomicdata.dev/classes/Folder',
+      propVals: { [name]: 'Lost acknowledgement' },
+    });
+
+    // Let the real server accept the create, but close the tab before the
+    // outbox gets its answer. The next boot can only use the checkpoint.
+    const post = store.postCommit.bind(store);
+    const delivered = new Promise<void>(resolve => {
+      store.postCommit = async (commit, endpoint) => {
+        if (commit.subject !== folder.subject) return post(commit, endpoint);
+        await post(commit, endpoint);
+        resolve();
+
+        return new Promise<never>(() => {});
+      };
+    });
+    await Promise.race([
+      delivered,
+      folder.save().then(() => {
+        throw new Error('The create was acknowledged before reload');
+      }),
+    ]);
+    localStorage.setItem('ws-disconnected', '1');
+
+    return folder.subject;
+  });
+
+  // Check outside the browser's optimistic cache. Read as the same owner
+  // both times, so a failed connection or a refusal cannot pass as a delete.
+  const agent = Agent.fromSecret(await getDevDriveSecret(page), 'js');
+  const url = new URL('/resource', SERVER_URL);
+  url.searchParams.set('subject', subject);
+
+  const serverStatus = async () => {
+    const headers = await signRequest(url.href, agent, {
+      Accept: 'application/ad+json',
+    });
+
+    return (await fetch(url, { headers })).status;
+  };
+
+  expect(await serverStatus()).toBe(200);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForClientDbReady(page);
+  await expect
+    .poll(() =>
+      page.evaluate(async id => {
+        const store = window.store;
+        const folder = await store.getResource(id);
+
+        return {
+          title: folder.title,
+          pending: !!store.outbox.getEntry(id)?.signedGenesis,
+          connected: store.getSyncStatus().serverConnected,
+        };
+      }, subject),
+    )
+    .toEqual({
+      title: 'Lost acknowledgement',
+      pending: true,
+      connected: false,
+    });
+
+  await page.evaluate(async id => {
+    const store = window.store;
+    await (await store.getResource(id)).destroy();
+    localStorage.removeItem('ws-disconnected');
+  }, subject);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForClientDbReady(page);
+  await waitForServerConnected(page);
+  await page.evaluate(() => window.store.outbox.whenHydrated(15_000));
+  await waitForSynced(page);
+
+  await expect.poll(serverStatus, { timeout: 15_000 }).toBe(404);
+});

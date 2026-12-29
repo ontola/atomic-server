@@ -2362,9 +2362,28 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
 });
 
 describe('mergeImportedIntoStore', () => {
+  const makeStore = () => ({
+    mergeFromLocalDatabase: vi.fn(async (): Promise<void> => undefined),
+    notifyBulkApplied: vi.fn(),
+  });
+
+  it('refreshes open collections once the new rows have been merged', async () => {
+    const store = makeStore();
+    const merged = Promise.withResolvers<void>();
+    store.mergeFromLocalDatabase.mockReturnValue(merged.promise);
+    const importing = mergeImportedIntoStore(store, {
+      changedSubjects: ['atomic:folder', 'atomic:note'],
+    });
+
+    expect(store.notifyBulkApplied).not.toHaveBeenCalled();
+    merged.resolve();
+    await importing;
+    expect(store.notifyBulkApplied).toHaveBeenCalledTimes(1);
+  });
+
   /** A manual restore used to leave the open tab on its older copies. */
   it('hands what an import wrote and deleted to the store', async () => {
-    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+    const store = makeStore();
 
     await mergeImportedIntoStore(store, {
       changedSubjects: ['did:ad:note'],
@@ -2380,7 +2399,7 @@ describe('mergeImportedIntoStore', () => {
 
   /** A re-creation: merging it into the open (deleted) copy would leak. */
   it('says which subjects the store must read again instead of merging', async () => {
-    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+    const store = makeStore();
 
     await mergeImportedIntoStore(store, {
       changedSubjects: ['did:ad:note', 'did:ad:remade'],
@@ -2396,7 +2415,7 @@ describe('mergeImportedIntoStore', () => {
   });
 
   it('leaves the store alone when the import changed nothing', async () => {
-    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+    const store = makeStore();
 
     // A db that does not report subjects (the desktop node) counts as nothing.
     await mergeImportedIntoStore(store, {});
@@ -2406,6 +2425,7 @@ describe('mergeImportedIntoStore', () => {
     });
 
     expect(store.mergeFromLocalDatabase).not.toHaveBeenCalled();
+    expect(store.notifyBulkApplied).not.toHaveBeenCalled();
   });
 });
 
