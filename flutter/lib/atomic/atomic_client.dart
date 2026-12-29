@@ -454,6 +454,10 @@ class AtomicClient {
   static void onlyFromOwnDevices(String drive, bool only) =>
       ffi.onlyFromOwnDevices(drive: drive, only: only);
 
+  /// All the servers whose devices may not supply a drive that is missing here.
+  static void setDeclinedServers(List<String> servers) =>
+      ffi.setDeclinedServers(servers: servers);
+
   /// Connects to a server the app found by itself for the active drive.
   static Future<void> connectFound(String origin) =>
       _connect(origin, chosen: false);

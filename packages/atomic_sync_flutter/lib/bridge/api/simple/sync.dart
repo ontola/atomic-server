@@ -85,6 +85,12 @@ void onlyFromOwnDevices({required String drive, required bool only}) =>
     RustLib.instance.api
         .crateApiSimpleSyncOnlyFromOwnDevices(drive: drive, only: only);
 
+/// The servers that the person said "Not now" to, all of them. While a drive is
+/// not on this device and its public record names one of these, it only comes
+/// from the person's own devices and the ones they paired.
+void setDeclinedServers({required List<String> servers}) =>
+    RustLib.instance.api.crateApiSimpleSyncSetDeclinedServers(servers: servers);
+
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 Future<String> syncConnectivityNow() =>
     RustLib.instance.api.crateApiSimpleSyncSyncConnectivityNow();

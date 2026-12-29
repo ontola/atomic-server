@@ -807,6 +807,15 @@ desktop app. Known is a server this device used, or one the account service
 named. "Not now" is remembered per person, drive and server. Signing in with
 the key again asks again, and so does the Sync page.
 
+At sign-in the desktop app asks last (`connectDesktopRecordedHome`): first the
+copy on the computer, the account's own list and Cloud Vault, since such a server
+can have an older copy than the backup. When the account service gives no
+answer, it asks before the screen with "Try again".
+
+After "Not now" no empty personal drive is made, on the web and in the desktop
+app, when nothing else has the drive. That would hide that the real one exists.
+Known limit: after a yes the person can see an older copy than the backup.
+
 Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
 `drive_server_question.dart`), on the needs-sync screen:
 
@@ -814,7 +823,8 @@ Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
   Lists from earlier versions can also hold servers that were only found; they
   cannot be told apart and stay known.
 - After "Not now" the device search goes on, among own and paired devices only
-  (`first_transfer::only_from_own`). A cold start does not ask again;
+  (`first_transfer::only_from_own`). That also goes for the other drives of the
+  account whose public record names that server (`set_declined_servers`). A cold start does not ask again;
   signing in and "Try again" do, since that screen has no other way back.
 - The question ends when the screen is left or another account comes in.
 - The Sync page shows a server that the record names as "not in use", and

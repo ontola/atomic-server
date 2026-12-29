@@ -107,10 +107,69 @@ pub fn is_unfinished(store: &Db, drive: &str) -> bool {
     )
 }
 
+fn person_key(store: &Db, name: &str) -> AtomicResult<String> {
+    let person = store.get_default_agent()?.subject.pure_id();
+    Ok(format!("first_transfer_{name}:{person}"))
+}
+
+fn declined_servers_key(store: &Db) -> AtomicResult<Vec<u8>> {
+    Ok(person_key(store, "declined_servers")?.into_bytes())
+}
+
+/// The servers (origins) that the signed-in person does not want to use. Kept in
+/// the store, for the reason that [`only_from_own`] is.
+pub fn set_declined_servers(store: &Db, origins: &[String]) -> AtomicResult<()> {
+    let key = declined_servers_key(store)?;
+    if origins.is_empty() {
+        store.kv.remove(Tree::PluginMeta, &key).map(|_| ())
+    } else {
+        let origins = origins.join("\n");
+        store.kv.insert(Tree::PluginMeta, &key, origins.as_bytes())
+    }
+}
+
+fn record_key(store: &Db, drive: &str) -> AtomicResult<Vec<u8>> {
+    let drive = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+    Ok(format!("{} {drive}", person_key(store, "record")?).into_bytes())
+}
+
+/// The public record of `drive`, which is not here, names these servers. It
+/// names their devices as well, without saying whose those are. So as long as
+/// the person declined one of the servers, only their own devices may supply
+/// the drive, as with [`only_from_own`].
+pub fn named_by_record(store: &Db, drive: &str, origins: &[String]) -> AtomicResult<()> {
+    let key = record_key(store, drive)?;
+    if origins.is_empty() || !is_missing(store, drive) {
+        return store.kv.remove(Tree::PluginMeta, &key).map(|_| ());
+    }
+    // All of them: the answer about a server can come after this look.
+    let origins = origins.join("\n");
+    store.kv.insert(Tree::PluginMeta, &key, origins.as_bytes())
+}
+
+fn is_missing(store: &Db, drive: &str) -> bool {
+    let subject = Subject::from_raw(drive, store.get_base_domain().as_deref());
+    !store.has_stored_resource(&subject) || is_unfinished(store, drive)
+}
+
+fn lines(store: &Db, key: AtomicResult<Vec<u8>>) -> Vec<String> {
+    let Some(value) = key.ok().and_then(|key| marker(store, &key)) else {
+        return Vec::new();
+    };
+    value.lines().map(str::to_string).collect()
+}
+
+fn names_declined_server(store: &Db, drive: &str) -> bool {
+    let named = lines(store, record_key(store, drive));
+    !named.is_empty() && {
+        let declined = lines(store, declined_servers_key(store));
+        named.iter().any(|origin| declined.contains(origin))
+    }
+}
+
 fn only_from_own_key(store: &Db, drive: &str) -> AtomicResult<Vec<u8>> {
     let drive = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
-    let person = store.get_default_agent()?.subject.pure_id();
-    Ok(format!("first_transfer_only_own:{person} {drive}").into_bytes())
+    Ok(format!("{} {drive}", person_key(store, "only_own")?).into_bytes())
 }
 
 /// Whether the signed-in person lets only their own devices, and the ones they
@@ -125,7 +184,8 @@ pub fn only_from_own(store: &Db, drive: &str, only: bool) -> AtomicResult<()> {
     }
 }
 
-/// Whether [`only_from_own`] lets `agent` supply `drive`, which is not here.
+/// Whether [`only_from_own`] and [`set_declined_servers`] let `agent` supply
+/// `drive`, which is not here.
 /// A device that the person chose may do so anyway: ask only for the others.
 pub(crate) fn may_bring(store: &Db, drive: &str, agent: &ForAgent) -> bool {
     let own = match agent {
@@ -135,8 +195,11 @@ pub(crate) fn may_bring(store: &Db, drive: &str, agent: &ForAgent) -> bool {
             .is_ok_and(|own| own.subject.pure_id() == agent.pure_id()),
         ForAgent::Public => false,
     };
-    own || !only_from_own_key(store, drive)
-        .is_ok_and(|key| matches!(store.kv.get(Tree::PluginMeta, &key), Ok(Some(_))))
+    let only_own = || {
+        only_from_own_key(store, drive)
+            .is_ok_and(|key| matches!(store.kv.get(Tree::PluginMeta, &key), Ok(Some(_))))
+    };
+    own || !(only_own() || names_declined_server(store, drive))
 }
 
 /// Whether the sender of a SYNC_DIFF lacks `drive` itself: it asks for the
@@ -157,6 +220,40 @@ pub(crate) fn sender_lacks_drive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_declined_server_counts_for_every_drive_whose_record_names_it() {
+        let db = Db::init_temp("first_transfer_declined").await.unwrap();
+        let (me, _) = db.setup("Me").await.unwrap();
+        let other = ForAgent::from(&crate::agents::Agent::new(Some("Server")).unwrap());
+        let origins = |names: &[&str]| -> Vec<String> {
+            names
+                .iter()
+                .map(|n| format!("https://{n}.example"))
+                .collect()
+        };
+        let (shared, private) = ("atomic:shared", "atomic:not-named");
+        named_by_record(&db, shared, &origins(&["else", "home"])).unwrap();
+        named_by_record(&db, private, &origins(&["else"])).unwrap();
+        assert!(may_bring(&db, shared, &other));
+
+        // The answer can come after the look at the record.
+        set_declined_servers(&db, &origins(&["home"])).unwrap();
+        assert!(!may_bring(&db, shared, &other));
+        assert!(may_bring(&db, "did:ad:shared", &ForAgent::from(&me)));
+        assert!(may_bring(&db, private, &other));
+
+        // Another person on this device said nothing about it.
+        let someone = crate::agents::Agent::new(Some("Someone")).unwrap();
+        db.set_default_agent(someone);
+        assert!(may_bring(&db, shared, &other));
+        db.set_default_agent(me);
+        assert!(!may_bring(&db, shared, &other));
+
+        // Agreed to it after all, without another look at the record.
+        set_declined_servers(&db, &[]).unwrap();
+        assert!(may_bring(&db, shared, &other));
+    }
 
     #[tokio::test]
     async fn a_drive_of_which_only_the_root_came_is_unfinished_but_not_cut_off() {

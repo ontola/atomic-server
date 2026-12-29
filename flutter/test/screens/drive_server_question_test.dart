@@ -34,6 +34,7 @@ class _Bridge implements RustLibApi {
   /// Whether only own devices may supply the drive, now and at each search.
   bool onlyOwn = false;
   final searchedOnlyOwn = <bool>[];
+  List<String> declined = const [];
   bool driveHere = false;
   List<String> origins = const [_host];
 
@@ -79,6 +80,9 @@ class _Bridge implements RustLibApi {
         expect(args[#drive], _drive);
         onlyOwn = args[#only] as bool;
         return null;
+      case #crateApiSimpleSyncSetDeclinedServers:
+        declined = args[#servers] as List<String>;
+        return null;
       case #crateApiSimpleResourceGetProperty:
         return Future.value(driveHere ? 'Drive' : '');
     }
@@ -108,6 +112,7 @@ void main() {
       ..deviceSearches = 0
       ..onlyOwn = false
       ..searchedOnlyOwn.clear()
+      ..declined = const []
       ..driveHere = false
       ..origins = const [_host]
       ..slowLookup = null
@@ -222,11 +227,13 @@ void main() {
     expect(question, findsOneWidget);
     expect(bridge.deviceSearches, 0);
     expect(bridge.onlyOwn, isTrue);
+    expect(bridge.declined, [_host]);
     await expectUntouched();
 
     await tester.tap(find.text('Open on home.example'));
     await settle(tester);
     expect(bridge.onlyOwn, isFalse);
+    expect(bridge.declined, isEmpty);
     expect(bridge.connects, [_host]);
     expect(await AtomicSession.knownServers(), [_host]);
     expect(await AtomicSession.activeServer(), _host);
@@ -279,9 +286,20 @@ void main() {
 
     // The devices in the record can be those of the server.
     expect(bridge.searchedOnlyOwn, [true, true, true]);
+    expect(bridge.declined, [_host]);
     await tester.tap(find.text('Open on home.example'));
     await settle(tester);
     expect(bridge.onlyOwn, isFalse);
+  });
+
+  onNetwork('picking a declined server on the Sync page undoes the "Not now"',
+      (tester) async {
+    await signIn(tester);
+    await tester.tap(find.text('Not now'));
+    await settle(tester);
+    expect(bridge.declined, [_host]);
+    await AppServerBackend().add(_host);
+    expect(bridge.declined, isEmpty);
   });
 
   onNetwork('without a server to ask about any device may have the drive',

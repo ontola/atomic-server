@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'accounts.dart';
+import 'agree_to_drive_server.dart';
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_profile.dart';
@@ -255,6 +256,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
       await AtomicClient.closeWsSync();
       // Picked by the person: never replaced by the account's answer.
       await AtomicSession.setActiveServer(url, chosen: true);
+      await tellDeclinedServers();
       await AtomicClient.openWsSync(url, chosen: true);
     });
   }
@@ -283,7 +285,11 @@ class AppServerBackend extends shared.AtomicServerBackend {
   Future<void> moveDriveTo(String url) => move.moveDriveTo(url);
 
   @override
-  Future<void> add(String url) => AtomicSession.addKnownServer(url);
+  Future<void> add(String url) async {
+    await AtomicSession.addKnownServer(url);
+    await tellDeclinedServers();
+  }
+
   @override
   Future<void> remove(String url) => oneSessionAtATime(() async {
         if (shared.sameOrigin(url, await AtomicSession.activeServer())) {

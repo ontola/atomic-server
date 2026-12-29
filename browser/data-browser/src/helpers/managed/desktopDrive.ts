@@ -190,6 +190,8 @@ export const rootErrorAt = (
     HOLDER_DEADLINE_MS,
   ).then(root => root.error, asError);
 
+type AskOptions = NonNullable<Parameters<typeof agreeToDriveServer>[2]>;
+
 type Route = {
   drive: string;
   origin?: string;
@@ -716,6 +718,39 @@ function desktopRouter(store: Store) {
     notify();
   }
 
+  /** The server that only the public record of `drive` names, once this device
+   * knows it or the person agrees to it. `wanted` is asked again after every
+   * wait. */
+  async function recordedHost(
+    drive: string,
+    agent: string,
+    wanted: () => boolean,
+    options?: AskOptions,
+  ): Promise<string | undefined> {
+    let found = await verifiedDriveOrigin(drive, home()).catch(() => undefined);
+    // The one of last time still counts when the record gives no answer now.
+    const before = found
+      ? undefined
+      : foundHost(canonicalizeScheme(drive))?.origin;
+    if (before && (await serverServesGenesis(before, drive, 1800)))
+      found = before;
+    if (!found || !wanted()) return;
+
+    if (!isKnown(found)) {
+      const current = store.getServerUrl();
+      const agreed = await agreeToDriveServer(
+        store,
+        { drive, agent, current, found, signingIn: !!options },
+        options,
+      );
+      if (agreed === 'no' || !wanted()) return;
+      // Asked once, also when it does not answer now.
+      serverURLStorage.addKnownServer(found);
+    }
+
+    return found;
+  }
+
   function select(drive: string, signingIn = false) {
     const previous = active;
     if (!signingIn && previous?.drive === drive) return;
@@ -1125,29 +1160,13 @@ function desktopRouter(store: Store) {
       if (here === undefined) unread = true;
       if (here !== false || !current() || availableLocally()) return;
 
-      let verified = await verifiedDriveOrigin(drive, home()).catch(
-        () => undefined,
+      const named = await recordedHost(
+        drive,
+        agentSubject,
+        () => current() && !availableLocally(),
       );
-      // The one of last time still counts when the record gives no answer now.
-      const before = verified ? undefined : foundHost(key)?.origin;
-      if (before && (await serverServesGenesis(before, drive, 1800)))
-        verified = before;
-      if (!verified || !current() || availableLocally()) return;
 
-      if (!isKnown(verified)) {
-        const agreed = await agreeToDriveServer(store, {
-          drive,
-          agent: agentSubject,
-          current: store.getServerUrl(),
-          found: verified,
-        });
-        if (agreed === 'no' || !current()) return;
-        // Asked once, also when it does not answer now.
-        serverURLStorage.addKnownServer(verified);
-        if (availableLocally()) return;
-      }
-
-      return { origin: verified, by: 'genesis' };
+      return named ? { origin: named, by: 'genesis' } : undefined;
     }
 
     // The page only waits this long. `follow` takes an answer that is later.
@@ -1159,6 +1178,31 @@ function desktopRouter(store: Store) {
       ),
       signingIn ? mergeCopy : () => follow(search),
     );
+  }
+
+  /** Whether this app picks the server of `drive` itself. */
+  const routesOwn = (drive: string) =>
+    !serverURLStorage.chosenOverEmbeddedNode() &&
+    isAtomicIdentifier(drive) &&
+    !store.isUnhostedDrive(drive) &&
+    !!store.getAgent()?.subject;
+
+  async function openForSignIn(drive: string): Promise<boolean> {
+    select(drive, true);
+    const route = active;
+    if (!route || route.drive !== drive) return false;
+    await route.pending;
+    // A miss must not suppress normal discovery on a later drive switch.
+    if (active !== route) return false;
+
+    if (!route.origin) {
+      active = undefined;
+      notify();
+
+      return false;
+    }
+
+    return true;
   }
 
   return {
@@ -1193,28 +1237,26 @@ function desktopRouter(store: Store) {
       saveHost(canonicalizeScheme(drive));
     },
     async connectForSignIn(drive: string) {
-      if (
-        !hasManagedApi() ||
-        serverURLStorage.chosenOverEmbeddedNode() ||
-        !isAtomicIdentifier(drive) ||
-        !store.getAgent()?.subject
-      )
-        return false;
-      select(drive, true);
-      const route = active;
-      if (!route || route.drive !== drive) return false;
-      await route.pending;
-      // A miss must not suppress normal discovery on a later drive switch.
-      if (active !== route) return false;
+      return hasManagedApi() && routesOwn(drive) && openForSignIn(drive);
+    },
+    async connectToRecorded(drive: string, options: AskOptions) {
+      const agent = store.getAgent();
+      if (!agent?.subject || !routesOwn(drive)) return false;
+      const key = canonicalizeScheme(drive);
+      // The account has the last word about a drive in its own list.
+      const listed = freshPlacements(agent.subject, currentApi());
+      if (listed && placement(listed, key)) return false;
 
-      if (!route.origin) {
-        active = undefined;
-        notify();
+      const wanted = () =>
+        !options.signal?.aborted &&
+        store.getAgent() === agent &&
+        routesOwn(drive);
+      if ((await copyHere(drive)) !== false || !wanted()) return false;
+      const origin = await recordedHost(drive, agent.subject, wanted, options);
+      if (!origin) return false;
+      shared.set(key, { origin, at: Date.now() });
 
-        return false;
-      }
-
-      return true;
+      return openForSignIn(drive);
     },
     reset,
     sessionChanged,
@@ -1275,6 +1317,19 @@ export function lookAgainForDesktopDrive(store: Store, drive: string): boolean {
 /** Reuse the per-drive route, without writing a global server preference. */
 export function connectDesktopHome(store: DriveConnectionStore, drive: string) {
   return routers.get(store)?.connectForSignIn(drive) ?? false;
+}
+
+/**
+ * For a sign-in on a device without the drive, after the account and Cloud
+ * Vault had nothing: open it on the server that its public record names. Asks
+ * the person first when this device does not know that server.
+ */
+export async function connectDesktopRecordedHome(
+  store: Store,
+  drive: string,
+  options: AskOptions,
+): Promise<boolean> {
+  return (await routers.get(store)?.connectToRecorded(drive, options)) ?? false;
 }
 
 export function desktopDriveRoute(store: Store, drive: string) {
