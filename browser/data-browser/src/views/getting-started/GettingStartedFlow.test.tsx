@@ -1154,6 +1154,15 @@ describe('a home on a server this device does not know', () => {
     expect((await question()).question.found).toBe(FOUND);
   });
 
+  it('makes no empty drive after a no, also without a backup', async () => {
+    state.accountReady.mockResolvedValue('unlinked');
+    await signIn();
+    await act(async () => currentDriveServerQuestion()!.answer('no'));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).toHaveBeenCalled();
+    expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  });
+
   it('ends the question when the person leaves', async () => {
     await signIn();
     const asked = await question();

@@ -812,6 +812,10 @@ copy on the computer, the account's own list and Cloud Vault, since such a serve
 can have an older copy than the backup. When the account service gives no
 answer, it asks before the screen with "Try again".
 
+After "Not now" no empty personal drive is made, on the web and in the desktop
+app, when nothing else has the drive. That would hide that the real one exists.
+Known limit: after a yes the person can see an older copy than the backup.
+
 Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
 `drive_server_question.dart`), on the needs-sync screen:
 

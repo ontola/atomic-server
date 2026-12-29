@@ -1142,10 +1142,17 @@ export function GettingStartedFlow({
 
       if (!(keyOnly && viewedDrive)) setDrive(drive ?? '');
 
+      // After "Not now" to a server that has this drive, a new empty one would
+      // hide that: a next sign-in finds it and looks no further.
+      const elsewhere =
+        !!target &&
+        !!newAgent.subject &&
+        serverURLStorage.getDeclined(newAgent.subject, target).length > 0;
+
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.
       const home =
-        !hasData && target && !keyOnly
+        !hasData && target && !keyOnly && !elsewhere
           ? await openPrivateHome(store, target, restored)
           : undefined;
 
