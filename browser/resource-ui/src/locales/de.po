@@ -8779,7 +8779,6 @@ msgstr "Formulare"
 msgid "Tag name"
 msgstr "Tag-Name"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Kein Server verbunden"
@@ -13564,11 +13563,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Fällig {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -14612,6 +14610,7 @@ msgstr "Cloud-Vault-Details"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "Die Verbindung ist hergestellt, aber dein Arbeitsbereich ist hier noch nicht verfügbar."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Dein Laufwerk wird gesucht…"
@@ -16949,7 +16948,7 @@ msgid "Day of week"
 msgstr "Wochentag"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Erster Fälligkeitstermin"
 
@@ -19667,3 +19666,11 @@ msgstr "Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffent
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Kein anderes Gerät verbunden"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Ist Atomic auf einem deiner anderen Geräte geöffnet, kommt dein Laufwerk von dort und öffnet sich von selbst."

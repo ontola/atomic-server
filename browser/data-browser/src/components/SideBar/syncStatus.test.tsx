@@ -44,7 +44,7 @@ it('does not call a place without a server offline', () => {
   rememberOriginWithoutNode(APP);
   show(APP);
   expect(screen.queryByTitle('Offline')).toBeNull();
-  expect(getSyncLabel(status(APP))).toBe('No server connected');
+  expect(getSyncLabel(status(APP))).toBe('No other device connected');
 });
 
 const direct = (devices: number, more: Partial<StoreSyncStatus> = {}) =>

@@ -187,7 +187,7 @@ export function getSyncLabel(activity: SyncActivity): string {
 
   const direct = syncsDirectly(activity);
 
-  if (hasNoServer(status) && !direct) return 'No server connected';
+  if (hasNoServer(status) && !direct) return 'No other device connected';
   if (!status.serverConnected && !direct) return 'Offline';
 
   if (status.blockedCount > 0)
