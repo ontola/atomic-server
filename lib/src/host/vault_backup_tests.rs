@@ -535,6 +535,38 @@ async fn own_drives_are_the_ones_this_agent_made() {
 }
 
 #[tokio::test]
+async fn an_own_drive_taken_off_the_list_is_still_backed_up() {
+    let d = Device::new().await;
+    let store = &d.store;
+    let mine = store.create_drive("My project").await.unwrap();
+    store.set_active_drive(&d.drive).unwrap();
+    crate::host::lists::forget_drive(&d.node, &crate::host::NoPush, &mine)
+        .await
+        .unwrap();
+    // Only what is here, and this agent's.
+    for elsewhere in ["atomic:not-here", "https://example.com/old-drive"] {
+        store
+            .note_drive_removed(crate::db::removed_drives::RemovedDrive {
+                subject: elsewhere.into(),
+                name: None,
+                emoji: None,
+            })
+            .unwrap();
+    }
+    let own = || async {
+        let found = own_drives(store).await.unwrap();
+        found.into_iter().map(|d| d.subject).collect::<Vec<_>>()
+    };
+    let both = [d.drive.clone(), mine.clone()];
+    assert_eq!(own().await, both);
+    // Also while it is open, and once when it is back on the list.
+    store.set_active_drive(&mine).unwrap();
+    assert_eq!(own().await, both);
+    store.list_drive_in_home(&mine).await.unwrap();
+    assert_eq!(own().await, both);
+}
+
+#[tokio::test]
 async fn downloaded_objects_must_belong_to_the_vault() {
     let Device { store, drive, .. } = Device::new().await;
     let vault = open(&store, &drive, &new_key_envelope(&store).unwrap());

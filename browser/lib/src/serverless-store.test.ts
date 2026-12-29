@@ -147,50 +147,75 @@ describe('findByLocalId on an unhosted Drive', () => {
     expect(queried).toEqual([]);
   });
 
-  it('reads a match that only the local database holds from there', async () => {
-    // A fresh browser that restored the drive from the vault: the board is
-    // in the database, not in memory, and the origin runs no node (its HTML
-    // answer was logged as "[atomic] null is unreachable").
-    const fetch = vi.fn(async (_url: RequestInfo | URL): Promise<Response> => {
-      throw new Error('test: no node at this origin');
-    });
+  // `arrived`: another device brought the drive. Whether it has a server is
+  // not known yet, so it is not marked unhosted.
+  it.each(['restored', 'arrived'])(
+    'reads a match that only the local database holds from there: %s',
+    async how => {
+      // A fresh browser that restored the drive from the vault: the board is
+      // in the database, not in memory, and the origin runs no node (its HTML
+      // answer was logged as "[atomic] null is unreachable").
+      const fetch = vi.fn(
+        async (_url: RequestInfo | URL): Promise<Response> => {
+          throw new Error('test: no node at this origin');
+        },
+      );
+      const store = new Store({
+        agent: await freshAgent(),
+        serverUrl: 'http://localhost:6767',
+        connect: false,
+        runsServer: url => url !== 'http://localhost:6767',
+      });
+      store.injectFetch(fetch);
+      const drive = 'atomic:home-drive';
+      const board = 'atomic:onboarding-board';
+      if (how === 'restored') store.registerUnhostedDrive(drive);
+      const jsonAd = JSON.stringify({
+        '@id': board,
+        [core.properties.parent]: drive,
+        [core.properties.name]: 'Getting started',
+        [core.properties.localId]: 'atomic.onboarding.v1',
+      });
+      const query = vi.fn(async () => ({ subjects: [board], count: 1 }));
+      store.setClientDb({
+        isReady: true,
+        isInitialized: true,
+        waitForInit: async () => true,
+        waitForReady: async () => true,
+        query,
+        getResourceWithSnapshot: async (subject: string) =>
+          subject === board ? { jsonAd, snapshot: null } : null,
+        getResourcesWithSnapshots: async (subjects: string[]) =>
+          subjects.map(s => (s === board ? { jsonAd, snapshot: null } : null)),
+        putResourceWithSnapshot: async () => {},
+      } as unknown as ClientDbWorker);
+
+      const found = await store.findByLocalId(
+        drive,
+        drive,
+        'atomic.onboarding.v1',
+      );
+      expect(found?.subject).toBe(board);
+      expect(found?.get(core.properties.name)).toBe('Getting started');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(store.isUnhostedDrive(drive)).toBe(how === 'restored');
+    },
+  );
+
+  it('no longer counts as local once the server of a drive is known', () => {
     const store = new Store({
-      agent: await freshAgent(),
       serverUrl: 'http://localhost:6767',
       connect: false,
+      runsServer: url => url !== 'http://localhost:6767',
     });
-    store.injectFetch(fetch);
-    const drive = 'atomic:home-drive';
-    const board = 'atomic:onboarding-board';
-    store.registerUnhostedDrive(drive);
-    const jsonAd = JSON.stringify({
-      '@id': board,
-      [core.properties.parent]: drive,
-      [core.properties.name]: 'Getting started',
-      [core.properties.localId]: 'atomic.onboarding.v1',
-    });
-    const query = vi.fn(async () => ({ subjects: [board], count: 1 }));
-    store.setClientDb({
-      isReady: true,
-      isInitialized: true,
-      waitForInit: async () => true,
-      waitForReady: async () => true,
-      query,
-      getResourceWithSnapshot: async (subject: string) =>
-        subject === board ? { jsonAd, snapshot: null } : null,
-      getResourcesWithSnapshots: async (subjects: string[]) =>
-        subjects.map(s => (s === board ? { jsonAd, snapshot: null } : null)),
-      putResourceWithSnapshot: async () => {},
-    } as unknown as ClientDbWorker);
+    expect(store.readsLocally('atomic:home-drive')).toBe(true);
+    store.setDriveServer('atomic:home-drive', 'https://node.example');
+    expect(store.readsLocally('atomic:home-drive')).toBe(false);
+  });
 
-    const found = await store.findByLocalId(
-      drive,
-      drive,
-      'atomic.onboarding.v1',
-    );
-    expect(found?.subject).toBe(board);
-    expect(found?.get(core.properties.name)).toBe('Getting started');
-    expect(fetch).not.toHaveBeenCalled();
+  it('counts every server URL as a server unless told otherwise', () => {
+    const store = new Store({ serverUrl: 'http://localhost:6767' });
+    expect(store.readsLocally('atomic:home-drive')).toBe(false);
   });
 });
 

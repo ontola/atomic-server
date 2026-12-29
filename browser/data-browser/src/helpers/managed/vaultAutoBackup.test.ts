@@ -1760,7 +1760,7 @@ describe('watchForVaultBackups', () => {
 });
 
 describe('backUpOwnDrives', () => {
-  it("backs up the personal drive and the unhosted drives its owner made, nobody else's", async () => {
+  it("backs up the personal drive and the unhosted drives its owner made, also off the list, nobody else's", async () => {
     const store = await signedInStore();
     const me = store.getAgent()!;
     const drives: Record<string, Record<string, unknown>> = {
@@ -1772,8 +1772,10 @@ describe('backUpOwnDrives', () => {
           'did:ad:hosted',
         ],
       },
-      'did:ad:welcome': { [core.properties.write]: [me.subject] },
-      'did:ad:theirs': {
+      'atomic:welcome': { [core.properties.write]: [me.subject] },
+      // Taken off the list.
+      'atomic:removed': { [core.properties.write]: [me.subject] },
+      'atomic:theirs': {
         [core.properties.write]: ['did:ad:agent:someone', me.subject],
       },
       'did:ad:hosted': { [core.properties.write]: [me.subject] },
@@ -1783,10 +1785,17 @@ describe('backUpOwnDrives', () => {
         ({
           error: undefined,
           get: (prop: string) => drives[subject]?.[prop],
+          hasClasses: () => subject in drives,
           getSubject: () => subject,
         }) as never,
     );
-    for (const drive of ['did:ad:welcome', 'did:ad:theirs'])
+    for (const drive of [
+      'did:ad:home',
+      'did:ad:welcome',
+      'did:ad:theirs',
+      'did:ad:removed',
+      'did:ad:gone',
+    ])
       store.registerUnhostedDrive(drive);
     const deps = fakeDeps();
 
@@ -1796,8 +1805,8 @@ describe('backUpOwnDrives', () => {
       vi
         .mocked(deps.setUpVaultForDrive)
         .mock.calls.map(([args]) => args.driveSubject),
-    ).toEqual(['did:ad:home', 'did:ad:welcome']);
-    expect(outcomes.map(o => o.status)).toEqual(['backed-up', 'backed-up']);
+    ).toEqual(['did:ad:home', 'atomic:welcome', 'atomic:removed']);
+    expect(outcomes.map(o => o.status)).toEqual(Array(3).fill('backed-up'));
     expect(isBackedUpInVault('did:ad:welcome')).toBe(true);
     expect(isBackedUpInVault('did:ad:theirs')).toBe(false);
   });

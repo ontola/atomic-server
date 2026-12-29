@@ -1311,10 +1311,10 @@ async function retryRestore(
 
 /**
  * The drives that are this identity's to back up: its personal drive, and the
- * unhosted drives listed there that it made itself (a guest's Welcome
- * drive). Cloud Vault belongs to the person, so a drive someone else made is
- * never enrolled here, even when this device holds it; a drive on a server
- * already has a home.
+ * unhosted drives it made itself (a guest's Welcome drive). Also those that
+ * were taken off its list: that changes nothing about a drive. Cloud Vault
+ * belongs to the person, so a drive someone else made is never enrolled here,
+ * even when this device holds it; a drive on a server already has a home.
  */
 async function ownDrives(store: Store, agent: Agent): Promise<string[]> {
   const home = await fetchPrivateDriveSubject(store, agent).catch(
@@ -1325,28 +1325,19 @@ async function ownDrives(store: Store, agent: Agent): Promise<string[]> {
 
   const drives = [home];
 
-  try {
-    const listed = (await store.getResource(home)).get(
-      server.properties.drives,
-    );
+  for (const drive of store.getUnhostedDrives()) {
+    if (sameDrive(drive, home)) continue;
 
-    for (const drive of Array.isArray(listed) ? listed : []) {
-      if (
-        typeof drive !== 'string' ||
-        drive === home ||
-        !store.isUnhostedDrive(drive)
-      )
-        continue;
+    // Also in the registry: an agent, a drive that is gone.
+    const resource = await store.getResource(drive).catch(() => undefined);
+    const writers = resource?.get(core.properties.write);
 
-      const writers = (await store.getResource(drive)).get(
-        core.properties.write,
-      );
-
-      if (Array.isArray(writers) && writers[0] === agent.subject)
-        drives.push(drive);
-    }
-  } catch {
-    // An unreadable list still leaves the personal drive.
+    if (
+      resource?.hasClasses(server.classes.drive) &&
+      Array.isArray(writers) &&
+      writers[0] === agent.subject
+    )
+      drives.push(drive);
   }
 
   return drives;

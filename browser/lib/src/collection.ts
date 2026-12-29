@@ -1187,7 +1187,7 @@ export class Collection {
 
     return this.trustedServer || this.askedElsewhere
       ? store.routeOf(drive).at === 'local'
-      : !store.isLiveSyncedDrive(drive);
+      : store.readsLocally(drive) || !store.isLiveSyncedDrive(drive);
   }
 
   private async fetchPageUntimed(page: number): Promise<void> {

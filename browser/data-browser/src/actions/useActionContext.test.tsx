@@ -30,6 +30,7 @@ vi.mock('../hooks/useQueryScope', () => ({
   useQueryScopeHandler: () => ({}),
 }));
 vi.mock('../helpers/useNewRoute', () => ({ useNewRoute: () => vi.fn() }));
+vi.mock('../hooks/usePrivateDrive', () => ({ usePrivateDrive: () => ({}) }));
 vi.mock('../hooks/useFavorites', () => ({ useFavorites: () => [[]] }));
 vi.mock('@tomic/resource-ui/hooks/useInlineTitleAffordances', () => ({
   useInlineTitleAffordances: () => false,

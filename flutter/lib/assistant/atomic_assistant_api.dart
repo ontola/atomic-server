@@ -17,6 +17,7 @@ import '../atomic/new_drive_server.dart';
 import '../atomic/notifications.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
+import '../atomic/removed_drives.dart';
 import '../atomic/session.dart';
 import '../screens/ai_settings_screen.dart';
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
@@ -54,7 +55,15 @@ class AtomicAssistantApi extends StoreAssistantApi {
   Future<String> privateDriveSubject() => ffi_simple.privateDriveSubject();
   @override
   Future<void> forgetDrive(String subject) =>
-      write(() => ffi_simple.forgetDrive(subject: subject));
+      write(() => ffi_simple.forgetDrive(subject: subject))
+          .whenComplete(() => unawaited(syncRemovedDrives()));
+  @override
+  Future<List<DriveInfo>> removedDrives() async =>
+      AssistantJson.parseDrives(await ffi_simple.listRemovedDrives());
+  @override
+  Future<void> putBackDrive(String subject) =>
+      write(() => ffi_simple.putBackDrive(subject: subject))
+          .whenComplete(() => unawaited(syncRemovedDrives()));
   @override
   Future<void> setActiveDrive(String subject) => write(() async {
         await AtomicClient.setActiveDrive(subject);

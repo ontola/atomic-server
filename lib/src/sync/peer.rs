@@ -1528,7 +1528,7 @@ async fn admitted_for_drive(
                     .await
             }
         }
-        Err(_) => super::engine::admit_unknown_drive(store, drive_subject, agent),
+        Err(_) => super::engine::admit_unknown_drive(store, drive_subject, agent, trust_owned),
     };
 
     cache.insert(cache_key, verdict);
@@ -1698,6 +1698,7 @@ fn paired_subscriptions(store: &Db, peer: &str, primary: &str, own_device: bool)
     store
         .opened_drives()
         .into_iter()
+        .chain(store.held_removed_drives())
         .map(|drive| crate::Subject::from(drive).pure_id())
         .filter(|drive| store.keeps_drive(drive))
         .filter(|drive| {
@@ -2947,7 +2948,7 @@ async fn dial_and_sync(
             early = tokio::time::timeout_at(until, &mut next).await.ok();
             if early.is_none() {
                 waits_for_auth = None;
-                if !fetching && !offer.may_know_any(&remote_agent).await {
+                if !offer.may_go_on(&remote_agent, fetching).await {
                     REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
                     return Err(NOTHING_TO_SHARE.into());
                 }
@@ -2989,6 +2990,20 @@ async fn dial_and_sync(
 
         let tag = buf[0];
         let payload = &buf[1..];
+
+        // Nothing was asked yet, so this answers nothing.
+        if waits_for_auth.is_some()
+            && matches!(
+                tag,
+                super::protocol::tag::SYNC_OK
+                    | super::protocol::tag::SYNC_RESEND
+                    | super::protocol::tag::SYNC_DIFF
+                    | super::protocol::tag::SYNC_PUSH
+            )
+        {
+            REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
+            return Err(NOTHING_TO_SHARE.into());
+        }
 
         match tag {
             super::protocol::tag::DRIVE_SCHEMA => {
@@ -3234,7 +3249,7 @@ async fn dial_and_sync(
                                     );
                                     remote_agent = a;
                                     if waits_for_auth.take().is_some() {
-                                        if !fetching && !offer.may_know_any(&remote_agent).await {
+                                        if !offer.may_go_on(&remote_agent, fetching).await {
                                             REFUSED_DRIVES.record_failure(
                                                 &refusal_key,
                                                 std::time::Instant::now(),
@@ -3492,7 +3507,8 @@ async fn dial_and_sync(
     })
 }
 
-/// Why an automatic dial ends before the exchange, for a drive that is here.
+/// Why an automatic dial ends before the exchange: the drive is here and the
+/// other device may read nothing of it, or it may not supply the drive.
 const NOTHING_TO_SHARE: &str = "The other device has no rights on this drive";
 
 /// What this device sends to open an exchange about `drive`.
@@ -3528,6 +3544,16 @@ impl Offer<'_> {
     /// other one its whole copy, which is not taken from it either.
     async fn may_know_any(&self, agent: &ForAgent) -> bool {
         self.may_know_drive(agent).await || !self.readable(agent).await.is_empty()
+    }
+
+    /// Whether to open the exchange with a device that the app picked by itself.
+    async fn may_go_on(&self, agent: &ForAgent, fetching: bool) -> bool {
+        if fetching {
+            // What is not here can't say who may supply it.
+            super::first_transfer::may_bring(self.store, self.drive, agent)
+        } else {
+            self.may_know_any(agent).await
+        }
     }
 
     /// The version vectors of what `agent` may read.
@@ -7029,6 +7055,81 @@ mod dialer_verdict_tests {
                 assert!(!told.opened, "not even a hash");
             }
         }
+    }
+
+    /// A drive that is not here comes from any device that has it, until the
+    /// person says that only their own may supply it. A device that somebody
+    /// chose still may.
+    #[tokio::test]
+    async fn a_missing_drive_can_be_kept_to_own_devices() {
+        let owner = Db::init_temp("own_only_owner").await.unwrap();
+        let (alice, _) = owner.setup("Alice").await.unwrap();
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        let phone = Db::init_temp("own_only_phone").await.unwrap();
+        phone.set_default_agent(alice.clone());
+        let drive = owner.create_drive("Home").await.unwrap();
+        let it = Drive {
+            db: phone,
+            alice,
+            drive,
+            page: String::new(),
+            ids: vec![],
+        };
+        let caps = protocol::CAPABILITIES;
+        assert!(it.told_automatically(Some(&stranger), caps).await.opened);
+
+        crate::sync::first_transfer::only_from_own(&it.db, &it.drive, true).unwrap();
+        for agent in [Some(&stranger), None] {
+            let told = it.told_automatically(agent, caps).await;
+            assert!(!told.opened);
+            assert_eq!(told.name, None);
+        }
+        assert!(it.told_automatically(Some(&it.alice), caps).await.opened);
+        let chosen = it.told_to(Some(&stranger), caps, async |ep, node| {
+            dial_and_sync(ep, node, &it.drive, &it.db, false, true)
+                .await
+                .unwrap();
+        });
+        assert!(chosen.await.opened);
+
+        // Nor when the other device brings it unasked, over a link of its own.
+        let push = |agent: &crate::agents::Agent, chosen: bool| {
+            let agent = ForAgent::from(agent);
+            let (db, drive) = (it.db.clone(), it.drive.clone());
+            async move { admitted_for_drive(&db, &agent, &drive, chosen, &mut Default::default()).await }
+        };
+        assert!(!push(&stranger, false).await);
+        assert!(push(&stranger, true).await);
+        assert!(push(&it.alice, false).await);
+
+        crate::sync::first_transfer::only_from_own(&it.db, &it.drive, false).unwrap();
+        assert!(it.told_automatically(Some(&stranger), caps).await.opened);
+        assert!(push(&stranger, false).await);
+    }
+
+    /// An answer before the question could end the exchange as a success, and
+    /// the link would stay open without a check of who the other device is.
+    #[tokio::test]
+    async fn an_answer_before_the_other_device_said_who_it_is_ends_the_dial() {
+        let it = Drive::new("early_answer").await;
+        let acceptor = scripted_acceptor().await;
+        let dialer = dialer_for(&acceptor).await;
+        let (ep, drive) = (acceptor.ep.clone(), it.drive.clone());
+        let other = tokio::spawn(async move {
+            let conn = ep.accept().await.unwrap().await.unwrap();
+            let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+            assert_eq!(read(&mut recv).await.expect("AUTH")[0], tag::AUTH);
+            let caps = protocol::CAPABILITIES;
+            write(&mut send, &protocol::encode_auth_ok_with_caps(caps)).await;
+            write(&mut send, &protocol::encode_sync_ok(&drive)).await;
+            assert!(read(&mut recv).await.is_none());
+        });
+        let node = &acceptor.node_id;
+        let outcome =
+            sync_drive_with_peer_automatically(&dialer, node, &it.drive, &it.db, false).await;
+        assert_eq!(outcome.err().unwrap().to_string(), NOTHING_TO_SHARE);
+        assert!(!live_peers().contains_key(&normalize_node_id(node)));
+        other.await.unwrap();
     }
 
     /// Someone with rights on a part gets the ids of that part.

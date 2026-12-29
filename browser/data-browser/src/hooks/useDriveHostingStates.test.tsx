@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   placements: vi.fn(),
   vaults: vi.fn(),
   origins: new Map<string, string>(),
+  readsLocally: false,
+  ready: new Set<string>(),
 }));
 
 const store = {
@@ -18,6 +20,11 @@ const store = {
   getKnownDriveServer: (subject: string) => state.origins.get(subject),
   isUnhostedDrive: (subject: string) => subject === 'atomic:local',
   getAgent: () => ({ subject: 'atomic:agent' }),
+  readsLocally: () => state.readsLocally,
+  normalizeSubject: (subject: string) => subject,
+  resources: {
+    get: (subject: string) => ({ isReady: () => state.ready.has(subject) }),
+  },
 };
 vi.mock('@tomic/react', () => ({
   useServerURL: () => [state.server],
@@ -50,6 +57,8 @@ beforeEach(() => {
   state.current = 'atomic:cloud';
   state.server = 'https://cloud.example';
   state.origins.clear();
+  state.readsLocally = false;
+  state.ready.clear();
   state.origins.set('atomic:private', 'https://self.example');
   state.placements.mockResolvedValue({
     ok: true,
@@ -111,5 +120,24 @@ it('keeps Vault information when only hosting is unavailable', async () => {
       label: 'Server not found yet · Vault · Cloud server unknown',
       known: false,
     }),
+  );
+});
+
+it('says a drive is here when there is no server to look for', async () => {
+  state.readsLocally = true;
+  state.ready.add('atomic:home');
+  const { result } = renderHook(useDriveHostingStates);
+  await waitFor(() =>
+    expect(result.current.state('atomic:home')).toMatchObject({
+      kind: 'local',
+      label: 'On this device · Vault',
+    }),
+  );
+  expect(result.current.state('atomic:home').hint).toContain(
+    'knows no server for it',
+  );
+  // Still to come from another device.
+  expect(result.current.state('atomic:other').label).toBe(
+    'Server not found yet',
   );
 });

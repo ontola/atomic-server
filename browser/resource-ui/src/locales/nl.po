@@ -13279,12 +13279,12 @@ msgstr "Cloud Vault, Cloud Server, je abonnement en een apparaat koppelen."
 msgid "Current drive"
 msgstr "Huidige drive"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Kon {0} niet verwijderen: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Drive verwijderen"
@@ -13298,8 +13298,8 @@ msgstr "Uit mijn lijst verwijderen"
 msgid "The drive itself stays as it is."
 msgstr "De drive zelf blijft zoals hij is."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "{0} verwijderen?"
 
@@ -13567,11 +13567,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Deadline {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -16682,11 +16681,11 @@ msgstr "Lokale database nog niet gereed"
 msgid "Local copy not confirmed"
 msgstr "Lokale kopie niet bevestigd"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Geen back-up of gekoppeld apparaat gevonden. Dit is mogelijk je enige kopie. Je kunt het verwijderen van deze drive niet ongedaan maken."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Je kunt het verwijderen van deze drive niet ongedaan maken. Ook gegevens op gekoppelde apparaten en in Cloud Vault kunnen hierdoor verdwijnen."
 
@@ -16952,7 +16951,7 @@ msgid "Day of week"
 msgstr "Dag van de week"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Eerste deadline"
 
@@ -19601,6 +19600,23 @@ msgstr "Het kan verbinding maken met {0}, om bestanden te kopiëren en te tonen 
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Het bewaart niets dat van andere servers wordt geladen."
 
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Dit verwijdert de drive met alles erin, voor iedereen die hem gebruikt. Je kunt dit niet ongedaan maken."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Uit je lijst verwijderd"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "{0} terugzetten"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Terugzetten"
+
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Could not add this to Shared with me."
@@ -19670,3 +19686,11 @@ msgstr "Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord 
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server en een eventueel abonnement voor deze drive lopen door tot je ze stopt in je atomic.place-account."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Deze drive staat op dit apparaat. Deze app kent er geen server voor."

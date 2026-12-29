@@ -126,6 +126,12 @@ covers routing and recovery; `useMyTasks.desktop.test.ts` covers which server is
 asked, in what order, how often, and where an edit then goes.
 `DriveLoadNotice.test.tsx` and `useForgetDrive.test.tsx` cover the remove button,
 its confirmation and removing several drives as one write.
+`useAccountDriveCatalog.test.tsx` covers what the account is told when a drive is
+removed or put back, also later after being offline and with an older service that
+refuses; `DriveMenu.test.tsx` and `DeleteDriveDialog.test.tsx` which of remove and
+delete is offered, and deleting a drive without a server. That an own drive off the
+list is still backed up is in `vaultAutoBackup.test.ts` and
+`vault_backup_tests.rs`.
 Gap: a team drive that is not in the person's own account and was not opened
 since the restart is still named as not on this device, because the app does not
 send the list of drives to a public lookup.
@@ -1296,7 +1302,8 @@ Signing in with a key and the desktop app follow the same rule (`agreeToDriveSer
 goes on to Cloud Vault, and leaving or another person ending the question. `desktopDrive.test.ts` covers the desktop app, with a host saved
 earlier that is asked about once. Not covered: the question in a real desktop app.
 In Flutter, `flutter/test/screens/drive_server_question_test.dart` signs in on a fake bridge and network: known, asked, "Not now", the next
-start, "Try again", and the ways the question ends. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
+start, "Try again", which devices may supply the drive then, and the ways the question ends. `peer.rs`
+(`a_missing_drive_can_be_kept_to_own_devices`) covers that rule in the sync code. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
 package's `agree`, and `hosting_provider_test.dart` a found server on the Sync page. Not covered: a phone with a real server and pkarr relay.
 
 ## How to read this
@@ -1606,6 +1613,7 @@ Two things worth knowing about the runners:
 |---|---|
 | Drag from the header to list or search, preserve recent drives in short menus, open the same list from Home and the profile, keep the current drive visible on phones and tablets | `packages/atomic_chat/test/drive_follow_test.dart`, `home_hold_menu_test.dart`, `tablet_layout_test.dart`, `flutter/test/screens/sync_screen_test.dart` |
 | Disambiguate names, cancel or retry a removal, forget only the selected drive across both saved lists and local history, protect active and private drives, preserve resources | `packages/atomic_chat/test/drive_home_test.dart`, `lib/src/host/lists.rs`, `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` |
+| Tell the account about a removed drive (later when offline), hear of removals on other devices, put a drive back, ask nothing without an account | `lib/src/host/lists.rs` (stub account service), `packages/atomic_chat/test/drive_home_test.dart`, `flutter/test/atomic/removed_drives_test.dart` |
 | Search during an initial read, select partial results during sync, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
 | Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
 | Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
@@ -3379,7 +3387,8 @@ The WebSocket unit suite also covers a socket closing while an asynchronous vers
 `helpers/managed/driveCatalog.test.ts` covers union/deduplication, removal precedence,
 offline retry/cache isolation, and stale results after logout or account switching.
 `e2e/tests/drive-catalog.spec.ts` renders an account-only drive without a local
-saved pointer, publishes the local drive, and applies a removal after reconnect
+saved pointer, publishes the local drive, applies a removal after reconnect, and
+sends one that was made while the account could not be reached
 (real app/node, mocked account API). Existing saved-drive tests remain separate.
 SaaS handler tests cover authenticated additive registration, account isolation,
 service-backed discovery and removal versus stale upload. Catalog entries confer

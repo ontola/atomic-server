@@ -30,7 +30,16 @@ class _Bridge implements RustLibApi {
   String drive = _drive;
   final connects = <String>[];
   int deviceSearches = 0;
+
+  /// Whether only own devices may supply the drive, now and at each search.
+  bool onlyOwn = false;
+  final searchedOnlyOwn = <bool>[];
+  List<String> declined = const [];
   bool driveHere = false;
+  List<String> origins = const [_host];
+
+  /// Set: the lookup of the public record waits for it.
+  Completer<void>? slowLookup;
 
   /// Set: the connect waits for it.
   Completer<void>? slow;
@@ -51,7 +60,10 @@ class _Bridge implements RustLibApi {
       case #crateApiSimpleSyncResumeAppSession:
         return Future.value('needs_sync');
       case #crateApiSimpleSyncResolveDriveOrigins:
-        return Future.value([_host]);
+        return () async {
+          await slowLookup?.future;
+          return origins;
+        }();
       case #crateApiSimpleSyncGenesisAnswerVerifies:
         return args[#body] == 'genesis';
       case #crateApiSimpleSyncConnectHomeServer:
@@ -62,7 +74,15 @@ class _Bridge implements RustLibApi {
         }();
       case #crateApiSimpleSyncSyncConnectivityNow:
         deviceSearches++;
+        searchedOnlyOwn.add(onlyOwn);
         return Future.value(jsonEncode({'message': 'Nobody else yet.'}));
+      case #crateApiSimpleSyncOnlyFromOwnDevices:
+        expect(args[#drive], _drive);
+        onlyOwn = args[#only] as bool;
+        return null;
+      case #crateApiSimpleSyncSetDeclinedServers:
+        declined = args[#servers] as List<String>;
+        return null;
       case #crateApiSimpleResourceGetProperty:
         return Future.value(driveHere ? 'Drive' : '');
     }
@@ -90,7 +110,12 @@ void main() {
       ..drive = _drive
       ..connects.clear()
       ..deviceSearches = 0
+      ..onlyOwn = false
+      ..searchedOnlyOwn.clear()
+      ..declined = const []
       ..driveHere = false
+      ..origins = const [_host]
+      ..slowLookup = null
       ..slow = null;
     requests.clear();
     accounts = _Accounts();
@@ -201,10 +226,14 @@ void main() {
     await tester.pump(const Duration(minutes: 5));
     expect(question, findsOneWidget);
     expect(bridge.deviceSearches, 0);
+    expect(bridge.onlyOwn, isTrue);
+    expect(bridge.declined, [_host]);
     await expectUntouched();
 
     await tester.tap(find.text('Open on home.example'));
     await settle(tester);
+    expect(bridge.onlyOwn, isFalse);
+    expect(bridge.declined, isEmpty);
     expect(bridge.connects, [_host]);
     expect(await AtomicSession.knownServers(), [_host]);
     expect(await AtomicSession.activeServer(), _host);
@@ -238,9 +267,72 @@ void main() {
     expect(bridge.deviceSearches, 3);
     await tester.tap(find.byKey(const ValueKey('needsSync-back')));
     await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('sign-in')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('sign-in-with-secret')));
+    await settle(tester);
+    // The secret of the sign-in before is gone.
+    final field = find.descendant(
+        of: find.byKey(const ValueKey('signin-secret')),
+        matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
     await pasteSecret(tester);
     expect(question, findsOneWidget);
     await expectUntouched();
+
+    // The devices in the record can be those of the server.
+    expect(bridge.searchedOnlyOwn, [true, true, true]);
+    expect(bridge.declined, [_host]);
+    await tester.tap(find.text('Open on home.example'));
+    await settle(tester);
+    expect(bridge.onlyOwn, isFalse);
+  });
+
+  onNetwork('picking a declined server on the Sync page undoes the "Not now"',
+      (tester) async {
+    await signIn(tester);
+    await tester.tap(find.text('Not now'));
+    await settle(tester);
+    expect(bridge.declined, [_host]);
+    await AppServerBackend().add(_host);
+    expect(bridge.declined, isEmpty);
+  });
+
+  onNetwork('without a server to ask about any device may have the drive',
+      (tester) async {
+    bridge.origins = const [];
+    await signIn(tester);
+    expect(question, findsNothing);
+    expect(bridge.searchedOnlyOwn, [false]);
+  });
+
+  onNetwork('leaving before there is a question keeps nothing', (tester) async {
+    bridge.slowLookup = Completer();
+    await signIn(tester);
+    expect(bridge.onlyOwn, isTrue);
+    await tester.pumpWidget(const MaterialApp(home: Text('Other')));
+    bridge.slowLookup!.complete();
+    await settle(tester);
+    expect(question, findsNothing);
+    expect(bridge.onlyOwn, isFalse);
+  });
+
+  onNetwork('a closed screen leaves the search of the next one alone',
+      (tester) async {
+    final first = bridge.slowLookup = Completer();
+    await signIn(tester);
+    bridge.slowLookup = null;
+    await AtomicSession.save(serverUrl: '', secret: _me, drive: _drive);
+    await open(tester);
+    expect(question, findsOneWidget);
+    first.complete();
+    await settle(tester);
+    expect(question, findsOneWidget);
+    expect(bridge.onlyOwn, isTrue);
   });
 
   group('a late yes does nothing', () {
@@ -263,6 +355,7 @@ void main() {
         await settle(tester);
         expect(question, findsNothing);
         expect(bridge.deviceSearches, 0);
+        expect(bridge.onlyOwn, isTrue);
         await expectUntouched();
         // It was no answer.
         expect((await SharedPreferences.getInstance()).get(declinedServersKey),
