@@ -11,6 +11,8 @@ type Node = {
   /** The store was told it may not be read. */
   unauthorized?: boolean;
   drive?: boolean;
+  /** Read, of a class, without a name: the person's own untitled folder. */
+  folder?: boolean;
 };
 
 const tree: Record<string, Node> = {
@@ -23,6 +25,8 @@ const tree: Record<string, Node> = {
   'atomic:unnamedDrive': { drive: true },
   'atomic:inUnnamed': { title: 'Notes', parent: 'atomic:unnamedDrive' },
   'atomic:secret': { unauthorized: true },
+  'atomic:untitledFolder': { folder: true },
+  'atomic:inUntitled': { title: 'Todo', parent: 'atomic:untitledFolder' },
 };
 
 vi.mock('@tomic/react', () => ({
@@ -33,7 +37,12 @@ vi.mock('@tomic/react', () => ({
     loading: !tree[subject],
     error: tree[subject]?.unauthorized ? new Error('Unauthorized') : undefined,
     isUnauthorized: () => !!tree[subject]?.unauthorized,
-    hasClasses: () => !!tree[subject]?.drive,
+    getClasses: () =>
+      tree[subject]?.drive
+        ? ['drive']
+        : tree[subject]?.folder
+          ? ['folder']
+          : [],
   }),
   // As the real hook: the subject when there is no name.
   useTitle: (r: { subject: string }) => [
@@ -111,6 +120,9 @@ it('names a drive the reader cannot read by what the app knows of it', () => {
   expect(view('atomic:sharedPage').textContent).toBe('Shared with me/Plans');
   cleanup();
   expect(view('atomic:inUnnamed').textContent).toBe('Drive/Notes');
+  cleanup();
+  // Read, but without a name: the reader's own folder, not a share.
+  expect(view('atomic:inUntitled').textContent).toBe('Untitled/Todo');
   cleanup();
 
   setCrumbHint('atomic:sharedPage', {

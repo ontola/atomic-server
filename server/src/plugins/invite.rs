@@ -287,6 +287,45 @@ mod tests {
         assert_eq!(created.get_subject().to_string(), canonical);
     }
 
+    /// An agent already listed in the oldest spelling (`https://host/agents/{key}`)
+    /// gets no second entry when it accepts an invite.
+    #[tokio::test]
+    async fn accepting_adds_no_second_entry_for_the_oldest_spelling() {
+        use atomic_lib::identifiers::canonicalize_scheme;
+        let store = atomic_lib::test_utils::init_store().await;
+        let drive = atomic_lib::test_utils::create_test_drive(&store)
+            .await
+            .unwrap();
+        let guest = Agent::new(None).unwrap();
+        let oldest = format!("http://localhost/agents/{}", guest.public_key);
+        let mut resource = store.get_resource(&drive).await.unwrap();
+        resource
+            .push(urls::READ, oldest.as_str().into(), true)
+            .unwrap();
+        resource.save_locally(&store).await.unwrap();
+
+        let issuer = store.get_default_agent().unwrap();
+        let token = InviteToken::new_for_server(
+            drive.to_string(),
+            false,
+            atomic_lib::utils::now() + 100_000,
+            &issuer,
+            None,
+            Some(&store.get_server_url()),
+        )
+        .unwrap();
+        accept(&store, &token, &guest).await.unwrap();
+
+        let canonical = canonicalize_scheme(guest.subject.as_str());
+        let listed = store
+            .get_resource(&drive)
+            .await
+            .unwrap()
+            .get_subjects(urls::READ);
+        assert!(listed.contains(&oldest), "{listed:?}");
+        assert!(!listed.contains(&canonical), "{listed:?}");
+    }
+
     async fn accept(
         store: &atomic_lib::Db,
         token: &InviteToken,
