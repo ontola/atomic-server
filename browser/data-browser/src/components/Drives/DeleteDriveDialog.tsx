@@ -47,6 +47,10 @@ export function DeleteDriveDialog({
     hosting.kind === 'local' &&
     isOriginWithoutNode(store.getServerUrl());
 
+  // Only a Cloud Server of this person's own account has these states: not one
+  // that somebody else pays for, nor a server of their own.
+  const cloudServer = hosting.kind === 'server' || hosting.kind === 'problem';
+
   const deleteDrive = async () => {
     try {
       const resource = await store.getResource(subject);
@@ -79,6 +83,12 @@ export function DeleteDriveDialog({
             ? 'No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone.'
             : 'Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault.'}
       </p>
+      {cloudServer && (
+        <p data-testid='delete-drive-cloud-server'>
+          Cloud Server and any subscription for this drive stay on until you
+          stop them in your atomic.place account.
+        </p>
+      )}
     </ConfirmationDialog>
   );
 }

@@ -1,5 +1,4 @@
 import toast from 'react-hot-toast';
-import { canonicalizeScheme } from '@tomic/lib';
 import {
   canvas,
   conversations,
@@ -52,6 +51,7 @@ import {
   importerURL,
 } from '../helpers/navigation';
 import { sameDrive } from '../helpers/driveSubjects';
+import { ownsDrive } from '../helpers/ownsDrive';
 import { isContentAddressed } from '../helpers/propertyIdentity';
 import { paths } from '../routes/paths';
 import { shortcuts } from './shortcuts';
@@ -107,14 +107,10 @@ export const isDeletable = (ctx: ActionContext): boolean => {
   if (!ctx.canWrite || isConversation(ctx)) return false;
   if (!isDrive(ctx)) return true;
 
-  const creator = ctx.resource.getCreatedBy();
-  const me = ctx.store.getAgent()?.subject;
-
   return (
     !!ctx.privateDrive &&
     !sameDrive(ctx.subject, ctx.privateDrive) &&
-    (!creator ||
-      (!!me && canonicalizeScheme(creator) === canonicalizeScheme(me)))
+    ownsDrive(ctx.resource, ctx.store.getAgent()?.subject)
   );
 };
 

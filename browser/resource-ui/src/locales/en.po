@@ -13567,11 +13567,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Due {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -16952,7 +16951,7 @@ msgid "Day of week"
 msgstr "Day of week"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "First due date"
 
@@ -19687,3 +19686,7 @@ msgstr "This drive was not found on this device. Its public record says it is on
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "That server will receive the changes you make to this drive. Only continue if you know this server."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."

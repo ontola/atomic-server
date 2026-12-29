@@ -1,6 +1,5 @@
 import { useState, type MouseEvent } from 'react';
 import { useStore } from '@tomic/react';
-import { canonicalizeScheme } from '@tomic/lib';
 import { FaTrash, FaXmark } from 'react-icons/fa6';
 // Not the routed menu: its Back entry would be popped by the drive picker
 // closing underneath it, which closes this menu as it opens.
@@ -11,6 +10,7 @@ import {
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
 import { addIf } from '@tomic/resource-ui/helpers/addIf';
 import { forgetPeerLink } from '../../helpers/browserPeerSync';
+import { ownsDrive } from '../../helpers/ownsDrive';
 import { useForgetDrive } from '../../hooks/useForgetDrive';
 import { DeleteDriveDialog } from './DeleteDriveDialog';
 import type { DriveEntry } from './DriveRow';
@@ -31,10 +31,7 @@ export function useDriveMenu() {
   const [deleting, setDeleting] = useState<DriveEntry>();
   const me = store.getAgent()?.subject;
   // The destroy reaches every linked copy, so only the creator gets Delete.
-  const owns = (entry: DriveEntry) =>
-    !!me &&
-    canonicalizeScheme(entry.resource?.getCreatedBy() ?? '') ===
-      canonicalizeScheme(me);
+  const owns = (entry: DriveEntry) => ownsDrive(entry.resource, me);
 
   const openMenu = (entry: DriveEntry, event: MouseEvent) => {
     event.preventDefault();
