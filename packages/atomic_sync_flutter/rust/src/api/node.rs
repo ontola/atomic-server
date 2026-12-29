@@ -395,19 +395,16 @@ impl AtomicStore {
                 let _ = self.list_shared(&target).await;
             }
             self.switch_drive(target.clone())?;
-            // The person may already have more rights than this link gives.
-            // Asked without the store's default agent: that is the person
-            // here, and it has root access to every drive.
+            // The drive's own rights: a link to a drive that was here already
+            // gives none and takes none. Asked without the store's default
+            // agent: that is the person here, with root access to every drive.
             let agent = atomic_lib::agents::ForAgent::from(me);
             let drive = self.db.get_resource(&target.as_str().into()).await.map_err(other)?;
             let plain = self.db.with_own_agent(None);
-            let write = parsed.write
-                || atomic_lib::hierarchy::check_write(&plain, &drive, &agent)
-                    .await
-                    .is_ok();
+            let write = atomic_lib::hierarchy::check_write(&plain, &drive, &agent).await;
             return Ok(AcceptedInvite {
                 drive: target,
-                write,
+                write: write.is_ok(),
                 imported: 1,
                 sync_pending: false,
             });

@@ -685,10 +685,10 @@ impl BrowserPeerSession {
                 if !self.may_send(db, &hash).await? {
                     return Err("Blob is not readable in this drive".into());
                 }
-                self.rounds.peer_lacks();
                 // A partial replica may not have the bytes yet. The requester
                 // retries other edges without tearing down healthy connections.
                 if let Some(bytes) = db.get_blob(&hash).await? {
+                    self.rounds.peer_lacks();
                     out.frames
                         .push(protocol::encode_blob_response(&hash, &bytes));
                 }

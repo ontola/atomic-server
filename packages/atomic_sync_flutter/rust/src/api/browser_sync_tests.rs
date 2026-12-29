@@ -251,6 +251,9 @@ async fn a_pasted_invite_brings_the_drive_and_lists_it() {
     let joined = bob.accept_invite(read.encode().unwrap()).await.unwrap();
     assert_eq!(key(&bob.drive().unwrap()), key(&private));
     assert!(!joined.write);
+    // The drive is here now, so a link to edit it gives no new right.
+    let edit = invite(&alice, &private, in_an_hour).encode().unwrap();
+    assert!(!bob.accept_invite(edit).await.unwrap().write);
     // A link to read takes no rights away.
     let read = InviteToken::new_for_peers(&shared, false, in_an_hour, &me).unwrap();
     assert!(bob.accept_invite(read.encode().unwrap()).await.unwrap().write);
