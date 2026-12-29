@@ -21,6 +21,7 @@ const store = {
   isUnhostedDrive: (subject: string) => subject === 'atomic:local',
   getAgent: () => ({ subject: 'atomic:agent' }),
   readsLocally: () => state.readsLocally,
+  getServerUrl: () => state.server,
   normalizeSubject: (subject: string) => subject,
   resources: {
     get: (subject: string) => ({ isReady: () => state.ready.has(subject) }),
@@ -137,6 +138,18 @@ it('says a drive is here when there is no server to look for', async () => {
     'knows no server for it',
   );
   // Still to come from another device.
+  expect(result.current.state('atomic:other').label).toBe(
+    'Server not found yet',
+  );
+});
+
+it('names the server a shared drive was read from (#3371)', async () => {
+  state.ready.add('atomic:shared');
+  const { result } = renderHook(useDriveHostingStates);
+  await waitFor(() =>
+    expect(result.current.state('atomic:shared').label).toBe('cloud.example'),
+  );
+  // Not read: nothing says where it is.
   expect(result.current.state('atomic:other').label).toBe(
     'Server not found yet',
   );

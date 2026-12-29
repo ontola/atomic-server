@@ -94,7 +94,16 @@ export function useDriveHostingStates() {
     /** One drive's hosting: a dot colour, a short label and its tooltip. */
     state: (subject: string) => {
       const canonical = canonicalizeScheme(subject);
-      const server = store.getKnownDriveServer(subject);
+      const here = !!store.resources
+        .get(store.normalizeSubject(subject))
+        ?.isReady();
+      const readsLocally = store.readsLocally(subject);
+      // A drive someone shared with you is routed to the server you use
+      // without being remembered as its host. When its root was read from
+      // that server, that server hosts it (#3371).
+      const server =
+        store.getKnownDriveServer(subject) ??
+        (here && !readsLocally ? store.getServerUrl(subject) : undefined);
       const embedded =
         isRunningInTauri() &&
         (server ??
@@ -106,9 +115,7 @@ export function useDriveHostingStates() {
           embedded ||
           // Only a drive that is here: one that is still to come from another
           // device is not on this one.
-          (store.readsLocally(subject) &&
-            !!store.resources.get(store.normalizeSubject(subject))?.isReady() &&
-            'unsettled'),
+          (readsLocally && here && 'unsettled'),
         current?.servers?.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),

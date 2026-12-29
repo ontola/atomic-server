@@ -758,6 +758,7 @@ msgstr "Deze drive is privé. Log in om deze te bekijken"
 msgid "Favorites"
 msgstr "Favorieten"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Met mij gedeeld"

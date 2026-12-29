@@ -758,6 +758,7 @@ msgstr "Dieses Laufwerk ist privat. Melde dich an, um es anzusehen"
 msgid "Favorites"
 msgstr "Favoriten"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Mit mir geteilt"

@@ -40,7 +40,7 @@ The link is `https://<server>/calendar/<id>/<feedToken>.ics`, where `<id>` is th
 }
 ```
 
-Only `start` is required: a timestamp, or a date for something that takes the whole day.
+Only `start` is required: a timestamp, a string with a date and time and its offset ([RFC 3339](https://www.rfc-editor.org/rfc/rfc3339), such as `2026-12-19T18:00:00+01:00`), or a date (`YYYY-MM-DD`) for something that takes the whole day.
 `include`, `private` and `cancelled` are lists of rules, and one that matches is enough:
 
 - `path` and `values`: follow the properties from the event, and compare what is at the end.
