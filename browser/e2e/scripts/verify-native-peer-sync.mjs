@@ -177,7 +177,13 @@ try {
       secret: await page.evaluate(() => window.state.secret),
       // `unhosted: false` is how the app leaves a drive that just arrived: it
       // does not know yet whether a server has it.
-      connect: (drive, expectedPeer, invitation, unhosted = true) =>
+      connect: (
+        drive,
+        expectedPeer,
+        invitation,
+        unhosted = true,
+        asksToEdit = false,
+      ) =>
         page.evaluate(
           ({ unhosted, ...options }) => {
             const { store } = window.state;
@@ -199,6 +205,7 @@ try {
             drive,
             expectedPeer,
             invitation,
+            asksToEdit,
             room: roomOf(drive),
             signalingUrl,
           },
@@ -530,6 +537,42 @@ try {
     await guestSecond.close();
   }
 
+  await guest.disconnect();
+
+  // The guest may only read this one, until they open an invite to edit it.
+  const shown = await native.run('drive', 'Shown');
+  const shownItem = await native.run('folder', shown, 'Item');
+  await native.run('share-read', shown, guest.agent);
+  await guest.connect(shown, nativeAgent);
+  await guest.has(shownItem, NAME, 'Item');
+  const mayEdit = () =>
+    guest.page.evaluate(async drive => {
+      const { store, agent } = window.state;
+      const here = await store.getResource(drive);
+
+      return (await here.canWrite(agent.subject))[0];
+    }, shown);
+  if (await mayEdit()) throw new Error('A reader may edit the drive');
+  await guest.disconnect();
+  await timed(
+    'a reader who opens an invite to edit may edit the drive',
+    async () =>
+      guest.connect(
+        shown,
+        nativeAgent,
+        await native.run('invite', shown),
+        true,
+        true,
+      ),
+    async () => {
+      while (!(await mayEdit())) await new Promise(r => setTimeout(r, 50));
+    },
+  );
+  await timed(
+    'live: their edit reaches the native node',
+    () => guest.set(shownItem, NAME, 'Edited'),
+    () => native.run('wait', shownItem, NAME, 'Edited'),
+  );
   await guest.disconnect();
 
   // The person signs in on a new device: it knows the private drive's id from
