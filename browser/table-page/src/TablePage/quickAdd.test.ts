@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/react';
-import {
-  createQuickAddRow,
-  parseQuickAdd,
-} from './quickAdd.js';
+import { createQuickAddRow, parseQuickAdd } from './quickAdd.js';
 
 /**
  * A quick-add is stored config a person or an LLM writes, so what matters is that
