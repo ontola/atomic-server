@@ -2316,6 +2316,9 @@ export class AtomicServer {
       // scope only strips `atomic-server`'s own defaults — other members
       // don't define a `light` feature and are unaffected.
       //
+      // `atomic_lib/webrtc`: the direct sync with browsers. Only the desktop
+      // and Flutter apps turn it on, and neither is in this run.
+      //
       // `--build-jobs` / `--test-threads` / `--retries`: from
       // `--host-profile` (mancave hot / hosted quiet), with an optional
       // per-invocation test-thread override. The toml still caps `it` at 2
@@ -2340,7 +2343,7 @@ export class AtomicServer {
           'mv -f "$STAGE/cargo-nextest" "$BIN_DIR/cargo-nextest" && ' +
           'rm -rf "$STAGE"; fi && ' +
           'cargo nextest run --no-fail-fast --locked --workspace --exclude atomic-server-tauri ' +
-          '--no-default-features --features light,wasm-plugins ' +
+          '--no-default-features --features light,wasm-plugins,atomic_lib/webrtc ' +
           `--build-jobs ${this.cappedBuildJobs(this.hostKnobs.nextestBuildJobs)} ` +
           `--test-threads ${threads} ` +
           `--retries ${this.hostKnobs.nextestRetries}`,
@@ -2378,7 +2381,7 @@ export class AtomicServer {
         '--all-targets',
         '--no-default-features',
         '--features',
-        'light,wasm-plugins',
+        'light,wasm-plugins,atomic_lib/webrtc',
       ])
       // The minimal `light` server, without the plugin runtime: catches code
       // that uses `wasm-plugins`-gated modules or `AppState` fields without

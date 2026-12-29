@@ -538,6 +538,8 @@ class BrowserPeerConnection {
             throw new Error('Unexpected authentication acknowledgement');
           accepted = true;
           sendSchema = decodeAuthOk(frame.subarray(1)).includes('drive-schema');
+          // What else the peer accepts is up to the session.
+          await this.db!.handlePeerFrame(session, frame);
         } else {
           if (frame[0] === Tag.AUTH && !authenticated) {
             if (frame.length > 8192)

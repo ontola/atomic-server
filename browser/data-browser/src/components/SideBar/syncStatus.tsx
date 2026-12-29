@@ -11,6 +11,7 @@ import {
   type DriveTransfers,
 } from '../../helpers/driveTransfers';
 import { isOriginWithoutNode } from '../../helpers/originNode';
+import { usePeerLinkStatus } from '../BrowserPeerPanel';
 
 /** The store's sync status, kept up to date as connection and sync change. */
 export function useSyncStatus(): StoreSyncStatus {
@@ -49,6 +50,8 @@ export interface SyncActivity extends DriveTransfers {
   /** Drives are coming in, other than by an ordinary sync with a server. */
   arriving: boolean;
   status: StoreSyncStatus;
+  /** Devices that the open drive syncs with directly, without a server. */
+  directPeers: number;
 }
 
 export function useSyncActivity(): SyncActivity {
@@ -57,14 +60,16 @@ export function useSyncActivity(): SyncActivity {
   const read = () => getDriveTransfers(agent?.subject);
   const transfers = useSyncExternalStore(onDriveTransfersChanged, read, read);
   const blocked = useDatabaseBlocked();
+  const directPeers = usePeerLinkStatus(status.drive)?.connected;
 
-  return combineSyncActivity(status, transfers, blocked);
+  return combineSyncActivity(status, transfers, blocked, directPeers);
 }
 
 export function combineSyncActivity(
   status: StoreSyncStatus,
   transfers: DriveTransfers,
   blocked = false,
+  directPeers = 0,
 ): SyncActivity {
   const arriving = transfers.total > 0;
   const withServer = status.serverConnected
@@ -75,6 +80,7 @@ export function combineSyncActivity(
     ...transfers,
     arriving,
     status,
+    directPeers,
     total: transfers.total + withServer.length,
     // A sync with a server does not say how far it is.
     fraction: withServer.length ? undefined : transfers.fraction,
@@ -96,7 +102,14 @@ function hasNoServer(status: StoreSyncStatus): boolean {
   return !status.serverConnected && isOriginWithoutNode(status.serverUrl);
 }
 
-export function getSyncIcon({ state, status }: SyncActivity): JSX.Element {
+/** Whether another device stands in for the server that is not there. */
+function syncsDirectly({ status, directPeers }: SyncActivity): boolean {
+  return !status.serverConnected && directPeers > 0;
+}
+
+export function getSyncIcon(activity: SyncActivity): JSX.Element {
+  const { state, status } = activity;
+
   if (state === 'busy') return <SyncingIcon />;
 
   if (state !== 'idle') {
@@ -107,10 +120,12 @@ export function getSyncIcon({ state, status }: SyncActivity): JSX.Element {
     );
   }
 
-  // The app's own address runs no server: there is nothing to be offline from.
-  if (hasNoServer(status)) return <FaArrowsRotate title='Sync' />;
+  const direct = syncsDirectly(activity);
 
-  if (!status.serverConnected) {
+  // The app's own address runs no server: there is nothing to be offline from.
+  if (hasNoServer(status) && !direct) return <FaArrowsRotate title='Sync' />;
+
+  if (!status.serverConnected && !direct) {
     return (
       <OfflineIcon>
         <MdSignalWifiOff title='Offline' />
@@ -126,7 +141,8 @@ export function getSyncIcon({ state, status }: SyncActivity): JSX.Element {
     );
   }
 
-  if (status.pendingDirtyCount > 0) {
+  // What waits for a server did reach the other device.
+  if (status.pendingDirtyCount > 0 && !direct) {
     return (
       <WarningIcon>
         <FaCircleExclamation title='Changes pending' />
@@ -150,16 +166,17 @@ export function SyncingIcon(): JSX.Element {
  * Whether the sidebar shows its warning icon: changes that could not sync, or
  * that wait with nothing else going on. The Sync page's banner explains it.
  */
-export function hasSyncWarning({ state, status }: SyncActivity): boolean {
-  return (
-    state === 'idle' &&
-    status.serverConnected &&
-    (status.blockedCount > 0 || status.pendingDirtyCount > 0)
-  );
+export function hasSyncWarning(activity: SyncActivity): boolean {
+  const { state, status } = activity;
+  if (state !== 'idle') return false;
+
+  return status.serverConnected
+    ? status.blockedCount > 0 || status.pendingDirtyCount > 0
+    : syncsDirectly(activity) && status.blockedCount > 0;
 }
 
 export function getSyncLabel(activity: SyncActivity): string {
-  const { state, status, done, total } = activity;
+  const { state, status, done, total, directPeers } = activity;
 
   if (state === 'blocked') return 'Another tab blocks your data';
   if (state === 'failed') return 'Not all drives could be restored';
@@ -168,11 +185,19 @@ export function getSyncLabel(activity: SyncActivity): string {
     return total > 1 ? `Syncing, ${done} of ${total} drives done` : 'Syncing…';
   }
 
-  if (hasNoServer(status)) return 'No server connected';
-  if (!status.serverConnected) return 'Offline';
+  const direct = syncsDirectly(activity);
+
+  if (hasNoServer(status) && !direct) return 'No server connected';
+  if (!status.serverConnected && !direct) return 'Offline';
 
   if (status.blockedCount > 0)
     return `${status.blockedCount} changes could not sync (no access)`;
+
+  if (direct) {
+    return directPeers === 1
+      ? 'Connected to 1 device'
+      : `Connected to ${directPeers} devices`;
+  }
 
   if (status.pendingDirtyCount > 0)
     return `${status.pendingDirtyCount} changes pending`;

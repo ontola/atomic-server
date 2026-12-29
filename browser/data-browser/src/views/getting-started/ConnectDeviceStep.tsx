@@ -44,6 +44,8 @@ import {
 } from '../../components/pairing/PairingFlowProvider';
 import { useSettings } from '../../helpers/AppSettings';
 import { deviceHasDriveData } from '../../helpers/driveData';
+import { isOnlyOnNode, nodeSyncsPeers } from '../../helpers/browserPeerSync';
+import { accountHostsDrive } from '../../helpers/managed/arrivedDrive';
 import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import { normalizeServerUrl, serverLabel } from '../../helpers/serverUrl';
@@ -166,7 +168,11 @@ export function ConnectDeviceStep({
   const [vaultDrive, setVaultDrive] = useState<string | undefined>(drive);
   /** Backups of other drives than the missing one, for the person to pick. */
   const [choices, setChoices] = useState<VaultEnrollment[]>([]);
-  const hosted = useDesktopDriveRoute(drive ?? '') === 'remote';
+  const route = useDesktopDriveRoute(drive ?? '');
+  const hosted = route === 'remote';
+  /** Another part of this step is bringing the drive over, and opens it. */
+  const [pairing, setPairing] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
   /**
    * Whether this client holds a session with the control plane; `undefined`
@@ -360,6 +366,21 @@ export function ConnectDeviceStep({
    * connection (`BrowserPeerWatcher`). Looks on this device only. */
   async function driveCameFromPeer(): Promise<string | undefined> {
     const candidate = drive ?? (await store.privateDriveSubject());
+
+    // In the desktop app it lands in the app's own node. A copy there may be
+    // an old one of a drive that is on a server.
+    if (nodeSyncsPeers()) {
+      if (
+        !isOnlyOnNode(store, candidate) ||
+        (await accountHostsDrive(agent?.subject, candidate))
+      )
+        return undefined;
+
+      return (await deviceHasDriveData(store, candidate, { refresh: true }))
+        ? candidate
+        : undefined;
+    }
+
     const db = store.getClientDb();
 
     if (!db || !(await db.getResourceWithSnapshot(candidate)).snapshot)
@@ -433,17 +454,24 @@ export function ConnectDeviceStep({
   // still asking for it. The same goes for a server that starts to answer, and
   // for a drive that another open device brings.
   const watching = isNode ? hosted : !!reachableNodeDid;
+  // A failed restore can leave part of the drive in the app's own node, and
+  // while its server is looked up that node is not the place to open it from.
+  const fromPeer = !isNode || (route === 'default' && !restoreError);
+  const paused = restoring || pairing || fetching || !(watching || fromPeer);
   useEffect(() => {
-    if ((isNode && !watching) || restoring) return;
+    if (paused) return;
 
     let cancelled = false;
 
     const timer = setInterval(async () => {
       const arrived =
-        (await driveCameFromPeer().catch(() => undefined)) ??
-        (watching ? await driveIsHere() : undefined);
+        (fromPeer
+          ? await driveCameFromPeer().catch(() => undefined)
+          : undefined) ?? (watching ? await driveIsHere() : undefined);
 
       if (!cancelled && arrived) {
+        // A slow look can still be under way next to this one.
+        cancelled = true;
         clearInterval(timer);
         onConnected(arrived);
       }
@@ -453,15 +481,17 @@ export function ConnectDeviceStep({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [isNode, watching, restoring]);
+  }, [watching, fromPeer, paused]);
 
   function connectWithCode(code: string) {
     // The dialog owns the progress and the outcome from here: connect, then
     // wait for the workspace to actually land, then offer to open it.
+    setPairing(true);
     startPairing(code, {
       drive,
       awaitWorkspace,
       onWorkspaceReady: onConnected,
+      onClose: () => setPairing(false),
     });
   }
 
@@ -472,6 +502,7 @@ export function ConnectDeviceStep({
           key={drive}
           drive={drive}
           onConnected={onConnected}
+          onFetching={setFetching}
         />
       )}
       <Section>

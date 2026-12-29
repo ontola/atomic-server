@@ -39,9 +39,12 @@ async function findPeer(drive: string, address?: string) {
 export function DiscoverWorkspace({
   drive,
   onConnected,
+  onFetching,
 }: {
   drive: string;
   onConnected: (drive: string) => void;
+  /** A fetch started, or it failed. */
+  onFetching?: (running: boolean) => void;
 }) {
   const store = useStore();
   const [status, setStatus] = useState<Discovery>({ phase: 'searching' });
@@ -72,6 +75,7 @@ export function DiscoverWorkspace({
 
   async function fetchWorkspace(peer: WorkspacePeer) {
     setStatus({ phase: 'fetching' });
+    onFetching?.(true);
 
     try {
       await invoke('fetch_workspace', { drive, nodeId: peer.nodeId });
@@ -83,6 +87,7 @@ export function DiscoverWorkspace({
           error:
             'The connection finished, but your workspace is not available here yet.',
         });
+        onFetching?.(false);
 
         return;
       }
@@ -91,6 +96,7 @@ export function DiscoverWorkspace({
       onConnected(drive);
     } catch (e) {
       setStatus({ phase: 'failed', peer, error: String(e) });
+      onFetching?.(false);
     }
   }
 

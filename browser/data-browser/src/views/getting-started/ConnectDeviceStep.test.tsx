@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -32,6 +32,11 @@ const state = vi.hoisted(() => ({
   backups: {} as Record<string, string>,
   error: null as string | null,
   route: 'default',
+  /** The desktop app syncs with other devices from its own node. */
+  nodeSyncs: false,
+  onlyOnNode: true,
+  hostedByAccount: false,
+  pair: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: state.invoke }));
@@ -79,6 +84,13 @@ vi.mock('../../helpers/driveData', () => ({
   deviceHasDriveData: state.read,
   reopenRestoredDrive: state.reopen,
 }));
+vi.mock('../../helpers/browserPeerSync', () => ({
+  nodeSyncsPeers: () => state.nodeSyncs,
+  isOnlyOnNode: () => state.onlyOnNode,
+}));
+vi.mock('../../helpers/managed/arrivedDrive', () => ({
+  accountHostsDrive: async () => state.hostedByAccount,
+}));
 vi.mock('../../helpers/managed/deviceLink', () => ({
   canHoldProviderCookie: () => !state.native,
 }));
@@ -92,10 +104,12 @@ vi.mock('../../hooks/useOwnNodeDid', () => ({
 }));
 vi.mock('../../components/PairingCode', () => ({ PairingCode: () => null }));
 vi.mock('../../components/ConnectToDeviceForm', () => ({
-  ConnectToDeviceForm: () => null,
+  ConnectToDeviceForm: ({ onCode }: { onCode: (code: string) => void }) => (
+    <button onClick={() => onCode('code')}>Pair</button>
+  ),
 }));
 vi.mock('../../components/pairing/PairingFlowProvider', () => ({
-  usePairingFlow: vi.fn(),
+  usePairingFlow: () => state.pair,
 }));
 vi.mock('../../helpers/managedServer', () => ({
   fetchManagedInfo: async () => ({ nodeId: 'other' }),
@@ -112,6 +126,9 @@ beforeEach(() => {
   state.backups = {};
   state.error = null;
   state.route = 'default';
+  state.nodeSyncs = false;
+  state.onlyOnNode = true;
+  state.hostedByAccount = false;
   state.account.mockResolvedValue(null);
   state.invoke.mockResolvedValue(peer);
 });
@@ -320,4 +337,84 @@ it('preserves browser account sign-in without starting native discovery', async 
   expect(await screen.findByTestId('vault-sign-in')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(state.invoke).not.toHaveBeenCalled();
+});
+
+describe('in the desktop app, a drive that another open device brings', () => {
+  const later = (ms = 3_000) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    state.nodeSyncs = true;
+    state.read.mockResolvedValue(false);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('opens by itself, once', async () => {
+    await act(async () => show());
+    await later();
+    expect(state.connect).not.toHaveBeenCalled();
+    // A slow answer: the next look starts before this one is done.
+    state.read.mockImplementation(
+      () => new Promise(resolve => setTimeout(() => resolve(true), 4_000)),
+    );
+    await later(12_000);
+    expect(state.connect).toHaveBeenCalledExactlyOnceWith(drive);
+  });
+
+  it.each([
+    ['its server is looked up', { route: 'checking' }],
+    ['the account has it on a server', { hostedByAccount: true }],
+    ['the app reads from another server', { onlyOnNode: false }],
+  ])('is not opened from the copy here while %s', async (_, more) => {
+    Object.assign(state, more);
+    state.read.mockResolvedValue(true);
+    await act(async () => show());
+    await later(9_000);
+    expect(state.connect).not.toHaveBeenCalled();
+  });
+
+  it('waits for a restore, and is not opened from what one that failed left', async () => {
+    signedInWith({ [drive]: 'Home' });
+    const restored = Promise.withResolvers<unknown>();
+    state.restore.mockReturnValue(restored.promise);
+    state.read.mockResolvedValue(true);
+    const { rerender } = show();
+    await later(9_000);
+    expect(state.restore).toHaveBeenCalledOnce();
+    state.error = 'Vault download failed';
+    await act(async () => restored.resolve(null));
+    await act(async () => rerender(step()));
+    await later(9_000);
+    expect(state.connect).not.toHaveBeenCalled();
+  });
+
+  it('leaves it to the pairing dialog until that closes', async () => {
+    await act(async () => show());
+    fireEvent.click(screen.getByText('Use another device or server'));
+    await later(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Pair' }));
+    state.read.mockResolvedValue(true);
+    await later(9_000);
+    expect(state.connect).not.toHaveBeenCalled();
+    act(() => state.pair.mock.calls[0][1].onClose());
+    await later();
+    expect(state.connect).toHaveBeenCalledExactlyOnceWith(drive);
+  });
+
+  it('leaves it to a fetch that was started here', async () => {
+    const fetched = Promise.withResolvers<void>();
+    state.invoke.mockImplementation(async (command: string) =>
+      command === 'fetch_workspace' ? fetched.promise : peer,
+    );
+    await act(async () => show());
+    fireEvent.click(screen.getByText('Use another device or server'));
+    await later(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch workspace' }));
+    state.read.mockResolvedValue(true);
+    await later(9_000);
+    expect(state.connect).not.toHaveBeenCalled();
+    await act(async () => fetched.resolve());
+    await later(9_000);
+    expect(state.connect).toHaveBeenCalledExactlyOnceWith(drive);
+  });
 });
