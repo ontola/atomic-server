@@ -6908,7 +6908,10 @@ export class Store {
       });
       if (stored) return stored as Resource<C>;
       if (local?.isReady()) return local as Resource<C>;
-      const brought = await this.fetchThroughHost(normalizedSubject);
+      const brought =
+        (await this.fetchThroughHost(normalizedSubject)) ??
+        (!this.noServer &&
+          (await this.fetchPropertyFromClassHost(normalizedSubject)));
       if (brought) return brought as Resource<C>;
       throw this.missingLocalResource(normalizedSubject);
     }
