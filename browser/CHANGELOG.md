@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
 - Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account.
@@ -77,6 +78,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app can show the rows of its table with one call, `store.ui.list({ root })`: a list with buttons to add, edit and delete, in light and dark, on a phone too. Apps the assistant makes start from it, so what you can add you can also correct.
 - `store.ui.form` edits a row that is there (`{ subject }`), as well as making a new one. The form shows only the columns of the table, by the names you gave them, with the options of a select column in sight. A file or linked item you add there is kept with the row.
 - An app without a style of its own looks like Atomic instead of like a bare web page. An app with one looks as it did, and can ask for the same look with the class `atomic-ui`.
+- An open tab no longer shows an error page for a moment when it reloads for a new version of the app; it shows the loading screen. Opening a document no longer runs into an error while its editor is starting.
 - When the assistant tries an app, it can fill in Atomic's form too. When the app works, it hears once what it did not see the app do, such as changing or deleting a row, and to tell you only what it saw. Not for a list that has buttons for that already: it made the same buttons again next to them.
 - `store.search` in an app with several classes gives results of each of them, also when one of them has many.
 - An app you made, yourself or with the assistant, can change a table you already have. Atomic asks you once per table whether the app may add, change and delete rows in it. An app that reads the table as well asks for both at once. This works in drives without a server too.

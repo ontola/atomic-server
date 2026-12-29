@@ -1,4 +1,4 @@
-import { createRoute } from '@tanstack/react-router';
+import { createRoute, useRouter } from '@tanstack/react-router';
 import { styled } from 'styled-components';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { appRoute } from './RootRoutes';
@@ -35,6 +35,7 @@ export const NewDriveRoute = createRoute({
 function NewDrivePage(): JSX.Element {
   const { agent } = useSettings();
   const navigate = useNavigateWithTransition();
+  const { history } = useRouter();
   const createDrive = useCreateDrive();
   const options = useNewDrivePlaces();
   const started = useRef(false);
@@ -49,7 +50,11 @@ function NewDrivePage(): JSX.Element {
   function create(where: NewDrivePlace) {
     setError(undefined);
     setCreating(true);
-    createDrive(where).then(
+    // Going back to this page would make another drive, so the new one takes
+    // its place. Someone who already left keeps the page they went to.
+    createDrive(where, {
+      replace: () => history.location.pathname === paths.newDrive,
+    }).then(
       () => {
         if (ask) rememberNewDrivePlace(where);
       },
@@ -95,7 +100,12 @@ function NewDrivePage(): JSX.Element {
         {madeHere ? (
           <Row>
             <Button
-              onClick={() => navigate(constructOpenURL(madeHere.subject))}
+              onClick={() =>
+                navigate({
+                  to: constructOpenURL(madeHere.subject),
+                  replace: true,
+                })
+              }
             >
               Open drive
             </Button>

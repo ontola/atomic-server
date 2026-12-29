@@ -343,6 +343,8 @@ Follow-ups (2026-12-19): `notify/tests.rs` `what_the_server_agent_does_is_quiet`
 
 Switching accounts (2026-12-25): `accountSwitch.test.ts` runs the real key storage, binding and reconcile check over an in-memory IndexedDB and a fake account service: both ways with the drive that was open, a failed swap or an unstored edit stays put, the sealed guest secret, remove, sign-out, lock, a stale account cookie (also when offline), no account service, and a second tab. `localDbKey.persistence.test.ts` covers opening a kept account's database without its secret. `account-switch.spec.ts` does it with two accounts on a real server, with a hosted and an unhosted drive, an edit made offline before the switch and a refused write in the other account's folder. `desktop/src/kept_agents.rs` covers the node's side. Not covered: the packaged desktop app end to end, two real tabs, and a real atomic.place session.
 
+Reload for a missing chunk (2026-12-29): `staleChunkReload.test.ts` checks that the error of a chunk is covered and its Sentry report held during the one reload, and that both come after all when the page stays, offline, and on a second failure. `EditorContextMenu.test.tsx` renders compiled code with a destroyed TipTap editor: Vitest runs the React Compiler on `chunks/RTE/*` and `@tomic/react` only. Not covered in the suite: the reload itself in a browser.
+
 Account redirects (2026-09-22): mounted `GettingStartedFlow.test.tsx` and `IdentityReconcileGate.test.tsx` cover hosted local sign-in, settings/passkey continuation, invite/drive priority, missing-data recovery and cancellation of stale identity/hosting checks. See [the route map](browser/data-browser/AUTH_FLOWS.md). Portal session, email-link and dashboard browser checks live in atomic-saas and use HTTP fixtures; real production passkey registration is not covered by these checks.
 
 PR #1585 frontend regressions: Vault backup tests verify a legacy drive ID reads canonical cached metadata and refreshes it after edits. Deep-link and peer-pairing tests retain legacy inputs while checking canonical identity behavior.
@@ -1891,7 +1893,8 @@ servers) cover creating on a server the store is not connected to, and
 `new-drive-place.spec.ts` the dialog and the page. The dialog with two real
 servers, and a desktop drive on another server, are not covered end to end.
 That choosing Cloud Server starts nothing is in the same spec, signed in and out,
-and in `useCreateDrive.place.test.ts`. For the Flutter app, `hostActions.test.ts`
+and in `useCreateDrive.place.test.ts`. `NewDriveRoute.test.tsx` covers that going
+back after making a drive makes no second one. For the Flutter app, `hostActions.test.ts`
 covers the page's calls and `flutter/test/atomic/new_drive_server_test.dart` the
 answers with a fake client; the copy to a real server through the bridge is not covered.
 

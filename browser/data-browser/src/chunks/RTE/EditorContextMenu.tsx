@@ -138,6 +138,19 @@ export function useEditorContextMenu(editor: Editor) {
   };
 }
 
+/** The link form hangs on the bubble menu, so that has to be there first.
+ *
+ *  Not inside the component: the React Compiler would read `editor.commands`
+ *  during render to see whether it changed. TipTap can destroy the editor
+ *  while a first render is under way, and then that getter throws. */
+function showBubbleMenuForLink(editor: Editor) {
+  const range = linkRange(editor.state);
+  if (range) editor.commands.setTextSelection(range);
+
+  for (const meta of ['show', 'updatePosition'])
+    editor.view.dispatch(editor.state.tr.setMeta(BUBBLE_MENU_KEY, meta));
+}
+
 interface EditorContextMenuProps {
   menu: OpenMenu | undefined;
   onClose: () => void;
@@ -156,12 +169,7 @@ export function EditorContextMenu({
   const editor = useTipTapEditor();
   const [linkFormOpen, setLinkFormOpen] = useState(false);
   const items = useEditorMenuItems(menu?.target, resource, canWrite, () => {
-    const range = linkRange(editor.state);
-    if (range) editor.commands.setTextSelection(range);
-
-    // The form hangs on the bubble menu, so that has to be there first.
-    for (const meta of ['show', 'updatePosition'])
-      editor.view.dispatch(editor.state.tr.setMeta(BUBBLE_MENU_KEY, meta));
+    showBubbleMenuForLink(editor);
     setLinkFormOpen(true);
   });
 

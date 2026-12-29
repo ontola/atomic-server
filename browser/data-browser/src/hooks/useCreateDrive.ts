@@ -70,13 +70,14 @@ async function moveToServer(store: Store, drive: Resource, server: string) {
  * (numbered when the device already has one), makes it the current drive and
  * opens it. The name is changed later on the drive page. For `cloud` it opens
  * the drive's Sync page instead, also with `skipNavigation`: the person turns
- * Cloud Server on there, nothing here does.
+ * Cloud Server on there, nothing here does. `replace` is asked once the drive
+ * is there: whether it takes the current page's place in the history.
  * Rejects when creating fails; callers must show the error. After a
  * {@link DriveStayedHereError} there is a drive, which callers have to open.
  */
 export function useCreateDrive(): (
   place: NewDrivePlace,
-  options?: { skipNavigation?: boolean },
+  options?: { skipNavigation?: boolean; replace?: () => boolean },
 ) => Promise<Resource> {
   const store = useStore();
   const { drive: previousDrive, setDrive } = useSettings();
@@ -126,10 +127,12 @@ export function useCreateDrive(): (
     })();
 
     return inFlight.then(resource => {
-      if (place === 'cloud')
-        navigate(`${paths.sync}&drive=${encodeURIComponent(resource.subject)}`);
-      else if (!options?.skipNavigation)
-        navigate(constructOpenURL(resource.subject));
+      const to =
+        place === 'cloud'
+          ? `${paths.sync}&drive=${encodeURIComponent(resource.subject)}`
+          : constructOpenURL(resource.subject);
+      if (place === 'cloud' || !options?.skipNavigation)
+        navigate({ to, replace: options?.replace?.() });
 
       return resource;
     });

@@ -61,7 +61,12 @@ it('makes a Cloud Server drive on this device and only opens its Sync page', asy
     unhosted: true,
   });
   expect(navigate.mock.calls).toEqual([
-    [`/app/settings?section=sync&drive=${encodeURIComponent(DRIVE)}`],
+    [
+      {
+        to: `/app/settings?section=sync&drive=${encodeURIComponent(DRIVE)}`,
+        replace: undefined,
+      },
+    ],
   ]);
   // No enrollment, no checkout: the account service hears nothing of it.
   expect(request).not.toHaveBeenCalled();
