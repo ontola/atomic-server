@@ -7575,6 +7575,50 @@ async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
     }
 }
 
+/// The phone made the private drive itself, before it saw the real one. What
+/// the laptop's says about its name and who may read and write it stands,
+/// whichever way they merge.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_private_drive_made_before_the_first_sync_gives_way() {
+    for run in 0..20 {
+        let laptop = Db::init_temp(&format!("gives_way_laptop_{run}"))
+            .await
+            .unwrap();
+        let bob = laptop.create_agent(Some("Bob")).await.unwrap();
+        let commit = crate::home_seed::tests::real_home(&laptop, &bob).await;
+        let home = commit.subject.to_string();
+        let opts = crate::commit::CommitOpts::no_validations_no_index();
+        laptop.apply_commit(commit, &opts).await.unwrap();
+        let real = laptop.get_resource(&home.as_str().into()).await.unwrap();
+
+        let phone = Db::init_temp(&format!("gives_way_phone_{run}"))
+            .await
+            .unwrap();
+        phone.set_default_agent(bob);
+        phone.ensure_private_drive().await.unwrap();
+        let made = phone.get_resource(&home.as_str().into()).await.unwrap();
+        assert_eq!(made.get(urls::NAME).unwrap().to_string(), "My drive");
+        let history = crate::envelopes::attribute_history(&phone, &home).await;
+        let signed = history.unwrap().attributions;
+        assert!(signed.iter().all(|a| a.verified) && signed[0].genesis);
+
+        receive(&laptop, &phone, &home).await;
+        receive(&phone, &laptop, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let now = db.get_resource(&home.as_str().into()).await.unwrap();
+            for prop in [urls::NAME, urls::DESCRIPTION, urls::READ, urls::WRITE] {
+                assert_eq!(
+                    now.get(prop).unwrap().to_string(),
+                    real.get(prop).unwrap().to_string(),
+                    "{name}, run {run}: {prop}"
+                );
+            }
+        }
+    }
+}
+
 /// A drive made while the private drive is not here yet waits for it too, and
 /// one that is removed again meanwhile does not come back.
 #[tokio::test]

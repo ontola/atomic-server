@@ -88,6 +88,11 @@ import {
 import { GENESIS, properties, instances } from './urls.js';
 import { withDeadline } from './withDeadline.js';
 import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
+import {
+  buildHomeSeed,
+  takeHiddenHomeEntries,
+  type HomeSeed,
+} from './home-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -5120,6 +5125,44 @@ export class Resource<C extends OptionalClass = any> {
     this._pendingLocalCommits = [];
     this._stagedCommitToken = undefined;
     this._loroDocSwapped = false;
+  }
+
+  /**
+   * Start a new private drive with `seed`, see {@link HomeSeed}. Unlike
+   * {@link importLoroUpdate} this is content that still has to be saved.
+   *
+   * @internal store-level only.
+   */
+  public seedHome(seed: HomeSeed): void {
+    // An earlier look for the home that failed leaves this behind.
+    this.error = undefined;
+    this.loading = false;
+    this.getLoroDoc()!.importBatch(buildHomeSeed(this.subject, seed));
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
+  }
+
+  /**
+   * Put what this device listed on a private drive it made itself on the list
+   * of the real one, now that the two are merged. Returns whether it changed
+   * something, which is then to be saved.
+   *
+   * @internal store-level only.
+   */
+  public listHiddenHomeEntries(): boolean {
+    const doc = this._loroDoc;
+    const hidden = doc ? takeHiddenHomeEntries(this.subject, doc) : [];
+
+    for (const [prop, entries] of hidden) {
+      const listed = new Set(this.getSubjects(prop).map(canonicalizeScheme));
+      this.push(
+        prop,
+        entries.filter(entry => !listed.has(canonicalizeScheme(entry))),
+        true,
+      );
+    }
+
+    return hidden.length > 0;
   }
 
   /**
