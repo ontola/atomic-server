@@ -13556,11 +13556,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -16939,7 +16938,7 @@ msgid "Day of week"
 msgstr "Hari dalam seminggu"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Tanggal jatuh tempo pertama"
 
@@ -19650,3 +19649,7 @@ msgstr "Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutka
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
 msgstr "Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Drive ini ada di perangkat ini. Aplikasi ini tidak mengetahui server untuknya."

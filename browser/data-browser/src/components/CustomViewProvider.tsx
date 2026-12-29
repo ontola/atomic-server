@@ -128,8 +128,9 @@ export const fetchPluginList = async (
   // commits.
   if (store.noServer) return [new Map(), new Map()];
 
-  // No server holds this drive, so its packaged views are read from it here.
-  if (store.isUnhostedDrive(drive)) return listDeviceViews(store, drive);
+  // No server to ask for this drive, so its packaged views are read from it
+  // here.
+  if (store.readsLocally(drive)) return listDeviceViews(store, drive);
 
   // Drive subjects (DIDs) often contain `+`. Without explicit encoding the
   // server's form-urlencoded query parser would decode `+` as space, so the
