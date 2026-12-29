@@ -37,6 +37,8 @@ use crate::db::EphemeralEvent;
 use crate::errors::AtomicResult;
 use crate::invite_token::InviteToken;
 use crate::{Db, DbEvent, Storelike};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tokio::sync::{broadcast, Mutex, Notify};
 
 /// A peer's CHALLENGE is `{64 hex}:{64 hex}`; the browser refuses more.
@@ -71,8 +73,6 @@ struct LinkState {
     /// Our `AUTH`, until the peer proved who it is: the invite goes along when
     /// that is who made it.
     held_auth: Option<Vec<u8>>,
-    /// The peer was sent the invite.
-    invited: bool,
 }
 
 impl LinkState {
@@ -103,6 +103,10 @@ pub struct WebRtcPeerLink {
     closed: Notify,
     /// Sent to the peer that made it, to be let into the drive.
     invitation: Option<String>,
+    /// The invite was sent, over this link or another one of the same room.
+    /// With the drive here, once is enough: again would undo it when the owner
+    /// took the right back.
+    shown: Arc<AtomicBool>,
 }
 
 impl WebRtcPeerLink {
@@ -148,12 +152,12 @@ impl WebRtcPeerLink {
                     send_schema: false,
                     authenticated: false,
                     held_auth: None,
-                    invited: false,
                 }),
                 events,
                 ephemeral,
                 closed: Notify::new(),
                 invitation: None,
+                shown: Default::default(),
             },
             protocol::encode_challenge(&challenge),
         ))
@@ -161,14 +165,11 @@ impl WebRtcPeerLink {
 
     /// Asks to be let in with this invite. It is only sent to a peer that
     /// proves to be the one that made it: whoever holds an invite can use it.
-    pub fn with_invitation(mut self, invitation: Option<String>) -> Self {
+    /// `shown` is shared by the links of a room, see [`Self::shown`].
+    pub fn with_invitation(mut self, invitation: Option<String>, shown: Arc<AtomicBool>) -> Self {
         self.invitation = invitation;
+        self.shown = shown;
         self
-    }
-
-    /// Whether the peer was sent the invite.
-    pub async fn showed_invitation(&self) -> bool {
-        self.state.lock().await.invited
     }
 
     /// End the link: nothing more is forwarded, and a pending
@@ -236,7 +237,7 @@ impl WebRtcPeerLink {
                 if tag == protocol::tag::AUTH {
                     state.authenticated = true;
                     if let Some(auth) = state.held_auth.take() {
-                        let auth = self.invite_along(&mut state, auth)?;
+                        let auth = self.invite_along(&state, auth)?;
                         out.frames.push(auth);
                     }
                 }
@@ -273,7 +274,7 @@ impl WebRtcPeerLink {
     }
 
     /// `auth` with the invite in it, when the peer is who made that.
-    fn invite_along(&self, state: &mut LinkState, auth: Vec<u8>) -> AtomicResult<Vec<u8>> {
+    fn invite_along(&self, state: &LinkState, auth: Vec<u8>) -> AtomicResult<Vec<u8>> {
         let made_it = |invitation: &&String| {
             InviteToken::decode(invitation)
                 .is_ok_and(|token| state.session.is_with(&token.signer.to_string()))
@@ -281,11 +282,14 @@ impl WebRtcPeerLink {
         let Some(invitation) = self.invitation.as_ref().filter(made_it) else {
             return Ok(auth);
         };
+        let held = self.db.get_loro_snapshot_bytes(&self.drive).is_some();
+        if self.shown.swap(true, Ordering::Relaxed) && held {
+            return Ok(auth);
+        }
         let mut proof: serde_json::Value = serde_json::from_slice(&auth[1..])?;
         proof[INVITE_FIELD] = invitation.as_str().into();
         let mut auth = vec![protocol::tag::AUTH];
         serde_json::to_writer(&mut auth, &proof)?;
-        state.invited = true;
         Ok(auth)
     }
 
@@ -1014,14 +1018,24 @@ mod tests {
             let (alice, challenge) = link(&s.alice_db);
             // Another device that holds the drive.
             let (other, theirs) = link(&s.alice_db);
-            let other = other.with_invitation(Some(token));
+            let flag = Arc::new(AtomicBool::new(false));
+            let other = other.with_invitation(Some(token.clone()), flag.clone());
             assert!(deliver(&other, vec![challenge]).await.is_empty(), "waits");
             let proof = deliver(&alice, vec![theirs]).await;
             let answer = deliver(&other, proof).await;
             assert_eq!(answer[0][0], protocol::tag::AUTH);
             let auth: serde_json::Value = serde_json::from_slice(&answer[0][1..]).unwrap();
             assert_eq!(auth[INVITE_FIELD].is_string(), shown);
-            assert_eq!(other.showed_invitation().await, shown);
+            assert_eq!(flag.load(Ordering::Relaxed), shown);
+            // A second device of the same person, while the first link is open.
+            let (second, theirs) = link(&s.alice_db);
+            let (another, challenge) = link(&s.alice_db);
+            let second = second.with_invitation(Some(token), flag);
+            deliver(&second, vec![challenge]).await;
+            let proof = deliver(&another, vec![theirs]).await;
+            let answer = deliver(&second, proof).await;
+            let auth: serde_json::Value = serde_json::from_slice(&answer[0][1..]).unwrap();
+            assert!(auth[INVITE_FIELD].is_null(), "shown once");
         }
     }
 

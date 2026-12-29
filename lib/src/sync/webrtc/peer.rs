@@ -36,7 +36,7 @@ pub(super) struct Shared {
     pub asks_to_edit: bool,
     /// That was done. Once is enough: again would undo it when the owner took
     /// the right back.
-    pub asked: AtomicBool,
+    pub asked: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -118,7 +118,7 @@ async fn sync(
     let (link, challenge) =
         WebRtcPeerLink::new(shared.db.clone(), &shared.drive, &binding, expected_peer)
             .map_err(|e| e.to_string())?;
-    let link = link.with_invitation(invitation);
+    let link = link.with_invitation(invitation, shared.asked.clone());
     let framed = Framed::new(channel);
     let (queue, frames) = mpsc::unbounded_channel();
     let (ready_tx, ready) = watch::channel(false);
@@ -133,9 +133,6 @@ async fn sync(
         }
         error = connection.failed() => Err(error),
     };
-    if link.showed_invitation().await {
-        shared.asked.store(true, Ordering::Relaxed);
-    }
     link.close().await;
     result
 }

@@ -369,7 +369,10 @@ export class BrowserPeerSync {
       },
       error => this.failed(id, connection, error),
       () => {
+        const first = !this.asked;
         this.asked = true;
+
+        return first;
       },
     );
     this.connections.set(id, connection);
@@ -455,7 +458,8 @@ class BrowserPeerConnection {
     private readonly options: BrowserPeerOptions,
     private readonly changed: () => void,
     private readonly failure: (error: unknown) => void,
-    private readonly invited: () => void,
+    /** The invite is about to be shown. `false`: another connection did. */
+    private readonly invited: () => boolean,
   ) {
     this.peer = new WebRtcPeer({ iceServers: options.iceServers });
     void this.peer.transport
@@ -597,10 +601,11 @@ class BrowserPeerConnection {
               if (
                 typeof remote === 'string' &&
                 canonicalizeScheme(remote) ===
-                  canonicalizeScheme(this.options.expectedPeer!)
+                  canonicalizeScheme(this.options.expectedPeer!) &&
+                // The first copy may take more than one try.
+                (this.invited() || !hasSnapshot)
               ) {
                 pendingAuth.browserInvite = invitation;
-                this.invited();
               }
 
               await pipe.send(encodeAuth(JSON.stringify(pendingAuth)));
