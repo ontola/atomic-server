@@ -1,4 +1,4 @@
-use atomic_lib::{db::trees::Tree, errors::AtomicResult, Db};
+use atomic_lib::{db::trees::Tree, errors::AtomicResult, identifiers::canonicalize_scheme, Db};
 
 /// Error shown when an invite has been accepted by as many agents as it allows.
 pub const INVITE_EXHAUSTED: &str = "This invite has no usages left. Ask for a new one.";
@@ -72,7 +72,10 @@ impl InviteTokenExt for InviteToken {
     /// link again: that grants nothing new, so it does not use a place.
     fn check_usages(&self, store: &Db, agent: &str) -> AtomicResult<()> {
         if self.usages_left(store)? == Some(0)
-            && !self.accepted_by(store)?.iter().any(|a| a == agent)
+            && !self
+                .accepted_by(store)?
+                .iter()
+                .any(|a| same_agent(a, agent))
         {
             return Err(INVITE_EXHAUSTED.into());
         }
@@ -83,16 +86,21 @@ impl InviteTokenExt for InviteToken {
     /// from before [`Self::check_usages`] until after this call.
     fn record_acceptance(&self, store: &Db, agent: &str) -> AtomicResult<()> {
         let mut accepted = self.accepted_by(store)?;
-        if accepted.iter().any(|a| a == agent) {
+        if accepted.iter().any(|a| same_agent(a, agent)) {
             return Ok(());
         }
-        accepted.push(agent.to_string());
+        accepted.push(canonicalize_scheme(agent));
         store.kv.insert(
             Tree::PluginMeta,
             &self.acceptances_key(),
             &serde_json::to_vec(&accepted).map_err(|e| e.to_string())?,
         )
     }
+}
+
+/// Older acceptances can be in either spelling of the agent.
+fn same_agent(a: &str, b: &str) -> bool {
+    canonicalize_scheme(a) == canonicalize_scheme(b)
 }
 
 #[cfg(test)]
