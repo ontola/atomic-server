@@ -89,6 +89,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
 - What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
 - Only you change what an app may do: who may read and write it, where it is, its grants and scopes, whether it is active, and which release or catalog it came from. Only you delete it. The app itself changes the rest of its own data.
+- Drives made on the **New drive** page get a number again ("My drive 2") when you already have a "My drive". The page chose the name before your drives were loaded.
 - Only you change who may add things to a page or table. An app does so in its own data only.
 - For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
 - Adding a task on a device that is still receiving a drive no longer makes a second task table. When a table is there but its columns are not, the app says that it is still arriving and that you can try again in a moment. It waits for a day at most.

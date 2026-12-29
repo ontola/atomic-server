@@ -1,6 +1,6 @@
 import {
   core,
-  useResources,
+  server as serverOntology,
   useStore,
   type Resource,
   type Store,
@@ -13,12 +13,12 @@ import {
   type NewDrivePlace,
 } from '../helpers/newDrivePlaces';
 import { serverLabel } from '../helpers/serverUrl';
+import { withDeadline } from '../helpers/withDeadline';
 import { createFlush } from '../embed/flush';
 import { putDriveOnServer } from '../embed/hostActions';
 import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
 import { paths } from '../routes/paths';
 import { showUiHint } from './uiHint';
-import { useSavedDrives } from './useSavedDrives';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 /** One creation at a time, so a double click or a StrictMode re-run shares it. */
@@ -37,6 +37,24 @@ export function nextDriveName(existing: Iterable<string | undefined>): string {
   while (taken.has(`My drive ${n}`)) n++;
 
   return `My drive ${n}`;
+}
+
+/** Making a drive never waits longer than this for one that does not load. */
+const LOAD_MS = 3000;
+
+/**
+ * The names of the personal drive and the drives on its list, read from the
+ * store now: the page that makes a drive on load is there before they are.
+ */
+async function driveNames(store: Store): Promise<(string | undefined)[]> {
+  const load = (subject: string) =>
+    withDeadline(store.getResource(subject), LOAD_MS, undefined);
+  const home = await load(await store.privateDriveSubject());
+  const listed = home?.getSubjects(serverOntology.properties.drives) ?? [];
+
+  return [home, ...(await Promise.all(listed.map(load)))].map(
+    drive => drive?.get(core.properties.name) as string | undefined,
+  );
 }
 
 /** The drive was made, but on this device: the chosen server does not have it. */
@@ -82,8 +100,6 @@ export function useCreateDrive(): (
   const store = useStore();
   const { drive: previousDrive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const [savedDrives] = useSavedDrives();
-  const savedResources = useResources(savedDrives);
 
   return (place, options) => {
     inFlight ??= (async () => {
@@ -91,14 +107,7 @@ export function useCreateDrive(): (
         await prepareTemplateDrive(store);
         const where = createOptionsFor(store, place);
         const resource = await store.createDrive(
-          nextDriveName(
-            savedDrives.map(
-              subject =>
-                savedResources.get(subject)?.get(core.properties.name) as
-                  | string
-                  | undefined,
-            ),
-          ),
+          nextDriveName(await driveNames(store)),
           {
             personal: false,
             ...where,
