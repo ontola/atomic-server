@@ -81,6 +81,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The website preview shows tables without search. Search works on the published site. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: search and the AI chat are now fully in your language. Some buttons, notices and errors there, and on the home screen, were still in English.
 - Connected AI agents (MCP): an agent such as Claude or ChatGPT can make a website in your drive, with `website create` and `website update`: pages in HTML and CSS that show your tables, documents and pictures. It is told about links that lead nowhere and columns that do not exist. Only you can put it online, with the Publish button.
+- An open tab no longer shows an error page for a moment when it reloads for a new version of the app. See the [browser changelog](browser/CHANGELOG.md).
 - You are asked before an app, or a plugin the assistant wrote, contacts another server. See the [browser changelog](browser/CHANGELOG.md).
 - Apps: a form that an app opens asks before it loads something from another server. Where an app lets you choose a file, one on another server shows no preview until you allowed that server. An app also asks before it saves a picture that is on another server, or a relation to something there. See the [browser changelog](browser/CHANGELOG.md).
 - Looking something up in the database on your device only looks there. The app itself decides when it asks another server. `atomic_lib`: `Db::get_held_resource`.
