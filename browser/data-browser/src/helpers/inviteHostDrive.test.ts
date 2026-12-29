@@ -7,6 +7,10 @@ import {
   openShared,
 } from './inviteHostDrive';
 
+const restore = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/useAccountDriveCatalog', () => ({
+  restoreOnAccountList: restore,
+}));
 vi.mock('@tomic/react', () => ({
   canonicalizeScheme: (s: string) => s.replace(/^did:ad:/, 'atomic:'),
   core: { properties: { parent: 'parent', sharedWithMe: 'sharedWithMe' } },
@@ -119,6 +123,8 @@ describe('saving the drive of an invite already accepted', () => {
     expect(home.push).toHaveBeenCalledTimes(1);
     expect(home.push).toHaveBeenCalledWith('drives', ['did:ad:drive'], true);
     expect(home.save).toHaveBeenCalledTimes(1);
+    // Joined again, it is back on the list, also when it was removed.
+    expect(restore).toHaveBeenLastCalledWith(expect.anything(), 'atomic:drive');
   });
 
   it('never lists the private drive itself', async () => {
@@ -186,6 +192,7 @@ describe('opening the notification of a share', () => {
       ['drives', ['did:ad:drive'], true],
     ]);
     expect(home.save).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenLastCalledWith(store, 'did:ad:drive');
   });
 
   it('lists nothing that cannot be read any more', async () => {

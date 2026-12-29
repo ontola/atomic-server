@@ -17,10 +17,12 @@ import type { DriveEntry } from './DriveRow';
 
 const mocks = vi.hoisted(() => ({
   unhosted: new Set<string>(),
+  hosting: 'local',
   backedUp: false as boolean | null | undefined,
   paired: false,
   nodeless: true,
   forget: vi.fn(),
+  addDeleted: vi.fn(),
   forgetPeerLink: vi.fn(),
   destroy: vi.fn(),
   unregister: vi.fn(),
@@ -46,6 +48,14 @@ vi.mock('../../helpers/browserPeerSync', () => ({
 vi.mock('../../hooks/useForgetDrive', () => ({
   useForgetDrive: () => mocks.forget,
 }));
+vi.mock('../../hooks/useDeletedDrives', () => ({
+  useDeletedDrives: () => [[], mocks.addDeleted],
+}));
+vi.mock('../../hooks/useDriveHostingStates', () => ({
+  useDriveHostingStates: () => ({
+    state: () => ({ kind: mocks.hosting, label: '', hint: '', known: true }),
+  }),
+}));
 vi.mock('../../helpers/managed/useVaultBackedUp', () => ({
   useVaultBackedUp: () => mocks.backedUp,
 }));
@@ -62,28 +72,48 @@ const entry = (
   label: subject,
   unavailable: false,
   isPrivate: false,
+  canPutBack: false,
   selected: false,
   hosting: { kind: 'local', label: 'On this device', hint: '', known: true },
   ...over,
 });
 // A drive's creator; the other spelling of this agent still counts as it.
 const createdBy = (agent: string) =>
-  ({ getCreatedBy: () => agent }) as unknown as DriveEntry['resource'];
+  ({
+    getCreatedBy: () => agent,
+    get: () => undefined,
+  }) as unknown as DriveEntry['resource'];
+// An old drive, that does not say who made it.
+const writtenBy = (...agents: string[]) =>
+  ({
+    getCreatedBy: () => undefined,
+    get: () => agents,
+  }) as unknown as DriveEntry['resource'];
 
 const entries = [
   entry('did:ad:home', { isPrivate: true }),
   entry('did:ad:recent'),
   entry('did:ad:local', { resource: createdBy('atomic:agent:me') }),
   entry('did:ad:joined', { resource: createdBy('did:ad:agent:owner') }),
+  entry('did:ad:old', {
+    resource: writtenBy('atomic:agent:me', 'atomic:agent:them'),
+  }),
+  entry('did:ad:old-joined', {
+    resource: writtenBy('atomic:agent:them', 'atomic:agent:me'),
+  }),
   entry('did:ad:broken', { unavailable: true }),
 ];
+const mine = entry('did:ad:mine', {
+  resource: createdBy('atomic:agent:me'),
+  canPutBack: true,
+});
 
 function List() {
   const { openMenu, menu } = useDriveMenu();
 
   return (
     <>
-      {entries.map(e => (
+      {[...entries, mine].map(e => (
         <div key={e.subject} onContextMenu={ev => openMenu(e, ev)}>
           {e.label}
         </div>
@@ -123,12 +153,14 @@ HTMLDialogElement.prototype.close = function close() {
 afterEach(() => {
   cleanup();
   mocks.unhosted.clear();
+  mocks.hosting = 'local';
   mocks.backedUp = false;
   mocks.paired = false;
   mocks.nodeless = true;
   mocks.forget.mockReset();
   mocks.forgetPeerLink.mockReset();
   mocks.destroy.mockReset();
+  mocks.addDeleted.mockReset();
 });
 
 describe('drive menu', () => {
@@ -176,6 +208,73 @@ describe('drive menu', () => {
     await waitFor(() => expect(mocks.destroy).toHaveBeenCalled());
     expect(mocks.unregister).toHaveBeenCalledWith('did:ad:local');
     expect(mocks.forget).toHaveBeenCalledWith('did:ad:local');
+    expect(mocks.addDeleted).toHaveBeenCalledWith('did:ad:local');
+  });
+
+  it('offers only Delete for an own unhosted drive that cannot be put back', async () => {
+    mocks.unhosted.add('did:ad:local');
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:local'));
+
+    expect(await screen.findByText('Delete drive')).toBeTruthy();
+    expect(screen.queryByText('Remove from my list')).toBeNull();
+  });
+
+  it('offers both once an account can put it back, and keeps its peer link', async () => {
+    mocks.unhosted.add('did:ad:mine');
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:mine'));
+
+    expect(await screen.findByText('Delete drive')).toBeTruthy();
+    fireEvent.click(screen.getByText('Remove from my list'));
+    expect(mocks.forget).toHaveBeenCalledWith('did:ad:mine');
+    expect(mocks.forgetPeerLink).not.toHaveBeenCalled();
+    expect(mocks.destroy).not.toHaveBeenCalled();
+  });
+
+  it('offers Delete for an old drive only to who comes first in its rights', async () => {
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:old'));
+    expect(await screen.findByText('Delete drive')).toBeTruthy();
+    cleanup();
+
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:old-joined'));
+    expect(await screen.findByText('Remove from my list')).toBeTruthy();
+    expect(screen.queryByText('Delete drive')).toBeNull();
+  });
+
+  it.each([
+    ['server', true],
+    ['problem', true],
+    // A server of their own, or one that somebody else pays for.
+    ['remote', false],
+    ['local', false],
+  ])(
+    'says that Cloud Server stays on only when this account has it (%s)',
+    async (kind, says) => {
+      mocks.hosting = kind;
+      show();
+      fireEvent.contextMenu(screen.getByText('did:ad:local'));
+      fireEvent.click(await screen.findByText('Delete drive'));
+
+      expect(!!screen.queryByTestId('delete-drive-cloud-server')).toBe(says);
+    },
+  );
+
+  it('says that deleting a hosted drive deletes it for everybody, and keeps it on the list when that fails', async () => {
+    mocks.destroy.mockRejectedValueOnce(new Error('refused'));
+    show();
+    fireEvent.contextMenu(screen.getByText('did:ad:local'));
+    fireEvent.click(await screen.findByText('Delete drive'));
+
+    expect(screen.getByTestId('delete-drive-warning').textContent).toMatch(
+      /for everybody who uses it/,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete drive' }));
+    await waitFor(() => expect(mocks.destroy).toHaveBeenCalled());
+    expect(mocks.forget).not.toHaveBeenCalled();
+    expect(mocks.addDeleted).not.toHaveBeenCalled();
   });
 
   it('offers an invitee only removal, which drops the peer link', async () => {

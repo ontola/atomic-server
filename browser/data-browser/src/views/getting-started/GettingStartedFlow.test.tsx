@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   setServer: vi.fn(),
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
+  connectRecorded: vi.fn(),
   discover: vi.fn(),
   setBaseURL: vi.fn(),
   recovery: vi.fn(),
@@ -181,6 +182,10 @@ vi.mock('../../helpers/managed/reconcile', () => ({
 vi.mock('../../helpers/discoverHomeServer', () => ({
   discoverHomeServerForApp: state.discover,
 }));
+vi.mock('../../helpers/managed/desktopDrive', async original => ({
+  ...(await original<typeof import('../../helpers/managed/desktopDrive')>()),
+  connectDesktopRecordedHome: state.connectRecorded,
+}));
 vi.mock('../../helpers/agentStorage', () => ({ saveAgentToIDB: vi.fn() }));
 vi.mock('../../helpers/bringAlong', () => ({
   prepareIdentitySwitch: state.prepareIdentitySwitch,
@@ -307,6 +312,7 @@ beforeEach(() => {
   state.accountReady.mockResolvedValue('signed-in');
   state.connectHosted.mockResolvedValue(true);
   state.discover.mockResolvedValue(false);
+  state.connectRecorded.mockResolvedValue(false);
   state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
   state.drive = 'did:ad:home';
@@ -1148,6 +1154,15 @@ describe('a home on a server this device does not know', () => {
     expect((await question()).question.found).toBe(FOUND);
   });
 
+  it('makes no empty drive after a no, also without a backup', async () => {
+    state.accountReady.mockResolvedValue('unlinked');
+    await signIn();
+    await act(async () => currentDriveServerQuestion()!.answer('no'));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).toHaveBeenCalled();
+    expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  });
+
   it('ends the question when the person leaves', async () => {
     await signIn();
     const asked = await question();
@@ -1351,6 +1366,43 @@ it('waits for the account before checking Vault on an empty desktop', async () =
   expect(state.restoreVault).toHaveBeenCalledOnce();
   expect(state.nudge).not.toHaveBeenCalled();
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+});
+
+it.each(['signed-out', 'unavailable'])(
+  'opens the server that the record names on an empty desktop, after the backup (account %s)',
+  async account => {
+    state.hasData = false;
+    state.accountReady.mockResolvedValue(account);
+    state.connectRecorded.mockImplementationOnce(async () => {
+      expect(state.restoreVault).toHaveBeenCalledTimes(
+        account === 'unavailable' ? 0 : 1,
+      );
+      state.hasData = true;
+
+      return true;
+    });
+    await signInOnDesktop();
+    expect(state.connectRecorded).toHaveBeenCalledWith(
+      state.store,
+      'did:ad:home',
+      expect.objectContaining({ askAgain: true }),
+    );
+    expect(state.nudge).not.toHaveBeenCalled();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  },
+);
+
+it('does not ask again on "Try again" after a no', async () => {
+  state.hasData = false;
+  state.accountReady.mockResolvedValue('unavailable');
+  await signInOnDesktop();
+  expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByText('Connect device')));
+  expect(
+    state.connectRecorded.mock.calls.map(([, , options]) => options.askAgain),
+  ).toEqual([true, false]);
 });
 
 it('opens an existing local home without waiting for the account', async () => {

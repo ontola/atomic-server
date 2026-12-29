@@ -102,7 +102,13 @@ export function useDriveHostingStates() {
             ? origin
             : undefined)) === getLocalServerOrigin();
       const { kind, labels, hints } = driveHostingState(
-        store.isUnhostedDrive(subject) || embedded,
+        store.isUnhostedDrive(subject) ||
+          embedded ||
+          // Only a drive that is here: one that is still to come from another
+          // device is not on this one.
+          (store.readsLocally(subject) &&
+            !!store.resources.get(store.normalizeSubject(subject))?.isReady() &&
+            'unsettled'),
         current?.servers?.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),

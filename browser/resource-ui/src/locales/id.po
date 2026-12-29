@@ -13267,12 +13267,12 @@ msgstr "Cloud Vault, Cloud Server, paket Anda, dan menghubungkan perangkat."
 msgid "Current drive"
 msgstr "Drive saat ini"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Tidak dapat menghapus {0}: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Hapus drive"
@@ -13286,8 +13286,8 @@ msgstr "Hapus dari daftar saya"
 msgid "The drive itself stays as it is."
 msgstr "Drive itu sendiri tetap seperti adanya."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "Hapus {0}?"
 
@@ -16668,11 +16668,11 @@ msgstr "Database lokal belum siap"
 msgid "Local copy not confirmed"
 msgstr "Salinan lokal belum dikonfirmasi"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Cadangan atau perangkat yang dipasangkan tidak ditemukan. Ini mungkin satu-satunya salinan Anda. Penghapusan drive ini tidak dapat dibatalkan."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Penghapusan drive ini tidak dapat dibatalkan. Data di perangkat yang dipasangkan dan di Cloud Vault juga dapat terhapus."
 
@@ -19580,6 +19580,23 @@ msgstr "Ini dapat menghubungi {0}, untuk menyalin file dan menampilkan apa yang 
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Ini tidak menyimpan apa pun yang dimuat dari server lain."
 
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Ini menghapus drive beserta seluruh isinya, untuk semua orang yang menggunakannya. Tindakan ini tidak dapat dibatalkan."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Dihapus dari daftar Anda"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Kembalikan {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Kembalikan"
+
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Could not add this to Shared with me."
@@ -19657,3 +19674,11 @@ msgstr "Tidak ada perangkat lain yang terhubung"
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
 msgstr "Jika Atomic terbuka di salah satu perangkat Anda yang lain, drive Anda datang dari sana dan terbuka sendiri."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server dan langganan untuk drive ini, jika ada, tetap aktif sampai Anda menghentikannya di akun atomic.place Anda."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Drive ini ada di perangkat ini. Aplikasi ini tidak mengetahui server untuknya."

@@ -196,15 +196,12 @@ impl AtomicStore {
     // ── Drives ──
 
     /// The agent's drives in the order a drive list shows them: the one in
-    /// use, the most recently used, the rest by name.
+    /// use, the most recently used, the rest by name. Without those taken off
+    /// the list.
     pub async fn list_drives_info(&self) -> Result<Vec<DriveSummary>, AtomicError> {
-        let drives = self.db.list_drives().await.map_err(other)?;
-        let drives = atomic_lib::host::lists::order_drives_by_use(
-            &self.db,
-            &self.recents,
-            drives,
-            |d| (d.subject.as_str(), d.name.as_str()),
-        );
+        let drives = atomic_lib::host::lists::list_shown_drives(&self.db, &self.recents)
+            .await
+            .map_err(other)?;
         let current = self.drive();
         let mut rows = Vec::with_capacity(drives.len());
         for d in drives {

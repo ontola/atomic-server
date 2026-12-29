@@ -145,7 +145,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: io.ontola.atomic
           releaseFiles: flutter/wear/app/build/outputs/bundle/release/app-release.aab
-          track: wear:qa
+          track: wear:internal
           status: completed
       - name: Clean up signing material
         if: always()

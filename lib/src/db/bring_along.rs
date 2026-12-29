@@ -21,7 +21,7 @@
 //! have both secrets at sign-in time (A is the agent that was signed in, B is
 //! the secret just entered). Archiving A's secret is the caller's job.
 
-use super::{trees::Tree, Db};
+use super::{kept_drives::key_of, trees::Tree, Db};
 use crate::{
     agents::{Agent, ForAgent},
     errors::AtomicResult,
@@ -54,11 +54,6 @@ fn unsynced_home_key(home: &str) -> Vec<u8> {
 pub(crate) async fn lock_drive_lists() -> futures::lock::MutexGuard<'static, ()> {
     static LISTING: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(Default::default);
     LISTING.lock().await
-}
-
-/// `atomic:x` and `did:ad:x` are one drive.
-fn same_drive(a: &str, b: &str) -> bool {
-    crate::identifiers::canonicalize_scheme(a) == crate::identifiers::canonicalize_scheme(b)
 }
 
 fn home_of(agent: &Agent) -> AtomicResult<String> {
@@ -149,7 +144,8 @@ impl Db {
     /// here. Returns whether it was neither listed nor waiting before.
     async fn list_drive_for(&self, agent: &Agent, drive: &str) -> AtomicResult<bool> {
         let (listed, home) = self.home_list_of(agent)?;
-        if same_drive(&home, drive) || listed.iter().any(|d| same_drive(d, drive)) {
+        let key = key_of(drive);
+        if key_of(&home) == key || listed.iter().any(|d| key_of(d) == key) {
             return Ok(false);
         }
         self.change_waiting_drives(&home, |waiting| waiting.push(drive.to_string()))?;
@@ -182,7 +178,10 @@ impl Db {
         };
         let before = listed.len();
         for drive in &waiting {
-            if !listed.iter().any(|d| same_drive(&d.to_string(), drive)) {
+            if !listed
+                .iter()
+                .any(|d| key_of(&d.to_string()) == key_of(drive))
+            {
                 listed.push(drive.as_str().into());
             }
         }
@@ -293,8 +292,10 @@ impl Db {
 
     /// Lists `drive` among the signed-in agent's drives (on its private
     /// drive, signed by it), so a drive someone shared with it stays in its
-    /// drive list after it switches away. Idempotent.
+    /// drive list after it switches away. Puts back a drive that was removed
+    /// from the list. Idempotent.
     pub async fn list_drive_in_home(&self, drive: &str) -> AtomicResult<()> {
+        self.note_drive_listed(drive)?;
         self.list_drive_for(&self.get_default_agent()?, drive)
             .await?;
         Ok(())

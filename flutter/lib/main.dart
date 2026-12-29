@@ -56,6 +56,7 @@ import 'atomic/network_meter.dart';
 import 'atomic/notifications.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/push.dart';
+import 'atomic/removed_drives.dart';
 import 'atomic/session.dart';
 import 'atomic/settings_backend.dart';
 import 'atomic/startup_timings.dart';
@@ -255,6 +256,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       change.addListener(_updatePush);
     }
     unawaited(Push.instance.finishLeaving());
+    AccountStore.sessionChanges.addListener(_syncRemovedDrives);
     networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
       _loggedIn ? _updatePush() : unawaited(Push.instance.finishLeaving());
@@ -262,6 +264,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       // A drive opened without a network is still on the previous server.
       unawaited(connectDriveServer());
       unawaited(VaultBackupHost.instance.networkChanged());
+      _syncRemovedDrives();
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one
     // is for coming back from the background.
@@ -327,6 +330,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     driveServerChanges,
   ];
 
+  void _syncRemovedDrives() {
+    if (_loggedIn && !_accounts.busy.value) unawaited(syncRemovedDrives());
+  }
+
   void _updatePush() {
     if (_loggedIn) unawaited(Push.instance.update());
   }
@@ -350,6 +357,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _storeTick?.cancel();
     _storeChanges.stop();
     _newsTimer?.cancel();
+    AccountStore.sessionChanges.removeListener(_syncRemovedDrives);
     for (final change in _pushChanges) {
       change.removeListener(_updatePush);
     }
@@ -575,6 +583,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _startBackgroundSync();
     unawaited(PeerSyncHost.instance.start());
     VaultBackupHost.instance.start();
+    unawaited(syncRemovedDrives());
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
     _updatePush();
@@ -690,6 +699,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _startBackgroundSync();
     unawaited(PeerSyncHost.instance.start());
     VaultBackupHost.instance.start();
+    unawaited(syncRemovedDrives());
     setState(() => _accountSwitches++);
     AtomicClient.notifyStoreChanged();
     _updatePush();

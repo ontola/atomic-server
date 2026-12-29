@@ -13272,12 +13272,12 @@ msgstr "Cloud Vault, Cloud Server, tu plan y conectar un dispositivo."
 msgid "Current drive"
 msgstr "Unidad actual"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "No se pudo eliminar {0}: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Eliminar unidad"
@@ -13291,8 +13291,8 @@ msgstr "Quitar de mi lista"
 msgid "The drive itself stays as it is."
 msgstr "La unidad en sí no cambia."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "¿Eliminar {0}?"
 
@@ -16675,11 +16675,11 @@ msgstr "Base de datos local aún no disponible"
 msgid "Local copy not confirmed"
 msgstr "Copia local sin confirmar"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "No se ha encontrado ninguna copia de seguridad ni dispositivo vinculado. Puede que esta sea tu única copia. Eliminar esta unidad es irreversible."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Eliminar esta unidad es irreversible. También pueden borrarse datos de los dispositivos vinculados y de Cloud Vault."
 
@@ -19594,6 +19594,23 @@ msgstr "Puede contactar con {0} para copiar archivos y mostrar lo que hay allí.
 msgid "It saves nothing that is loaded from other servers."
 msgstr "No guarda nada que se cargue desde otros servidores."
 
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Esto elimina la unidad y todo su contenido para todas las personas que la usan. No se puede deshacer."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Quitadas de tu lista"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Volver a añadir {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Volver a añadir"
+
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Could not add this to Shared with me."
@@ -19671,3 +19688,11 @@ msgstr "Ningún otro dispositivo conectado"
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
 msgstr "Si uno de tus otros dispositivos tiene Atomic abierto, tu unidad llega desde ahí y se abre sola."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server y la suscripción que pueda tener esta unidad siguen activos hasta que los detengas en tu cuenta de atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Esta unidad está en este dispositivo. Esta aplicación no conoce ningún servidor para ella."

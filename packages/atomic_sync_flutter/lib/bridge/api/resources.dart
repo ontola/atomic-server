@@ -365,7 +365,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> listConversations({required int limit});
 
   /// The agent's drives in the order a drive list shows them: the one in
-  /// use, the most recently used, the rest by name.
+  /// use, the most recently used, the rest by name. Without those taken off
+  /// the list.
   Future<List<DriveSummary>> listDrivesInfo();
 
   /// The person's favorites (all drives), newest added first, as JSON

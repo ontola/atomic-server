@@ -4,9 +4,13 @@ import type { VaultEnrollment } from './vault';
 /** Where a drive lives, which picks the colour of its dot. */
 export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
 
-/** A server placement and an encrypted backup have independent receipts. */
+/**
+ * A server placement and an encrypted backup have independent receipts.
+ * `local` is `'unsettled'` for a drive that is on this device while no server
+ * is known for it: it can still have one.
+ */
 export function driveHostingState(
-  local: boolean,
+  local: boolean | 'unsettled',
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   vault?: Pick<VaultEnrollment, 'status' | 'last_backup_at'>,
   host?: string,
@@ -32,7 +36,7 @@ export function driveHostingState(
 }
 
 function drivePlacement(
-  local: boolean,
+  local: boolean | 'unsettled',
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   host?: string,
 ) {
@@ -86,7 +90,9 @@ function drivePlacement(
     return only(
       'local',
       'On this device',
-      'This drive stays on your devices. You can pair devices to sync it.',
+      local === /* @wc-ignore */ 'unsettled'
+        ? 'This drive is on this device. This app knows no server for it.'
+        : 'This drive stays on your devices. You can pair devices to sync it.',
     );
 
   return host

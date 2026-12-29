@@ -2511,7 +2511,10 @@ fn may_admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
+    if matches!(agent, crate::agents::ForAgent::Public)
+        || !store.keeps_drive(drive_subject)
+        || !super::first_transfer::may_bring(store, drive_subject, agent)
+    {
         return false;
     }
     let policy = store.sync_policy();
@@ -2527,12 +2530,20 @@ fn may_admit_unknown_drive(
 /// owner, and the members of its member drive if it has one, and enrolls. An
 /// allowlist's bootstrap grace already shows up as `admit_drive_write == true`
 /// and is left alone.
+///
+/// `chosen`: this device dialed the sender for the drive because somebody asked
+/// for that, or after it checked who the sender is. Others may be refused by
+/// [`super::first_transfer::only_from_own`].
 pub(crate) fn admit_unknown_drive(
     store: &Db,
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
+    chosen: bool,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
+    if matches!(agent, crate::agents::ForAgent::Public)
+        || !store.keeps_drive(drive_subject)
+        || !(chosen || super::first_transfer::may_bring(store, drive_subject, agent))
+    {
         return false;
     }
     let policy = store.sync_policy();
@@ -2831,7 +2842,7 @@ pub async fn import_sync_push(
                 reason,
             });
         }
-    } else if !admit_unknown_drive(store, &push.drive, for_agent) {
+    } else if !admit_unknown_drive(store, &push.drive, for_agent, trust_owned) {
         tracing::warn!(
             "import_sync_push: refusing bootstrap of unknown drive {} for {:?}",
             push.drive,

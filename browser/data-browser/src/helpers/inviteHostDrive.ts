@@ -1,5 +1,4 @@
 import {
-  canonicalizeScheme,
   core,
   SaveQueuedError,
   server,
@@ -7,6 +6,8 @@ import {
   type Store,
 } from '@tomic/react';
 import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { restoreOnAccountList } from '../hooks/useAccountDriveCatalog';
+import { sameDrive } from './driveSubjects';
 import { desktopServers } from './managed/desktopDrive';
 
 /**
@@ -36,17 +37,20 @@ export async function inviteHostDrive(
  * private drive: Shared with me, and its `drive` in the drive switcher.
  */
 export async function listShared(
+  store: Store,
   home: Resource,
   target: string,
   drive: string | undefined,
 ): Promise<void> {
   home.push(core.properties.sharedWithMe, [target], true);
 
-  if (drive && drive !== home.subject) {
-    home.push(server.properties.drives, [drive], true);
-  }
+  const listed = drive && !sameDrive(drive, home.subject);
+
+  if (listed) home.push(server.properties.drives, [drive], true);
 
   await saveLists(home);
+
+  if (listed) restoreOnAccountList(store, drive);
 }
 
 async function saveLists(home: Resource): Promise<void> {
@@ -73,7 +77,7 @@ export async function openShared(store: Store, target: string): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
   if (home.error) throw home.error;
 
-  await listShared(home, target, drive);
+  await listShared(store, home, target, drive);
 }
 
 /**
@@ -111,17 +115,17 @@ export async function bookmarkDrive(
   const home = await store.getResource(await store.privateDriveSubject());
   if (home.error || home.new || !home.isReady()) return false;
 
-  const id = canonicalizeScheme(drive);
+  if (sameDrive(home.subject, drive)) return true;
+
   const saved = home.getSubjects(server.properties.drives);
+  const listed = saved.some(subject => sameDrive(subject, drive));
 
-  if (![home.subject, ...saved].some(s => canonicalizeScheme(s) === id)) {
-    home.push(server.properties.drives, [drive], true);
-  } else if (!home.hasUnsavedChanges()) {
-    // Otherwise an earlier try may have changed the list and not saved it.
-    return true;
-  }
+  if (!listed) home.push(server.properties.drives, [drive], true);
 
-  await saveLists(home);
+  // An earlier try may have changed the list and not saved it.
+  if (!listed || home.hasUnsavedChanges()) await saveLists(home);
+
+  restoreOnAccountList(store, drive);
 
   return true;
 }

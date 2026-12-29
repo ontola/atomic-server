@@ -6,8 +6,6 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `drives_by_use`
-
 /// Create a new drive. Returns the drive subject.
 Future<String> createDrive({required String name}) =>
     RustLib.instance.api.crateApiSimpleDriveCreateDrive(name: name);
@@ -28,11 +26,28 @@ Future<String> privateDriveSubject() =>
 Future<void> forgetDrive({required String subject}) =>
     RustLib.instance.api.crateApiSimpleDriveForgetDrive(subject: subject);
 
-/// List drives belonging to the current agent, with names.
+/// The drives taken off the list, here or on another device of the person, as
+/// [`list_drives_with_names`] rows.
+Future<String> listRemovedDrives() =>
+    RustLib.instance.api.crateApiSimpleDriveListRemovedDrives();
+
+/// Put a drive that was taken off the list back on it.
+Future<void> putBackDrive({required String subject}) =>
+    RustLib.instance.api.crateApiSimpleDrivePutBackDrive(subject: subject);
+
+/// Tell the linked account which drives were taken off the list or put back,
+/// and hear what the person's other devices did. `session` is the account
+/// session as the app keeps it. True when the removed drives changed. What
+/// fails is tried again the next time.
+Future<bool> syncRemovedDrives({required String session}) =>
+    RustLib.instance.api.crateApiSimpleDriveSyncRemovedDrives(session: session);
+
+/// The drives of the current agent that this device syncs, by use: also those
+/// taken off the list ([`list_drives_with_names`] leaves them out).
 Future<List<String>> listDrives() =>
     RustLib.instance.api.crateApiSimpleDriveListDrives();
 
-/// List drives with names. Returns JSON-encoded array of {subject, name,
+/// The drives a person can choose from. Returns JSON-encoded array of {subject, name,
 /// emoji?} (`emoji` is the drive's own icon, absent when it has none).
 Future<String> listDrivesWithNames() =>
     RustLib.instance.api.crateApiSimpleDriveListDrivesWithNames();

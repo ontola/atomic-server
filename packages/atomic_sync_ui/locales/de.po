@@ -2003,6 +2003,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "„{name}“ konnte nicht aus der Liste entfernt werden."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "„{name}“ konnte nicht in die Liste zurückgeholt werden."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Aus deiner Liste entfernt"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Zurückholen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "{name} zurückholen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Aktuelles Laufwerk, {name}"
 

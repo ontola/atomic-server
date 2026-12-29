@@ -21,6 +21,7 @@ import { setManagedDeviceToken } from './api';
 import { connectHostedDrive } from './reconcile';
 import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
+  connectDesktopRecordedHome,
   desktopDriveRoute,
   drivesOnServers,
   installDesktopDriveRouting,
@@ -712,6 +713,52 @@ describe('desktop drive routing', () => {
         expect(store.getServerUrl()).toBe(HOST);
       },
     );
+
+    it.each<['yes' | 'no', boolean]>([
+      ['yes', true],
+      ['no', false],
+    ])(
+      'is asked about while signing in, and a %s counts',
+      async (say, opens) => {
+        app();
+        const signIn = (askAgain: boolean) =>
+          connectDesktopRecordedHome(store, drive.subject, { askAgain });
+        const opened = signIn(true);
+        const asked = await question();
+        expect(asked.question).toMatchObject({ found: HOST, signingIn: true });
+        untouched();
+
+        asked.answer(say);
+        expect(await opened).toBe(opens);
+        expect(store.getServerUrl()).toBe(opens ? HOST : LOCAL);
+        if (!opens) untouched();
+
+        // "Try again" on the same screen does not ask a second time.
+        expect(await signIn(false)).toBe(opens);
+        expect(currentDriveServerQuestion()).toBeUndefined();
+
+        // The app opens the drive once signed in, and stays there.
+        store.setDrive(drive.subject);
+        await settled();
+        expect(store.getServerUrl()).toBe(opens ? HOST : LOCAL);
+      },
+    );
+
+    it.each<[string, (left: AbortController) => void]>([
+      ['leaving the screen', left => left.abort()],
+      ['another person signs in', () => store.setAgent(undefined)],
+    ])('is not used after %s while signing in', async (_, change) => {
+      app();
+      const left = new AbortController();
+      const opened = connectDesktopRecordedHome(store, drive.subject, {
+        signal: left.signal,
+      });
+      const asked = await question();
+      change(left);
+      asked.answer('yes');
+      expect(await opened).toBe(false);
+      untouched();
+    });
 
     it('needs no question when the account service named it for another drive', async () => {
       localStorage.setItem(

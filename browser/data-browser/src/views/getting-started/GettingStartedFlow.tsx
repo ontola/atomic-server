@@ -47,6 +47,7 @@ import {
 } from '../../helpers/managed/reconcile';
 import { deviceHasDriveData } from '../../helpers/driveData';
 import { discoverHomeServerForApp } from '../../helpers/discoverHomeServer';
+import { connectDesktopRecordedHome } from '../../helpers/managed/desktopDrive';
 import { startLocalIdentity } from '../../helpers/startLocalIdentity';
 import { startWelcomeDrive } from '../../helpers/startWelcomeDrive';
 import { openPrivateHome } from '../../helpers/openPrivateHome';
@@ -1061,7 +1062,41 @@ export function GettingStartedFlow({
           // A blocked or slow account request used to look like "no backup":
           // the cached signed-out result won the race and we created an empty
           // home before the existing one could be restored.
-          if (account === 'unavailable' || account === 'timeout') {
+          const unanswered = account === 'unavailable' || account === 'timeout';
+
+          if (!unanswered) {
+            const vault = await restoreHomeFromVault(
+              store,
+              target,
+              account === 'signed-in',
+              current,
+              subject => canRead(subject, false),
+              setRestoreFraction,
+            );
+
+            if (vault === 'stale') return;
+
+            if (vault === 'recover') {
+              offerWorkspaceRecovery(target);
+
+              return;
+            }
+
+            ({ hasData, restored, vaultReason } = vault);
+          }
+
+          // Last, because a server that only the public record of the drive
+          // names can have an older copy than the backup.
+          if (!hasData && desktop) {
+            hasData =
+              (await connectDesktopRecordedHome(store, target, {
+                askAgain: !refresh && !arrived,
+                signal,
+              })) && (await canRead(target, true));
+            if (signal.aborted) return;
+          }
+
+          if (!hasData && unanswered) {
             offerWorkspaceRecovery(target);
 
             if (account === 'timeout' && desktop) {
@@ -1077,25 +1112,6 @@ export function GettingStartedFlow({
 
             return;
           }
-
-          const vault = await restoreHomeFromVault(
-            store,
-            target,
-            account === 'signed-in',
-            current,
-            subject => canRead(subject, false),
-            setRestoreFraction,
-          );
-
-          if (vault === 'stale') return;
-
-          if (vault === 'recover') {
-            offerWorkspaceRecovery(target);
-
-            return;
-          }
-
-          ({ hasData, restored, vaultReason } = vault);
         }
       }
 
