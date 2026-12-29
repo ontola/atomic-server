@@ -3,7 +3,7 @@
 //! here. Kept in the store, so that a transfer that was cut off is finished
 //! later, also after a restart.
 
-use crate::{db::trees::Tree, errors::AtomicResult, Db, Storelike, Subject};
+use crate::{agents::ForAgent, db::trees::Tree, errors::AtomicResult, Db, Storelike, Subject};
 use std::collections::HashMap;
 
 fn key(store: &Db, drive: &str) -> Vec<u8> {
@@ -125,8 +125,17 @@ pub fn only_from_own(store: &Db, drive: &str, only: bool) -> AtomicResult<()> {
     }
 }
 
-pub(crate) fn is_only_from_own(store: &Db, drive: &str) -> bool {
-    only_from_own_key(store, drive)
+/// Whether [`only_from_own`] lets `agent` supply `drive`, which is not here.
+/// A device that the person chose may do so anyway: ask only for the others.
+pub(crate) fn may_bring(store: &Db, drive: &str, agent: &ForAgent) -> bool {
+    let own = match agent {
+        ForAgent::Sudo => true,
+        ForAgent::AgentSubject(agent) => store
+            .get_default_agent()
+            .is_ok_and(|own| own.subject.pure_id() == agent.pure_id()),
+        ForAgent::Public => false,
+    };
+    own || !only_from_own_key(store, drive)
         .is_ok_and(|key| matches!(store.kv.get(Tree::PluginMeta, &key), Ok(Some(_))))
 }
 

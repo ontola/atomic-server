@@ -55,6 +55,18 @@ void main() {
     expect(asked, 5);
   });
 
+  test('a server the person picks later is not declined anymore', () async {
+    Future<bool> declined() => declinedServerFor('atomic:home',
+        person: () async => 'atomic:agent:me');
+    expect(await declined(), isFalse);
+    await agree(DriveServerAnswer.no);
+    expect(await declined(), isTrue);
+    await AtomicSession.setActiveServer('https://other.example', chosen: true);
+    expect(await declined(), isTrue);
+    await AtomicSession.setActiveServer('https://home.example', chosen: true);
+    expect(await declined(), isFalse);
+  });
+
   test('a question that ended is asked again', () async {
     expect(await agree(DriveServerAnswer.gone), isFalse);
     expect(await agree(DriveServerAnswer.yes), isTrue);

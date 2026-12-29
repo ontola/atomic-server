@@ -199,8 +199,9 @@ class LoginScreenState extends State<LoginScreen> {
   /// may not act any more: another account can be signed in by then.
   int _search = 0;
 
-  /// The search that last kept a drive to the person's own devices.
-  int _onlyOwnSetBy = 0;
+  /// Counts the times that a search kept a drive to the person's own devices.
+  /// Shared: a closed screen can still be searching while a new one is open.
+  static int _onlyOwnSet = 0;
 
   /// Why the address that was typed in did not give the drive.
   SyncFailure? _addressFailure;
@@ -413,7 +414,7 @@ class LoginScreenState extends State<LoginScreen> {
             () => _status = t('Looking for the server your drive lives on…'));
         // Until it is clear whether the person wants the server of the record.
         AtomicClient.onlyFromOwnDevices(wanted, true);
-        _onlyOwnSetBy = search;
+        final onlyOwnSet = ++_onlyOwnSet;
         var unanswered = false;
         try {
           // The account knows where it hosts the drives; pkarr only names
@@ -462,7 +463,7 @@ class LoginScreenState extends State<LoginScreen> {
           // Also when the screen was left. A question without an answer keeps
           // it, and so does a newer search or another person.
           bool mine() =>
-              _onlyOwnSetBy == search &&
+              _onlyOwnSet == onlyOwnSet &&
               identical(account, AtomicClient.account);
           if (!unanswered && mine()) {
             final only = await declinedServerFor(wanted);

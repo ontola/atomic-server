@@ -65,8 +65,8 @@ Future<bool> agreeToDriveServer({
 /// The servers that the person did not want to open a drive on.
 const declinedServersKey = 'atomic_declined_servers';
 
-/// Whether the person said "Not now" to a server for [drive], and not yes to
-/// it since.
+/// Whether the person said "Not now" to a server for [drive], and did not
+/// agree to it or pick it since.
 Future<bool> declinedServerFor(String drive,
     {Future<String?> Function()? person}) async {
   final agent = await (person ?? _signedInPerson)();
@@ -74,8 +74,11 @@ Future<bool> declinedServerFor(String drive,
   final prefs = await SharedPreferences.getInstance();
   final start =
       '${AtomicClient.driveKey(agent)} ${AtomicClient.driveKey(drive)} ';
+  final known = await AtomicSession.knownServers();
   return (prefs.getStringList(declinedServersKey) ?? const <String>[])
-      .any((declined) => declined.startsWith(start));
+      .where((declined) => declined.startsWith(start))
+      .map((declined) => declined.substring(start.length))
+      .any((server) => !known.any((s) => sameOrigin(s, server)));
 }
 
 /// Agents and drives have two spellings.
