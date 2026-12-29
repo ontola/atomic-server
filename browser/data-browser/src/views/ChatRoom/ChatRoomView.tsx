@@ -3,6 +3,7 @@ import {
   conversations,
   core,
   dataBrowser,
+  isReadOnlyRefusal,
   Resource,
   server,
   Store,
@@ -344,7 +345,8 @@ export function ChatView({
       setMentions(mentionsBackup);
       setDueOverride(dueBackup);
       setReplyTo(replyBackup);
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   };
 
@@ -1030,7 +1032,8 @@ function LogMessage({
       await editLogEntry(store, id, editingText);
       setEditingText(undefined);
     } catch (err) {
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   }
 
@@ -1040,7 +1043,8 @@ function LogMessage({
     try {
       await deleteLogEntry(store, id);
     } catch (err) {
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   }
 
