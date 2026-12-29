@@ -16,6 +16,7 @@ vi.mock('@tomic/lib', async importOriginal => ({
   ),
 }));
 import {
+  askToEdit,
   createPeerLink,
   parsePeerLink,
   savePeerLink,
@@ -65,6 +66,55 @@ it('reuses the group room and lets a member issue an invitation naming themselve
   });
   savePeerLink(store, result.link);
   expect(window.dispatchEvent).toHaveBeenCalledOnce();
+});
+
+it('uses an invite for a drive that is here only when the person opens it', async () => {
+  const { stopPeerLinks } = await import('./browserPeerSync');
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  vi.stubGlobal('window', {
+    location: new URL('https://atomic.example/app'),
+    dispatchEvent: vi.fn(),
+  });
+  const store = {
+    getAgent: () => ({ subject: 'atomic:agent:me' }),
+    getClientDb: () => ({}),
+  } as unknown as Store;
+  const link = {
+    drive: 'atomic:here',
+    room: 'a'.repeat(64),
+    signalingUrl: 'wss://rendezvous.example/signal',
+    expectedPeer: 'atomic:agent:sam',
+    invitation: 'token',
+  };
+  const opened = () =>
+    vi
+      .mocked(BrowserPeerSync)
+      .mock.calls.map(([, { asksToEdit }]) => asksToEdit);
+  vi.mocked(BrowserPeerSync)
+    .mockClear()
+    .mockImplementation(function () {
+      return { close: () => {} } as unknown as BrowserPeerSync;
+    });
+  savePeerLink(store, link);
+  resumePeerLinks(store);
+  expect(opened()).toEqual([false]);
+
+  // The same link again: it is connected already, without the invite.
+  savePeerLink(store, link);
+  askToEdit(store, link.drive);
+  resumePeerLinks(store);
+  resumePeerLinks(store);
+  expect(opened()).toEqual([false, true]);
+
+  stopPeerLinks(store);
+  resumePeerLinks(store);
+  expect(opened()).toEqual([false, true, false]);
+  expect([...saved.values()].join()).not.toContain('asksToEdit');
+  stopPeerLinks(store);
 });
 
 it('forgets and closes the peer link of a drive under either spelling', () => {
@@ -680,7 +730,7 @@ it('lets the node of the desktop app sync, and shows how that goes', async () =>
       agent: 'atomic:agent:me',
       signalingUrl: 'wss://rendezvous.example/signal',
       hosted: [],
-      links: [link],
+      links: [{ ...link, asksToEdit: false }],
     },
   });
   expect(BrowserPeerSync).not.toHaveBeenCalled();

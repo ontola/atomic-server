@@ -12,8 +12,14 @@ import { buildTheme } from '../styling';
 import { PeerInvitePage } from './PeerInvitePage';
 
 const DRIVE = 'atomic:shared';
+const rights = vi.hoisted(() => ({ edit: true }));
 const store = vi.hoisted(() => ({
-  resources: new Map([['atomic:shared', { isReady: () => true }]]),
+  resources: new Map([
+    [
+      'atomic:shared',
+      { isReady: () => true, canWrite: async () => [rights.edit, undefined] },
+    ],
+  ]),
   notifyError: vi.fn(),
 }));
 const setDrive = vi.hoisted(() => vi.fn());
@@ -47,18 +53,24 @@ vi.mock('../helpers/browserPeerSync', () => ({
 beforeEach(() => {
   vi.useFakeTimers();
   setDrive.mockClear();
+  rights.edit = true;
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
+const show = () =>
+  act(async () => {
+    render(
+      <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+        <PeerInvitePage token='token' />
+      </ThemeProvider>,
+    );
+  });
+
 const openDrive = async () => {
-  render(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <PeerInvitePage token='token' />
-    </ThemeProvider>,
-  );
+  await show();
   fireEvent.click(screen.getByText('Open drive'));
   await act(() => vi.advanceTimersByTimeAsync(3_500));
 };
@@ -79,4 +91,14 @@ it('opens the drive anyway when that does not finish', async () => {
   await openDrive();
   await act(() => vi.advanceTimersByTimeAsync(2_000));
   expect(setDrive).toHaveBeenCalledWith(DRIVE);
+});
+
+it('asks to join when the person can only read the drive so far', async () => {
+  rights.edit = false;
+  await show();
+  expect(screen.queryByText('Open drive')).toBeNull();
+  expect(screen.getByText('Join drive')).toBeTruthy();
+  rights.edit = true;
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(screen.getByText('Open drive')).toBeTruthy();
 });

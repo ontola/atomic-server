@@ -758,6 +758,7 @@ msgstr "This drive is private, sign in to view it"
 msgid "Favorites"
 msgstr "Favorites"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Shared with me"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Set a title"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -19702,3 +19704,11 @@ msgstr "Cloud Server and any subscription for this drive stay on until you stop 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "This drive is on this device. This app knows no server for it."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "You can only read this, so nothing was changed."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "You can only read this, so you cannot add anything here."

@@ -758,6 +758,7 @@ msgstr "Ce lecteur est privé, connectez-vous pour le consulter"
 msgid "Favorites"
 msgstr "Favoris"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Partagé avec moi"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Définir un titre"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -19696,3 +19698,11 @@ msgstr "Cloud Server et l’éventuel abonnement pour ce lecteur restent actifs 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "Ce lecteur est sur cet appareil. Cette application ne lui connaît aucun serveur."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Vous pouvez seulement lire ceci, donc rien n’a été modifié."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Vous pouvez seulement lire ceci, vous ne pouvez donc rien ajouter ici."

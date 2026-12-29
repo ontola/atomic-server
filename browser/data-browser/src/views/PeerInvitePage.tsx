@@ -14,6 +14,7 @@ import {
   automaticPeerRoom,
   nodeSyncsPeers,
   requirePeerSignalingUrl,
+  askToEdit,
   savePeerLink,
   resumePeerLinks,
   peerLinkStatus,
@@ -62,13 +63,16 @@ export function PeerInvitePage({ token }: { token: string }) {
   const drive = invite?.drive;
   // The inviter opening their own link on another device: nothing to accept.
   const ownInvite = !!agent && !!invite && agent.subject === invite.issuer;
+  const asksToEdit = !!invite?.write && !ownInvite;
   useEffect(() => {
-    const update = () => {
+    const update = async () => {
       const current = drive ? peerLinkStatus(drive) : undefined;
+      const here = drive ? store.resources.get(drive) : undefined;
       const connected =
-        !!drive &&
-        !!store.resources.get(drive)?.isReady() &&
-        !!current?.connected;
+        !!here?.isReady() &&
+        !!current?.connected &&
+        // Someone who could only read it has to join again to edit.
+        (!asksToEdit || (await here.canWrite(agent?.subject))[0]);
       if (connected) readyAt.current ??= Date.now();
       setStatus(current?.text ?? '');
       setReady(connected);
@@ -79,7 +83,7 @@ export function PeerInvitePage({ token }: { token: string }) {
       );
     };
 
-    update();
+    void update();
     window.addEventListener(PEER_LINK_CHANGED, update);
     const timer = setInterval(update, 500);
 
@@ -87,7 +91,7 @@ export function PeerInvitePage({ token }: { token: string }) {
       clearInterval(timer);
       window.removeEventListener(PEER_LINK_CHANGED, update);
     };
-  }, [drive, store]);
+  }, [agent, asksToEdit, drive, store]);
 
   const join = async () => {
     try {
@@ -107,6 +111,7 @@ export function PeerInvitePage({ token }: { token: string }) {
         expectedPeer: checked.issuer,
         invitation: token,
       });
+      if (checked.write) askToEdit(store, checked.drive);
       resumePeerLinks(store);
       joinedAt.current = Date.now();
       setJoining(true);

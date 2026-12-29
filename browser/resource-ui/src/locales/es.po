@@ -758,6 +758,7 @@ msgstr "Esta unidad es privada, inicia sesión para verla"
 msgid "Favorites"
 msgstr "Favoritos"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Compartido conmigo"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Establecer un título"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -19696,3 +19698,11 @@ msgstr "Cloud Server y la suscripción que pueda tener esta unidad siguen activo
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "Esta unidad está en este dispositivo. Esta aplicación no conoce ningún servidor para ella."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Solo puedes leer esto, así que no se ha cambiado nada."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Solo puedes leer esto, así que no puedes añadir nada aquí."

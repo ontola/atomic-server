@@ -134,8 +134,13 @@ pub fn handle_invite_post<'a>(
             .refuse_app_invite(token.signer.as_str(), &token.target)
             .await?;
 
+        // A cookie or WebSocket proof names the agent as `did:ad:agent:`, a
+        // signed request as `atomic:agent:`. Everything below writes it down,
+        // and clients compare what they read by string (#3385).
         let agent = match for_agent {
-            atomic_lib::agents::ForAgent::AgentSubject(s) => s.to_owned(),
+            atomic_lib::agents::ForAgent::AgentSubject(s) => {
+                atomic_lib::identifiers::canonicalize_scheme(s.as_str())
+            }
             atomic_lib::agents::ForAgent::Sudo => {
                 return Err("Sudo agent cannot accept invites.".into());
             }
@@ -226,6 +231,99 @@ mod tests {
                 .unwrap_or(0);
             assert_eq!(count, 1, "{prop} should list the agent once");
         }
+    }
+
+    /// #3385: the agent of a request authenticated by cookie or WebSocket
+    /// arrives as `did:ad:agent:`; what is written keeps the `atomic:` spelling.
+    #[tokio::test]
+    async fn accepting_writes_the_canonical_agent_spelling() {
+        use crate::invite_token::InviteTokenExt;
+        use atomic_lib::identifiers::{canonicalize_scheme, to_legacy_scheme};
+        let store = atomic_lib::test_utils::init_store().await;
+        let drive = atomic_lib::test_utils::create_test_drive(&store)
+            .await
+            .unwrap();
+        let issuer = store.get_default_agent().unwrap();
+        let token = InviteToken::new_for_server(
+            drive.to_string(),
+            true,
+            atomic_lib::utils::now() + 100_000,
+            &issuer,
+            Some(2),
+            Some(&store.get_server_url()),
+        )
+        .unwrap();
+        let guest = Agent::new(None).unwrap();
+        let canonical = canonicalize_scheme(guest.subject.as_str());
+        assert!(canonical.starts_with("atomic:agent:"), "{canonical}");
+        let legacy = to_legacy_scheme(&canonical);
+        let mut legacy_agent = guest.clone();
+        legacy_agent.subject = atomic_lib::Subject::from_raw(&legacy, None);
+
+        accept(&store, &token, &legacy_agent).await.unwrap();
+        // The same person in the other spelling is the same acceptance.
+        accept(&store, &token, &guest).await.unwrap();
+
+        // What clients read: the Loro doc, not the stored propvals.
+        let snapshot = store.get_loro_snapshot(&drive).unwrap();
+        let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        let in_doc = format!("{:?}", doc.doc().get_deep_value());
+        assert!(!in_doc.contains(&legacy), "{in_doc}");
+        let drive = store.get_resource(&drive).await.unwrap();
+        for prop in [urls::READ, urls::WRITE] {
+            let listed = drive.get_subjects(prop);
+            assert!(!listed.contains(&legacy), "{prop}: {listed:?}");
+            assert_eq!(
+                listed.iter().filter(|s| **s == canonical).count(),
+                1,
+                "{prop}: {listed:?}"
+            );
+        }
+        assert_eq!(token.accepted_by(&store).unwrap(), vec![canonical.clone()]);
+        let created = store
+            .get_resource(&canonical.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(created.get_subject().to_string(), canonical);
+    }
+
+    /// An agent already listed in the oldest spelling (`https://host/agents/{key}`)
+    /// gets no second entry when it accepts an invite.
+    #[tokio::test]
+    async fn accepting_adds_no_second_entry_for_the_oldest_spelling() {
+        use atomic_lib::identifiers::canonicalize_scheme;
+        let store = atomic_lib::test_utils::init_store().await;
+        let drive = atomic_lib::test_utils::create_test_drive(&store)
+            .await
+            .unwrap();
+        let guest = Agent::new(None).unwrap();
+        let oldest = format!("http://localhost/agents/{}", guest.public_key);
+        let mut resource = store.get_resource(&drive).await.unwrap();
+        resource
+            .push(urls::READ, oldest.as_str().into(), true)
+            .unwrap();
+        resource.save_locally(&store).await.unwrap();
+
+        let issuer = store.get_default_agent().unwrap();
+        let token = InviteToken::new_for_server(
+            drive.to_string(),
+            false,
+            atomic_lib::utils::now() + 100_000,
+            &issuer,
+            None,
+            Some(&store.get_server_url()),
+        )
+        .unwrap();
+        accept(&store, &token, &guest).await.unwrap();
+
+        let canonical = canonicalize_scheme(guest.subject.as_str());
+        let listed = store
+            .get_resource(&drive)
+            .await
+            .unwrap()
+            .get_subjects(urls::READ);
+        assert!(listed.contains(&oldest), "{listed:?}");
+        assert!(!listed.contains(&canonical), "{listed:?}");
     }
 
     async fn accept(

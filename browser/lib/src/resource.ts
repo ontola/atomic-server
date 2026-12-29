@@ -53,7 +53,11 @@ import {
   Datatype,
   datatypeFromUrl,
 } from './datatypes.js';
-import { isUnauthorized, RequestCancelledError } from './error.js';
+import {
+  isReadOnlyRefusal,
+  isUnauthorized,
+  RequestCancelledError,
+} from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
@@ -4284,8 +4288,12 @@ export class Resource<C extends OptionalClass = any> {
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
-      this.commitError =
-        error instanceof Error ? error : new Error(String(error));
+      // Not after a read-only refusal: nothing of the edit is left to retry.
+      this.commitError = isReadOnlyRefusal(error)
+        ? undefined
+        : error instanceof Error
+          ? error
+          : new Error(String(error));
       this.applyToStore('local-pre-push');
       throw error;
     } finally {

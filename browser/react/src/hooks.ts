@@ -32,6 +32,9 @@ import {
   core,
   server,
   asError,
+  APPEND_RIGHT,
+  instances,
+  sameAgent,
 } from '@tomic/lib';
 import type { LoroDoc } from 'loro-crdt';
 import { useCurrentAgent } from './useCurrentAgent.js';
@@ -647,8 +650,22 @@ export function useStore(): Store {
 
 /**
  * Checks if the current agent has the appropriate rights to edit this resource.
+ * False too while that is not known: to refuse something, ask
+ * {@link useWriteAccess}.
  */
 export function useCanWrite(resource: Resource): boolean {
+  return useWriteAccess(resource) === 'write';
+}
+
+/** What an agent may do with a resource: edit it, only add to it, or neither. */
+export type WriteAccess = 'write' | 'append' | 'read';
+
+/**
+ * What the current agent may do with this resource. Undefined while that is
+ * not known: nobody is signed in, or a resource above it that could grant a
+ * right is not here.
+ */
+export function useWriteAccess(resource: Resource): WriteAccess | undefined {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const identity = agent?.subject;
@@ -660,6 +677,7 @@ export function useCanWrite(resource: Resource): boolean {
     target: Resource;
     identity: string;
     subject: string;
+    access: WriteAccess;
   }>();
 
   useEffect(() => {
@@ -669,6 +687,7 @@ export function useCanWrite(resource: Resource): boolean {
     const unsubscribers: (() => void)[] = [];
 
     const dependencies = new Set<string>();
+    const consulted: (Resource | undefined)[] = [];
 
     const recheck = () => {
       if (cancelled) return;
@@ -679,6 +698,7 @@ export function useCanWrite(resource: Resource): boolean {
     const watch = (key: string, input?: Resource) => {
       if (cancelled) return;
       dependencies.add(canonicalizeScheme(key));
+      consulted.push(input);
       const previous = input && writeInputs(input);
 
       const changed = (next: Resource) => {
@@ -709,8 +729,11 @@ export function useCanWrite(resource: Resource): boolean {
     // The effect only watches what the walk actually consulted.
     target.canWrite(identity, undefined, watch).then(
       ([allowed]) => {
-        if (!cancelled)
-          setGrant(allowed ? { target, identity, subject } : undefined);
+        if (cancelled) return;
+        const access = allowed
+          ? 'write'
+          : accessWithoutWrite(consulted, identity);
+        setGrant(access && { target, identity, subject, access });
       },
       () => {
         if (!cancelled) setGrant(undefined);
@@ -725,17 +748,49 @@ export function useCanWrite(resource: Resource): boolean {
 
   // A new local draft has no saved permission graph yet. While a recheck runs,
   // the last answer stands, but never for another resource or agent.
-  return (
-    !!identity &&
-    (isNew ||
-      (grant?.target === target &&
-        grant.identity === identity &&
-        grant.subject === subject))
+  if (!identity) return undefined;
+  if (isNew) return 'write';
+
+  return grant?.target === target &&
+    grant.identity === identity &&
+    grant.subject === subject
+    ? grant.access
+    : undefined;
+}
+
+/** What is left for `agent` when none of the `consulted` resources lets it
+ * write. Undefined when one of them is missing or incomplete, or when none is
+ * a drive that says who may write in it. */
+function accessWithoutWrite(
+  consulted: (Resource | undefined)[],
+  agent: string,
+): WriteAccess | undefined {
+  const mayAppend = consulted.some(resource =>
+    valToArray(resource?.get(APPEND_RIGHT) ?? []).some(
+      granted =>
+        typeof granted === 'string' &&
+        (granted === instances.publicAgent || sameAgent(granted, agent)),
+    ),
   );
+  const known =
+    consulted.every(
+      resource =>
+        resource?.isReady() && !resource.get(core.properties.incomplete),
+    ) &&
+    consulted.some(
+      resource =>
+        resource?.get(core.properties.write) !== undefined &&
+        !resource.get(core.properties.parent),
+    );
+
+  if (!known) return undefined;
+
+  return mayAppend ? 'append' : 'read';
 }
 
 const writeProperties = new Set<string>([
   core.properties.write,
+  APPEND_RIGHT,
   core.properties.parent,
   'https://atomicdata.dev/properties/drive',
 ]);

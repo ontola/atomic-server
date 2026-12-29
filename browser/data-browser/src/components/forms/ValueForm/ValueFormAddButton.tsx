@@ -1,4 +1,9 @@
-import { useValue, type Datatype, type Resource } from '@tomic/react';
+import {
+  useCanWrite,
+  useValue,
+  type Datatype,
+  type Resource,
+} from '@tomic/react';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/ValueForm';
 import { useState } from 'react';
 import { SkeletonButton } from '@tomic/ui/components/SkeletonButton';
@@ -18,6 +23,7 @@ export const ValueFormAddButton: React.FC<
   const [value] = useValue(resource, propertyURL);
   const [showForm, setShowForm] = useState(false);
   const hasValue = value !== undefined && value !== '';
+  const canWrite = useCanWrite(resource);
 
   if (showForm || hasValue) {
     return (
@@ -33,6 +39,9 @@ export const ValueFormAddButton: React.FC<
       </>
     );
   }
+
+  // Someone who may only read it has nothing to add (#3371).
+  if (!canWrite) return null;
 
   return (
     <StyledSkeletonButton onClick={() => setShowForm(true)}>

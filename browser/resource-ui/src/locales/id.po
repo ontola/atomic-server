@@ -758,6 +758,7 @@ msgstr "Drive ini bersifat pribadi, masuk untuk melihatnya"
 msgid "Favorites"
 msgstr "Favorit"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Dibagikan kepada saya"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Tetapkan judul"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -19682,3 +19684,11 @@ msgstr "Cloud Server dan langganan untuk drive ini, jika ada, tetap aktif sampai
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This drive is on this device. This app knows no server for it."
 msgstr "Drive ini ada di perangkat ini. Aplikasi ini tidak mengetahui server untuknya."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Anda hanya dapat membaca ini, jadi tidak ada yang diubah."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Anda hanya bisa membaca ini, jadi Anda tidak bisa menambahkan apa pun di sini."

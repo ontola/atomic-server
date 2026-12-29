@@ -40,8 +40,6 @@ export const peerProps = {
   lastReceived: 'https://atomicdata.dev/properties/peer/lastReceived',
 } as const;
 
-export const NODE_DID_PREFIX = 'did:ad:node:';
-
 /** True for a well-formed `atomic:node:<64 hex>` / `did:ad:node:<64 hex>`. */
 export function isValidNodeDid(value: unknown): value is string {
   return typeof value === 'string' && nodeDidToRaw(value) !== undefined;

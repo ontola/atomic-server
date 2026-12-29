@@ -54,7 +54,7 @@ export const registerBasicInstanceHandlers = () => {
   registerBasicInstanceHandler(
     dataBrowser.classes.document,
     async (parent, createAndNavigate) => {
-      createAndNavigate(
+      await createAndNavigate(
         dataBrowser.classes.document,
         {
           [core.properties.name]: 'Document',
@@ -69,7 +69,7 @@ export const registerBasicInstanceHandlers = () => {
   registerBasicInstanceHandler(
     dataBrowser.classes.documentV2,
     async (parent, createAndNavigate) => {
-      createAndNavigate(
+      await createAndNavigate(
         dataBrowser.classes.documentV2,
         {
           [core.properties.name]: 'Document',

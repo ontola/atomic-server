@@ -57,7 +57,10 @@ test('sidebar feedback retains a failed report and retries successfully', async 
   await expect(message).toHaveValue('A synthetic feedback test');
   status = 200;
   await send.click();
-  await expect(dialog.getByRole('status')).toContainText('has been received');
+  // A toast that is still open shows inside the dialog, also as a status.
+  await expect(
+    dialog.getByRole('status').filter({ hasText: 'has been received' }),
+  ).toBeVisible();
   expect(reports).toHaveLength(2);
   expect(reports[1]).toContain('A synthetic feedback test');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();

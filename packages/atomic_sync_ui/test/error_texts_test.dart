@@ -23,6 +23,7 @@ String _sources() {
               !f.path.endsWith('translations.g.dart'))
             f.readAsStringSync(),
     for (final file in [
+      'lib/src/runtime/node.rs',
       'lib/src/sync/invite.rs',
       'lib/src/sync/invite_grant.rs',
       'packages/atomic_sync_flutter/rust/src/api/browser_sync.rs',

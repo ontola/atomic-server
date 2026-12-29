@@ -69,6 +69,12 @@ drive. They go only to devices signed in with the same agent. Any initialized me
 for the existing room, naming themselves as that initial trusted peer; this does
 not create a separate group or change anyone's permissions.
 
+An invite to edit also works for someone who has the drive and may only read
+it. When they open it, their device shows the invite once, only to a device that
+proved to be the inviter's, and that device adds the right. The inviter is
+trusted for nothing else then: the drive's own permissions keep deciding who may
+join. What a peer may not write is left out, and the rest keeps syncing.
+
 Peers authenticate using Atomic agent signatures over a fresh challenge bound to
 the drive and both WebRTC certificate fingerprints. The local Rust node validates
 permissions, drive scope and signed commits before persisting received data.

@@ -89,6 +89,20 @@ export function savePeerLink(store: Store, link: SavedPeerLink): void {
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
+/** Drives of which the person just opened an invite to edit. Not stored: a
+ * link that is resumed later must not bring back a right that was taken away. */
+const asking = new Set<string>();
+
+/**
+ * Asks who made the saved invite of `drive` for the right to edit it, also when
+ * the drive is here already. The link opens again for that, see
+ * {@link resumePeerLinks}.
+ */
+export function askToEdit(store: Store, drive: string): void {
+  asking.add(drive);
+  closeLink(store, drive);
+}
+
 /** Remembers that the drive of `link` is on the person's list. */
 export function markPeerLinkListed(store: Store, link: SavedPeerLink): void {
   const links = savedPeerLinks(store).map(saved =>
@@ -153,7 +167,10 @@ async function syncPeersOnNode(store: Store): Promise<void> {
           agent,
           signalingUrl: configuredPeerSignalingUrl(),
           hosted: drivesOnServers(store),
-          links: savedPeerLinks(store),
+          links: savedPeerLinks(store).map(link => ({
+            ...link,
+            asksToEdit: asking.has(link.drive),
+          })),
         }
       : null,
   });
@@ -210,6 +227,7 @@ export function resumePeerLinks(store: Store): void {
         link.drive,
         new BrowserPeerSync(store, {
           ...link,
+          asksToEdit: asking.delete(link.drive),
           iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
             ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
             : undefined,
@@ -226,6 +244,7 @@ export function resumePeerLinks(store: Store): void {
 export function stopPeerLinks(store: Store): void {
   for (const link of active.get(store)?.values() ?? []) link.close();
   active.delete(store);
+  asking.clear();
   statuses.clear();
 }
 
