@@ -758,6 +758,7 @@ msgstr "Drive ini bersifat pribadi, masuk untuk melihatnya"
 msgid "Favorites"
 msgstr "Favorit"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Dibagikan kepada saya"

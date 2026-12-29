@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Drives and pages shared with you read only: the drive page no longer offers "Add description", and no longer says "Server not found yet" for a drive that opened from your server. In the phone app, the path above a page shared with you no longer puts it in the drive you have open, and names a drive you cannot read "Shared with me" (or its name, when the app knows it) instead of its id. See the [browser changelog](browser/CHANGELOG.md).
 - Calendar feeds show events whose start or end is a date and time with its offset, written as text (`2026-12-19T18:00:00+01:00`), as the shared `event-v1` class keeps them. Such events were left out, so a feed of them was empty.
 - Accepting an invite writes your agent the same way (`atomic:agent:…`) in the drive's read and write lists, in the Agent it creates and in the invite's record, however your app signed in. A link field filled from the Share dialog's list now holds the same value as the creator of what you made. Entries written before keep their spelling.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.

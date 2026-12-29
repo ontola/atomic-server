@@ -758,6 +758,7 @@ msgstr "Ce lecteur est privé, connectez-vous pour le consulter"
 msgid "Favorites"
 msgstr "Favoris"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Partagé avec moi"

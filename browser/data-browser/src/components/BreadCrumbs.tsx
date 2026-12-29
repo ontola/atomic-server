@@ -1,5 +1,13 @@
 import { styled } from 'styled-components';
-import { core, useResource, useString, useTitle } from '@tomic/react';
+import {
+  core,
+  server,
+  useResource,
+  useString,
+  useTitle,
+  type Resource,
+} from '@tomic/react';
+import { UNNAMED_DRIVE } from '../helpers/driveDisplayName';
 import { Fragment, useLayoutEffect, useRef, type JSX } from 'react';
 
 export type BreadCrumbsProps = {
@@ -102,13 +110,20 @@ function Crumbs({
   const resource = useResource(subject, { allowIncomplete: true });
   const [read] = useTitle(resource);
   const [readParent] = useString(resource, core.properties.parent);
+  const told = hints.get(subject);
   // Not read yet, or not on this device: what the app said it is.
   const hint =
-    resource.loading || resource.new || resource.error
-      ? hints.get(subject)
-      : undefined;
-  const title = hint?.title || read;
-  const parent = readParent ?? hint?.parent;
+    resource.loading || resource.new || resource.error ? told : undefined;
+  // Without a name to read, the title is the subject: an id, not a name.
+  const unnamed = !resource.loading && isIdentifierTitle(read);
+  const title =
+    hint?.title ||
+    (unnamed && !current ? told?.title || unnamedAncestor(resource) : read);
+  // The drive the app opened it in is where a row was tapped. For something
+  // shared with the person (#3371) that is not where it is, and what may not
+  // be read has no parent to show.
+  const parent =
+    readParent ?? (resource.isUnauthorized() ? undefined : hint?.parent);
 
   const hidden = !current && (resource.error || resource.isUnauthorized());
 
@@ -143,6 +158,17 @@ function Crumbs({
       )}
     </Fragment>
   );
+}
+
+const isIdentifierTitle = (title: string) => /^(atomic|did):/.test(title);
+
+/** What to call an ancestor that has no name here. A drive the person may
+ * read is a drive without a name; one that only lent them what is under it
+ * is where a share comes from. */
+function unnamedAncestor(resource: Resource): string {
+  return !resource.error && resource.hasClasses(server.classes.drive)
+    ? UNNAMED_DRIVE
+    : 'Shared with me';
 }
 
 const Scroller = styled.nav`

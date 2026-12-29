@@ -758,6 +758,7 @@ msgstr "This drive is private, sign in to view it"
 msgid "Favorites"
 msgstr "Favorites"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Shared with me"

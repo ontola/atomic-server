@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Shared read only (#3371): "Add description" (and every `ValueFormAddButton`) shows only to whoever may write the resource; the drive page names the server a shared drive was read from instead of "Server not found yet"; the embedded page's path (`BreadCrumbs`) ignores the drive the app opened a page in once the page answers that it may not be read, and names an ancestor without a name by the name the app passed, "Drive" for a readable drive, or "Shared with me".
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
 - Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account.
