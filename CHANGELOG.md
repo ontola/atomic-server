@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.7] - 2026-12-29
+
 - Going back after making a new drive no longer makes another empty drive, in the Flutter app and in the browser. Back now goes to where you were before.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
 - Flutter app: pages of an account you just added open right away. When its drive was not on the phone yet and you left the waiting screen through the bottom bar, they said "This page could not be found" until you restarted the app. The waiting screen now covers the bottom bar and has "Connect by address" for a drive on your own server; the back arrow and Android's back button return to the account you came from, also while it is still searching.
@@ -99,6 +101,27 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - An attachment that the server does not have no longer shows a red error "Blob not found" in the web app, and no longer makes other pages and changes fail. See the [browser changelog](browser/CHANGELOG.md).
 - A new drive gets a name of its own again: "My drive 2", "My drive 3" and so on. Made on the **New drive** page, in the Flutter app and in the browser, they could all be called "My drive".
 - Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
+
+Merged pull requests:
+
+- Batch 34 and 35: edit invites, shared pages, calendar dates, names of new drives #3407
+- Batch 33: new drive and going back, two web app errors #3400
+- Batch 32: invites and calmer direct sync #3396
+- Batch 31: removing a drive works the same everywhere, drives from another device, unknown servers #3393
+- Batch 30: the rest of direct sync between browsers and native apps #3390
+- Batch 29: due date input, dropping in the sidebar, question before using an unknown server #3389
+- Drives on another server, direct sync, share notifications, tasks, folders and tables #3383
+- Host names and dependency updates #3368
+- Batch 21: Notifications list in the phone app, positions in shell errors #3358
+- Batch 19: connect Notion again, app permissions, plugins in the background #3352
+- Batch 18: devices that sync directly check each other more strictly #3348
+- Batch 17: right-click menu in documents, search order, avatars, phone notifications #3344
+- Batch 16: apps on drives that move to a server, missing attachments #3339
+- Batch 15: clearer Share dialog, pictures in apps #3332
+- Batch 14: large files sync with their contents, the assistant asks before deleting, file previews in apps #3328
+- Batch 13: large files in Cloud Vault, clearer apps, standard folders cannot exist twice (reading only) #3322
+- Batch 12: ready-made parts for apps, backup folder, shared Flutter chat #3321
+- Batch 11: websites, app and plugin permissions, voice calls, Flutter translations #3315
 
 ## [v0.42.6] - 2026-12-26
 
