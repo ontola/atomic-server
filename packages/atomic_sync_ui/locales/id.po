@@ -257,6 +257,7 @@ msgstr "Drive masuk ke daftar drive Anda dan dibuka."
 
 #: ../../../flutter/lib/main.dart
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
 msgid "Open"
 msgstr "Buka"
 

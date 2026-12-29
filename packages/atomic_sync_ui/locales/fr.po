@@ -257,6 +257,7 @@ msgstr "Le drive est ajouté à votre liste de drives et s’ouvre."
 
 #: ../../../flutter/lib/main.dart
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
 msgid "Open"
 msgstr "Ouvrir"
 
