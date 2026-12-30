@@ -98,9 +98,41 @@ pub(crate) mod tests {
         home_from(store, agent, doc.export_all_updates()).await
     }
 
-    /// The same number is in `browser/lib/src/home-seed.test.ts`.
+    /// The same operations are in `browser/lib/src/home-seed.test.ts`. They are
+    /// permanent: devices on different versions have to write the same.
     #[test]
-    fn a_seed_has_the_peer_the_web_app_gives_it() {
-        assert_eq!(peer_id(urls::NAME, &"My drive".into()).unwrap(), 364465489);
+    fn a_seed_has_the_operations_the_web_app_gives_it() {
+        let home = AtomicLoroDoc::new();
+        home.import_update(&home_seed("atomic:agent:me").unwrap())
+            .unwrap();
+        let doc = home.doc();
+        let mut written: Vec<String> = doc
+            .export_json_updates_without_peer_compression(&Default::default(), &doc.oplog_vv())
+            .unwrap()
+            .changes
+            .iter()
+            .map(|change| {
+                format!(
+                    "{} {} {} {}",
+                    change.id.peer,
+                    change.lamport,
+                    change.timestamp,
+                    serde_json::to_string(&change.ops)
+                        .unwrap()
+                        .replace(&format!("@{}:", change.id.peer), "@0:")
+                )
+            })
+            .collect();
+        written.sort();
+        assert_eq!(
+            written,
+            [
+                r#"1219911425 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/read","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["atomic:agent:me"]},"counter":1}]"#,
+                r#"1246254023 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/description","value":"Your personal drive."},"counter":0}]"#,
+                r#"2000635038 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/isA","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["https://atomicdata.dev/classes/Drive"]},"counter":1}]"#,
+                r#"3253101345 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/write","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["atomic:agent:me"]},"counter":1}]"#,
+                r#"364465489 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/name","value":"My drive"},"counter":0}]"#,
+            ]
+        );
     }
 }

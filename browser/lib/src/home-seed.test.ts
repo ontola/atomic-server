@@ -311,23 +311,32 @@ describe('a private drive made while the real one is elsewhere', () => {
     });
   }
 
-  // Homes made with other operations would no longer share their lists.
+  // Homes made with other operations would no longer share their lists. What
+  // the native apps seed too has the same operations in `lib/src/home_seed.rs`.
   it('never changes the operations of a seed', ({ expect }) => {
-    const ops = buildHomeSeed('atomic:home', { [name]: 'My drive' }).map(
-      update => {
-        const doc = new LoroDoc();
-        doc.import(update);
-        const { changes, peers } = doc.exportJsonUpdates();
+    const ops = buildHomeSeed('atomic:home', {
+      [core.properties.isA]: [server.classes.drive],
+      [name]: 'My drive',
+      [core.properties.write]: ['atomic:agent:me'],
+      [core.properties.read]: ['atomic:agent:me'],
+      [core.properties.description]: 'Your personal drive.',
+    }).map(update => {
+      const doc = new LoroDoc();
+      doc.import(update);
+      const { changes, peers } = doc.exportJsonUpdates();
 
-        return `${peers} ${changes[0].lamport} ${changes[0].timestamp} ${JSON.stringify(changes[0].ops)}`;
-      },
-    );
+      return `${peers} ${changes[0].lamport} ${changes[0].timestamp} ${JSON.stringify(changes[0].ops)}`;
+    });
     expect(ops).toMatchInlineSnapshot(`
       [
         "1416179835 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/drives","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["atomic:home"]},"counter":1}]",
         "3434934089 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/sharedWithMe","value":"🦜:cid:0@0:List"},"counter":0}]",
         "1040205581 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/favorites","value":"🦜:cid:0@0:List"},"counter":0}]",
+        "2000635038 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/isA","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["https://atomicdata.dev/classes/Drive"]},"counter":1}]",
         "364465489 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/name","value":"My drive"},"counter":0}]",
+        "3253101345 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/write","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["atomic:agent:me"]},"counter":1}]",
+        "1219911425 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/read","value":"🦜:cid:0@0:List"},"counter":0},{"container":"cid:0@0:List","content":{"type":"insert","pos":0,"value":["atomic:agent:me"]},"counter":1}]",
+        "1246254023 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/description","value":"Your personal drive."},"counter":0}]",
       ]
     `);
   });
