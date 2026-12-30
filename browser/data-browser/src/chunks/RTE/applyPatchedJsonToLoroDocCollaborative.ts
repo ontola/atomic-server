@@ -77,6 +77,13 @@ export async function applyPatchedJsonToLoroDocCollaborative(options: {
   const live = getRegisteredCollaborativeDocumentEditor(subject);
 
   if (live) {
+    // The open editor drops its writes to Loro while the person may not edit
+    // (`LoroWriteGuard`), so a change made through it would show on screen
+    // and be in no document. Say so instead.
+    if (!live.isEditable) {
+      throw new Error('You cannot edit this document.');
+    }
+
     const newDoc = live.schema.nodeFromJSON(patchedJson);
     beforeWrite?.();
     dispatchRecreateTransform(live, newDoc);
