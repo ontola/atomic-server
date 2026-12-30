@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The **New** row under a drive in the sidebar, and its New Table, New Document and other buttons, no longer jump up a line when "Syncing…" goes away right after you open a new or empty drive. A click that fell in that moment did nothing. The sync and loading lines now come below the row.
+
 ## [v0.42.7] - 2026-12-30
 
 - Making a drive or accepting an invite in a browser that does not have your private drive yet, or while you are offline, no longer hides the drives you already had, and the new drive always gets on your list. `@tomic/lib`: `store.ensurePrivateDrive` and `store.createDrive` need no private drive that was loaded first.

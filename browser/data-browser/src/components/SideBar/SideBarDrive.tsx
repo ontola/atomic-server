@@ -158,26 +158,39 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                 ready it doesn't re-render and the sidebar stays empty even
                 though the children are in state (confirmed: `setSubjects([3])`
                 ran but the list rendered nothing). If we HAVE children, show
-                them; otherwise fall back to a loader / error. */}
-            {subResources.length > 0 ? (
-              subResources.map((child, index) => {
-                return (
-                  <Fragment key={child}>
-                    <ResourceSideBar
-                      subject={child}
-                      renderedHierarchy={driveHierarchy}
-                      onClick={onItemClick}
-                    />
-                    <DropEdge
-                      parentHierarchy={driveHierarchy}
-                      index={index + 1}
-                      prevSubject={child}
-                      nextSubject={subResources[index + 1]}
-                    />
-                  </Fragment>
-                );
-              })
-            ) : checking ||
+                them; otherwise a loader / error, below the New row. */}
+            {subResources.map((child, index) => {
+              return (
+                <Fragment key={child}>
+                  <ResourceSideBar
+                    subject={child}
+                    renderedHierarchy={driveHierarchy}
+                    onClick={onItemClick}
+                  />
+                  <DropEdge
+                    parentHierarchy={driveHierarchy}
+                    index={index + 1}
+                    prevSubject={child}
+                    nextSubject={subResources[index + 1]}
+                  />
+                </Fragment>
+              );
+            })}
+            {showMore && <SideBarMoreRow onClick={showMore} />}
+            {/* "New" comes before the loading and sync lines, which come and
+                go on their own. Below them it jumped up by a line when the
+                first sync of a new drive ended, often between someone's press
+                and release, and that click was lost. */}
+            {agentCanWrite && !error && !pending && (
+              <NewResourceRow gap='0' center>
+                <QuickCreateRow
+                  parent={drive}
+                  sidebar
+                  onItemClick={onItemClick}
+                />
+              </NewResourceRow>
+            )}
+            {subResources.length > 0 ? null : checking ||
               pending ||
               (blocked && !unauthorized) ||
               (syncing && (!error || missing)) ? (
@@ -210,16 +223,6 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
             ) : null}
             {subResources.length > 0 && showFilling && (
               <SyncStatusLink place='sidebar' onNavigate={onItemClick} />
-            )}
-            {showMore && <SideBarMoreRow onClick={showMore} />}
-            {agentCanWrite && !error && !pending && (
-              <NewResourceRow gap='0' center>
-                <QuickCreateRow
-                  parent={drive}
-                  sidebar
-                  onItemClick={onItemClick}
-                />
-              </NewResourceRow>
             )}
           </ListWrapper>
         </StyledScrollArea>
@@ -381,6 +384,7 @@ const ListWrapper = styled.div`
   overflow-x: hidden;
   position: relative;
   padding-inline: ${p => p.theme.margin}rem;
+  padding-bottom: 1rem;
 `;
 
 const StyledScrollArea = styled(ScrollArea)`
@@ -397,6 +401,5 @@ const SideBarLoader = styled(LoaderInline)`
 `;
 
 const NewResourceRow = styled(Row)`
-  padding-bottom: 1rem;
   overflow: visible;
 `;
