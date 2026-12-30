@@ -287,8 +287,7 @@ keyboard, selection and primitive-editor tests. The SDK's EventManager and civil
 calendar tests move with their implementations to `browser/utils/src` (nine
 cases). Both SDK and UI builds include the private helper modules' declarations;
 packed-consumer checks verify the grid uses the host's UI module instance.
-TableCell's local fixture seeds createdAt metadata to avoid external HTTP reads
-while asserting cell commits. These changes do not introduce new state policies.
+These changes do not introduce new state policies.
 
 `QuickAddBar.test.tsx` covers failed input in #2550. The value stays available for a retry without replacing newer input or appearing in a different view.
 

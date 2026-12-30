@@ -5629,19 +5629,23 @@ mod bootstrap_and_sub_tests {
     async fn destroy_predating_the_genesis_is_refused() {
         let db = Db::init_temp("destroy_replay_genesis").await.unwrap();
         let (alice, drive) = db.setup("Alice").await.unwrap();
-        let child = secret_child(&db, &drive).await;
-        let subject = crate::Subject::from_raw(&child, None);
-
-        let mut resource = db.get_resource(&subject).await.unwrap();
-        resource
-            .set_unsafe(
-                crate::urls::CREATED_AT.into(),
-                crate::Value::Timestamp(crate::utils::now() + 60_000),
-            )
-            .unwrap();
-        db.add_resource_opts(&resource, false, true, true)
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(
+            crate::urls::PARENT.into(),
+            crate::Value::AtomicUrl(drive.into()),
+        );
+        builder.set_genesis_date(crate::utils::now() + 60_000);
+        let genesis = crate::Commit::create_did(builder, &alice, &db)
             .await
             .unwrap();
+        let subject = genesis.subject.clone();
+        let child = subject.to_string();
+        db.apply_commit(
+            genesis,
+            &crate::commit::CommitOpts::no_validations_no_index(),
+        )
+        .await
+        .unwrap();
 
         let json = signed_destroy_json(&db, &alice, &subject).await;
         let err = ingest_commit_json(&db, &json, &CommitIngestOpts::peer())

@@ -360,6 +360,9 @@ type CreateResourceOptions = {
   /** When set, the resource is minted from this cert (deterministic DID)
    *  instead of a random-nonce certificate. */
   genesisCert?: GenesisCert;
+  /** The date (Unix ms) of the genesis certificate, instead of now. It can not
+   *  be changed afterwards. */
+  createdAt?: number;
   /** Seed a body or other state before the first save signs its genesis. */
   deferGenesis?: boolean;
   /**
@@ -5151,6 +5154,7 @@ export class Store {
     noParent,
     did,
     genesisCert,
+    createdAt,
     deferGenesis,
     contentAddressedProperty,
     contentAddressedLens,
@@ -5254,6 +5258,7 @@ export class Store {
       const minted = await this.mintCertDid(
         noParent ? '' : normalizedParent,
         resolvedDrive ?? '',
+        createdAt,
       );
       newSubject = minted.did;
       genesisCertB64 = minted.certB64;
@@ -6270,6 +6275,7 @@ export class Store {
   private async mintCertDid(
     parent: string,
     drive: string,
+    createdAt = Date.now(),
   ): Promise<{ did: string; certB64: string }> {
     const agent = this.getAgent();
 
@@ -6282,7 +6288,7 @@ export class Store {
     const cert: GenesisCert = {
       version: GENESIS_VERSION_V1,
       signerPubkey: decodeB64(await agent.getPublicKey()),
-      createdAt: Date.now(),
+      createdAt,
       nonce: crypto.getRandomValues(new Uint8Array(16)),
       parent: canonicalizeScheme(parent),
       drive: canonicalizeScheme(drive),
