@@ -7619,6 +7619,31 @@ async fn a_private_drive_made_before_the_first_sync_gives_way() {
     }
 }
 
+/// An older secret spells the same person `did:ad:agent:`, with the key in the
+/// other base64 alphabet. The home it makes is the same.
+#[tokio::test]
+async fn an_older_secret_seeds_the_same_private_drive() {
+    let db = Db::init_temp("seed_new_secret").await.unwrap();
+    let bob = db.create_agent(Some("Bob")).await.unwrap();
+    let mut older = bob.clone();
+    older.public_key = bob.public_key.replace('-', "+").replace('_', "/");
+    older.subject = format!("did:ad:agent:{}", older.public_key).into();
+
+    let mut rights = Vec::new();
+    for (name, agent) in [("seed_new", &bob), ("seed_old", &older)] {
+        let db = Db::init_temp(name).await.unwrap();
+        db.set_default_agent(agent.clone());
+        let home = db.ensure_private_drive().await.unwrap();
+        let home = db.get_resource(&home.as_str().into()).await.unwrap();
+        rights.push([urls::READ, urls::WRITE].map(|p| home.get(p).unwrap().to_string()));
+    }
+    assert_eq!(rights[0], rights[1]);
+    assert_eq!(
+        rights[0][0],
+        crate::identifiers::agent_subject(&bob.public_key)
+    );
+}
+
 /// A drive made while the private drive is not here yet waits for it too, and
 /// one that is removed again meanwhile does not come back.
 #[tokio::test]

@@ -2227,13 +2227,17 @@ impl Db {
             .map_err(|_| "Agent public key must be 32 bytes")?;
         let cert = crate::genesis::GenesisCert::for_private_drive(signer_pubkey);
 
+        // Not `agent.subject`: an older secret spells the same person
+        // differently, and every device has to seed the same home.
+        let me = crate::identifiers::agent_subject(&crate::agents::encode_base64(&signer_pubkey));
+
         let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
         if new_key {
-            for (prop, value) in crate::home_seed::content(agent.subject.as_str()) {
+            for (prop, value) in crate::home_seed::content(&me) {
                 builder.set(prop.into(), value);
             }
         } else {
-            builder.set_loro_update(crate::home_seed::home_seed(agent.subject.as_str())?);
+            builder.set_loro_update(crate::home_seed::home_seed(&me)?);
         }
 
         let commit =

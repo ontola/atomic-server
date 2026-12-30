@@ -1029,7 +1029,7 @@ export class Resource<C extends OptionalClass = any> {
           ? localizeInternalSubjects(normalized, origin)
           : normalized;
 
-        nextCache[key] = dedupeRights(key, localized);
+        nextCache[key] = dedupeSets(key, localized);
       }
     }
 
@@ -5505,14 +5505,20 @@ function parseJsonPropval(value: string): JSONValue {
 }
 
 /**
- * Rights are a set. Concurrent writers can merge a rights list into repeats of
- * every agent; collapse them (first occurrence wins) when reading.
+ * Lists that are sets: rights, and what a person keeps on their private drive.
+ * Concurrent writers can merge one into repeats of an entry; collapse them
+ * (first occurrence wins) when reading.
  */
-function dedupeRights(property: string, value: JSONValue): JSONValue {
-  if (
-    (property === core.properties.read || property === core.properties.write) &&
-    Array.isArray(value)
-  ) {
+const SETS = new Set<string>([
+  core.properties.read,
+  core.properties.write,
+  server.properties.drives,
+  core.properties.sharedWithMe,
+  'https://atomicdata.dev/properties/favorites',
+]);
+
+function dedupeSets(property: string, value: JSONValue): JSONValue {
+  if (SETS.has(property) && Array.isArray(value)) {
     return [...new Set(value as JSONValue[])];
   }
 

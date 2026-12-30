@@ -28,9 +28,9 @@ async function person() {
     did,
     publicKey,
     /** `newKey`: the device where the person started. */
-    device: async (newKey = false): Promise<Store> => {
+    device: async (newKey = false, subject = did): Promise<Store> => {
       const { store } = await testStore();
-      const agent = new Agent(new JSCryptoProvider(privateKey), did);
+      const agent = new Agent(new JSCryptoProvider(privateKey), subject);
       store.setAgent(agent);
       if (!newKey) takeNewKey(publicKey);
 
@@ -136,6 +136,56 @@ describe('a private drive made while the real one is elsewhere', () => {
       }
     });
   }
+
+  it('is the same on a device with an older secret', async ({ expect }) => {
+    const kim = await person();
+    const old = await kim.device(false, `did:ad:agent:${kim.publicKey}`);
+    const recent = await kim.device();
+    const homes = [
+      await old.ensurePrivateDrive(),
+      await recent.ensurePrivateDrive(),
+    ];
+    const subject = homes[0].subject;
+    const seeds = homes.map(home => home.getLoroDoc()!);
+
+    for (const prop of [read, write]) {
+      const [a, b] = seeds.map(
+        doc => (doc.getMap('properties').get(prop) as LoroList).id,
+      );
+      expect(a).toBe(b);
+    }
+
+    // Shared on one device, and still so after the two have synced.
+    homes[0].push(read, [FRIEND]);
+    receive(recent, subject, docOf(homes[0]));
+    receive(old, subject, docOf(homes[1]));
+    for (const home of homes) expect(home.get(read)).toEqual([kim.did, FRIEND]);
+  });
+
+  it('lists a drive once when two tabs move it at the same time', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const one = await kim.device();
+    const two = await kim.device();
+    const { subject } = await one.ensurePrivateDrive();
+    const made = await one.createDrive('My drive 2', { personal: false });
+    const home = one.resources.get(subject)!;
+    receive(two, subject, docOf(home));
+
+    const real = oldHome(kim, '18446744073709551614');
+    receive(one, subject, real);
+    receive(two, subject, real);
+    receive(one, subject, docOf(two.resources.get(subject)!));
+
+    const twice = home.getLoroDoc()!.getMap('properties').get(drives);
+    expect((twice as LoroList).toJSON()).toHaveLength(4);
+    expect(listed(home)).toEqual([...REAL[drives], made.subject]);
+
+    // Taken off, both are gone.
+    await home.set(drives, REAL[drives]);
+    expect((twice as LoroList).toJSON()).toEqual(REAL[drives]);
+  });
 
   it('shares its lists with a home another device made the same way', async ({
     expect,
