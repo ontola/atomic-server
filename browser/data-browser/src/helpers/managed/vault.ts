@@ -1,5 +1,6 @@
 import {
   AGENT_VAULT_PROOF_MESSAGE,
+  type Store,
   decodeB64,
   canonicalizeScheme,
 } from '@tomic/lib';
@@ -254,13 +255,7 @@ export type RestoreOutcome = {
  * import brought in.
  */
 export async function mergeImportedIntoStore(
-  store: {
-    mergeFromLocalDatabase(
-      subjects: string[],
-      removed?: string[],
-      replaced?: string[],
-    ): Promise<void>;
-  },
+  store: Pick<Store, 'mergeFromLocalDatabase' | 'notifyBulkApplied'>,
   imported: {
     changedSubjects?: string[];
     removedSubjects?: string[];
@@ -273,6 +268,9 @@ export async function mergeImportedIntoStore(
 
   if (changed.length || removed.length) {
     await store.mergeFromLocalDatabase(changed, removed, replaced);
+    // New children are only in the database. Merging open resources cannot
+    // tell a mounted collection (such as the sidebar) to query them again.
+    store.notifyBulkApplied();
   }
 }
 

@@ -4,6 +4,7 @@ import { enableLoro } from './loro-loader.js';
 import { describe, it, vi, afterEach } from 'vitest';
 import { Resource, Store, core, Core, Datatype } from './index.js';
 import { bootstrapCoreVocab } from './test-vocab.js';
+import { agentSubject } from './subject.js';
 import { testStore } from './test-store.js';
 import { ErrorType, isTransportError } from './error.js';
 
@@ -862,9 +863,9 @@ describe('Store', () => {
     expect(drive.get(core.properties.isA)).toContain(
       'https://atomicdata.dev/classes/Drive',
     );
-    expect(drive.get(core.properties.read)).toContain(
-      store.getAgent()!.subject,
-    );
+    expect(drive.get(core.properties.read)).toEqual([
+      agentSubject(await store.getAgent()!.getPublicKey()),
+    ]);
   });
 
   it('renders the populate value', async ({ expect }) => {

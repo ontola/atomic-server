@@ -58,6 +58,8 @@ pub mod expression;
 pub mod genesis;
 pub mod hierarchy;
 pub mod history;
+#[cfg(feature = "db")]
+mod home_seed;
 /// Host logic for app shells around a local store (`host/mod.rs`).
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod host;
