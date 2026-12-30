@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
 - Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
 - Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
