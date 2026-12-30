@@ -101,11 +101,14 @@ export interface OutboxEntry extends OutboxOrigin {
    *  the subject from a sync sign. Drain POSTs this verbatim before
    *  attempting any incremental Loro-delta sign. Cleared on ack. */
   signedGenesis?: Commit;
+  /** Proof that delivery of this genesis has not started. Cleared before
+   *  sending: a missing reply does not mean the server missed the write.
+   *  Rows from older builds carry no such proof. */
+  genesisUnsent?: true;
   /** Pre-signed destroy commit. Set by `Resource.destroy()`; the resource
    *  is removed locally at once and the drain POSTs this verbatim. Cleared
-   *  (with the whole entry) on ack. When `signedGenesis` is ALSO still
-   *  pending the resource never reached the server, so the drain POSTs
-   *  neither and just drops the entry. Unless {@link isMadeAgain}. */
+   *  (with the whole entry) on ack. A deletion can cancel an unsent
+   *  genesis, unless the creation came later (see {@link isMadeAgain}). */
   signedDestroy?: Commit;
   /** Base64-encoded Loro `VersionVector` of the last version that was
    *  successfully synced to the server, captured when this subject went
@@ -604,6 +607,7 @@ interface PersistedEntry extends OutboxOrigin {
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
+  genesisUnsent?: true;
   signedDestroy?: unknown;
   baseVersion?: string;
   blockedNotified?: boolean;
@@ -827,7 +831,16 @@ export class LocalOutbox {
 
       if (live) {
         live.enqueuedAt = Math.min(live.enqueuedAt, stored.enqueuedAt);
-        live.signedGenesis ??= stored.signedGenesis;
+
+        // A crash during import can leave two copies. Either copy may
+        // have started delivery, so only keep proof they agree on.
+        if (live.signedGenesis) {
+          if (!stored.genesisUnsent) live.genesisUnsent = undefined;
+        } else {
+          live.signedGenesis = stored.signedGenesis;
+          live.genesisUnsent = stored.genesisUnsent;
+        }
+
         live.signedDestroy ??= stored.signedDestroy;
         live.baseVersion ??= stored.baseVersion;
       } else {
@@ -1145,6 +1158,7 @@ export class LocalOutbox {
   setGenesisCommit(subject: string, commit: Commit): void {
     const entry: OutboxEntry =
       this.entries.get(subject) ?? this.createEntry(subject);
+    if (!entry.signedGenesis) entry.genesisUnsent = true;
     entry.signedGenesis = commit;
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -1159,6 +1173,7 @@ export class LocalOutbox {
     if (!entry || !entry.signedGenesis) return;
 
     entry.signedGenesis = undefined;
+    entry.genesisUnsent = undefined;
     // After genesis: the entry still represents "this subject is
     // dirty" — any post-genesis Loro ops are queued by the
     // Loro subscriber's `markDirty`. Leave the entry; the drain
@@ -1174,8 +1189,13 @@ export class LocalOutbox {
   setDestroyCommit(subject: string, commit: Commit): void {
     const entry: OutboxEntry =
       this.entries.get(subject) ?? this.createEntry(subject);
+
     // The server has what the first deletion was about, so this one is sent.
-    if (isMadeAgain(entry)) entry.signedGenesis = undefined;
+    if (isMadeAgain(entry)) {
+      entry.signedGenesis = undefined;
+      entry.genesisUnsent = undefined;
+    }
+
     entry.signedDestroy = commit;
     entry.baseVersion = undefined;
 
@@ -1280,6 +1300,7 @@ export class LocalOutbox {
         drive,
         queuedFor,
         signedGenesis,
+        genesisUnsent: entry.genesisUnsent,
         signedDestroy,
         baseVersion,
       });
@@ -1925,6 +1946,7 @@ function toPersisted(
     enqueuedAt: e.enqueuedAt,
     drive: e.drive,
     queuedFor: e.queuedFor,
+    genesisUnsent: e.genesisUnsent,
     baseVersion: e.baseVersion,
     blockedNotified: e.blockedNotified ? true : undefined,
     serverLacks: e.serverLacks ? true : undefined,
@@ -2003,6 +2025,8 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
     drive: typeof obj.drive === 'string' ? obj.drive : undefined,
     queuedFor: typeof obj.queuedFor === 'string' ? obj.queuedFor : undefined,
     signedGenesis,
+    genesisUnsent:
+      signedGenesis && obj.genesisUnsent === true ? true : undefined,
     signedDestroy,
     baseVersion:
       typeof obj.baseVersion === 'string' ? obj.baseVersion : undefined,

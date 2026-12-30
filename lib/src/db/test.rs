@@ -7575,6 +7575,75 @@ async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
     }
 }
 
+/// The phone made the private drive itself, before it saw the real one. What
+/// the laptop's says about its name and who may read and write it stands,
+/// whichever way they merge.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_private_drive_made_before_the_first_sync_gives_way() {
+    for run in 0..20 {
+        let laptop = Db::init_temp(&format!("gives_way_laptop_{run}"))
+            .await
+            .unwrap();
+        let bob = laptop.create_agent(Some("Bob")).await.unwrap();
+        let commit = crate::home_seed::tests::real_home(&laptop, &bob).await;
+        let home = commit.subject.to_string();
+        let opts = crate::commit::CommitOpts::no_validations_no_index();
+        laptop.apply_commit(commit, &opts).await.unwrap();
+        let real = laptop.get_resource(&home.as_str().into()).await.unwrap();
+
+        let phone = Db::init_temp(&format!("gives_way_phone_{run}"))
+            .await
+            .unwrap();
+        phone.set_default_agent(bob);
+        phone.ensure_private_drive().await.unwrap();
+        let made = phone.get_resource(&home.as_str().into()).await.unwrap();
+        assert_eq!(made.get(urls::NAME).unwrap().to_string(), "My drive");
+        let history = crate::envelopes::attribute_history(&phone, &home).await;
+        let signed = history.unwrap().attributions;
+        assert!(signed.iter().all(|a| a.verified) && signed[0].genesis);
+
+        receive(&laptop, &phone, &home).await;
+        receive(&phone, &laptop, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let now = db.get_resource(&home.as_str().into()).await.unwrap();
+            for prop in [urls::NAME, urls::DESCRIPTION, urls::READ, urls::WRITE] {
+                assert_eq!(
+                    now.get(prop).unwrap().to_string(),
+                    real.get(prop).unwrap().to_string(),
+                    "{name}, run {run}: {prop}"
+                );
+            }
+        }
+    }
+}
+
+/// An older secret spells the same person `did:ad:agent:`, with the key in the
+/// other base64 alphabet. The home it makes is the same.
+#[tokio::test]
+async fn an_older_secret_seeds_the_same_private_drive() {
+    let db = Db::init_temp("seed_new_secret").await.unwrap();
+    let bob = db.create_agent(Some("Bob")).await.unwrap();
+    let mut older = bob.clone();
+    older.public_key = bob.public_key.replace('-', "+").replace('_', "/");
+    older.subject = format!("did:ad:agent:{}", older.public_key).into();
+
+    let mut rights = Vec::new();
+    for (name, agent) in [("seed_new", &bob), ("seed_old", &older)] {
+        let db = Db::init_temp(name).await.unwrap();
+        db.set_default_agent(agent.clone());
+        let home = db.ensure_private_drive().await.unwrap();
+        let home = db.get_resource(&home.as_str().into()).await.unwrap();
+        rights.push([urls::READ, urls::WRITE].map(|p| home.get(p).unwrap().to_string()));
+    }
+    assert_eq!(rights[0], rights[1]);
+    assert_eq!(
+        rights[0][0],
+        crate::identifiers::agent_subject(&bob.public_key)
+    );
+}
+
 /// A drive made while the private drive is not here yet waits for it too, and
 /// one that is removed again meanwhile does not come back.
 #[tokio::test]

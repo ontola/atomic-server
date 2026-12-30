@@ -17,6 +17,7 @@ import {
   FloatingCodeButton,
 } from './sharedEditorStyles.js';
 import { FloatingHint } from './FloatingHint.js';
+import { settleOnMount } from './settleOnMount.js';
 
 export type AsyncMarkdownEditorProps = {
   placeholder?: string;
@@ -58,6 +59,7 @@ export default function AsyncMarkdownEditor({
     contentType: 'markdown',
     onBlur,
     autofocus: !!autoFocus,
+    onMount: settleOnMount,
     editorProps: {
       attributes: {
         ...(id && { id }),

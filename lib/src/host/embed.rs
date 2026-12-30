@@ -1786,6 +1786,41 @@ mod tests {
             .contains("Made in the page"));
     }
 
+    /// The page makes the private drive when it has not read the one this device
+    /// holds. The real one keeps its name and rights.
+    #[tokio::test]
+    async fn a_private_drive_made_in_the_page_gives_way() {
+        for _ in 0..20 {
+            let store = Db::init_redb(None).await.unwrap();
+            let bob = store.create_agent(Some("Bob")).await.unwrap();
+            store.set_default_agent(bob.clone());
+            let node = AtomicNode::from_db(store.clone());
+            let h = EmbedHost::new(node, Arc::new(NoPush), AgentProfiles::none());
+            let commit = crate::home_seed::tests::real_home(&store, &bob).await;
+            let home = commit.subject.clone();
+            let opts = crate::commit::CommitOpts::no_validations_no_index();
+            store.apply_commit(commit, &opts).await.unwrap();
+            let real = store.get_resource(&home).await.unwrap();
+
+            let page = Db::init_redb(None).await.unwrap();
+            let seed = crate::home_seed::home_seed(bob.subject.as_str()).unwrap();
+            let remade = crate::home_seed::tests::home_from(&page, &bob, seed).await;
+            let body = crate::client::commit_to_wire_json(&remade, &page)
+                .await
+                .unwrap();
+            ask(&h, "applyCommit", json!([body])).await;
+
+            let now = store.get_resource(&home).await.unwrap();
+            for prop in [urls::NAME, urls::DESCRIPTION, urls::READ, urls::WRITE] {
+                assert_eq!(
+                    now.get(prop).unwrap().to_string(),
+                    real.get(prop).unwrap().to_string(),
+                    "{prop}"
+                );
+            }
+        }
+    }
+
     /// An upload in the page (`Store.uploadFiles`): the bytes, then the File
     /// as a genesis commit. The page knows no server, so `downloadURL` is a
     /// path; the File has every property a peer asks for, is queued for sync,
