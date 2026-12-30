@@ -5056,6 +5056,7 @@ export class Store {
    * the real home is here, or while a hidden drive is not found, it is not.
    */
   public async repairHome(removed: string[]): Promise<boolean> {
+    const { agent } = this;
     const subject = await this.privateDriveSubject();
     const held = this.resources.get(this.normalizeSubject(subject));
     if (!held?.isReady() || held.new) return false;
@@ -5086,6 +5087,9 @@ export class Store {
       else if (!this.isDestroyed(entry) && !isUnauthorized(target.error))
         done = false;
     }
+
+    // Someone else signed in meanwhile: they would sign this.
+    if (this.agent !== agent) return false;
 
     if (Object.keys(lost).length > 0) {
       home.putBackHomeEntries(lost);
