@@ -631,6 +631,46 @@ describe('repairing a private drive that an older version made again', () => {
     expect(listed(home)).toEqual([...REAL[drives], 'atomic:c']);
   });
 
+  it('waits while the home has no document', async ({ expect }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(kim, [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:a']),
+    ]);
+    const before = listed(home);
+    const doc = home.getLoroDoc();
+    const getDoc = vi.spyOn(home, 'getLoroDoc').mockReturnValue(undefined);
+    expect(await store.repairHome([])).toBe(false);
+
+    // Gone while the server was asked.
+    getDoc.mockReturnValueOnce(doc);
+    expect(await store.repairHome([])).toBe(false);
+    getDoc.mockRestore();
+    expect(listed(home)).toEqual(before);
+  });
+
+  it('leaves the home alone when someone else signs in meanwhile', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(kim, [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:a']),
+    ]);
+    const before = listed(home);
+    const other = (await (await person()).device()).getAgent()!;
+    vi.spyOn(store, 'getResource').mockImplementation(async () => {
+      store.setAgent(other);
+
+      return home as never;
+    });
+
+    expect(await store.repairHome([])).toBe(false);
+    expect(listed(home)).toEqual(before);
+  });
+
   it('puts back a drive that is not on this device yet once it is', async ({
     expect,
   }) => {

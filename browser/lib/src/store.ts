@@ -5059,10 +5059,13 @@ export class Store {
    * the real home is here, or while a hidden drive is not found, it is not.
    */
   public async repairHome(removed: string[]): Promise<boolean> {
+    const { agent } = this;
     const subject = await this.privateDriveSubject();
     const held = this.resources.get(this.normalizeSubject(subject));
     if (!held?.isReady() || held.new) return false;
-    if (!hasUnseededLists(held.subject, held.getLoroDoc()!)) return false;
+    // None while Loro still loads, or when the home came without its history.
+    const heldDoc = held.getLoroDoc();
+    if (!heldDoc || !hasUnseededLists(held.subject, heldDoc)) return false;
 
     // The copy here can be older than the damage.
     if (!this.noServer && !this.isUnhostedDrive(subject)) {
@@ -5071,16 +5074,14 @@ export class Store {
     }
 
     const home = this.resources.get(held.subject);
-    if (!home?.isReady()) return false;
+    const doc = home?.getLoroDoc();
+    if (!home?.isReady() || !doc) return false;
 
     const skip = new Set(removed.map(canonicalizeScheme));
     const lost: Record<string, string[]> = {};
     let done = true;
 
-    for (const [prop, entry] of findLostHomeEntries(
-      home.subject,
-      home.getLoroDoc()!,
-    )) {
+    for (const [prop, entry] of findLostHomeEntries(home.subject, doc)) {
       if (skip.has(entry)) continue;
       const target = await this.getResource(entry);
       if (target.isReady() && !this.isDestroyed(entry))
@@ -5089,6 +5090,9 @@ export class Store {
       else if (!this.isDestroyed(entry) && !isUnauthorized(target.error))
         done = false;
     }
+
+    // Someone else signed in meanwhile: they would sign this.
+    if (this.agent !== agent) return false;
 
     if (Object.keys(lost).length > 0) {
       home.putBackHomeEntries(lost);
