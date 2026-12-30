@@ -101,6 +101,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A new drive gets a name of its own again: "My drive 2", "My drive 3" and so on. Made on the **New drive** page, in the Flutter app and in the browser, they could all be called "My drive".
 - If the connection drops just as a new item reaches the server, deleting it offline after reopening the app now removes the server copy when you reconnect.
 - Folders added on another device through Cloud Vault now appear in the sidebar when you reconnect, without reloading the page.
+- Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
 - Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
 
 ## [v0.42.6] - 2026-12-26
