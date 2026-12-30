@@ -266,16 +266,6 @@ impl<'a> Writer<'a> {
             }
         }
 
-        // Rows carry their creation time, like the app writes them.
-        if is_table && resource.get(urls::CREATED_AT).is_err() {
-            resource
-                .set_unsafe(
-                    urls::CREATED_AT.into(),
-                    atomic_lib::Value::Timestamp(atomic_lib::utils::now()),
-                )
-                .map_err(|e| e.to_string())?;
-        }
-
         if let Some(text) = body {
             if !has_document_body(std::slice::from_ref(&class)) {
                 return Err("_documentText only applies to documents and meetings.".into());

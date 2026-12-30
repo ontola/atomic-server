@@ -23,7 +23,6 @@ import {
   resolveKey,
   toCompact,
 } from './json-ad-compact.js';
-import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { server } from './ontologies/server.js';
@@ -298,10 +297,6 @@ export async function createResourceFromCompact(
 
   const parentResource = await store.getResource(parent);
   const isTableRow = parentResource.hasClasses(dataBrowser.classes.table);
-
-  if (isTableRow) {
-    propVals[commits.properties.createdAt] ??= Date.now();
-  }
 
   const resource = await store.newResource({ parent, isA, propVals });
   await resource.save();

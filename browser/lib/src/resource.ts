@@ -1049,6 +1049,14 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
+    // The date of the genesis certificate wins over one that an app wrote, as
+    // in `materialize_genesis_metadata` in `atomic_lib`.
+    const cert = this.decodeGenesis(nextCache[GENESIS]);
+
+    if (cert && cert.createdAt > 0) {
+      nextCache[commits.properties.createdAt] = cert.createdAt;
+    }
+
     // Lenses derive values for the properties the doc does not really hold.
     // The doc is never changed; only this cache gets them.
     const lenses = this._store?.lenses;
@@ -2789,8 +2797,12 @@ export class Resource<C extends OptionalClass = any> {
   private getGenesisCertificate():
     | ReturnType<typeof decodeGenesisCert>
     | undefined {
-    const encoded = this.get(GENESIS);
+    return this.decodeGenesis(this.get(GENESIS));
+  }
 
+  private decodeGenesis(
+    encoded: unknown,
+  ): ReturnType<typeof decodeGenesisCert> | undefined {
     if (typeof encoded !== 'string' || encoded.length === 0) {
       return undefined;
     }
