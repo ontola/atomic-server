@@ -569,6 +569,9 @@ export class ClientDbWorker {
   /** Set while the page is in the back/forward cache, or on its way there:
    *  settles the `initPromise` made on leaving; see `leaveDatabase`. */
   private onReturned: ((opened: Promise<void>) => void) | null = null;
+  /** The worker's script did not load. This page asks for one file for as long
+   *  as it is open, so it leaves the database to the other tabs. */
+  private workerMissing = false;
   /** Workers told to close that have not answered yet. */
   private closingWorkers = new Set<Worker>();
 
@@ -932,7 +935,7 @@ export class ClientDbWorker {
    * the lock again.
    */
   private requestLeaderLock(baseUrl: string | undefined, steal: boolean): void {
-    if (this.opts.followerOnly || this.destroyed) return;
+    if (this.opts.followerOnly || this.destroyed || this.workerMissing) return;
     if (steal ? this.attempt : this.leaderLockAbort) return;
 
     let release!: () => void;
@@ -1135,6 +1138,7 @@ export class ClientDbWorker {
     this.ready = false;
     this.openIsSlow = false;
     this.ownBootIsSlow = false;
+    this.workerMissing = false;
     this._initError = undefined;
     this.initPromise = new Promise<void>(resolve => {
       this.onReturned = resolve;
@@ -1268,8 +1272,12 @@ export class ClientDbWorker {
     endSpawn();
 
     this.workerPanic = undefined;
+    let answered = false;
+    let loadError: Error | undefined;
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      answered = true;
+
       if ((event.data as { type: string }).type === 'wasm-panic') {
         // Sent by the worker's panic hook just before its WASM traps. The
         // trap itself says only `unreachable executed`.
@@ -1323,6 +1331,29 @@ export class ClientDbWorker {
     worker.onerror = (event: ErrorEvent) => {
       console.error('[ClientDb Worker Error]', event.message);
 
+      // An error thrown in the worker has a message; a script that cannot be
+      // loaded has none, and such a worker never answers. A tab from before a
+      // deploy asks for a file the server no longer has. Waiting for it kept
+      // the lock, and the tabs took the database from each other in turn.
+      if (!answered && !event.message) {
+        loadError = new Error(
+          'The local database could not start, because its script did not ' +
+            'load. The app may have been updated since this tab was opened. ' +
+            'Reload the page to use the local database again.',
+        );
+
+        if (this.worker === worker) {
+          this.workerMissing = true;
+          // Our bid from before we stole the lock would be next in line.
+          this.leaderLockAbort?.abort();
+          this.leaderLockAbort = null;
+        }
+
+        this.failCallsOf(worker, loadError);
+
+        return;
+      }
+
       if (/RuntimeError/.test(event.message ?? '')) {
         if (this.worker === worker) this.onWorkerTrap(event.message, baseUrl);
         // It trapped while closing; there is nothing to restart.
@@ -1332,6 +1363,7 @@ export class ClientDbWorker {
 
     const endWorkerInit = perfSpan('clientdb.workerInit');
     const wasmModule = await this.opts.wasmModule?.catch(() => undefined);
+    if (loadError) throw loadError;
     // `this.worker` may be gone, or a later attempt's.
     if (this.worker !== worker)
       throw new Error('ClientDb worker not initialized');
@@ -2541,6 +2573,7 @@ export class ClientDbWorker {
       !this.attempt &&
       !this.otherTabIsOpening &&
       !this.destroyed &&
+      !this.workerMissing &&
       !this.opts.followerOnly
     );
   }
