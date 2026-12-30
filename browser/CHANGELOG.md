@@ -4,7 +4,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. `@tomic/lib`: `store.newResource` takes a `createdAt` for that certificate; setting the property has no effect on a resource that has one.
 - Making a drive or accepting an invite in a browser that does not have your private drive yet, or while you are offline, no longer hides the drives you already had, and the new drive always gets on your list. `@tomic/lib`: `store.ensurePrivateDrive` and `store.createDrive` need no private drive that was loaded first.
 - Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
@@ -120,6 +119,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When you let a plugin work in the background, the question says which servers it may show things from, or that it saves nothing that is loaded from other servers.
 - Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. **Use Cloud Server** first copies what changed on the old server since. `@tomic/lib`: new `createReplicationProof`.
 - Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away. A drive made while that happened is no longer listed twice.
+- When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. `@tomic/lib`: `store.newResource` takes a `createdAt` for that certificate; setting the property has no effect on a resource that has one.
 - A list of changes shows a picture from another server as its address, and a mention by the name in the text, so looking at a change loads nothing from another server.
 
 ## [v0.42.6] - 2026-12-26
@@ -127,7 +127,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
 - My tasks: the "This week" tab is now called **Time spent**. It lists every interval you timed, per day, and you can go back to earlier weeks. Press the time of an interval to change its start, end or duration, or to delete it. The totals per project and per task are still there. Works in every drive, also without a server.
 - Deleting your newest interval no longer makes the whole time report look empty.
-- Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away. A drive made while that happened is no longer listed twice.
 - Which panels you show in the sidebar is now saved with your other settings on your personal drive, so it is the same on all your devices. What you had turned on or off on a device moves along.
 - Searching (⌘K, or the search window of the desktop app) puts your other drives near the top when their name matches, and choosing one switches to that drive. Before, it only opened the drive's page and you stayed in the drive you were in. Drives that are not loaded on this device are found by name too.
 - My tasks names the drive before the project under each task. On a phone a long drive name is cut off, so the project stays in view.
