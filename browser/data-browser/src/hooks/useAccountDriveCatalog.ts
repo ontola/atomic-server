@@ -263,6 +263,12 @@ export function useAccountDriveCatalog(local: string[]) {
     entries: current?.drives ?? [],
     removed: current?.removed ?? [],
     removedDrives: current?.removed_drives ?? [],
+    /** Whether `removed` is all there is to know: not while the account of
+     * this person has not answered. */
+    knowsRemoved:
+      !!current ||
+      !offered ||
+      readManagedAccountBinding()?.expected_agent_subject !== agent,
     /** Whether this account can put a removed drive back. */
     canPutBack: !!current?.removed_drives,
   };

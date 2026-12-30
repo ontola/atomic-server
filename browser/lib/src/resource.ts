@@ -90,7 +90,8 @@ import { withDeadline } from './withDeadline.js';
 import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
 import {
   buildHomeSeed,
-  takeHiddenHomeEntries,
+  listHiddenHomeEntries,
+  putBackHomeEntries,
   type HomeSeed,
 } from './home-seed.js';
 
@@ -5138,8 +5139,7 @@ export class Resource<C extends OptionalClass = any> {
     this.error = undefined;
     this.loading = false;
     this.getLoroDoc()!.importBatch(buildHomeSeed(this.subject, seed));
-    this.rebuildCacheFromLoro();
-    this._dirty = true;
+    this.tookOwnOperations();
   }
 
   /**
@@ -5151,18 +5151,22 @@ export class Resource<C extends OptionalClass = any> {
    */
   public listHiddenHomeEntries(): boolean {
     const doc = this._loroDoc;
-    const hidden = doc ? takeHiddenHomeEntries(this.subject, doc) : [];
+    if (!doc || !listHiddenHomeEntries(this.subject, doc)) return false;
+    this.tookOwnOperations();
 
-    for (const [prop, entries] of hidden) {
-      const listed = new Set(this.getSubjects(prop).map(canonicalizeScheme));
-      this.push(
-        prop,
-        entries.filter(entry => !listed.has(canonicalizeScheme(entry))),
-        true,
-      );
-    }
+    return true;
+  }
 
-    return hidden.length > 0;
+  /** @internal See {@link Store.repairHome}. */
+  public putBackHomeEntries(lost: Record<string, string[]>): void {
+    putBackHomeEntries(this.getLoroDoc()!, lost);
+    this.tookOwnOperations();
+  }
+
+  /** After an import of operations that still have to be saved. */
+  private tookOwnOperations(): void {
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
   }
 
   /**
