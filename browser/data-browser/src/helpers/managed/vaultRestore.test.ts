@@ -242,6 +242,7 @@ describe('restoreDriveToSnapshot', () => {
     const store = {
       getResource: async (s: string) => resources[s],
       mergeFromLocalDatabase: vi.fn(),
+      notifyBulkApplied: vi.fn(),
       trash: vi.fn(async (s: string) => {
         trashed.push(s);
 

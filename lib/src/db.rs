@@ -2195,11 +2195,22 @@ impl Db {
     /// default one. The agent needs its private key.
     ///
     /// Another device may hold the same drive with content. The genesis made
-    /// here merges with it, but nothing is written to its `drives` list until
-    /// the two have synced (see [`Self::holds_private_drive`]).
+    /// here gives way to it when they merge (see `home_seed`), and nothing is
+    /// written to its `drives` list until the two have synced (see
+    /// [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
+    ) -> AtomicResult<String> {
+        self.make_private_drive(agent, false).await
+    }
+
+    /// `new_key`: the key was made a moment ago, so no other device has this
+    /// drive and it is written the ordinary way.
+    async fn make_private_drive(
+        &self,
+        agent: &crate::agents::Agent,
+        new_key: bool,
     ) -> AtomicResult<String> {
         let agent = agent.clone();
         let private_key = agent
@@ -2216,24 +2227,18 @@ impl Db {
             .map_err(|_| "Agent public key must be 32 bytes")?;
         let cert = crate::genesis::GenesisCert::for_private_drive(signer_pubkey);
 
+        // Not `agent.subject`: an older secret spells the same person
+        // differently, and every device has to seed the same home.
+        let me = crate::identifiers::agent_subject(&crate::agents::encode_base64(&signer_pubkey));
+
         let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
-        builder.set(
-            urls::IS_A.into(),
-            Value::ResourceArray(vec![urls::DRIVE.into()]),
-        );
-        builder.set(urls::NAME.into(), Value::String("My drive".into()));
-        builder.set(
-            urls::WRITE.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::READ.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::DESCRIPTION.into(),
-            Value::String("Your personal drive.".into()),
-        );
+        if new_key {
+            for (prop, value) in crate::home_seed::content(&me) {
+                builder.set(prop.into(), value);
+            }
+        } else {
+            builder.set_loro_update(crate::home_seed::home_seed(&me)?);
+        }
 
         let commit =
             crate::commit::Commit::create_did_with_cert(builder, &agent, self, Some(cert)).await?;
@@ -2244,7 +2249,9 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
-        self.mark_private_drive_unsynced(&did)?;
+        if !new_key {
+            self.mark_private_drive_unsynced(&did)?;
+        }
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
@@ -2733,9 +2740,7 @@ impl Db {
     pub async fn setup(&self, agent_name: &str) -> AtomicResult<(crate::agents::Agent, String)> {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
-        let drive = self.ensure_private_drive().await?;
-        // The key was made a moment ago, so no other device has this drive.
-        self.mark_private_drive_synced(&drive)?;
+        let drive = self.make_private_drive(&agent, true).await?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
