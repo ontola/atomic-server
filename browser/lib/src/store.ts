@@ -3227,9 +3227,8 @@ export class Store {
    *  0. If a `signedDestroy` envelope is queued (`Resource.destroy()`
    *     while the POST could not be made or acked), POST it verbatim and
    *     drop the entry — there is no Loro delta to sign for a subject
-   *     that is going away, so steps 1-2 are skipped. If the entry ALSO
-   *     still holds an unposted `signedGenesis`, the resource never
-   *     existed on the server: nothing is POSTed and the entry is dropped.
+   *     that is going away, so steps 1-2 are skipped. A creation that
+   *     never started delivery and its subsequent deletion cancel out.
    *  1. If a `signedGenesis` envelope is queued (DID-derived subject
    *     whose POST hadn't acked yet), POST it. Server idempotently
    *     applies. On success: clear genesis, run the wasNew pipeline
@@ -3279,7 +3278,7 @@ export class Store {
     // the (server-side still existing) resource and resurrect it locally.
     if (entry.signedDestroy) {
       await this.drainDestroy(subject, entry.signedDestroy, endpoint, {
-        neverSynced: !!entry.signedGenesis && !isMadeAgain(entry),
+        neverSynced: !!entry.genesisUnsent && !isMadeAgain(entry),
       });
 
       return;
@@ -3364,6 +3363,11 @@ export class Store {
 
     if (entry.signedGenesis) {
       const genesis = entry.signedGenesis;
+      // Record the attempt in the pre-send checkpoint. A reload can lose
+      // the reply after the server created the resource, in which case a
+      // subsequent offline delete still needs to reach the server.
+      const wasUnsent = entry.genesisUnsent;
+      entry.genesisUnsent = undefined;
 
       if (durable && genesis.loroUpdate) {
         let resource = this.resources.get(subject);
@@ -3385,8 +3389,16 @@ export class Store {
         await resource.checkpointPendingSave(
           encodeB64(genesisVersion.encode()),
         );
-        assertCurrent();
+      } else if (
+        wasUnsent &&
+        (db?.openState !== 'unavailable' || !this.outbox.isStoredIn(db))
+      ) {
+        // Persist the attempt even if the worker never opened and the
+        // queue lives in localStorage. Skip a permanently failed writer.
+        await this.outbox.flush();
       }
+
+      assertCurrent();
 
       // Ours, from before the POST: the echo can land before the ack and
       // must be recognised either way (see `applyIncoming`).

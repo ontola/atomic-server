@@ -665,7 +665,10 @@ test('desktop My tasks reads a drive from its own server and names one it cannot
     await expect
       .poll(() => new Set(commitsTo.map(String)))
       .toEqual(new Set([[cloudTask, cloud].join()]));
-    expect(await page.evaluate(() => window.store.outbox.size)).toBe(0);
+    // The request event fires before the server acknowledges the edit.
+    await expect
+      .poll(() => page.evaluate(() => window.store.outbox.size))
+      .toBe(0);
   });
 
   await test.step('while connected to the Cloud Server, reads and edits a drive on this device', async () => {
