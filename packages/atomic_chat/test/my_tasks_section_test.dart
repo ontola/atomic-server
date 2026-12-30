@@ -319,6 +319,22 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('the host can put something above the tasks', (tester) async {
+      Widget home(List<TaskItem> tasks) => app(ChatsScreen(
+          key: UniqueKey(),
+          drive: 'did:ad:drive',
+          api: TasksApi(tasks),
+          aboveTasks: const Text('From the host')));
+      await tester.pumpWidget(home([task('a')]));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('From the host')).dy,
+          lessThan(tester.getTopLeft(find.text('Task a')).dy));
+      await tester.pumpWidget(home([]));
+      await tester.pumpAndSettle();
+      expect(find.text('From the host'), findsNothing);
+      await _done(tester);
+    });
+
     testWidgets('a failed first load is one quiet line until the tasks are there',
         (tester) async {
       HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);

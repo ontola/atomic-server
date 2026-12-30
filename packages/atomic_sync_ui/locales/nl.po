@@ -216,6 +216,31 @@ msgstr "In die secret staat niet bij welk account hij hoort."
 msgid "That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here."
 msgstr "Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier."
 
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Tick off tasks on your watch"
+msgstr "Vink taken af op je horloge"
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Look at your watch to finish installing."
+msgstr "Kijk op je horloge om de installatie af te ronden."
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "The Play Store did not open on your watch. Check that the watch is on and nearby, and try again."
+msgstr "De Play Store ging niet open op je horloge. Kijk of je horloge aanstaat en in de buurt is, en probeer het opnieuw."
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Sluiten"
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Install on watch"
+msgstr "Installeer op horloge"
+
 #: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
@@ -1104,14 +1129,6 @@ msgstr "E-mailadres wijzigen"
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Resend"
 msgstr "Opnieuw versturen"
-
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Sluiten"
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Your atomic.place account"

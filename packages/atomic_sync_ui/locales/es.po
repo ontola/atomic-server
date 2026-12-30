@@ -216,6 +216,31 @@ msgstr "Ese secreto no indica a qué cuenta pertenece."
 msgid "That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here."
 msgstr "Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí."
 
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Tick off tasks on your watch"
+msgstr "Marca tareas como hechas en tu reloj"
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Look at your watch to finish installing."
+msgstr "Mira tu reloj para terminar la instalación."
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "The Play Store did not open on your watch. Check that the watch is on and nearby, and try again."
+msgstr "Play Store no se abrió en tu reloj. Comprueba que el reloj esté encendido y cerca, e inténtalo de nuevo."
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Cerrar"
+
+#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
+msgid "Install on watch"
+msgstr "Instalar en el reloj"
+
 #: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
@@ -1104,14 +1129,6 @@ msgstr "Cambiar correo"
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Resend"
 msgstr "Reenviar"
-
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Cerrar"
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Your atomic.place account"

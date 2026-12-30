@@ -1,5 +1,6 @@
 ## Unreleased
 
+* `ChatsScreen.aboveTasks`: a widget of the host above the rows of My tasks.
 * The drive list has a folded "Removed from your list" with "Put back" per drive,
   when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * `AssistantApi.openNotification` is called when the person opens a notification,

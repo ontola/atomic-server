@@ -115,6 +115,9 @@ class ChatsScreen extends StatefulWidget {
   /// about. Back to null when it was taken.
   final ValueNotifier<LinkedPage?>? openPage;
 
+  /// The host's own widget above the rows of My tasks, when there are any.
+  final Widget? aboveTasks;
+
   const ChatsScreen({
     super.key,
     required this.drive,
@@ -123,6 +126,7 @@ class ChatsScreen extends StatefulWidget {
     this.profile,
     this.openTask,
     this.openPage,
+    this.aboveTasks,
   });
 
   @override
@@ -1880,7 +1884,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
           failed: tOf(context)('Could not load all tasks'),
           // The timed task does not take one of the others' places.
           items: _homeItems + (_pinned == null ? 0 : 1),
-          rows: (list) => [for (final task in list) _taskRow(task)],
+          rows: (list) => [
+            if (widget.aboveTasks case final above?) above,
+            for (final task in list) _taskRow(task),
+          ],
           onShowAll: (_) => _openSectionPage(id),
           foldedAction: _foldedTimer(),
           footer: _practiceRow(),
