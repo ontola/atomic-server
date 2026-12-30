@@ -44,9 +44,10 @@ pub enum ReplicateAuth {
     /// Relay an AUTH frame signed elsewhere — by the drive owner's browser —
     /// so this server can push as the owner without ever holding their key.
     /// The frame is timestamp-bound (`AUTH_MAX_AGE_MS`), so it must be minted
-    /// for this attempt, and its `requestedSubject` must be the *remote's*
-    /// origin (`https://host[:port]`): the remote binds the proof to itself
-    /// and refuses one signed for anything else with `AUTH_FAILED`.
+    /// for this attempt. Its `requestedSubject` is a
+    /// [`replication_subject`](crate::authentication::replication_subject)
+    /// for this drive and the *remote's* origin: the remote refuses one for
+    /// another origin, and any other frame than a push of that drive takes.
     PreSigned(Vec<u8>),
     /// Connect anonymously. Only useful for *reading*: a WebSocket remote
     /// refuses `SYNC_PUSH` before `AUTH` (`ERROR` code `AUTH_REQUIRED`), so an
@@ -75,6 +76,11 @@ pub struct ReplicateOutcome {
     /// kept less than we sent (per-subject drops, quota), so we re-ask rather
     /// than trust the per-chunk `SYNC_OK` ack.
     pub in_sync: bool,
+    /// The remote lacks nothing of ours, though it may be ahead: `in_sync`, or
+    /// a push after which it asks for nothing more and says what it has newer.
+    /// It does not tell when it leaves one of our resources out because it
+    /// keeps that in another drive.
+    pub delivered: bool,
 }
 
 /// How long to wait for the remote to say anything before deciding it's done
@@ -89,8 +95,9 @@ const STORE_TIME: std::time::Duration = std::time::Duration::from_secs(1);
 /// How many times in a row the remote may ask for the same blobs again.
 const SAME_BLOBS_LIMIT: usize = 3;
 /// Ceiling on the whole exchange, so a chatty or malicious remote can't pin
-/// this task open forever.
-const TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// this task open forever. A server lets a session for copying one drive last
+/// as long.
+pub const TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 /// Push `drive` to the Atomic Server at `target_ws_url` (a `ws://` or `wss://`
 /// URL, e.g. `wss://example.com/ws`).
@@ -188,7 +195,7 @@ impl Blobs {
 
 /// Whether the drive itself lets `agent` edit it. A node's own agent may do
 /// everything on that node, which says nothing about the host.
-async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
+pub async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
     let store = store.with_own_agent(None);
     match store.get_resource(&drive.into()).await {
         Ok(root) => crate::hierarchy::check_write(&store, &root, agent)
@@ -246,6 +253,7 @@ async fn exchange(
         files_missing: false,
         pulled: 0,
         in_sync: false,
+        delivered: false,
     };
 
     let mut blobs = Blobs::default();
@@ -305,6 +313,7 @@ async fn exchange(
     let mut same_again = 0;
     loop {
         outcome.in_sync = false;
+        outcome.delivered = false;
         client
             .send_binary(build_sync_frame(store, drive, sparse).await)
             .await?;
@@ -328,7 +337,41 @@ async fn exchange(
         }
     }
 
+    if outcome.delivered && !outcome.in_sync && outcome.pushed == 0 {
+        // It also asks for nothing when we may not write there.
+        outcome.delivered = takes_our_push(&client, &mut rx, drive).await?;
+    }
+
     Ok(outcome)
+}
+
+fn same_drive(a: &str, b: &str) -> bool {
+    crate::identifiers::canonicalize_scheme(a) == crate::identifiers::canonicalize_scheme(b)
+}
+
+/// Whether the remote accepts a push of `drive` from us, by sending an empty
+/// one. A refusal is an error, as it is for any other push.
+async fn takes_our_push(
+    client: &WsClient,
+    rx: &mut Receiver<WsMessage>,
+    drive: &str,
+) -> AtomicResult<bool> {
+    client
+        .send_binary(protocol::encode_sync_push(drive, &[], true))
+        .await?;
+    loop {
+        match tokio::time::timeout(IDLE_TIMEOUT, rx.recv()).await {
+            Ok(Ok(WsMessage::SyncOk { drive: d })) if same_drive(&d, drive) => return Ok(true),
+            Ok(Ok(WsMessage::Error { message, .. })) => return Err(refused(drive, &message)),
+            // What it has newer is still coming in, and we do not take it.
+            Ok(Ok(_) | Err(RecvError::Lagged(_))) => {}
+            Err(_) | Ok(Err(RecvError::Closed)) => return Ok(false),
+        }
+    }
+}
+
+fn refused(drive: &str, message: &str) -> AtomicError {
+    AtomicError::from(format!("Remote refused to sync {drive}: {message}"))
 }
 
 /// Read replies until the acknowledged resource-only exchange is drained, or
@@ -354,10 +397,6 @@ async fn drive_exchange(
     // The remote announced state that has not all arrived. Only when we take it.
     let mut incoming = false;
     let mut answered = false;
-    let same_drive = |other: &str| {
-        crate::identifiers::canonicalize_scheme(other)
-            == crate::identifiers::canonicalize_scheme(drive)
-    };
     let echoes_keepalive = client
         .server_capabilities()
         .iter()
@@ -391,10 +430,11 @@ async fn drive_exchange(
         };
 
         match msg {
-            WsMessage::SyncOk { drive: d } if same_drive(&d) => {
+            WsMessage::SyncOk { drive: d } if same_drive(&d, drive) => {
                 answered = true;
                 if sent_this_round == 0 {
                     outcome.in_sync = true;
+                    outcome.delivered = true;
                     if !way.sends() || !echoes_keepalive {
                         break;
                     }
@@ -437,10 +477,18 @@ async fn drive_exchange(
                 drive: d,
                 pull,
                 push,
+                remove,
+                remove_commits,
                 ..
-            } if same_drive(&d) => {
+            } if same_drive(&d, drive) => {
                 answered = true;
                 incoming = way.takes() && !push.is_empty();
+                // What it only marks as deleted, without a signed deletion,
+                // may be something it lost.
+                outcome.delivered = way == Way::Push
+                    && pull.is_empty()
+                    && !(push.is_empty() && remove.is_empty())
+                    && remove.iter().all(|s| remove_commits.contains_key(s));
                 if pull.is_empty() || !way.sends() {
                     if incoming {
                         continue;
@@ -510,7 +558,7 @@ async fn drive_exchange(
                 entries,
                 last,
                 ..
-            } if incoming && same_drive(&d) => {
+            } if incoming && same_drive(&d, drive) => {
                 let push = protocol::DecodedSyncPush {
                     drive: drive.to_string(),
                     entries: entries
@@ -548,9 +596,7 @@ async fn drive_exchange(
             // Dialing a remote never gave it the right to write into us.
             WsMessage::SyncPush { .. } => {}
             WsMessage::Error { message, .. } => {
-                return Err(AtomicError::from(format!(
-                    "Remote refused to sync {drive}: {message}"
-                )));
+                return Err(refused(drive, &message));
             }
             _ => {}
         }
@@ -846,7 +892,58 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(outcome.pushed, 1);
-        assert!(!outcome.in_sync);
+        assert!(!outcome.in_sync && outcome.delivered);
+    }
+
+    /// The remote answers each SYNC with a diff that asks for nothing.
+    async fn asks_for_nothing(
+        push: bool,
+        remove: bool,
+        answer: Option<fn(&str) -> Vec<u8>>,
+    ) -> AtomicResult<ReplicateOutcome> {
+        with_peer(&["keepalive"], move |mut peer, drive| async move {
+            let list = |named: bool| if named { vec![drive.clone()] } else { vec![] };
+            let diff = protocol::encode_sync_diff(
+                &drive,
+                &[],
+                &list(push),
+                &list(remove),
+                &Default::default(),
+                &Default::default(),
+            );
+            send(&mut peer, diff.clone()).await;
+            receive(&mut peer, protocol::tag::SYNC).await;
+            send(&mut peer, diff).await;
+            if let Some(answer) = answer {
+                receive(&mut peer, protocol::tag::SYNC_PUSH).await;
+                send(&mut peer, answer(&drive)).await;
+            }
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_remote_that_asks_for_nothing_has_it_only_if_it_would_take_a_push() {
+        let ahead = asks_for_nothing(true, false, Some(protocol::encode_sync_ok))
+            .await
+            .unwrap();
+        assert!(ahead.delivered && !ahead.in_sync && ahead.pushed == 0);
+
+        let refusal: fn(&str) -> Vec<u8> = |_| {
+            let code = protocol::error_code::SYNC_REJECTED;
+            protocol::encode_error(0, code, "no write right")
+        };
+        let error = asks_for_nothing(true, false, Some(refusal))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("no write right"), "{error}");
+
+        // Hashes that differ for no stated reason, and a deletion that nobody
+        // signed.
+        for (push, remove) in [(false, false), (true, true), (false, true)] {
+            let outcome = asks_for_nothing(push, remove, None).await.unwrap();
+            assert!(!outcome.delivered, "push {push}, remove {remove}");
+        }
     }
 
     #[tokio::test]

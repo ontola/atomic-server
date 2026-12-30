@@ -19706,3 +19706,7 @@ msgstr "Solo puedes leer esto, así que no se ha cambiado nada."
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "You can only read this, so you cannot add anything here."
 msgstr "Solo puedes leer esto, así que no puedes añadir nada aquí."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Cambiando…"

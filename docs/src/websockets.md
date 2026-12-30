@@ -539,6 +539,27 @@ differently (`engine::AuthBinding`):
 | Iroh accept side | the drive the initiator is about to sync | `AuthBinding::Unbound` at verification time. The accepted `requestedSubject` is recorded as `bound_drive`, and every subsequent handshake `SYNC` / `SYNC_PUSH` must name that same drive, or the stream is closed with `AUTH_REQUIRED` and the message `AUTH was for <x>, not <y>`. |
 | Iroh initiator, receiving the accept side's auth-back | the initiator's node key | The initiator accepts the auth-back only when its `requestedSubject` normalises to the initiator's own node id (`normalize_node_id`); a proof signed for anything else is logged and ignored, and the remote stays `Public` for that connection. |
 
+**Replication proof (WebSocket).** To have the server that holds a drive copy
+it to another server, the owner signs a proof that the first server passes on
+(`POST /replicate-drive`, field `auth`). It is an ordinary `AUTH` payload whose
+`requestedSubject` is not a URL:
+
+```text
+replicate {drive} to {origin of the receiving server}
+```
+
+It must name the receiving server by one of the two origins above, and has the
+same freshness window. It carries no nonce, since the signer is not on the
+connection. The session acts as the owner, but only for a push of that drive:
+`HELLO`, `KEEPALIVE`, `BLOB_RESPONSE`, and `SYNC` (without `subjects`) and
+`SYNC_PUSH` that name the drive, in either spelling. Any other frame, text
+message or `AUTH` is answered with `AUTH_FAILED`, also when the proof itself
+was refused. So is every frame from 30 minutes after the proof arrived. The
+proof must come before anything else than `HELLO` and `KEEPALIVE`, on a
+connection opened without auth headers. HTTP requests, Iroh streams and servers
+from before this proof refuse it. A `SYNC` answer can hold the receiving
+server's newer state of the drive, which the owner may read.
+
 **Failure.** A refused `AUTH` answers with `ERROR`, `request_id = 0`, code
 `AUTH_FAILED (8)`: bad signature, unknown agent, a timestamp outside the
 window, or a `requestedSubject` that does not name this responder. Resending
@@ -621,7 +642,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `5` | `AUTH_REQUIRED` | The frame needs an authenticated session. `request_id = 0`. |
 | `6` | `SYNC_REJECTED` | A commit was refused by node enrollment/quota policy ("not enrolled" is told apart from quota by its message), or a `SYNC_PUSH` was refused as a whole. Keep local edits; stop unbounded retries. Commits carry their request ID; `SYNC_PUSH` uses `request_id = 0` and message `SYNC_PUSH rejected for drive <drive>: <reason>`. |
 | `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused, including a `SYNC` for a drive the node does not hold (reason `drive not held here`). `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
-| `8` | `AUTH_FAILED` | An `AUTH` frame was refused. `request_id = 0`. |
+| `8` | `AUTH_FAILED` | An `AUTH` frame was refused, or a frame or text message outside what a [replication proof](#authentication) allows. `request_id = 0`. |
 | `9` | `INVALID_SIGNATURE` | A `COMMIT` whose signature does not verify against its signer's key, or that has none. Terminal for that envelope: sign again. |
 | `10` | `IMMUTABLE_COMMIT` | The commit's subject is itself a Commit, which can never be edited. Terminal: drop the entry; nothing is lost. |
 | `11` | `CAUSALITY_CONFLICT` | A new Loro write lost against stored state. Keep the local edit; stop sending the same stale update until it is rebased. |

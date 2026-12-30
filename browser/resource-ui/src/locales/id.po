@@ -19692,3 +19692,7 @@ msgstr "Anda hanya dapat membaca ini, jadi tidak ada yang diubah."
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "You can only read this, so you cannot add anything here."
 msgstr "Anda hanya bisa membaca ini, jadi Anda tidak bisa menambahkan apa pun di sini."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Beralih…"

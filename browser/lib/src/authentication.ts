@@ -73,6 +73,27 @@ export async function createAuthentication(
   return object;
 }
 
+/**
+ * What {@link createReplicationProof} signs. Not a URL, so the proof opens
+ * nothing else. Mirrors `replication_subject` in `lib/src/authentication.rs`.
+ */
+export function replicationSubject(drive: string, target: string): string {
+  return `replicate ${drive} to ${new URL(target).origin}`;
+}
+
+/**
+ * A proof that lets the server that holds `drive` copy it to `target` in the
+ * name of `agent`. That server passes it on. For a few minutes it opens a
+ * session at `target` that reaches this drive only.
+ */
+export function createReplicationProof(
+  drive: string,
+  target: string,
+  agent: Agent,
+) {
+  return createAuthentication(replicationSubject(drive, target), agent);
+}
+
 /** Localhost Agents are not allowed to sign requests to external domain */
 function localTryingExternal(subject: string, agent: Agent) {
   return (

@@ -640,12 +640,14 @@ pub fn encode_auth(
         "https://atomicdata.dev/properties/auth/agent": agent.subject.to_string(),
     });
 
-    let json_bytes =
-        serde_json::to_vec(&auth).map_err(|e| format!("Failed to encode auth: {e}"))?;
-    let mut buf = Vec::with_capacity(1 + json_bytes.len());
-    buf.push(tag::AUTH);
-    buf.extend_from_slice(&json_bytes);
-    Ok(buf)
+    Ok(encode_auth_values(&auth))
+}
+
+/// Encode an AUTH frame from values that were signed elsewhere.
+pub fn encode_auth_values(auth: &serde_json::Value) -> Vec<u8> {
+    let mut buf = vec![tag::AUTH];
+    buf.extend_from_slice(auth.to_string().as_bytes());
+    buf
 }
 
 /// Encode an UPDATE message.

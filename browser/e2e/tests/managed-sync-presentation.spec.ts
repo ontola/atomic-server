@@ -1,5 +1,5 @@
 import { managedDriveTest as test, expect } from './deployment-fixtures';
-import { FRONTEND_URL, waitForSynced } from './test-utils';
+import { FRONTEND_URL, SERVER_URL, waitForSynced } from './test-utils';
 import { mockManagedNode } from './managed-test-utils';
 
 for (const unhosted of [true, false]) {
@@ -271,4 +271,103 @@ test('a drive the managed node does not host is shown as device-only, not as a s
     page.getByText('This server does not have this drive'),
   ).toHaveCount(0);
   await expect(page.getByText('Not hosted here')).toHaveCount(0);
+});
+
+test('a drive copied to Cloud Server is copied once more before this device switches', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  await page.route('**/api/me', route =>
+    route.fulfill({ json: { email: 'copy-test@example.com' } }),
+  );
+  await page.route('**/api/billing/subscription?*', route =>
+    route.fulfill({ json: { server_access: { quota_bytes: 5_000_000_000 } } }),
+  );
+  const drive = await page.evaluate(() => window.store.getDrive()!);
+  const source = await page.evaluate(() => window.store.getServerUrl());
+  // The same server under its other name, so switching to it works.
+  const target = new URL(SERVER_URL);
+  target.hostname = '127.0.0.1';
+  await page.route('**/api/sync-enrollments/challenge', route =>
+    route.fulfill({
+      json: {
+        nonce: 'nonce',
+        challenge: 'enroll',
+        ...route.request().postDataJSON(),
+      },
+    }),
+  );
+  let enrollments = 0;
+  await page.route('**/api/sync-enrollments', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    enrollments++;
+
+    return route.fulfill({
+      json: { drive, node: null, http_origin: target.origin },
+    });
+  });
+
+  const copies: Record<string, unknown>[] = [];
+  let answer: Promise<{ status: number; json: object }> = Promise.resolve({
+    status: 200,
+    json: {},
+  });
+  await page.route('**/replicate-drive', async route => {
+    copies.push(route.request().postDataJSON());
+    await route.fulfill(await answer);
+  });
+
+  await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
+  await page.getByRole('button', { name: 'Turn on Cloud Server' }).click();
+  const use = page.getByRole('button', { name: 'Use Cloud Server' });
+  await expect(use).toBeEnabled();
+  expect(copies).toHaveLength(1);
+
+  // The second copy fails: the app says why and stays where it was.
+  let respond!: (value: { status: number; json: object }) => void;
+  answer = new Promise(resolve => {
+    respond = resolve;
+  });
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource:.*500/,
+    'The second copy deliberately fails.',
+    1,
+    /\/replicate-drive$/,
+  );
+  browserDiagnostics.expect(
+    'error',
+    /The disk is full/,
+    'The app logs the error it shows.',
+  );
+  await use.click();
+  await expect(page.getByRole('button', { name: 'Switching…' })).toBeDisabled();
+  respond({
+    status: 500,
+    json: {
+      'https://atomicdata.dev/properties/description': 'The disk is full',
+    },
+  });
+  await expect(page.getByText('The disk is full').first()).toBeVisible();
+  await expect(use).toBeEnabled();
+  expect(await page.evaluate(() => window.store.getServerUrl())).toBe(source);
+
+  answer = Promise.resolve({ status: 200, json: {} });
+  await use.click();
+  await page.waitForFunction(
+    origin => window.store.getServerUrl() === origin,
+    target.origin,
+  );
+  expect(enrollments).toBe(1);
+  expect(copies).toHaveLength(3);
+
+  for (const copy of copies) {
+    expect(copy).toMatchObject({
+      drive,
+      target: target.origin,
+      auth: {
+        'https://atomicdata.dev/properties/auth/requestedSubject': `replicate ${drive} to ${target.origin}`,
+      },
+    });
+  }
 });

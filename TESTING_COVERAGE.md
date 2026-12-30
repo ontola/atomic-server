@@ -198,6 +198,17 @@ missing drives, incomplete roots and ordinary resources cannot establish a
 replica or connect to a saved destination at startup. Existing targets are
 preserved. A zero-item mismatch does not imply a permission error.
 
+Turning on Cloud Server for a drive on another server: `server/tests/it/replicate.rs`
+posts to `/replicate-drive` of a server that has no rights on the drive (one
+chunk with a file, several chunks, a second copy, one to a target that is
+ahead, and without the owner's proof). `lib/src/sync/replicate.rs` covers when a
+target that asks for nothing counts as having the drive. `ws_auth_gate.rs` (`a_replication_proof_…`) covers what a session opened
+with that proof may not do, and where the proof is refused. `lib/src/authentication.rs`
+and `browser/lib/src/authentication.test.ts` pin the signed string.
+`managed-sync-presentation.spec.ts` turns it on with mocked answers: the second
+copy before the switch, and staying on the old server when that fails. Not
+covered: a source or target from before the proof.
+
 Tasks and row discussions. `sidebar-shortcuts.spec.ts` checks the drive scroll area with many expanded panels, temporary overflow into More at 420px, restoring panels and the running clock in a folded narrow sidebar. `my-tasks.spec.ts` checks Play, reload, Pause, Resume, attribution across a delayed save and access to both resources. `taskTimer.test.ts` covers late or cancelled setup and pausing before a time log write. It also covers the time report: overlapping and running intervals in any week, days across a clock change, edits that keep the stored seconds, an edit that would hide the running timer, and a failed save or delete. `sidebar-shortcuts.spec.ts` shortens, moves and deletes intervals under Time spent and checks the totals after a reload. `IssueRow.test.tsx` and `my-tasks.spec.ts` open the correct thread from a completed task by keyboard and on mobile. `kanban.spec.ts` checks independent conversations on two cards, a narrow dialog and the same messages on the full page. `ExpandedRowDialog.test.tsx` and `ChatRoomView.test.tsx` cover drafts and signed-out readers. `get-started.spec.ts` and `desktop-app.spec.ts` cover the welcome document and completion after editing. `ai-chat-discovery.spec.ts` covers the new chat action with AI enabled or disabled.
 
 Welcome and sidebar. `get-started.spec.ts` checks the first three tasks, profile focus, independent completion for profile and drive names, and an existing named agent. It exercises mobile profile navigation and task scope from More. `myTasks.test.ts` covers older practice lists without moving personal, dated or completed tasks. `sidebar-shortcuts.spec.ts` checks empty panels, hiding and restoring a panel across reload, opening hidden panels without pinning them, and account alignment at 200px. `notifications.spec.ts` checks that the inbox and unread count move between the panel and More without duplicates.
