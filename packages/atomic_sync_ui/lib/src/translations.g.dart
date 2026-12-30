@@ -68,13 +68,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'In die secret staat niet bij welk account hij hoort.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier.',
-    'Tick off tasks on your watch': 'Vink taken af op je horloge',
-    'Look at your watch to finish installing.':
-        'Kijk op je horloge om de installatie af te ronden.',
-    'The Play Store did not open on your watch. Check that the watch is on and nearby, and try again.':
-        'De Play Store ging niet open op je horloge. Kijk of je horloge aanstaat en in de buurt is, en probeer het opnieuw.',
-    'Close': 'Sluiten',
-    'Install on watch': 'Installeer op horloge',
     'Cancel': 'Annuleren',
     'Link this account?': 'Dit account koppelen?',
     'Use {address} as the linked account on this device?':
@@ -322,6 +315,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Open de link in je e-mail. Je drives en documenten blijven zoals ze zijn.',
     'Change email': 'E-mailadres wijzigen',
     'Resend': 'Opnieuw versturen',
+    'Close': 'Sluiten',
     'Your atomic.place account': 'Je atomic.place-account',
     'Enter its email. We mail you a link that signs this device in, or creates the account if you have none.':
         'Vul het e-mailadres in. We mailen je een link waarmee dit apparaat wordt ingelogd. Heb je nog geen account, dan maken we het aan.',
@@ -1440,13 +1434,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'In diesem Geheimnis steht nicht, zu welchem Konto es gehört.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Das Geheimnis ist beschädigt: Der private Schlüssel hat die falsche Länge. Kopiere das ganze Geheimnis noch einmal und füge es hier ein.',
-    'Tick off tasks on your watch': 'Hake Aufgaben auf deiner Uhr ab',
-    'Look at your watch to finish installing.':
-        'Schau auf deine Uhr, um die Installation abzuschließen.',
-    'The Play Store did not open on your watch. Check that the watch is on and nearby, and try again.':
-        'Der Play Store wurde auf deiner Uhr nicht geöffnet. Prüfe, ob die Uhr eingeschaltet und in der Nähe ist, und versuche es noch einmal.',
-    'Close': 'Schließen',
-    'Install on watch': 'Auf der Uhr installieren',
     'Cancel': 'Abbrechen',
     'Link this account?': 'Dieses Konto verknüpfen?',
     'Use {address} as the linked account on this device?':
@@ -1696,6 +1683,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Öffne den Link in deiner E-Mail. Deine Laufwerke und Dokumente bleiben, wie sie sind.',
     'Change email': 'E-Mail ändern',
     'Resend': 'Erneut senden',
+    'Close': 'Schließen',
     'Your atomic.place account': 'Dein atomic.place-Konto',
     'Enter its email. We mail you a link that signs this device in, or creates the account if you have none.':
         'Gib die E-Mail-Adresse ein. Wir schicken dir einen Link, der dieses Gerät anmeldet oder das Konto erstellt, falls du noch keins hast.',
@@ -2838,13 +2826,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce secret n’indique pas à quel compte il appartient.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici.',
-    'Tick off tasks on your watch': 'Cochez vos tâches sur votre montre',
-    'Look at your watch to finish installing.':
-        'Regardez votre montre pour terminer l’installation.',
-    'The Play Store did not open on your watch. Check that the watch is on and nearby, and try again.':
-        'Le Play Store ne s’est pas ouvert sur votre montre. Vérifiez que la montre est allumée et à proximité, puis réessayez.',
-    'Close': 'Fermer',
-    'Install on watch': 'Installer sur la montre',
     'Cancel': 'Annuler',
     'Link this account?': 'Lier ce compte ?',
     'Use {address} as the linked account on this device?':
@@ -3094,6 +3075,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Consultez vos e-mails et ouvrez le lien. Vos lecteurs et documents restent tels quels.',
     'Change email': 'Changer d’adresse e-mail',
     'Resend': 'Renvoyer',
+    'Close': 'Fermer',
     'Your atomic.place account': 'Votre compte atomic.place',
     'Enter its email. We mail you a link that signs this device in, or creates the account if you have none.':
         'Saisissez son adresse e-mail. Nous vous envoyons un lien qui connecte cet appareil, ou crée le compte si vous n’en avez pas.',
@@ -4225,13 +4207,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ese secreto no indica a qué cuenta pertenece.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí.',
-    'Tick off tasks on your watch': 'Marca tareas como hechas en tu reloj',
-    'Look at your watch to finish installing.':
-        'Mira tu reloj para terminar la instalación.',
-    'The Play Store did not open on your watch. Check that the watch is on and nearby, and try again.':
-        'Play Store no se abrió en tu reloj. Comprueba que el reloj esté encendido y cerca, e inténtalo de nuevo.',
-    'Close': 'Cerrar',
-    'Install on watch': 'Instalar en el reloj',
     'Cancel': 'Cancelar',
     'Link this account?': '¿Vincular esta cuenta?',
     'Use {address} as the linked account on this device?':
@@ -4480,6 +4455,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Revisa tu correo y abre el enlace. Tus unidades y documentos se quedan como están.',
     'Change email': 'Cambiar correo',
     'Resend': 'Reenviar',
+    'Close': 'Cerrar',
     'Your atomic.place account': 'Tu cuenta de atomic.place',
     'Enter its email. We mail you a link that signs this device in, or creates the account if you have none.':
         'Introduce su correo. Te enviamos un enlace que inicia sesión en este dispositivo o crea la cuenta si no tienes una.',
@@ -5610,13 +5586,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Kunci rahasia itu tidak menyebutkan milik akun mana.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini.',
-    'Tick off tasks on your watch': 'Centang tugas di jam tangan Anda',
-    'Look at your watch to finish installing.':
-        'Lihat jam tangan Anda untuk menyelesaikan instalasi.',
-    'The Play Store did not open on your watch. Check that the watch is on and nearby, and try again.':
-        'Play Store tidak terbuka di jam tangan Anda. Pastikan jam tangan menyala dan berada di dekat Anda, lalu coba lagi.',
-    'Close': 'Tutup',
-    'Install on watch': 'Instal di jam tangan',
     'Cancel': 'Batal',
     'Link this account?': 'Tautkan akun ini?',
     'Use {address} as the linked account on this device?':
@@ -5862,6 +5831,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Periksa emailmu dan buka tautannya. Drive dan dokumenmu tetap seperti semula.',
     'Change email': 'Ganti email',
     'Resend': 'Kirim ulang',
+    'Close': 'Tutup',
     'Your atomic.place account': 'Akun atomic.place-mu',
     'Enter its email. We mail you a link that signs this device in, or creates the account if you have none.':
         'Masukkan emailnya. Kami mengirim tautan yang memasukkan perangkat ini, atau membuat akun jika kamu belum punya.',

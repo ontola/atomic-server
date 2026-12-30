@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- My tasks in the Android app: when your Wear OS watch doesn't have the tasks app yet, the page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
 - Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
 - Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.

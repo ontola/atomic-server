@@ -216,31 +216,6 @@ msgstr "Ce secret n’indique pas à quel compte il appartient."
 msgid "That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here."
 msgstr "Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici."
 
-#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
-msgid "Tick off tasks on your watch"
-msgstr "Cochez vos tâches sur votre montre"
-
-#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
-msgid "Look at your watch to finish installing."
-msgstr "Regardez votre montre pour terminer l’installation."
-
-#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
-msgid "The Play Store did not open on your watch. Check that the watch is on and nearby, and try again."
-msgstr "Le Play Store ne s’est pas ouvert sur votre montre. Vérifiez que la montre est allumée et à proximité, puis réessayez."
-
-#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Fermer"
-
-#: ../../../flutter/lib/atomic/widgets/watch_install_card.dart
-msgid "Install on watch"
-msgstr "Installer sur la montre"
-
 #: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
@@ -1129,6 +1104,14 @@ msgstr "Changer d’adresse e-mail"
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Resend"
 msgstr "Renvoyer"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Fermer"
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Your atomic.place account"

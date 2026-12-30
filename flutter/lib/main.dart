@@ -65,7 +65,6 @@ import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
 import 'atomic/vault_backup_host.dart';
 import 'atomic/watch_tasks.dart';
-import 'atomic/widgets/watch_install_card.dart';
 
 void main() async {
   Perf.start();
@@ -837,9 +836,6 @@ supportedLocales: appLocales,
                     drive: AtomicClient.getActiveDrive() ?? '',
                     openTask: _linkedTask,
                     openPage: _linkedPage,
-                    aboveTasks: WatchTasks.supported
-                        ? const WatchInstallCard()
-                        : null,
                   ),
                 ),
     );
