@@ -266,6 +266,18 @@ impl<'a> Writer<'a> {
             }
         }
 
+        // Rows made here have no genesis certificate, so without this their date
+        // is that of the first change, in whole seconds: too coarse to keep the
+        // order of rows made together.
+        if is_table && resource.get(urls::CREATED_AT).is_err() {
+            resource
+                .set_unsafe(
+                    urls::CREATED_AT.into(),
+                    atomic_lib::Value::Timestamp(atomic_lib::utils::now()),
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
         if let Some(text) = body {
             if !has_document_body(std::slice::from_ref(&class)) {
                 return Err("_documentText only applies to documents and meetings.".into());

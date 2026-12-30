@@ -372,6 +372,15 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
                 resource.set_unsafe(property.clone(), value.clone())?;
             }
         }
+        // Rows made here have no genesis certificate, so without this their date
+        // is that of the first change, in whole seconds: too coarse to keep the
+        // order of rows made together.
+        if table.is_some() && resource.get(urls::CREATED_AT).is_err() {
+            resource.set_unsafe(
+                urls::CREATED_AT.into(),
+                AtomicValue::Timestamp(crate::utils::now()),
+            )?;
+        }
         let mut missing = Vec::new();
         for required in &class_def.requires {
             if resource.get(required).is_err() {
