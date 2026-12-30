@@ -2152,6 +2152,7 @@ No automated end-to-end coverage: uploaded-file conversion through the full UI a
 | Extra drives are listed on the derived personal drive | `store.private-drive.test.ts` |
 | A private drive made before the real one arrives gives way to it (name, rights, lists), and what was put on its lists moves over, once; an abandoned read of it does no harm; the seed's operations never change | `home-seed.test.ts` |
 | The same against a real server, for a drive made online and one made offline | `tests/home-made-elsewhere.integration.test.ts` |
+| A private drive whose lists an older version hid gets them back, once for two devices at a time, without what the person took off, removed or deleted | `home-seed.test.ts`, `useRepairHome.test.tsx`, `tests/home-made-elsewhere.integration.test.ts` |
 | The same for a private drive made by the Rust store, and one the page hands to `EmbedHost` | `lib/src/db/test.rs::a_private_drive_made_before_the_first_sync_gives_way`, `lib/src/host/embed.rs::a_private_drive_made_in_the_page_gives_way` |
 | Extra drive created offline drains on reconnect (genesis must not set a rewind baseline) | `browser/lib/src/offline-create-drain.test.ts` |
 | Idempotent offline saves clear only after a complete local snapshot matches the synced baseline | `browser/lib/src/offline-create-drain.test.ts`, `browser/e2e/tests/offline-create-then-online.spec.ts` |

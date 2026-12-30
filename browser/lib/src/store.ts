@@ -76,6 +76,7 @@ import {
   ErrorType,
   isNotFound,
   isTransportError,
+  isUnauthorized,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
   notInHostStoreMessage,
@@ -128,7 +129,11 @@ import {
 } from './websockets.js';
 import { enableLoro, LoroLoader } from './loro-loader.js';
 import { takeNewKey } from './CryptoProvider.js';
-import type { HomeSeed } from './home-seed.js';
+import {
+  findLostHomeEntries,
+  hasUnseededLists,
+  type HomeSeed,
+} from './home-seed.js';
 import {
   SERVER_FIRST_DEADLINE_MS,
   withDeadline,
@@ -5040,6 +5045,54 @@ export class Store {
     const home = await this.agent?.privateDriveSubject().catch(() => undefined);
 
     return !!home && this.normalizeSubject(home) === subject;
+  }
+
+  /**
+   * Put back what an earlier version hid on the lists of the private drive,
+   * see {@link findLostHomeEntries}. Leaves out `removed`, which the person
+   * took off their list, and what cannot be read, such as a deleted drive.
+   *
+   * Returns whether it is done: then this device need not do it again. Until
+   * the real home is here, or while a hidden drive is not found, it is not.
+   */
+  public async repairHome(removed: string[]): Promise<boolean> {
+    const subject = await this.privateDriveSubject();
+    const held = this.resources.get(this.normalizeSubject(subject));
+    if (!held?.isReady() || held.new) return false;
+    if (!hasUnseededLists(held.subject, held.getLoroDoc()!)) return false;
+
+    // The copy here can be older than the damage.
+    if (!this.noServer && !this.isUnhostedDrive(subject)) {
+      if (!this._serverConnected) return false;
+      await this.fetchResourceFromServer(subject);
+    }
+
+    const home = this.resources.get(held.subject);
+    if (!home?.isReady()) return false;
+
+    const skip = new Set(removed.map(canonicalizeScheme));
+    const lost: Record<string, string[]> = {};
+    let done = true;
+
+    for (const [prop, entry] of findLostHomeEntries(
+      home.subject,
+      home.getLoroDoc()!,
+    )) {
+      if (skip.has(entry)) continue;
+      const target = await this.getResource(entry);
+      if (target.isReady() && !this.isDestroyed(entry))
+        (lost[prop] ??= []).push(entry);
+      // Not found can also mean that it still has to come from a backup.
+      else if (!this.isDestroyed(entry) && !isUnauthorized(target.error))
+        done = false;
+    }
+
+    if (Object.keys(lost).length > 0) {
+      home.putBackHomeEntries(lost);
+      await home.save();
+    }
+
+    return done;
   }
 
   private isOwnDrive(resource: Resource): boolean {
