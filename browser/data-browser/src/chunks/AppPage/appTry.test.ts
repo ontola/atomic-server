@@ -372,6 +372,18 @@ describe('AppTry', () => {
     });
   });
 
+  it('says what it answered to a question of the app', async () => {
+    const { run } = trying([{ press: 'Wis' }], (_, say) => {
+      say({ __atomic: true, id: 1, op: 'confirm', title: 'Alles wissen?' });
+
+      return {};
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await run).steps).toContain(
+      '   the app asked "Alles wissen?" with store.ui.confirm, and this check answered yes. A person sees that question',
+    );
+  });
+
   it('does not hold against the app what the check cannot do or see', async () => {
     const drawn = trying([{ see: 'Score' }], () => ({ canvas: true }));
     await vi.advanceTimersByTimeAsync(5000);

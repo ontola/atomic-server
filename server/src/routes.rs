@@ -441,6 +441,10 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .route(web::get().to(handlers::task_activity::handle_task_activity)),
     )
     .service(
+        web::resource("/shared-with-me")
+            .route(web::get().to(handlers::shared_with_me::handle_shared_with_me)),
+    )
+    .service(
         web::resource("/history-attribution")
             .to(handlers::history_attribution::handle_history_attribution),
     )

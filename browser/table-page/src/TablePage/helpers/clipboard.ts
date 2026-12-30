@@ -1,3 +1,4 @@
+import { localDateKey, taskDue } from '@tomic/lib';
 import {
   Datatype,
   JSONValue,
@@ -5,6 +6,7 @@ import {
   Property,
   Resource,
   Store,
+  taskSchema,
 } from '@tomic/react';
 import { CopyValue } from '@tomic/resource-ui/chunks/TableEditor/index';
 
@@ -85,7 +87,16 @@ const createCopyValueFromResourceProperty = async (
       );
 
     default: {
-      const val = jsonValueToString(resource.get(property.subject));
+      const val = jsonValueToString(
+        // What the cell shows.
+        property.subject === taskSchema.properties.dueDate
+          ? taskDue(
+              resource,
+              localDateKey(new Date()),
+              store.getAgent()?.subject,
+            )
+          : resource.get(property.subject),
+      );
 
       return {
         plain: val,

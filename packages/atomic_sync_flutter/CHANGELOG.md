@@ -1,5 +1,31 @@
 ## Unreleased
 
+* `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
+  and the way back. `syncRemovedDrives(session)` keeps them the same as in the
+  atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the
+  drives to sync, does not. They are still backed up (`VaultBackup`), and a drive
+  that the account does not back up by itself is `off`, no longer `failed`.
+* `AtomicStore.openNotification` marks a notification read and, when it tells that
+  something was shared, adds that to the person's lists. The look for conversations
+  also asks the server for new shares (`GET /shared-with-me`).
+* `node.browserSync`: direct sync with web browsers over WebRTC, also for the
+  first copy on a new device. Off until you `start` it with the address of a
+  signalling service, which is told a hash of each drive and the device's network
+  address. **Changed:** connected browsers count in `node.peers.searchStatus`
+  and in the drive statuses, where `DriveSyncStatus.state` can be `connected`.
+  A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
+  `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
+  opens the connections itself.
+* `node.sharing.acceptInvite` and "Open an invite" also open the invite link of a
+  drive on no server that a browser or the atomic.place app made
+  (`https://…/app/invite?token=…`), with `node.browserSync` on. The drive goes on
+  the person's list and opens; without the inviter's device it fails after about
+  half a minute, with a sentence that says so. `openInviteLink`,
+  `acceptInviteOn` and `Sharing.acceptInviteWith` are the parts, for an app with
+  its own `AtomicSettingsBackend`.
+* **Changed:** `ServerSync.discover` and `HomeServerDiscovery.discover` need
+  `agree`, which says whether the server that was found may be used. It gets the
+  origin and may wait for the person; until it returns true nothing is connected.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

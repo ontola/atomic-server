@@ -257,7 +257,12 @@ export interface ClientDbRpc {
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
-    { drive: string; expectedPeer?: string; challenge: string },
+    {
+      drive: string;
+      expectedPeer?: string;
+      challenge: string;
+      ownAgent?: string;
+    },
     number,
   ];
   handlePeerFrame: [
@@ -265,6 +270,7 @@ export interface ClientDbRpc {
     { frames: number[][]; changed: string[]; ephemeral?: number[] },
   ];
   canSendPeerFrame: [{ session: number; subject: string }, boolean];
+  peerReconcileDue: [{ session: number }, boolean];
   closePeerSession: [{ session: number }, void];
   // Cloud Vault. These live in the worker because it holds the only Db handle;
   // the network half stays on the main thread, where the control-plane session
@@ -470,8 +476,9 @@ const handlers: Handlers = {
     return initPromise;
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
+  peerReconcileDue: m => db!.peerReconcileDue(m.session),
   createPeerSession: m =>
-    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
+    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge, m.ownAgent),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),
   closePeerSession: m => db!.closePeerSession(m.session),
   getResource: m => db!.getResource(m.subject),

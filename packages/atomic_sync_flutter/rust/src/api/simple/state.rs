@@ -26,7 +26,7 @@ pub(crate) fn db() -> Result<&'static Arc<atomic_lib::Db>, String> {
 /// saves and self-signed commits go via the node so they land in the
 /// outbox. Cheap: a `Db` is a bundle of `Arc`s.
 pub(crate) fn node() -> Result<atomic_lib::runtime::AtomicNode, String> {
-    Ok(atomic_lib::runtime::AtomicNode::from_db((**db()?).clone()))
+    Ok(atomic_lib::runtime::AtomicNode::from_db((**db()?).clone()).for_person())
 }
 
 /// [`node`] for a call that can take long: it signs as who is signed in now,
@@ -34,7 +34,7 @@ pub(crate) fn node() -> Result<atomic_lib::runtime::AtomicNode, String> {
 pub(crate) fn node_as_now(db: &atomic_lib::Db) -> atomic_lib::runtime::AtomicNode {
     use atomic_lib::Storelike;
     let agent = db.get_default_agent().ok();
-    atomic_lib::runtime::AtomicNode::from_db(db.with_own_agent(agent))
+    atomic_lib::runtime::AtomicNode::from_db(db.with_own_agent(agent)).for_person()
 }
 
 /// Serialises `open_db`: two engines starting at once must not both open

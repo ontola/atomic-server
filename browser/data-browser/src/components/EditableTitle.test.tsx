@@ -6,9 +6,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 
+const rights = vi.hoisted(() => ({
+  access: 'write' as string | undefined,
+  agent: { subject: 'did:ad:agent:me' } as object | undefined,
+}));
+
 vi.mock('@tomic/react', () => ({
   StoreEvents: { ResourceManuallyCreated: 'created' },
-  useCanWrite: () => true,
+  useCurrentAgent: () => [rights.agent],
+  useWriteAccess: () => rights.access,
   useStore: () => ({
     consumeRecentlyCreated: () => false,
     on: () => () => undefined,
@@ -44,7 +50,11 @@ vi.mock('@tomic/resource-ui/components/ResourceDecorations', async () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  rights.access = 'write';
+  rights.agent = { subject: 'did:ad:agent:me' };
+});
 
 const theme = {
   size: () => '1rem',
@@ -56,12 +66,12 @@ const theme = {
   colors: new Proxy({}, { get: () => '#000' }),
 } as unknown as DefaultTheme;
 
-const renderTitle = () =>
-  render(
-    <ThemeProvider theme={theme}>
-      <EditableTitle resource={resource} withDecorations />
-    </ThemeProvider>,
-  );
+const title = () => (
+  <ThemeProvider theme={theme}>
+    <EditableTitle resource={resource} withDecorations />
+  </ThemeProvider>
+);
+const renderTitle = () => render(title());
 
 const resource = { subject: 'did:ad:page', __internalObject: {} } as never;
 
@@ -86,4 +96,39 @@ describe('EditableTitle icon picker', () => {
       expect(screen.getAllByTestId('picker')).toHaveLength(1);
     },
   );
+});
+
+describe('EditableTitle rights', () => {
+  const click = () => fireEvent.click(screen.getByTestId('editable-title'));
+
+  it.each(['read', 'append'])(
+    'stays a plain title with only the right to %s',
+    access => {
+      rights.access = access;
+      renderTitle();
+      click();
+
+      expect(screen.queryByRole('textbox')).toBeNull();
+    },
+  );
+
+  it('stays a plain title for someone who is not signed in', () => {
+    rights.access = undefined;
+    rights.agent = undefined;
+    renderTitle();
+    click();
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('opens while the rights are not known, and closes when they are not enough', () => {
+    rights.access = undefined;
+    const { rerender } = renderTitle();
+    click();
+    expect(screen.queryByRole('textbox')).not.toBeNull();
+
+    rights.access = 'read';
+    rerender(title());
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
 });

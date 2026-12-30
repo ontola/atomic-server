@@ -7,6 +7,8 @@ import {
   alreadyHasInviteAccess,
   readInviteGrant,
 } from '../helpers/inviteAccess';
+import { nodeSyncsPeers } from '../helpers/browserPeerSync';
+import { embeddedNodeHasDrive } from '../helpers/driveData';
 import { claimInvitedTask } from '../helpers/tasks/inviteTask';
 import { useSettings } from '../helpers/AppSettings';
 import { bookmarkDrive, knownInviteDrive } from '../helpers/inviteHostDrive';
@@ -99,6 +101,7 @@ function OpenIfAlreadyShared({
       // screen creates, so only a copy already on this device skips it.
       const hasLocalCopy = browserInvite
         ? async (subject: string) => {
+            if (nodeSyncsPeers()) return embeddedNodeHasDrive(store, subject);
             const db = store.getClientDb();
 
             return (

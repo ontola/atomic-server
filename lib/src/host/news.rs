@@ -36,6 +36,7 @@ use super::{
     notifications::{self, source_id, Found},
     profiles::{same_agent, AgentProfiles},
     rows::{first_class, name_of, row_resource, title_of, AI_CHAT},
+    shares::{self, Shares, ACCESS_GRANTED},
     tasks::{self, Clock, ASSIGNEES},
     LocalWritePusher,
 };
@@ -79,13 +80,14 @@ const SINCE: &str = "since";
 
 /// The Inbox kinds that are addressed to the person. `created` and `changed`
 /// (what someone follows) stay in the app's list.
-const INBOX_KINDS: [&str; 6] = [
+const INBOX_KINDS: [&str; 7] = [
     "mention",
     "reply",
     "comment",
     "chat",
     "assigned",
     "announcement",
+    ACCESS_GRANTED,
 ];
 
 /// What was found and who may be told, until it is acknowledged.
@@ -311,6 +313,24 @@ impl News {
         }
     }
 
+    /// Puts what a server says was shared with the person (`answer`, the body of
+    /// `GET /shared-with-me`) in their Inbox, from where a look tells it.
+    pub async fn record_shares(&self, from: Sources<'_>, answer: &str) -> AtomicResult<()> {
+        let shares: Shares = serde_json::from_str(answer)?;
+        let mut found = shares::news_of(from.node.db(), shares).await?;
+        for share in &mut found {
+            share.actor_name = agent_name(
+                from.node.db(),
+                from.profiles.get(&share.actor),
+                &share.actor,
+            )
+            .await;
+        }
+        let _one = self.recording.lock().await;
+        notifications::record(from.node, from.pusher, found).await?;
+        Ok(())
+    }
+
     fn save(&self, store: &Db, seen: &Seen) -> AtomicResult<()> {
         let _one = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         seen.save(store)
@@ -525,18 +545,7 @@ impl<'a> Look<'a> {
     /// The name of an agent, waiting briefly for the server when this device
     /// does not hold them; "" when nobody knows.
     async fn name(&self, agent: &str) -> String {
-        if agent.is_empty() {
-            return String::new();
-        }
-        let held = row_resource(self.store, &Subject::from(agent)).await;
-        match held.map(|r| name_of(&r)).filter(|n| !n.is_empty()) {
-            Some(name) => name,
-            None => self
-                .ask(self.profiles.get(agent))
-                .await
-                .and_then(|json| name_from_json_ad(&json))
-                .unwrap_or_default(),
-        }
+        agent_name(self.store, self.ask(self.profiles.get(agent)), agent).await
     }
 
     // ── Tasks ────────────────────────────────────────────────────────────
@@ -1076,6 +1085,25 @@ impl<'a> Look<'a> {
             self.seen.mark(row, 0, add);
         }
         Ok(())
+    }
+}
+
+/// The name of `agent`, from `asked` when this device does not hold them.
+async fn agent_name(
+    store: &Db,
+    asked: impl std::future::Future<Output = Option<String>>,
+    agent: &str,
+) -> String {
+    if agent.is_empty() {
+        return String::new();
+    }
+    let held = row_resource(store, &Subject::from(agent)).await;
+    match held.map(|r| name_of(&r)).filter(|n| !n.is_empty()) {
+        Some(name) => name,
+        None => asked
+            .await
+            .and_then(|json| name_from_json_ad(&json))
+            .unwrap_or_default(),
     }
 }
 
@@ -2049,5 +2077,84 @@ mod tests {
             .await
             .unwrap();
         assert!(list[0].get("comment").is_none());
+    }
+
+    // ── Shares ───────────────────────────────────────────────────────────
+
+    impl Phone {
+        /// The server says that Alice shared `target` at `at`.
+        async fn hears_of_share(&self, target: &str, name: &str, at: i64) {
+            let share = json!({
+                "subject": target, "name": name, "by": self.alice(), "at": at,
+                "commit": format!("atomic:commit:{}", hash(&format!("{target}{at}"))),
+            });
+            let answer = json!({ "shares": [share] }).to_string();
+            self.news
+                .record_shares(self.sources(), &answer)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_share_is_told_once_and_is_on_no_list() {
+        let p = Phone::new().await;
+        let t = now() + 1;
+        for _ in 0..2 {
+            p.hears_of_share("atomic:household", "Household", t).await;
+        }
+        let (token, items) = p.list_at(t + 1).await;
+        let [item] = &items[..] else {
+            panic!("{items:?}")
+        };
+        assert_eq!(item["kind"], ACCESS_GRANTED);
+        assert_eq!(item["open"], "atomic:household");
+        assert_eq!(item["text"], "Household");
+        assert_eq!(item["actor"], p.alice());
+        assert!(item["inbox"].is_string());
+        p.news.acknowledge(&p.d.store, token).unwrap();
+        p.hears_of_share("atomic:household", "Household", t).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+
+        let [(kind, title, body)] = &p.inbox().await[..] else {
+            panic!("one notification")
+        };
+        assert_eq!(kind, ACCESS_GRANTED);
+        assert!(title.ends_with(" shared Household with you"), "{title}");
+        assert_eq!(body, "", "the title says it");
+        for list in [urls::SHARED_WITH_ME, urls::DRIVES] {
+            let listed = super::super::lists::private_drive_list(&p.d.store, list)
+                .await
+                .unwrap();
+            assert!(!listed.contains(&"atomic:household".to_string()), "{list}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_share_from_before_this_phone_is_only_in_the_list() {
+        let p = Phone::new().await;
+        p.hears_of_share("atomic:household", "", now() - 60_000)
+            .await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+        let inbox = p.inbox().await;
+        assert_eq!(inbox.len(), 1);
+        assert!(inbox[0].1.ends_with(" shared an item with you"));
+    }
+
+    #[tokio::test]
+    async fn a_share_that_is_listed_or_by_someone_blocked_is_not_told() {
+        let p = Phone::new().await;
+        let lists = &super::super::lists::list_shared;
+        // An invite that was accepted, or a notification opened elsewhere.
+        lists(&p.d.node, &NoPush, &p.drive).await.unwrap();
+        p.hears_of_share(&p.drive, "Work", now() + 1).await;
+        assert_eq!(p.notification_count().await, 0);
+
+        block_person(&p.d.node, &NoPush, &p.alice(), now())
+            .await
+            .unwrap();
+        p.hears_of_share("atomic:household", "Household", now() + 1)
+            .await;
+        assert_eq!(p.notification_count().await, 0);
     }
 }

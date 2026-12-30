@@ -81,6 +81,7 @@ import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceCo
 import { TableViewTabs } from './TableViewTabs.js';
 import { VIEW_KIND_LABELS } from './tableViewKinds.js';
 import { hasTaskColumns, taskListPresets } from './taskList.js';
+import { canReplaceClass, restoreRowClass } from './missingClass.js';
 import { ExpandedRowDialog } from './ExpandedRowDialog.js';
 import { RowCommentButton } from './RowCommentButton.js';
 import { KanbanView } from './Kanban/KanbanView.js';
@@ -260,6 +261,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     showColumn,
     columnsState,
     retryColumns,
+    inferredConstraints,
+    hasRowsOfOldClass,
     schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
@@ -1592,6 +1595,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       splitLanguageSubjects: viewSplitLanguages,
       toggleSplitLanguages,
       classProperties: allColumns,
+      inferredConstraints,
       assigneesVisible,
       rowActions: viewRowActions,
       addRowAction,
@@ -1636,6 +1640,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       viewSplitLanguages,
       toggleSplitLanguages,
       allColumns,
+      inferredConstraints,
       assigneesVisible,
       viewRowActions,
       addRowAction,
@@ -1796,6 +1801,29 @@ export const TableResource: React.FC<TableResourceProps> = ({
   const columnsMissing =
     showsRows && allColumns.length === 0 && columnsState !== 'ready';
 
+  // The class is gone and the columns come from the rows, or a restore of them
+  // did not reach every row.
+  const inferredFromRows = !!tableClass.error && allColumns.length > 0;
+  const [restoring, setRestoring] = useState(false);
+  const canRestore =
+    canWrite &&
+    (restoring ||
+      hasRowsOfOldClass ||
+      (inferredFromRows && canReplaceClass(store, resource, tableClass)));
+
+  const restoreColumns = async () => {
+    setRestoring(true);
+
+    try {
+      if ((await restoreRowClass(store, resource)) > 0)
+        toast.error('Some rows could not be changed.');
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   if (shownFor !== resource.subject && !loading) {
     setShownFor(resource.subject);
   }
@@ -1887,16 +1915,32 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 onRowCreated={notifyEntryCreated}
               />
             )}
-            {showsRows && columnsState === 'failed' && (
+            {showsRows && (columnsState === 'failed' || canRestore) && (
               <FlexRow wrapItems center role='status'>
                 <NoMatches>
                   {allColumns.length === 0
                     ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
-                    : 'Some columns of this table could not be loaded.'}
+                    : inferredFromRows
+                      ? 'The column setup of this table is missing. These columns come from its rows.'
+                      : columnsState === 'failed'
+                        ? 'Some columns of this table could not be loaded.'
+                        : 'Some rows still have the old column setup.'}
                 </NoMatches>
-                <Button subtle onClick={retryColumns}>
-                  Retry
-                </Button>
+                {columnsState === 'failed' && (
+                  <Button subtle onClick={retryColumns}>
+                    Retry
+                  </Button>
+                )}
+                {canRestore && (
+                  <Button
+                    subtle
+                    onClick={restoreColumns}
+                    disabled={restoring}
+                    loading={restoring ? 'Restoring…' : undefined}
+                  >
+                    Restore columns
+                  </Button>
+                )}
               </FlexRow>
             )}
             {showsRows && !columnsMissing && unresolvedAggregates && (

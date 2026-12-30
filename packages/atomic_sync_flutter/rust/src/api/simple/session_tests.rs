@@ -1113,3 +1113,76 @@ async fn an_app_that_opens_during_a_background_run_keeps_its_session() {
     assert!(phone.open_session(&hub.origin, false, Some(5)).await.is_err());
     assert!(!phone.is_syncing());
 }
+
+/// Being told of a share, and reading that, puts nothing on someone's lists.
+/// Opening it does, while they may read it.
+#[tokio::test]
+async fn a_share_is_listed_when_its_notification_is_opened() {
+    use crate::host::ShortWaitPusher;
+    use atomic_lib::{host::lists::private_drive_list, Value};
+
+    let alice = open(&temp_dir("share-owner")).await;
+    let made = alice.setup("Alice".into()).await.unwrap();
+    let household = alice.db.create_drive("Household").await.unwrap();
+    let page = alice
+        .create_resource_with_values(folder("Groceries", &household))
+        .await
+        .unwrap();
+    let hidden = alice
+        .create_resource_with_values(folder("Diary", &household))
+        .await
+        .unwrap();
+    let bob = open(&temp_dir("share-reader")).await;
+    let reader = bob.setup("Bob".into()).await.unwrap();
+    let mut shared = alice.db.get_resource(&page.as_str().into()).await.unwrap();
+    let readers = vec![reader.agent_subject.clone().into()];
+    shared
+        .set_unsafe(urls::READ.into(), Value::ResourceArray(readers))
+        .unwrap();
+    alice.db.add_resource_opts(&shared, false, true, true).await.unwrap();
+    let hub = Hub::holding("share-hub", &alice, &[&household, &page, &hidden]).await;
+    // Bob's private drive is on no server.
+    let _ = bob.open_ws_sync(hub.origin.clone(), true).await;
+
+    // The page was shared, and another one that he lost access to since.
+    let share = |subject: &str, name: &str| {
+        serde_json::json!({
+            "subject": subject, "name": name, "by": made.agent_subject,
+            "at": 1, "commit": format!("atomic:commit:{name}"),
+        })
+    };
+    let answer = serde_json::json!({
+        "shares": [share(&page, "Groceries"), share(&hidden, "Diary")]
+    });
+    let (node, pusher) = (bob.node(), ShortWaitPusher(bob.pusher()));
+    let sources = atomic_lib::host::news::Sources {
+        node: &node,
+        pusher: &pusher,
+        conversations: &bob.conversations,
+        chat_rooms: &bob.chat_rooms,
+        profiles: &bob.profiles,
+    };
+    bob.news.record_shares(sources, &answer.to_string()).await.unwrap();
+
+    let lists = || async {
+        let shared = private_drive_list(&bob.db, urls::SHARED_WITH_ME).await;
+        let drives = private_drive_list(&bob.db, urls::DRIVES).await;
+        (shared.unwrap(), drives.unwrap().contains(&household))
+    };
+    let list = bob.list_notifications(10).await.unwrap();
+    let list: Vec<serde_json::Value> = serde_json::from_str(&list).unwrap();
+    assert_eq!(list.len(), 2);
+    for notification in &list {
+        let subject = notification["subject"].as_str().unwrap().to_string();
+        bob.mark_notification_read(subject).await.unwrap();
+    }
+    bob.sync.fetch_missing(&bob.db, &page, None).await;
+    assert!(bob.db.has_resource_locally(&page), "looked at by hand");
+    assert_eq!(lists().await, (vec![], false));
+
+    for notification in &list {
+        let subject = notification["subject"].as_str().unwrap().to_string();
+        bob.open_notification(subject).await.unwrap();
+    }
+    assert_eq!(lists().await, (vec![page], true));
+}

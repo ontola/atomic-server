@@ -11,8 +11,7 @@ vi.mock('./authentication.js', () => ({
 }));
 
 const hosted = {
-  noServer: false,
-  isUnhostedDrive: () => false,
+  readsLocally: () => false,
   localDriveSubjects: vi.fn(),
 };
 
@@ -139,26 +138,23 @@ describe('strict connection queries', () => {
       readConnectionSubjects(store, 'drive', 'property', 'value'),
     ).rejects.toThrow('Incomplete');
   });
-  it.each([{ isUnhostedDrive: () => true }, { noServer: true }])(
-    'reads a drive no server hosts from this device, and says when it cannot',
-    async where => {
-      const local = vi.fn().mockResolvedValueOnce(['one']);
-      const store = {
-        ...hosted,
-        ...where,
-        localDriveSubjects: local,
-        getServerUrl: () => 'https://atomic.test',
-        fetchResourceFromServer: vi.fn(),
-      };
-      expect(await readConnectionSubjects(store, 'drive', 'p', 'v')).toEqual([
-        'one',
-      ]);
-      expect(local).toHaveBeenCalledWith('drive', 'p', 'v');
-      local.mockRejectedValueOnce(new Error('Local database unavailable'));
-      await expect(readConnectionSubjects(store, 'drive', 'p')).rejects.toThrow(
-        'unavailable',
-      );
-      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
-    },
-  );
+  it('reads a drive without a server to ask from this device, and says when it cannot', async () => {
+    const local = vi.fn().mockResolvedValueOnce(['one']);
+    const store = {
+      ...hosted,
+      readsLocally: () => true,
+      localDriveSubjects: local,
+      getServerUrl: () => 'https://atomic.test',
+      fetchResourceFromServer: vi.fn(),
+    };
+    expect(await readConnectionSubjects(store, 'drive', 'p', 'v')).toEqual([
+      'one',
+    ]);
+    expect(local).toHaveBeenCalledWith('drive', 'p', 'v');
+    local.mockRejectedValueOnce(new Error('Local database unavailable'));
+    await expect(readConnectionSubjects(store, 'drive', 'p')).rejects.toThrow(
+      'unavailable',
+    );
+    expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+  });
 });

@@ -129,6 +129,14 @@ msgid "{name} commented"
 msgstr "{name} a commenté"
 
 #: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone shared something with you"
+msgstr "Quelqu’un a partagé quelque chose avec vous"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} shared something with you"
+msgstr "{name} a partagé quelque chose avec vous"
+
+#: ../../../flutter/lib/atomic/notifications.dart
 msgid "New message"
 msgstr "Nouveau message"
 
@@ -209,14 +217,6 @@ msgid "That secret is damaged: its private key is the wrong length. Copy the who
 msgstr "Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici."
 
 #: ../../../flutter/lib/main.dart
-msgid "Link this account?"
-msgstr "Lier ce compte ?"
-
-#: ../../../flutter/lib/main.dart
-msgid "Use {address} as the linked account on this device?"
-msgstr "Utiliser {address} comme compte lié sur cet appareil ?"
-
-#: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../../flutter/lib/screens/login_screen.dart
@@ -236,8 +236,35 @@ msgid "Cancel"
 msgstr "Annuler"
 
 #: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Lier ce compte ?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "Utiliser {address} comme compte lié sur cet appareil ?"
+
+#: ../../../flutter/lib/main.dart
 msgid "Link account"
 msgstr "Lier le compte"
+
+#: ../../../flutter/lib/main.dart
+msgid "Open this invite?"
+msgstr "Ouvrir cette invitation ?"
+
+#: ../../../flutter/lib/main.dart
+msgid "The drive goes on your list of drives and opens."
+msgstr "Le drive est ajouté à votre liste de drives et s’ouvre."
+
+#: ../../../flutter/lib/main.dart
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
+msgid "Open"
+msgstr "Ouvrir"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/user_panel.dart
+msgid "Opening the invite…"
+msgstr "Ouverture de l’invitation…"
 
 #: ../../../flutter/lib/main.dart
 msgid "Signed in"
@@ -463,6 +490,27 @@ msgstr "Fermez l’application dans le sélecteur d’applications pour terminer
 msgid "Close the app"
 msgstr "Fermer l’application"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "Ouvrir ce lecteur sur {server} ?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Pas maintenant"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Ouvrir sur {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Changer la photo"
@@ -609,22 +657,48 @@ msgid "Drive not synced yet. Try again."
 msgstr "Le lecteur n’est pas encore synchronisé. Réessayez."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Not a node ID"
-msgstr "Ce n’est pas un ID de nœud"
-
-#: ../../../flutter/lib/screens/login_screen.dart
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Paste node ID"
 msgstr "Coller l’ID de nœud"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "Ce n’est pas un ID de nœud"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../lib/src/server_settings_section.dart
-msgid "Connect"
-msgstr "Connecter"
+msgid "Connect by address"
+msgstr "Se connecter avec une adresse"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not an address"
+msgstr "Ce n’est pas une adresse"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Connecting to {server}…"
+msgstr "Connexion à {server}…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from {server}"
+msgstr "Impossible de récupérer votre lecteur depuis {server}"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "This server does not have the drive of this account."
+msgstr "Ce serveur n’a pas le lecteur de ce compte."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Check the address, and whether the server is on."
+msgstr "Vérifiez l’adresse et que le serveur est allumé."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
 msgstr "Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Connecter"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../atomic_chat/lib/src/search_screen.dart
@@ -682,10 +756,6 @@ msgstr "Activer les notifications ?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Soyez prévenu quand quelqu’un vous envoie un message ou vous confie une tâche."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Pas maintenant"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -1933,6 +2003,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "Impossible de retirer « {name} » de la liste."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "Impossible de remettre « {name} » dans la liste."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Retirés de votre liste"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Remettre"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "Remettre {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Lecteur actuel, {name}"
 
@@ -2255,10 +2341,6 @@ msgstr "Couper le micro"
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Live meeting"
 msgstr "Réunion en direct"
-
-#: ../../atomic_chat/lib/src/live_meeting_banner.dart
-msgid "Open"
-msgstr "Ouvrir"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Join"
@@ -2932,12 +3014,12 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Cet appareil n’est pas joignable par les autres pour l’instant. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Invitation accepted."
-msgstr "Invitation acceptée."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
 msgstr "Le chargement depuis l’autre appareil est encore en cours."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Invitation acceptée."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
@@ -3282,6 +3364,10 @@ msgid "Up to date"
 msgstr "À jour"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Connected to {name}"
+msgstr "Connecté à {name}"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Can't reach {name}"
 msgstr "Impossible de joindre {name}"
 
@@ -3556,6 +3642,26 @@ msgid "That is not an invite link. Paste the whole link you were sent."
 msgstr "Ce n’est pas un lien d’invitation. Collez le lien entier que vous avez reçu."
 
 #: ../lib/src/error_texts.dart
+msgid "This is not a valid invite. Check the link and try again."
+msgstr "Cette invitation n’est pas valide. Vérifiez le lien et réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "This invite has expired. Ask for a new one."
+msgstr "Cette invitation a expiré. Demandez-en une nouvelle."
+
+#: ../lib/src/error_texts.dart
+msgid "The device that made this invite is offline. Ask them to open the app, then try again."
+msgstr "L’appareil qui a créé cette invitation est hors ligne. Demandez à la personne d’ouvrir l’application, puis réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Le drive n’est pas arrivé. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation."
+
+#: ../lib/src/error_texts.dart
+msgid "This app cannot open this invite. Open the link in a browser."
+msgstr "Cette application ne peut pas ouvrir cette invitation. Ouvrez le lien dans un navigateur."
+
+#: ../lib/src/error_texts.dart
 msgid "This account is not kept on this device."
 msgstr "Ce compte n’est pas conservé sur cet appareil."
 
@@ -3678,6 +3784,14 @@ msgstr "Un problème est survenu pendant la synchronisation. Réessayez dans un 
 #: ../lib/src/error_texts.dart
 msgid "Couldn’t connect. Check your internet connection and try again."
 msgstr "Connexion impossible. Vérifiez votre connexion Internet et réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Vous pouvez toujours seulement lire ce drive. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation."
+
+#: ../lib/src/error_texts.dart
+msgid "You can only read this, so nothing was changed."
+msgstr "Vous pouvez seulement lire ceci, donc rien n’a été modifié."
 
 #: ../lib/src/error_texts.dart
 msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
@@ -3963,10 +4077,6 @@ msgid "Switching copies this drive to the new server."
 msgstr "Lors du changement, ce lecteur est copié sur le nouveau serveur."
 
 #: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Se connecter avec une adresse"
-
-#: ../lib/src/server_settings_section.dart
 msgid "Your devices"
 msgstr "Vos appareils"
 
@@ -4077,6 +4187,10 @@ msgid "Self-hosted"
 msgstr "Auto-hébergé"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Indiqué dans l’enregistrement public de ce lecteur, non utilisé"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Not connected"
 msgstr "Non connecté"
 
@@ -4095,6 +4209,10 @@ msgstr "Injoignable"
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
 msgstr "fichiers {files} · modifications {edits}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Another device"
+msgstr "Un autre appareil"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connected to you · not saved"

@@ -3,13 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 /// Tells the screens which resources changed in the store, as soon as they
-/// change: an update the server sent over the sync session (a message added
-/// to an AI chat in the browser, say) shows in the open page at once.
-///
-/// Before, only WebRTC peers named the subjects they changed. The server's
-/// updates landed in the store silently, and an open page re-read just its
-/// own resource every 20 s. An AI chat's messages live in ChatLog pages
-/// under the chat, so they never showed until the chat was opened again.
+/// change: an update from the server, a paired device or a browser (a message
+/// added to an AI chat there, say) shows in the open page at once.
 ///
 /// Reads the store's events through [poll] (blocks until one arrives, null on
 /// timeout) and hands the subjects to [onChanged] in batches, at most one

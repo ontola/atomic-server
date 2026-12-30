@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/react';
-import {
-  createQuickAddRow,
-  isQuickAddComplete,
-  parseQuickAdd,
-} from './quickAdd.js';
+import { createQuickAddRow, parseQuickAdd } from './quickAdd.js';
 
 /**
  * A quick-add is stored config a person or an LLM writes, so what matters is that
@@ -74,13 +70,6 @@ describe('parseQuickAdd', () => {
     expect(parseQuickAdd('not json')).toBeUndefined();
     expect(parseQuickAdd([{ label: 'Add' }])).toBeUndefined();
     expect(parseQuickAdd(42)).toBeUndefined();
-  });
-});
-
-describe('isQuickAddComplete', () => {
-  it('needs only a label — a button with no field is the point', () => {
-    expect(isQuickAddComplete({ label: 'Log a feed' })).toBe(true);
-    expect(isQuickAddComplete({ label: '' })).toBe(false);
   });
 });
 

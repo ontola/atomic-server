@@ -23,6 +23,11 @@ Future<T> oneSessionAtATime<T>(Future<T> Function() action) {
   return run;
 }
 
+/// A new queue, for a widget test: the last one can wait in the zone of the
+/// test before it, which does not run anymore.
+@visibleForTesting
+void resetSessionQueue() => _last = Future.value();
+
 /// Fires when [connectDriveServer] is done.
 final driveServerChanges = ValueNotifier(0);
 

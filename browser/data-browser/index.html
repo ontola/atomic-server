@@ -262,6 +262,15 @@
           visibility 0s linear 200ms;
       }
 
+      /* The page reloads by itself (src/helpers/staleChunkReload.ts). No fade:
+         that would show the error it covers. */
+      #boot-splash[data-reloading] {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: none;
+      }
+
       /* No scale or slide on the way in or out: the mark stays put from the
          first paint until the splash has faded away. */
       .boot-mark {

@@ -381,7 +381,9 @@ function ShareOverview({
           )}
           {composing && agents.length > 0 && (
             <SeatsNote>
-              People added by Atomic ID won't receive an email.
+              {noServer
+                ? 'People added by Atomic ID are not told, because this drive has no server. Send them a link.'
+                : 'People added by Atomic ID get a notification in the app, not an email.'}
             </SeatsNote>
           )}
           {composing && hasAccount && emails.length > 0 && (
@@ -580,7 +582,7 @@ function InviteLinkField({
             title={link}
           >
             {link ??
-              (isEmbedded()
+              (isEmbedded() || !canLimit
                 ? 'Invite link'
                 : inviteLinkPrefix(store.getServerUrl()))}
           </LinkText>

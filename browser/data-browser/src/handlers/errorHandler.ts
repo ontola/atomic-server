@@ -1,4 +1,10 @@
-import { asError, RetiredReadError, SaveQueuedError } from '@tomic/react';
+import toast from 'react-hot-toast';
+import {
+  asError,
+  isReadOnlyRefusal,
+  RetiredReadError,
+  SaveQueuedError,
+} from '@tomic/react';
 import { STORAGE_BLOCKED_ERROR_NAME } from '@tomic/lib';
 import { storageErrorsOwned } from '../helpers/onboardingStorage';
 import {
@@ -29,6 +35,16 @@ export const errorHandler = (thrown: unknown) => {
   // dialog's `onSuccess`, which `useDialog` does not await.
   if (thrown instanceof SaveQueuedError) {
     console.info('[errorHandler] save queued, not failed:', thrown.message);
+
+    return;
+  }
+
+  // An answer, not a fault, so it is not reported. One toast: the store and
+  // the caller of the save both say it.
+  if (isReadOnlyRefusal(thrown)) {
+    toast.error('You can only read this, so nothing was changed.', {
+      id: 'read-only',
+    });
 
     return;
   }

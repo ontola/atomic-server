@@ -112,18 +112,28 @@ test.describe('Task list', () => {
       .getByTestId('issue-row')
       .filter({ hasText: 'Publish release' });
     await row.getByRole('link', { name: 'Publish release' }).click();
-    const details = page.getByRole('dialog').getByTestId('task-details');
+    const dialog = page.getByRole('dialog');
+    const details = dialog.getByTestId('task-details');
     await expect(
-      details.getByRole('checkbox', { name: 'Done Publish release' }),
+      dialog
+        .getByTestId('task-title')
+        .getByRole('checkbox', { name: 'Done Publish release' }),
     ).toBeVisible();
     await expect(
       details.getByRole('button', { name: 'Set due date for Publish release' }),
     ).toBeVisible();
-    const discussion = page.getByRole('dialog').getByTestId('row-comments');
+    const discussion = dialog.getByTestId('row-comments');
     await expect(discussion).toBeVisible();
-    await expect(discussion.getByTestId('comment-assignees')).toContainText(
-      'Dev User',
-    );
+    await expect(
+      details.getByRole('group', { name: 'Assignees' }),
+    ).toContainText('Dev User');
+    await expect(discussion.getByTestId('comment-assignees')).toHaveCount(0);
+    // The input was measured while the dialog was still closed: too low for
+    // its own text.
+    const comment = discussion.getByLabel('Chat input');
+    await expect
+      .poll(() => comment.evaluate(el => el.scrollHeight - el.clientHeight))
+      .toBe(0);
     await page.keyboard.press('Escape');
     await row.getByRole('checkbox').check();
     await expect(row).toBeHidden();

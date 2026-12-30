@@ -14,6 +14,7 @@ use super::{
     blocked::BlockList,
     create,
     rows::{agent_picture, row_resource},
+    shares::ACCESS_GRANTED,
     LocalWritePusher,
 };
 use crate::{
@@ -37,7 +38,7 @@ pub const INBOX: &str = "https://atomicdata.dev/properties/inbox";
 pub const NOTIFICATION: &str = "https://atomicdata.dev/classes/Notification";
 /// The resource that caused the Notification (a Message).
 pub const NOTIFICATION_SOURCE: &str = "https://atomicdata.dev/properties/notificationSource";
-/// `chat`, `comment` or `reply`.
+/// `chat`, `comment`, `reply`, [`ACCESS_GRANTED`] or one of [`crate::notify`].
 pub const NOTIFICATION_KIND: &str = "https://atomicdata.dev/properties/notificationKind";
 /// The agent who did the thing.
 pub const ACTOR: &str = "https://atomicdata.dev/properties/actor";
@@ -124,6 +125,10 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
         let field = |name: &str| n[name].as_str().unwrap_or_default();
         if let Some(comment) = comment_on(store, field("about"), field("source")).await {
             n["comment"] = json!(comment);
+        }
+        // Its body is the name of the thing, which the title has too.
+        if n["kind"] == ACCESS_GRANTED {
+            n["body"] = json!("");
         }
     }
     Ok(list)
@@ -257,7 +262,7 @@ pub(super) struct Found {
     pub about: String,
     /// The name of `about`, "" when it has none.
     pub place: String,
-    /// `mention`, `reply` or `comment`.
+    /// `mention`, `reply`, `comment` or [`ACCESS_GRANTED`].
     pub kind: &'static str,
     pub actor: String,
     /// "" when unknown.
@@ -351,6 +356,8 @@ fn headline(kind: &str, who: &str, place: &str, language: &str) -> String {
         "mention" => format!("{who} mentioned you in {place}"),
         "reply" if nl => format!("{who} heeft op je gereageerd in {place}"),
         "reply" => format!("{who} replied to you in {place}"),
+        ACCESS_GRANTED if nl => format!("{who} heeft {place} met je gedeeld"),
+        ACCESS_GRANTED => format!("{who} shared {place} with you"),
         _ if nl => format!("{who} heeft een opmerking geplaatst bij {place}"),
         _ => format!("{who} commented on {place}"),
     }
@@ -368,6 +375,13 @@ async fn sources(store: &Db, inbox: &str) -> AtomicResult<HashSet<String>> {
         }
     }
     Ok(out)
+}
+
+/// What the Notification `subject` says was shared with the person; `None` for
+/// one about something else.
+pub async fn shared_by(store: &Db, subject: &str) -> Option<String> {
+    let n = row_resource(store, &Subject::from(subject)).await?;
+    (text(&n, NOTIFICATION_KIND) == ACCESS_GRANTED).then(|| text(&n, urls::ABOUT))
 }
 
 /// Mark the Notification `subject` read (`readAt` = now), and every other

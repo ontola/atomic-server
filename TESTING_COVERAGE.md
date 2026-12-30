@@ -126,6 +126,12 @@ covers routing and recovery; `useMyTasks.desktop.test.ts` covers which server is
 asked, in what order, how often, and where an edit then goes.
 `DriveLoadNotice.test.tsx` and `useForgetDrive.test.tsx` cover the remove button,
 its confirmation and removing several drives as one write.
+`useAccountDriveCatalog.test.tsx` covers what the account is told when a drive is
+removed or put back, also later after being offline and with an older service that
+refuses; `DriveMenu.test.tsx` and `DeleteDriveDialog.test.tsx` which of remove and
+delete is offered, and deleting a drive without a server. That an own drive off the
+list is still backed up is in `vaultAutoBackup.test.ts` and
+`vault_backup_tests.rs`.
 Gap: a team drive that is not in the person's own account and was not opened
 since the restart is still named as not on this device, because the app does not
 send the list of drives to a public lookup.
@@ -337,6 +343,8 @@ Follow-ups (2026-12-19): `notify/tests.rs` `what_the_server_agent_does_is_quiet`
 
 Switching accounts (2026-12-25): `accountSwitch.test.ts` runs the real key storage, binding and reconcile check over an in-memory IndexedDB and a fake account service: both ways with the drive that was open, a failed swap or an unstored edit stays put, the sealed guest secret, remove, sign-out, lock, a stale account cookie (also when offline), no account service, and a second tab. `localDbKey.persistence.test.ts` covers opening a kept account's database without its secret. `account-switch.spec.ts` does it with two accounts on a real server, with a hosted and an unhosted drive, an edit made offline before the switch and a refused write in the other account's folder. `desktop/src/kept_agents.rs` covers the node's side. Not covered: the packaged desktop app end to end, two real tabs, and a real atomic.place session.
 
+Reload for a missing chunk (2026-12-29): `staleChunkReload.test.ts` checks that the error of a chunk is covered and its Sentry report held during the one reload, and that both come after all when the page stays, offline, and on a second failure. `EditorContextMenu.test.tsx` renders compiled code with a destroyed TipTap editor: Vitest runs the React Compiler on `chunks/RTE/*` and `@tomic/react` only. Not covered in the suite: the reload itself in a browser.
+
 Account redirects (2026-09-22): mounted `GettingStartedFlow.test.tsx` and `IdentityReconcileGate.test.tsx` cover hosted local sign-in, settings/passkey continuation, invite/drive priority, missing-data recovery and cancellation of stale identity/hosting checks. See [the route map](browser/data-browser/AUTH_FLOWS.md). Portal session, email-link and dashboard browser checks live in atomic-saas and use HTTP fixtures; real production passkey registration is not covered by these checks.
 
 PR #1585 frontend regressions: Vault backup tests verify a legacy drive ID reads canonical cached metadata and refreshes it after edits. Deep-link and peer-pairing tests retain legacy inputs while checking canonical identity behavior.
@@ -457,6 +465,16 @@ the same comment thread from the toast and the inbox. `notification-details.spec
 checks assignments, unknown notification kinds, missing targets and read status.
 `inbox.test.ts` covers both individual replies and chat log entries.
 
+`other-drive-live.spec.ts` opens a page of a public drive while the reader has
+their own drive selected, and checks that the owner's first and second comment
+and a rename of the page arrive live (#3357). `useLiveOutsideSelectedDrive.test.tsx`
+checks which drives and pages are held live and that they are let go, and
+that a drive still arriving from a Cloud Vault restore or another device is
+held only once its transfer settled whether a server hosts it
+(`vault-mocked.spec.ts` restores one on a second device). Not
+covered: a page shared out of a drive its reader cannot read, and a page of a
+drive on another server.
+
 `sidebar-layout.spec.ts` checks the desktop pin across the 600 px breakpoint,
 including the keyboard shortcut and a reload on a narrow screen. `documents.spec.ts`
 and `meetings.spec.ts` check editor focus, toolbar controls and read-only access.
@@ -481,6 +499,8 @@ selection, private drive names and saving or forgetting without switching.
 `saved-drives.spec.ts` and `useAllDrives.test.tsx` cover alternate addresses.
 `folder-layout.spec.ts` and `ResourceSideBar.test.tsx` exercise separate folder
 links, expand controls and drag handles, including restoration after Escape.
+`collection-moved-member.test.ts` and `useCollection.test.tsx` cover an open folder
+whose items move in, out and back, also while its list is still being read.
 `AtomicLink.test.tsx` checks current-page activation, modified clicks, anchors,
 overlay dismissal and printing links in rich text.
 
@@ -675,6 +695,14 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+A row class that is gone: `table-page/src/TablePage/missingClass.test.tsx`
+covers the columns taken from rows, views and row defaults, the class arriving
+after all, who is offered **Restore columns**, a restore that fails at each
+step and is repeated, and rows the person may not change.
+`table-missing-class.spec.ts` restores a Household chores table on a drive
+without a server. No test covers two people restoring at the same time, or
+rows left over outside the table page (dashboards).
+
 System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
 what is new (first look silent, a new phone that gets its drives later, a drive
 that arrives whole, late lines, own and blocked authors, answered chats,
@@ -709,6 +737,20 @@ limit, refused endpoints, the cap and a phone that changes account;
 empty wake-up for the other person, and a device forgotten after `410`. Not
 covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
 push to a phone that was woken.
+
+Being told about a share (`access-granted`): `lib/src/host/shares/tests.rs`
+decides who is told (not the sharer, the maker, someone named on a parent, a
+second right, a conversation, app agents, public), the limits, and that lost
+access takes the name away. `server/tests/it/shared_with_me.rs` runs a real
+server with two agents whose private drives are not on it: a drive, a page in a
+drive, access taken away, no signature, an accepted invite. `news.rs` tests that
+the phone tells each once and leaves out what is listed or blocked. That only
+opening the notification adds it to the lists: `inviteHostDrive.test.ts`,
+`NotificationList.test.tsx` and `share-by-atomic-id.spec.ts` (web),
+`a_share_is_listed_when_its_notification_is_opened` (Flutter bridge) and
+`packages/atomic_chat/test/assistant_screens_test.dart`. Not covered: the
+Android notification on a real phone, and a target on another server than the
+one the web app uses.
 
 Push messages of the Flutter app: `flutter/test/atomic/push_test.dart` covers
 which servers get the endpoint and when (off without a Firebase project, a new
@@ -1018,6 +1060,8 @@ retargeting events; they do not establish which event fired in a past CI trace.
 
 Adding a row in a filtered view: `rowDefaults.test.ts` checks which filters give a value, per datatype and operator, and that a value the column refuses is left out. `useCreateRow.test.tsx` checks that explicit values win over filters and filters over the table's defaults, and that `null` unsets. `taskList.test.ts` does so for task lists, `quickAdd.test.ts` for the quick-add button, `useHandlePaste.test.tsx` for pasted rows and `TableResource.session.test.tsx` for a new row in the grid. `kanban.spec.ts` adds a card and a grid row under an assignee filter, on a drive without a server. Not covered: a row inserted with Shift+Enter, the calendar and timer in a browser, and the app-hosted board.
 
+A board added to a plain table: `createSelectProperty.test.ts` checks that a new Todo, Doing and Done column takes the shared options when it reuses `task/v1/status`, and that other options get a property of their own. `kanban.spec.ts` drags a card to Done and back on a drive without a server, alone and next to an issue tracker, and checks `completed-at`. Not covered: boards made before this, whose own Done in `task/v1/status` still completes nothing.
+
 `KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
 
 The Kanban browser test waits for filter focus and distinct non-null selections
@@ -1210,7 +1254,29 @@ departure, offline reconciliation and signed deletion. Rust regressions cover
 late snapshots and delayed pulls after deletion (unknown pulls still fail), and concurrent blob replies across independent edges.
 `browserPeerSync.test.ts` checks that another member can mint an invitation for
 the existing room without restarting its connection.
+An invite to edit for a drive that is here: `browser-peer-sync-auth.test.ts` (shown once, only to
+its maker), `browserPeerSync.test.ts` and `PeerInvitePage.test.tsx`; native in `webrtc_link.rs` and
+`webrtc/tests.rs`, which also has the reader whose refused item must not slow the rest down.
 `verify-peer-ui.mjs` checks invitation creation and disconnect in the Sync page.
+`verify-native-peer-sync.mjs` runs `atomic_lib`'s `webrtc_peer` example against Chromium: the same
+flows between a native node and a browser, an invite while only the native node is online, that the
+invited drive goes on the guest's list and reaches a new device of the guest by itself, and the
+first copy on a new device of the same person (native to browser, browser to native, browser to
+browser), each with a stranger in the room who is refused. In Rust `sync/webrtc/tests.rs`,
+`webrtc_link.rs` and `browser_peer.rs` cover that first copy, also from a stranger who holds a changed
+copy, and a change to a drive that is not here yet. `peer-arrived-edit.test.ts` covers the first edit
+of what arrived over a link, `webrtc-peer.test.ts` candidate gathering that never ends, and
+`browserPeerSync.test.ts` which rooms a new device opens. When two devices compare again is in
+`sync/peer_rounds.rs`, over a real link in `webrtc/tests.rs` (quiet while level; a write from a third
+device and lost access are noticed at once) and `browser-peer-sync-auth.test.ts`. Listing the drive of an
+invite is in `helpers/joinedDrives.test.ts` and `views/PeerInvitePage.test.tsx`. Not automated: the "Bring your data back"
+step that opens the drive when it lands (checked by hand against `webrtc_peer`, December 2026).
+In the desktop app the node does this sync: `desktop/src/peer_sync.rs` tests what it follows (who is
+signed in, hosted drives, peer links, sign-out), `browserPeerSync.test.ts` what the page asks and shows,
+`desktopDrive.test.ts` which drives a server has, `useCreateInviteLink.test.ts` the invite link, and
+`webrtc_link.rs` that an edit in the window crosses as a live frame. Checked by hand in a Linux debug
+build against Chromium (December 2026), not automated: first copy, live edits both ways, edits made
+apart, a restart, a hidden window and an invite. Not covered: macOS, Windows, two real networks and TURN.
 These scripts require built WASM and `ATOMIC_PEER_SIGNALING_URL` pointing to the
 SaaS signaling handler; neither starts an AtomicServer data process. The UI script requires
 a running app at its configured test URL. They are not wired into CI yet.
@@ -1232,6 +1298,24 @@ while the app decides, and that the person is told once, by drive name, only whe
 `managed-sync-presentation.spec.ts` also checks a managed node that says it does not admit the drive (mocked `/drive-usage`) against a real server.
 Not covered: a real 429 from the account
 service end to end, and a phone (Flutter) meeting the browser for such a drive.
+
+A drive that the server in use refuses while it lives elsewhere (2026-12-28):
+`IdentityReconcileGate.refusedDrive.test.tsx` runs the gate with a real Store: the drive moves on a signed 401 or 404,
+remembered there or not, and never on silence, for a drive that is served, unhosted or placed by the account, on a server
+chosen for it, or when the server found refuses the person. Someone who was given a part of a drive, on a server that shows the drive's
+genesis certificate, gets no lookup and no refused read. It also covers the way back to the previous server for the next drive.
+A server this device does not know is only used after the person says so: the same file checks that it gets no signed request
+before a yes, that a no changes nothing and is kept, and that an answer about another drive, person or server does nothing.
+`drive-routing.test.ts` sends a parked refused write to the new server, and `useMyTasks.test.ts` asks again there.
+The lookup itself is stubbed there; `discoverHomeServer.test.ts` covers it. Not covered: two real servers and a real pkarr relay in a browser.
+Signing in with a key and the desktop app follow the same rule (`agreeToDriveServer.ts`). `discoverHomeServer.test.ts` and
+`GettingStartedFlow.test.tsx` cover sign-in: known without a question, nothing set before a yes, an answer after the search deadline, a no that
+goes on to Cloud Vault, and leaving or another person ending the question. `desktopDrive.test.ts` covers the desktop app, with a host saved
+earlier that is asked about once. Not covered: the question in a real desktop app.
+In Flutter, `flutter/test/screens/drive_server_question_test.dart` signs in on a fake bridge and network: known, asked, "Not now", the next
+start, "Try again", which devices may supply the drive then, and the ways the question ends. `peer.rs`
+(`a_missing_drive_can_be_kept_to_own_devices`) covers that rule in the sync code. `agree_to_drive_server_test.dart` covers what is remembered, `node_parts_test.dart` the
+package's `agree`, and `hosting_provider_test.dart` a found server on the Sync page. Not covered: a phone with a real server and pkarr relay.
 
 ## How to read this
 
@@ -1540,6 +1624,7 @@ Two things worth knowing about the runners:
 |---|---|
 | Drag from the header to list or search, preserve recent drives in short menus, open the same list from Home and the profile, keep the current drive visible on phones and tablets | `packages/atomic_chat/test/drive_follow_test.dart`, `home_hold_menu_test.dart`, `tablet_layout_test.dart`, `flutter/test/screens/sync_screen_test.dart` |
 | Disambiguate names, cancel or retry a removal, forget only the selected drive across both saved lists and local history, protect active and private drives, preserve resources | `packages/atomic_chat/test/drive_home_test.dart`, `lib/src/host/lists.rs`, `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` |
+| Tell the account about a removed drive (later when offline), hear of removals on other devices, put a drive back, ask nothing without an account | `lib/src/host/lists.rs` (stub account service), `packages/atomic_chat/test/drive_home_test.dart`, `flutter/test/atomic/removed_drives_test.dart` |
 | Search during an initial read, select partial results during sync, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
 | Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
 | Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
@@ -1553,6 +1638,8 @@ Two things worth knowing about the runners:
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | Drive schema block, once per drive per connection, independent of changed rows; kept per drive and updated on commit; split over frames; malformed or newer blocks never fatal; hashed Properties readable without rights only when their fields hash to the ID. With the schema host offline, a synced copy resolves the same Property IDs and datatypes. | `lib/src/sync/schema/tests.rs`, `lib/src/sync/protocol.rs`, `server/tests/it/ws_drive_schema.rs` (once per WebSocket connection), `browser/lib/src/websockets.test.ts` |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
+| An automatic Iroh dial to a device nobody chose: ids, device name, profile, schema and File hashes follow what the other side's proven agent may read, with and without `sync-probe` and auth-back; an asked, paired or invited device gets everything | `peer.rs` (`dialer_verdict_tests`, `an_automatic_dial_*`, `a_chosen_device_*`) |
+| Without pairing: two writers sync both ways, a first fetch from the maker, an own device, another writer and a device whose rights are not known here, the rest of a known drive only from who may change it, a public drive with anyone | `iroh_e2e.rs` (`e2e_two_people_*`, `e2e_a_first_fetch_*`, `e2e_the_rest_of_*`, `e2e_a_public_drive_*`) |
 | Store, new resources and drive listeners follow the confirmed selection on sign-in, creation, failed switching and invitations | `packages/atomic_sync/test/store_test.dart`, `packages/atomic_sync_flutter/test/{node_parts,settings_backend}_test.dart` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
@@ -1680,7 +1767,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
 | Dart pairing-code parser, peer-sync result formatting | `flutter/test/atomic/` | pure parsers |
 | Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, nothing while the app is open, errors never thrown) and the schedule/switch logic, through fakes. Whose session a run closes, also with an app that signs in, opens or signs out during it, against a real localhost socket | `flutter/test/background_sync_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | not covered: a run and an app in two isolates of one process, WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
-| The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up, WebRTC peer links (they report no status) |
+| The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up |
+| Browser sync in the Flutter packages and app: a new device gets the account from a "browser" (a second node) over real WebRTC, drives that waited are listed then, it counts as a device, stops cleanly, refuses an address it cannot use; the app starts it during sign-in, ends the wait however the drive arrives, and stops it on going back and in the background | `packages/atomic_sync_flutter/rust/src/api/browser_sync_tests.rs`, `flutter/test/screens/login_screen_test.dart`, `flutter/test/atomic/peer_sync_host_test.dart` | Not automated: the app against a real browser (done by hand on Linux, December 2026), phones |
+| Opening an invite to a drive on no server in the Flutter packages and app: the drive arrives over real WebRTC, is listed once and open; an expired or changed link is refused at once, and a missing inviter is told within 45 s; a link to edit a drive that is here to read gives the right on both sides, and an invalid one gives nothing; the app shows the sentence, keeps the drive for the next start, and asks before it opens an `atomic:invite` link from outside | `packages/atomic_sync_flutter/rust/src/api/browser_sync_tests.rs`, `flutter/test/atomic/open_invite_test.dart`, `flutter/test/account_change_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` | Phones. `https://` invite links do not open the app, only a browser |
+| A person in an app cannot add, change or move what they may only read, with `append`, public write, a sub-folder grant and unknown rights still allowed | `lib/src/runtime/node.rs` (`a_person_cannot_change_what_they_may_only_read`), `packages/atomic_sync_flutter/rust/src/api/browser_sync_tests.rs` | The error in each screen of the app |
 | Rotation does not treat a metrics-change pop as "back to gallery" | `flutter/test/canvas/rotation_pop_test.dart` | |
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |
 | Bridge end to end: every assistant/home/context/embed function through the process-global store and `push_local_write` | `packages/atomic_sync_flutter/rust/src/api/assistant/tests.rs`, `api/context/tests.rs`, `src/embed.rs` | real temp store shared by the bridge tests |
@@ -1809,7 +1899,8 @@ servers) cover creating on a server the store is not connected to, and
 `new-drive-place.spec.ts` the dialog and the page. The dialog with two real
 servers, and a desktop drive on another server, are not covered end to end.
 That choosing Cloud Server starts nothing is in the same spec, signed in and out,
-and in `useCreateDrive.place.test.ts`. For the Flutter app, `hostActions.test.ts`
+and in `useCreateDrive.place.test.ts`. `NewDriveRoute.test.tsx` covers that going
+back after making a drive makes no second one. For the Flutter app, `hostActions.test.ts`
 covers the page's calls and `flutter/test/atomic/new_drive_server_test.dart` the
 answers with a fake client; the copy to a real server through the bridge is not covered.
 
@@ -3310,7 +3401,8 @@ The WebSocket unit suite also covers a socket closing while an asynchronous vers
 `helpers/managed/driveCatalog.test.ts` covers union/deduplication, removal precedence,
 offline retry/cache isolation, and stale results after logout or account switching.
 `e2e/tests/drive-catalog.spec.ts` renders an account-only drive without a local
-saved pointer, publishes the local drive, and applies a removal after reconnect
+saved pointer, publishes the local drive, applies a removal after reconnect, and
+sends one that was made while the account could not be reached
 (real app/node, mocked account API). Existing saved-drive tests remain separate.
 SaaS handler tests cover authenticated additive registration, account isolation,
 service-backed discovery and removal versus stale upload. Catalog entries confer

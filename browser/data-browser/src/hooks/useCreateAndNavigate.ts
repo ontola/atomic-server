@@ -1,4 +1,10 @@
-import { JSONValue, Resource, SaveQueuedError, useStore } from '@tomic/react';
+import {
+  isReadOnlyRefusal,
+  JSONValue,
+  Resource,
+  SaveQueuedError,
+  useStore,
+} from '@tomic/react';
 import { useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { constructOpenURL } from '../helpers/navigation';
@@ -78,7 +84,8 @@ export function useSaveAndNavigate() {
           store.notifyError(e);
           if (throwOnSaveError) throw e;
 
-          toast.error('Failed to save new resource');
+          // `notifyError` said that the person can only read this.
+          if (!isReadOnlyRefusal(e)) toast.error('Failed to save new resource');
 
           return resource;
         }

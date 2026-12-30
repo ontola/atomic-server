@@ -17,11 +17,14 @@ pub async fn open_ws_sync(server_url: String, chosen: bool) -> Result<(), String
 
 /// The person removed this server: edits stop waiting for it.
 pub fn forget_server(server_url: String) -> Result<(), String> {
+    let store = db()?;
     atomic_lib::sync::outbox::Outbox::forget_server(
-        db()?.as_ref(),
+        store.as_ref(),
         &ws_sync::canonical_origin(&server_url),
     )
-    .map_err(err)
+    .map_err(err)?;
+    crate::api::browser_sync::server_changed(store.as_ref());
+    Ok(())
 }
 
 /// The server the edits of `drive` go to, for the signed-in account. Null when
@@ -120,6 +123,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
     let account = store.with_own_agent(Some(agent.clone()));
     atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
         .await.map_err(err)?;
+    crate::api::browser_sync::server_changed(&account);
     if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
         let session = &state::default_store()?.sync;
         if session.is_open()
@@ -323,6 +327,30 @@ pub struct SyncConnectivityReport {
     pub kind: Option<String>,
 }
 
+/// Whether only the person's own devices, and the ones they paired, may supply
+/// `drive` while it is not on this device. For somebody who did not want the
+/// server that the public record of the drive names: the record names the
+/// devices of that server as well, without saying whose they are.
+#[frb(sync)]
+pub fn only_from_own_devices(drive: String, only: bool) -> Result<(), String> {
+    atomic_lib::sync::first_transfer::only_from_own(db()?.as_ref(), &drive, only).map_err(err)
+}
+
+/// The servers that the person said "Not now" to, all of them. While a drive is
+/// not on this device and its public record names one of these, it only comes
+/// from the person's own devices and the ones they paired.
+#[frb(sync)]
+pub fn set_declined_servers(servers: Vec<String>) -> Result<(), String> {
+    let mut origins: Vec<_> = servers
+        .iter()
+        .filter_map(|server| atomic_lib::discovery::public_https_origin(server))
+        .collect();
+    origins.sort();
+    first_transfer::set_declined_servers(db()?.as_ref(), &origins).map_err(err)?;
+    look_for_missing_again();
+    Ok(())
+}
+
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 pub async fn sync_connectivity_now() -> Result<String, String> {
     serde_json::to_string(&sync_now_report().await?).map_err(|e| e.to_string())
@@ -389,7 +417,7 @@ pub(crate) async fn sync_connectivity_inner(
     }
 
     let live_ids = peer::live_peer_ids_for_drive(store, &drive);
-    let live = live_ids.len() as u32;
+    let live = live_ids.len().max(browser_sync::linked_to(store, &drive)) as u32;
     let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))

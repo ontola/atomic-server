@@ -449,14 +449,23 @@ pub async fn grant_rights(
     write: bool,
     store: &impl Storelike,
 ) -> AtomicResult<crate::commit::CommitResponse> {
-    let agent_subject = Subject::from_raw(agent, store.get_base_domain().as_deref());
+    // Clients read the list as it is written, so one agent has one spelling
+    // in it, whichever the request that got here was authenticated with.
+    let agent = crate::identifiers::canonicalize_scheme(agent);
+    let agent_subject = Subject::from_raw(&agent, store.get_base_domain().as_deref());
     if !agent_subject.is_did() {
-        crate::utils::check_valid_url(agent)?;
+        crate::utils::check_valid_url(&agent)?;
     }
     let mut target = store.get_resource(&target.into()).await?;
     let right = if write { urls::WRITE } else { urls::READ };
 
-    target.push(right, agent.into(), true)?;
+    let listed = target
+        .get_subjects(right)
+        .iter()
+        .any(|s| crate::agents::same_agent(s, &agent));
+    if !listed {
+        target.push(right, agent.as_str().into(), true)?;
+    }
     target
         .save_locally(store)
         .await

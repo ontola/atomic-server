@@ -61,6 +61,9 @@ pub enum State {
     Syncing,
     /// The last exchange completed.
     Done,
+    /// Linked to a device over a transport that does not say how far it is
+    /// ([`add_linked`]). Changes cross by themselves.
+    Connected,
     /// The last attempt got no connection.
     Unreachable,
     /// The last attempt connected, but ended before it was complete.
@@ -78,6 +81,7 @@ impl State {
             State::Connecting => "connecting",
             State::Syncing => "syncing",
             State::Done => "done",
+            State::Connected => "connected",
             State::Unreachable => "unreachable",
             State::Stopped => "stopped",
             State::NotTaken => "not_taken",
@@ -775,6 +779,30 @@ pub fn snapshot(known: impl Fn(&str, &Party) -> Known) -> Vec<Status> {
     with(|r| r.snapshot(crate::utils::now(), &known))
 }
 
+/// Adds that a device is linked now for each of `drives`, over a transport that
+/// does not report here (`sync::webrtc`). Such a link carries all of the drive,
+/// so it says more than an exchange with another side that is over, failed or
+/// did not start. One that runs, or left something out, says more than the link.
+pub fn add_linked(statuses: &mut Vec<Status>, drives: impl IntoIterator<Item = String>) {
+    for drive in drives {
+        let known = statuses.iter().position(|s| key(&s.drive) == key(&drive));
+        let earlier = known.map(|i| &statuses[i]);
+        if earlier.is_some_and(|s| s.connected || s.state == State::NotTaken) {
+            continue;
+        }
+        let linked = Status {
+            state: State::Connected,
+            connected: true,
+            last_ok_ms: earlier.and_then(|s| s.last_ok_ms),
+            ..Status::waiting(drive)
+        };
+        match known {
+            Some(i) => statuses[i] = linked,
+            None => statuses.push(linked),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -961,6 +989,43 @@ mod tests {
         let id = r.begin(DRIVE, Party::device("mac"), 4);
         r.end(id, false, 5);
         assert_eq!(see(&r, 6).state, State::Unreachable);
+    }
+
+    #[test]
+    fn a_linked_device_says_more_than_one_that_is_away() {
+        let status = |drive: &str, state, connected| Status {
+            state,
+            connected,
+            ..Status::waiting(drive.into())
+        };
+        let mut all = vec![
+            status("did:ad:away", State::Unreachable, false),
+            status("did:ad:earlier", State::Done, false),
+            status("did:ad:missing", State::Waiting, false),
+            status("did:ad:live", State::Done, true),
+            status("did:ad:busy", State::Syncing, true),
+            status("did:ad:left-out", State::NotTaken, false),
+            status("did:ad:not-linked", State::Unreachable, false),
+        ];
+        let linked = ["away", "earlier", "missing", "live", "busy", "left-out"];
+        // The other spelling, and one nothing was known about.
+        let linked = linked.iter().chain(&["new"]).map(|d| format!("atomic:{d}"));
+        add_linked(&mut all, linked);
+        let states: Vec<State> = all.iter().map(|s| s.state).collect();
+        assert_eq!(
+            states,
+            [
+                State::Connected,
+                State::Connected,
+                State::Connected,
+                State::Done,
+                State::Syncing,
+                State::NotTaken,
+                State::Unreachable,
+                State::Connected,
+            ]
+        );
+        assert!(all[0].connected);
     }
 
     // The process-wide registry: a drive of its own per test.

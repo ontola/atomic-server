@@ -1,5 +1,11 @@
 ## Unreleased
 
+* The drive list has a folded "Removed from your list" with "Put back" per drive,
+  when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
+* `AssistantApi.openNotification` is called when the person opens a notification,
+  instead of `markNotificationRead`. By default it only marks it read; a host that
+  tells about shares (kind `access-granted`) also adds what was shared to the
+  person's lists there, and nowhere else.
 * The app builder works in a drive that was made in a Flutter app: the drive gets
   its default ontology when the page with the web app's tools first opens.
 * On macOS a tool of the web app no longer stops halfway: the system suspended its

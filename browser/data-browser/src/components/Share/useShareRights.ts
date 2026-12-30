@@ -108,6 +108,36 @@ export async function setShareRole(
 }
 
 /**
+ * One entry per agent. The lists can name one person in different spellings
+ * (`did:ad:agent:`, `atomic:agent:`, an old `…/agents/` URL), so they are
+ * joined with `sameAgent`, not by string.
+ */
+export function directRights(
+  writers: string[],
+  appenders: string[],
+  readers: string[],
+): DirectRight[] {
+  const rights: DirectRight[] = [];
+  const has = (list: string[], agent: string) =>
+    list.some(id => sameAgent(id, agent));
+
+  for (const agent of [...writers, ...appenders, ...readers]) {
+    if (rights.some(right => sameAgent(right.agentSubject, agent))) continue;
+
+    rights.push({
+      agentSubject: agent,
+      role: has(writers, agent)
+        ? 'write'
+        : has(appenders, agent)
+          ? 'append'
+          : 'read',
+    });
+  }
+
+  return rights;
+}
+
+/**
  * The read, add and write rights set directly on `resource`, one entry per agent,
  * and a setter that saves right away. The Share dialog has no Save button:
  * every change there is a single, deliberate pick from a menu.
@@ -123,18 +153,7 @@ export function useShareRights(
   const [readers] = useArray(resource, core.properties.read, valueOpts);
   const [appenders] = useArray(resource, APPEND_RIGHT, valueOpts);
 
-  const rights: DirectRight[] = [];
-
-  for (const agent of new Set([...writers, ...appenders, ...readers])) {
-    rights.push({
-      agentSubject: agent,
-      role: writers.includes(agent)
-        ? 'write'
-        : appenders.includes(agent)
-          ? 'append'
-          : 'read',
-    });
-  }
+  const rights = directRights(writers, appenders, readers);
 
   const setRole = (agent: string, role: AccessRole | 'remove') =>
     setShareRole(resource, agent, role);

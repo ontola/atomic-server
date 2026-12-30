@@ -49,7 +49,7 @@ Local-first is not free, and these docs try not to pretend otherwise.
 
 - **Key management is on the client.** The private key has to be on the device that signs. Passkeys and encrypted caches make this safer; they do not make it trivial.
 - **Availability follows the devices.** If every device holding a Drive is off, nobody else can read it until one returns. An always-on replica is the fix.
-- **Two browser tabs on two machines cannot reach each other on their own.** A tab is not a peer. They need a server in common or a WebRTC room.
+- **Nothing can dial a browser tab.** To sync a tab directly with another browser or a native app, both must be open, and a small signaling service has to introduce them ([WebRTC](browser-peer-sync.md)). Otherwise they need a server in common.
 - **Rights are per Resource, checked everywhere.** That is a feature, but it means "I paired my phone" is not the same as "my phone can see everything". What crosses a link is what the connecting Agent may read.
 
 ## Read on

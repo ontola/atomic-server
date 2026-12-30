@@ -24,6 +24,7 @@ class NeedsSyncView extends StatelessWidget {
     required this.onRetry,
     required this.onPair,
     required this.onPaste,
+    required this.onAddress,
     required this.onBack,
     this.status,
     this.progress,
@@ -45,6 +46,9 @@ class NeedsSyncView extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onPair;
   final VoidCallback onPaste;
+
+  /// Connect to a server by its address.
+  final VoidCallback onAddress;
   final VoidCallback onBack;
 
   @override
@@ -118,7 +122,7 @@ class NeedsSyncView extends StatelessWidget {
                           const SizedBox(height: SyncGap.s),
                           Text(
                             t('Open Atomic on a device that has your drive and '
-                            'keep it on the same network.'),
+                                'keep it on the same network.'),
                             maxLines: 2,
                             textAlign: TextAlign.center,
                             style: SyncText.body(c)
@@ -128,6 +132,7 @@ class NeedsSyncView extends StatelessWidget {
                         if (failed && failure!.details.isNotEmpty)
                           _Details(lines: failure!.details),
                         const Spacer(flex: 2),
+                        const SizedBox(height: SyncGap.xl),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 360),
                           child: Wrap(
@@ -159,6 +164,14 @@ class NeedsSyncView extends StatelessWidget {
                                 icon: Icons.content_paste,
                                 label: t('Paste node ID'),
                                 onPressed: onPaste,
+                              ),
+                              _small(
+                                context,
+                                key: const ValueKey('needsSync-address'),
+                                text: true,
+                                icon: Icons.dns_outlined,
+                                label: t('Connect by address'),
+                                onPressed: onAddress,
                               ),
                             ],
                           ),

@@ -4,10 +4,12 @@ import { prepareDriveSharing } from '../../helpers/managed/prepareDriveSharing';
 import { managedFetch } from '../../helpers/managed/api';
 import {
   automaticPeerRoom,
+  isOnlyOnNode,
   requirePeerSignalingUrl,
   savePeerLink,
   resumePeerLinks,
 } from '../../helpers/browserPeerSync';
+import { getManagedPortalUrl } from '../../helpers/managed/cloudSync';
 import { getManagedAccount } from '../../helpers/managed/session';
 import { isOriginWithoutNode } from '../../helpers/originNode';
 import { isEmbedded } from '../../helpers/embedMode';
@@ -71,8 +73,28 @@ export function useCreateInviteLink(
       );
     }
 
+    // The node of the desktop app: no link can lead other people to it, so they
+    // meet it directly, through the web app.
+    const onNode =
+      !browserPeer &&
+      isOnlyOnNode(store, store.driveOfSubject(target.subject) ?? '');
+    const webApp = onNode ? getManagedPortalUrl() : window.location.origin;
+
+    if (onNode) {
+      if (!isDrive)
+        throw new Error(
+          'This drive is not on a server, so you can only share the whole drive with a link. Open the drive and share it from there.',
+        );
+      if (!webApp)
+        throw new Error(
+          'This drive is only on your devices, so a link cannot open it for someone else. Put the drive on a server and share it from there.',
+        );
+      browserPeer = true;
+    }
+
     if (
       browserPeer &&
+      !onNode &&
       !(await store.getClientDb()?.getResourceWithSnapshot(target.subject))
         ?.snapshot
     )
@@ -102,7 +124,7 @@ export function useCreateInviteLink(
     }
 
     if (browserPeer) {
-      return `${window.location.origin}/app/invite?token=${encodeURIComponent(tokenBase64)}`;
+      return `${webApp}/app/invite?token=${encodeURIComponent(tokenBase64)}`;
     }
 
     // A link to a host that runs no node opens a page that cannot find the

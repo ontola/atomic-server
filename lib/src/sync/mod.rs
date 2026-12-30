@@ -65,4 +65,9 @@ pub mod browser_peer;
 #[cfg(feature = "db")]
 pub(crate) mod invite_grant;
 #[cfg(feature = "db")]
+mod peer_rounds;
+/// Peer sync with web browsers, without a server carrying the data.
+#[cfg(all(feature = "webrtc", not(target_arch = "wasm32")))]
+pub mod webrtc;
+#[cfg(feature = "db")]
 pub mod webrtc_link;

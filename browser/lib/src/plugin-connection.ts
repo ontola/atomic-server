@@ -183,15 +183,14 @@ export async function readConnectionSubjects(
     Store,
     | 'getServerUrl'
     | 'fetchResourceFromServer'
-    | 'isUnhostedDrive'
-    | 'noServer'
+    | 'readsLocally'
     | 'localDriveSubjects'
   >,
   drive: string,
   property?: string,
   value?: string,
 ): Promise<string[]> {
-  if (store.noServer || store.isUnhostedDrive(drive))
+  if (store.readsLocally(drive))
     return store.localDriveSubjects(drive, property, value);
 
   const { collections } = await import('./ontologies/collections.js');

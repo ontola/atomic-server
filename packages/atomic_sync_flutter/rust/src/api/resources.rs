@@ -420,22 +420,27 @@ impl AtomicStore {
     /// own and has no session until it opens one. Fails before `open_db`.
     #[flutter_rust_bridge::frb(sync)]
     pub fn default_store() -> Result<AtomicStore, AtomicError> {
-        let store = AtomicStore::global()?;
-        Ok(AtomicStore {
-            db: store.db.clone(),
+        Ok(AtomicStore::global()?.another())
+    }
+
+    /// Another handle with the same agent, session and caches.
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn another(&self) -> AtomicStore {
+        AtomicStore {
+            db: self.db.clone(),
             // `set_drive` counts for one handle.
             drive: Default::default(),
-            default: true,
-            sync: store.sync.clone(),
-            recents: store.recents.clone(),
-            conversations: store.conversations.clone(),
-            chat_rooms: store.chat_rooms.clone(),
-            profiles: store.profiles.clone(),
-            news: store.news.clone(),
-            following: store.following.clone(),
-            encrypted: store.encrypted,
-            editing: store.editing.clone(),
-        })
+            default: self.default,
+            sync: self.sync.clone(),
+            recents: self.recents.clone(),
+            conversations: self.conversations.clone(),
+            chat_rooms: self.chat_rooms.clone(),
+            profiles: self.profiles.clone(),
+            news: self.news.clone(),
+            following: self.following.clone(),
+            encrypted: self.encrypted,
+            editing: self.editing.clone(),
+        }
     }
 
     /// The default store, as `open_db` and `load_agent` left it.
@@ -612,7 +617,7 @@ impl AtomicStore {
 
     #[flutter_rust_bridge::frb(ignore)]
     pub(crate) fn node(&self) -> atomic_lib::runtime::AtomicNode {
-        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone())
+        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone()).for_person()
     }
 
     /// Set the `changes` properties and remove the `remove` ones of an

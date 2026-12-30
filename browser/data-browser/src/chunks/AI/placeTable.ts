@@ -101,14 +101,26 @@ async function isApp(store: Store, drive: string, subject: string) {
   );
 }
 
+interface AskedColumn {
+  name: string;
+  type?: string;
+}
+
+/** Whether a column is the name that every row has already, also in Dutch,
+ *  French, Spanish or Indonesian. A second one leaves all rows without a title. */
+export const isRowName = ({ name, type = 'text' }: AskedColumn): boolean =>
+  /^name$/i.test(name.trim()) ||
+  (type === 'text' && /^(naam|nom|nombre|nama)$/i.test(name.trim()));
+
 /**
  * A table's columns by name, as its app gets them from `store.getData()`: a
  * model writes code after what it read here. `options` has those of a select.
  */
-export function columnsForModel({
-  columns,
-  tags,
-}: Pick<BuildTableResult, 'columns' | 'tags'>): {
+export function columnsForModel(
+  { columns, tags }: Pick<BuildTableResult, 'columns' | 'tags'>,
+  /** What it asked for, to say where its name of a row went. */
+  asked: AskedColumn[] = [],
+): {
   columns: Record<string, string>;
   options?: Record<string, { title: string; subject: string }[]>;
 } {
@@ -118,7 +130,13 @@ export function columnsForModel({
   ]);
 
   return {
-    columns: { name: core.properties.name, ...columns },
+    columns: {
+      name: core.properties.name,
+      ...Object.fromEntries(
+        asked.filter(isRowName).map(({ name }) => [name, core.properties.name]),
+      ),
+      ...columns,
+    },
     ...(options.length > 0 ? { options: Object.fromEntries(options) } : {}),
   };
 }

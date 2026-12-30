@@ -1,6 +1,12 @@
 import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
 import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
+import { reopenArrivedDrive } from './driveData';
+import { isClientDbEnabled } from './clientDbMode';
+import { accountHostsDrive, settleDriveInView } from './managed/arrivedDrive';
+import { drivesOnServers } from './managed/desktopDrive';
+import { sameOrigin } from './serverUrl';
+import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import {
   BrowserPeerSync,
   randomPeerToken,
@@ -16,9 +22,19 @@ export interface SavedPeerLink {
   signalingUrl: string;
   expectedPeer?: string;
   invitation?: string;
+  /** The drive was put on the person's list, see `listJoinedDrives`. */
+  listed?: boolean;
 }
+
+export interface PeerLinkStatus {
+  /** What there is to say while no device is connected. */
+  text: string;
+  /** How many devices are connected now, browsers and apps. */
+  connected: number;
+}
+
 const active = new WeakMap<Store, Map<string, BrowserPeerSync>>();
-const statuses = new Map<string, string>();
+const statuses = new Map<string, PeerLinkStatus>();
 
 export const PEER_LINK_CHANGED = 'atomic-peer-link-changed';
 const key = (store: Store) => `atomic.peerLinks.${store.getAgent()?.subject}`;
@@ -43,26 +59,19 @@ export function savedPeerLinks(store: Store): SavedPeerLink[] {
   }
 }
 
-export function peerLinkStatus(drive: string): string {
-  // Compared by its callers, so it stays in English like the other statuses.
-  return statuses.get(drive) ?? /* @wc-ignore */ 'Not connected';
+// Compared by its callers, so it stays in English like the other statuses.
+const NOT_CONNECTED: PeerLinkStatus = {
+  text: /* @wc-ignore */ 'Not connected',
+  connected: 0,
+};
+
+export function peerLinkStatus(drive: string): PeerLinkStatus {
+  return statuses.get(canonicalizeScheme(drive)) ?? NOT_CONNECTED;
 }
 
-/**
- * What `BrowserPeerSync` reports when other browsers are linked ("Connected to
- * 2 browsers (1 relayed)"), or null for every other status. `relayed` counts
- * the browsers reached through a relay rather than directly.
- */
-export function parseConnectedPeers(
-  status: string,
-): { browsers: number; relayed: number } | null {
-  const match = /^Connected to (\d+) browsers?(?: \((\d+) relayed\))?$/.exec(
-    status,
-  );
-
-  return match
-    ? { browsers: Number(match[1]), relayed: Number(match[2] ?? 0) }
-    : null;
+function setStatus(drive: string, text: string, connected: number): void {
+  statuses.set(canonicalizeScheme(drive), { text, connected });
+  window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
 export function savePeerLink(store: Store, link: SavedPeerLink): void {
@@ -78,6 +87,28 @@ export function savePeerLink(store: Store, link: SavedPeerLink): void {
   localStorage.setItem(key(store), JSON.stringify([...links, link]));
   closeLink(store, link.drive);
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+}
+
+/** Drives of which the person just opened an invite to edit. Not stored: a
+ * link that is resumed later must not bring back a right that was taken away. */
+const asking = new Set<string>();
+
+/**
+ * Asks who made the saved invite of `drive` for the right to edit it, also when
+ * the drive is here already. The link opens again for that, see
+ * {@link resumePeerLinks}.
+ */
+export function askToEdit(store: Store, drive: string): void {
+  asking.add(drive);
+  closeLink(store, drive);
+}
+
+/** Remembers that the drive of `link` is on the person's list. */
+export function markPeerLinkListed(store: Store, link: SavedPeerLink): void {
+  const links = savedPeerLinks(store).map(saved =>
+    saved.drive === link.drive ? { ...saved, listed: true } : saved,
+  );
+  localStorage.setItem(key(store), JSON.stringify(links));
 }
 
 function closeLink(store: Store, drive: string): void {
@@ -97,7 +128,89 @@ export function forgetPeerLink(store: Store, drive: string): void {
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
+/**
+ * Whether the app's own node syncs with other devices instead of the page: the
+ * desktop app, where the data is in the node and the page has no database.
+ */
+export const nodeSyncsPeers = (): boolean =>
+  isRunningInTauri() && !isClientDbEnabled();
+
+/** Whether `drive` is shown from the desktop app's own node: on no server that
+ * someone else can reach. */
+export const isOnlyOnNode = (store: Store, drive: string): boolean =>
+  nodeSyncsPeers() &&
+  sameOrigin(getLocalServerOrigin(), store.getServerUrl(drive));
+
+/** How the node says a drive is doing. */
+interface NodeDriveStatus {
+  drive: string;
+  discoverable: boolean;
+  connected: number;
+  last_error: string | null;
+}
+
+/**
+ * Tells the node of the desktop app what to sync with other devices, and reads
+ * how that goes. The sync itself is `atomic_lib::sync::webrtc`, started by
+ * `desktop/src/peer_sync.rs`.
+ *
+ * Without an agent it stops. That is never a page that still loads, whose
+ * connections should go on: the app reads the session before it makes the
+ * store (`App.tsx`), so nobody is signed in, or the device lock is on.
+ */
+async function syncPeersOnNode(store: Store): Promise<void> {
+  const agent = nodeSyncsPeers() ? store.getAgent()?.subject : undefined;
+  const { invoke } = await import('@tauri-apps/api/core');
+  const drives = await invoke<NodeDriveStatus[]>('peer_sync', {
+    plan: agent
+      ? {
+          agent,
+          signalingUrl: configuredPeerSignalingUrl(),
+          hosted: drivesOnServers(store),
+          links: savedPeerLinks(store).map(link => ({
+            ...link,
+            asksToEdit: asking.has(link.drive),
+          })),
+        }
+      : null,
+  });
+  // Another account since: the next call is about that one.
+  if (!agent || store.getAgent()?.subject !== agent) return;
+
+  const before = JSON.stringify([...statuses]);
+  statuses.clear();
+
+  for (const { drive, connected, discoverable, last_error } of drives) {
+    const failed = last_error ? ` (last attempt failed: ${last_error})` : '';
+    statuses.set(drive, {
+      text: !discoverable && last_error ? last_error : nodeWaiting + failed,
+      connected,
+    });
+  }
+
+  if (JSON.stringify([...statuses]) !== before)
+    window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+
+  const invited = savedPeerLinks(store).map(link =>
+    canonicalizeScheme(link.drive),
+  );
+
+  for (const { drive, connected } of drives) {
+    // The node just got a drive that this page could not show, or that it was
+    // invited to and never asked for.
+    const shown = store.resources.get(store.normalizeSubject(drive));
+    if (connected && (shown ? shown.error : invited.includes(drive)))
+      await reopenArrivedDrive(store, drive);
+  }
+}
+
+const nodeWaiting = /* @wc-ignore */ 'Waiting for a peer';
+
+/** The node is still starting, or this is an older app without the command. */
+const nodeNotReady = () => undefined;
+
 export function resumePeerLinks(store: Store): void {
+  if (isRunningInTauri()) void syncPeersOnNode(store).catch(nodeNotReady);
   if (!store.getAgent() || !store.getClientDb()) return;
   let links = active.get(store);
 
@@ -114,17 +227,16 @@ export function resumePeerLinks(store: Store): void {
         link.drive,
         new BrowserPeerSync(store, {
           ...link,
+          asksToEdit: asking.delete(link.drive),
           iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
             ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
             : undefined,
-          onStatus: status => {
-            statuses.set(link.drive, status);
-            window.dispatchEvent(new Event(PEER_LINK_CHANGED));
-          },
+          onStatus: (status, connected) =>
+            setStatus(link.drive, status, connected),
         }),
       );
     } catch (error) {
-      statuses.set(link.drive, String(error));
+      setStatus(link.drive, String(error), 0);
     }
   }
 }
@@ -132,6 +244,7 @@ export function resumePeerLinks(store: Store): void {
 export function stopPeerLinks(store: Store): void {
   for (const link of active.get(store)?.values() ?? []) link.close();
   active.delete(store);
+  asking.clear();
   statuses.clear();
 }
 
@@ -282,7 +395,8 @@ export function parsePeerLink(invitation: string): SavedPeerLink {
 }
 
 /** Discovery is not authorization: signed sessions still enforce drive ACLs. */
-export async function automaticPeerRoom(drive: string): Promise<string> {
+export async function automaticPeerRoom(raw: string): Promise<string> {
+  const drive = canonicalizeScheme(raw);
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(`atomic-browser-drive-v1:${drive}`),
@@ -362,6 +476,88 @@ export async function driveUsesCloudServer(
   return agent ? nodeHostsDrive(store, serverUrl, drive, agent) : true;
 }
 
+/** Rooms to be in before one more is opened for a drive that is not here yet.
+ * The signalling service allows 32 per address, for every device behind it. */
+const MAX_ROOMS = 24;
+
+/** How long to leave a drive alone that is not here and that a server has. */
+const HOSTED_RECHECK_MS = 10 * 60_000;
+const foundHosted = new Map<string, number>();
+
+/** Drives that are in the local database, canonical. Finding out reads the whole
+ * drive resource, and this is asked every two seconds. */
+const present = new WeakMap<object, Set<string>>();
+
+export async function isPresent(
+  db: NonNullable<ReturnType<Store['getClientDb']>>,
+  drive: string,
+): Promise<boolean> {
+  const known = present.get(db) ?? new Set<string>();
+  present.set(db, known);
+  const id = canonicalizeScheme(drive);
+  if (known.has(id)) return true;
+  if (!(await db.getResourceWithSnapshot(drive)).snapshot) return false;
+  known.add(id);
+
+  return true;
+}
+
+/** Links whose drive was not here yet when they opened. */
+const awaitingFirstCopy = new WeakSet<BrowserPeerSync>();
+
+/**
+ * The person's own private drive, and once that is here the drives it lists:
+ * what a device that was only just signed in has to get from another one.
+ */
+async function ownDrives(store: Store): Promise<string[]> {
+  try {
+    const home = canonicalizeScheme(await store.privateDriveSubject());
+    const loaded = store.resources.get(home);
+    let listed: unknown;
+
+    if (loaded?.isReady() && !loaded.error) {
+      listed = loaded.get(server.properties.drives);
+    } else {
+      const stored = await store.getClientDb()!.getResourceWithSnapshot(home);
+      listed =
+        stored.jsonAd && JSON.parse(stored.jsonAd)[server.properties.drives];
+    }
+
+    const drives = Array.isArray(listed)
+      ? listed.filter(drive => typeof drive === 'string')
+      : [];
+
+    return [home, ...drives.map(canonicalizeScheme)];
+  } catch {
+    // This device cannot tell which drive it is; the loaded drives still sync.
+    return [];
+  }
+}
+
+function openAutomaticLink(
+  store: Store,
+  agent: NonNullable<ReturnType<Store['getAgent']>>,
+  drive: string,
+  room: string,
+  signalingUrl: string,
+  current: () => boolean,
+): BrowserPeerSync {
+  return new BrowserPeerSync(store, {
+    drive,
+    room,
+    signalingUrl,
+    // Only this person's own devices may bring a drive that is not here, never
+    // whoever happens to be in the room. Unused once the drive is here.
+    expectedPeer: agent.subject,
+    iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
+      ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
+      : undefined,
+    onStatus: (status, connected) => {
+      if (current()) setStatus(drive, status, connected);
+    },
+  });
+}
+
 export async function discoverPeerDrives(store: Store): Promise<void> {
   const agent = store.getAgent();
   const db = store.getClientDb();
@@ -380,6 +576,10 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
     store.getAgent() === agent &&
     store.getClientDb() === db &&
     active.get(store) === links;
+
+  const isLinked = (drive: string) =>
+    links.has(`automatic:${drive}`) ||
+    savedPeerLinks(store).some(link => link.drive === drive);
 
   try {
     for (const resource of store.resources.values()) {
@@ -403,8 +603,7 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
         !resource.isReady() ||
         resource.error ||
         !resource.hasClasses(server.classes.drive) ||
-        links.has(id) ||
-        savedPeerLinks(store).some(link => link.drive === drive)
+        isLinked(drive)
       )
         continue;
 
@@ -413,25 +612,79 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
 
       try {
         // Never bootstrap trust from a discovered stranger's snapshot.
-        if (!(await db.getResourceWithSnapshot(drive)).snapshot) continue;
+        if (!(await isPresent(db, drive))) continue;
         const room = await automaticPeerRoom(drive);
         if (!current()) return;
         links.set(
           id,
-          new BrowserPeerSync(store, {
-            drive,
-            room,
-            signalingUrl,
-            iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
-              ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
-              : undefined,
-            onStatus: status => {
-              if (!current()) return;
-              statuses.set(drive, status);
-              window.dispatchEvent(new Event(PEER_LINK_CHANGED));
-            },
-          }),
+          openAutomaticLink(store, agent, drive, room, signalingUrl, current),
         );
+      } catch {
+        /* Retry after local storage becomes ready. */
+      }
+    }
+
+    // The first copy on this device. After the drives that are here, so these
+    // never take their place.
+    const signalingUrl = configuredPeerSignalingUrl();
+    if (!signalingUrl) return;
+
+    const own = await ownDrives(store);
+    void settleDriveInView(
+      store,
+      drive => own.includes(drive) && !!present.get(db)?.has(drive),
+    );
+
+    for (const drive of own) {
+      if (!current()) return;
+      const id = `automatic:${drive}`;
+      const link = links.get(id);
+
+      if (link && awaitingFirstCopy.has(link)) {
+        try {
+          if (!(await isPresent(db, drive))) continue;
+          awaitingFirstCopy.delete(link);
+          // Pages that could not show it look again.
+          await reopenArrivedDrive(store, drive);
+        } catch {
+          /* The drive is stored; the next page load shows it. */
+        }
+
+        continue;
+      }
+
+      if (links.size >= MAX_ROOMS) continue;
+      if (!isAtomicIdentifier(drive) || isLinked(drive)) continue;
+
+      const hostedKey = `${agent.subject} ${drive}`;
+      const hostedAt = foundHosted.get(hostedKey);
+      if (hostedAt && Date.now() - hostedAt < HOSTED_RECHECK_MS) continue;
+
+      try {
+        // One that is here gets its room above, when it is loaded.
+        if (await isPresent(db, drive)) continue;
+
+        // Not knowing opens the room: the drive may be on no server at all.
+        if (
+          (await driveUsesCloudServer(store, drive)) ||
+          (await accountHostsDrive(agent.subject, drive))
+        ) {
+          foundHosted.set(hostedKey, Date.now());
+          continue;
+        }
+
+        const room = await automaticPeerRoom(drive);
+        if (!current()) return;
+        const opened = openAutomaticLink(
+          store,
+          agent,
+          drive,
+          room,
+          signalingUrl,
+          current,
+        );
+        links.set(id, opened);
+        awaitingFirstCopy.add(opened);
       } catch {
         /* Retry after local storage becomes ready. */
       }

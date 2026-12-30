@@ -46,7 +46,10 @@ fn search_check(store: &Db, fixture: &Fixture) {
         .into_iter()
         .map(|hit| hit.subject.pure_id())
         .collect();
-    assert_eq!(titles, fixture.subjects.iter().cloned().collect());
+    assert_eq!(
+        titles,
+        fixture.subjects.iter().cloned().collect::<HashSet<_>>()
+    );
     let bodies: HashSet<_> = search::query(store, "syncfixturebody", &opts)
         .unwrap()
         .into_iter()

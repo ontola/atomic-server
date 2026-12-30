@@ -262,8 +262,7 @@ void main() {
       expect(find.byKey(const Key('chat-buy-credits')), findsOneWidget);
     });
 
-    test('credits url is the portal dashboard, also when purchases are off',
-        () {
+    test('credits url is the AI credits tab, also when purchases are off', () {
       HostedAi make(bool on, Uri? portal) => HostedAi(
             status: {'enabled': true, 'purchases_enabled': on},
             portal: portal,
@@ -271,9 +270,9 @@ void main() {
             enable: () async => {},
           );
       expect(make(true, Uri.parse('https://atomic.place')).creditsUrl,
-          Uri.parse('https://atomic.place/dashboard'));
+          Uri.parse('https://atomic.place/dashboard?tab=ai'));
       expect(make(false, Uri.parse('https://atomic.place')).creditsUrl,
-          Uri.parse('https://atomic.place/dashboard'));
+          Uri.parse('https://atomic.place/dashboard?tab=ai'));
       expect(make(true, null).creditsUrl, isNull);
     });
   });

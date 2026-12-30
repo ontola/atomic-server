@@ -225,6 +225,7 @@ impl ClientDb {
         drive: String,
         expected_peer: Option<String>,
         challenge: String,
+        own_agent: Option<String>,
     ) -> Result<u32, JsError> {
         // Every tab of this origin shares this database, and every drive has
         // its own peer room, so the budget scales with drives, not tabs.
@@ -236,7 +237,8 @@ impl ClientDb {
             expected_peer,
             challenge,
         )
-        .map_err(to_js_err)?;
+        .map_err(to_js_err)?
+        .with_own_agent(own_agent);
         self.next_peer_session = self
             .next_peer_session
             .checked_add(1)
@@ -266,6 +268,17 @@ impl ClientDb {
         match self.peer_sessions.get(&session_id) {
             Some(session) => session.can_send(self.db(), subject).await,
             None => false,
+        }
+    }
+
+    /// Whether to send this peer the version vectors of the drive now.
+    #[wasm_bindgen(js_name = "peerReconcileDue")]
+    pub async fn peer_reconcile_due(&mut self, session_id: u32) -> bool {
+        let db = self.db().clone();
+        match self.peer_sessions.get_mut(&session_id) {
+            Some(session) => session.reconcile_due(&db).await,
+            // The link finds out that it is gone when it sends.
+            None => true,
         }
     }
 

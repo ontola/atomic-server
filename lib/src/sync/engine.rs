@@ -895,6 +895,16 @@ fn subject_host_matches(origin: &str, host: &str) -> bool {
     subject_host(&with_scheme).is_some_and(|origin_host| origin_host == host)
 }
 
+/// How the `source_id` of a client of this node's own server starts. The rest
+/// is a number; a peer's id never starts like this.
+pub const CLIENT_SOURCE_PREFIX: &str = "ws-";
+
+/// Whether a write with this `source_id` was made by a client of this node's
+/// own server, instead of received from another node.
+pub fn is_own_client(source_id: &str) -> bool {
+    source_id.starts_with(CLIENT_SOURCE_PREFIX)
+}
+
 /// Policy knobs distinguishing a hub ingesting a client's commit from a peer
 /// replica ingesting another peer's commit. The validation *core* (signature,
 /// schema, timestamp, signer rights) is identical in both roles.
@@ -1445,7 +1455,8 @@ fn hash_sparse_rows<'a, S: Ord + AsRef<str>>(
     hex::encode(hasher.finalize())
 }
 
-type DriveVectors = std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
+pub(crate) type DriveVectors =
+    std::collections::HashMap<String, std::collections::HashMap<String, i32>>;
 
 type DenseRows = Vec<(String, Vec<i32>)>;
 
@@ -1476,6 +1487,7 @@ fn dense_rows(vvs: &DriveVectors) -> (Vec<String>, DenseRows) {
 
 /// Encode a full v1 offer. Iroh translates subjects after hashing the
 /// local rows. Other transports use the identifiers as supplied.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Only native transports send it.
 pub(crate) fn encode_dense_sync(
     drive: &str,
     vvs: &DriveVectors,
@@ -1542,6 +1554,23 @@ pub fn build_drive_vvs(
     drive_subjects: &std::collections::HashSet<String>,
 ) -> std::collections::HashMap<String, std::collections::HashMap<String, i32>> {
     drive_vectors(store, drive_subjects).collect()
+}
+
+/// [`build_drive_vvs`] of what `agent` may read: per subject the rule that
+/// decides what a responder pushes to it.
+pub(crate) async fn build_readable_drive_vvs(
+    store: &Db,
+    drive: &str,
+    drive_subjects: &std::collections::HashSet<String>,
+    agent: &crate::agents::ForAgent,
+) -> DriveVectors {
+    let root_readable = agent_may_read_drive(store, drive, agent).await;
+    let mut rows = drive_rows(store, drive_subjects);
+    fill_access(store, &mut rows, agent, root_readable).await;
+    rows.into_iter()
+        .filter(|row| row.readable)
+        .map(|row| (row.subject, row.vv))
+        .collect()
 }
 
 // The sender needs a map. The receiver can build its sorted walk directly.
@@ -2482,7 +2511,10 @@ fn may_admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
+    if matches!(agent, crate::agents::ForAgent::Public)
+        || !store.keeps_drive(drive_subject)
+        || !super::first_transfer::may_bring(store, drive_subject, agent)
+    {
         return false;
     }
     let policy = store.sync_policy();
@@ -2498,12 +2530,20 @@ fn may_admit_unknown_drive(
 /// owner, and the members of its member drive if it has one, and enrolls. An
 /// allowlist's bootstrap grace already shows up as `admit_drive_write == true`
 /// and is left alone.
+///
+/// `chosen`: this device dialed the sender for the drive because somebody asked
+/// for that, or after it checked who the sender is. Others may be refused by
+/// [`super::first_transfer::only_from_own`].
 pub(crate) fn admit_unknown_drive(
     store: &Db,
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
+    chosen: bool,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
+    if matches!(agent, crate::agents::ForAgent::Public)
+        || !store.keeps_drive(drive_subject)
+        || !(chosen || super::first_transfer::may_bring(store, drive_subject, agent))
+    {
         return false;
     }
     let policy = store.sync_policy();
@@ -2802,7 +2842,7 @@ pub async fn import_sync_push(
                 reason,
             });
         }
-    } else if !admit_unknown_drive(store, &push.drive, for_agent) {
+    } else if !admit_unknown_drive(store, &push.drive, for_agent, trust_owned) {
         tracing::warn!(
             "import_sync_push: refusing bootstrap of unknown drive {} for {:?}",
             push.drive,

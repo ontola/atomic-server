@@ -65,6 +65,8 @@ vi.mock('../../hooks/useAccountDriveCatalog', () => ({
   useAccountDriveCatalog: () => ({
     subjects: [],
     entries: [{ drive_subject: drive, drive_name: 'Notes' }],
+    removed: [],
+    removedDrives: [],
     loading: false,
   }),
 }));

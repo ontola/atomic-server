@@ -271,6 +271,30 @@ export function describeChangesElsewhere(
   };
 }
 
+const REFUSED_HERE = [
+  'not-hosted',
+  'no-access',
+  'drive-sync',
+  'blocked',
+  'failing',
+];
+
+/** Offer the server again that the person did not want to open this drive on
+ * before, when the one in use refuses the drive. */
+export function offerDeclinedServer(
+  problem: SyncProblem | null,
+  server: string | undefined,
+): SyncProblem | null {
+  if (!problem || !server || !REFUSED_HERE.includes(problem.key))
+    return problem;
+
+  return {
+    ...problem,
+    server,
+    actions: ['switch-server', ...problem.actions],
+  };
+}
+
 /** A local drive keeps its changes on purpose. */
 const isHeld = (route: DriveRoute | undefined): boolean =>
   !!route && route.at !== 'local';

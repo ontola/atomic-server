@@ -4,12 +4,21 @@ import {
   bookmarkDrive,
   inviteHostDrive,
   knownInviteDrive,
+  openShared,
 } from './inviteHostDrive';
 
+const restore = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/useAccountDriveCatalog', () => ({
+  restoreOnAccountList: restore,
+}));
 vi.mock('@tomic/react', () => ({
-  core: { properties: { parent: 'parent' } },
+  canonicalizeScheme: (s: string) => s.replace(/^did:ad:/, 'atomic:'),
+  core: { properties: { parent: 'parent', sharedWithMe: 'sharedWithMe' } },
+  SaveQueuedError: class extends Error {},
   server: { classes: { drive: 'Drive' }, properties: { drives: 'drives' } },
 }));
+
+vi.mock('./managed/desktopDrive', () => ({ desktopServers: () => undefined }));
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 
@@ -91,7 +100,9 @@ describe('saving the drive of an invite already accepted', () => {
     const home = {
       subject: 'did:ad:home',
       error: undefined,
-      get: (p: string) => (p === 'drives' ? drives : undefined),
+      isReady: () => true,
+      hasUnsavedChanges: () => false,
+      getSubjects: (p: string) => (p === 'drives' ? drives : []),
       push: vi.fn((_p: string, values: string[]) => drives.push(...values)),
       save: vi.fn().mockResolvedValue(undefined),
     };
@@ -107,11 +118,13 @@ describe('saving the drive of an invite already accepted', () => {
     const { store, home } = storeWithHome([]);
 
     await bookmarkDrive(store, 'did:ad:drive');
-    await bookmarkDrive(store, 'did:ad:drive');
+    await bookmarkDrive(store, 'atomic:drive');
 
     expect(home.push).toHaveBeenCalledTimes(1);
     expect(home.push).toHaveBeenCalledWith('drives', ['did:ad:drive'], true);
     expect(home.save).toHaveBeenCalledTimes(1);
+    // Joined again, it is back on the list, also when it was removed.
+    expect(restore).toHaveBeenLastCalledWith(expect.anything(), 'atomic:drive');
   });
 
   it('never lists the private drive itself', async () => {
@@ -151,5 +164,46 @@ describe('the drive of an invite the agent already has access to', () => {
     await expect(knownInviteDrive(store, 'did:ad:folder')).resolves.toBe(
       undefined,
     );
+  });
+});
+
+describe('opening the notification of a share', () => {
+  const homeOf = (store: Store) => {
+    const home = { subject: 'did:ad:home', push: vi.fn(), save: vi.fn() };
+    const getResource = store.getResource;
+    Object.assign(store, {
+      privateDriveSubject: async () => home.subject,
+      getResource: async (subject: string) =>
+        subject === home.subject ? home : getResource(subject),
+    });
+
+    return home;
+  };
+
+  it('lists the page and its drive, as accepting an invite does', async () => {
+    const store = storeWith({
+      subject: 'did:ad:folder',
+      props: { [DRIVE_PROP]: 'did:ad:drive' },
+    });
+    const home = homeOf(store);
+    await openShared(store, 'did:ad:folder');
+    expect(home.push.mock.calls).toEqual([
+      ['sharedWithMe', ['did:ad:folder'], true],
+      ['drives', ['did:ad:drive'], true],
+    ]);
+    expect(home.save).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenLastCalledWith(store, 'did:ad:drive');
+  });
+
+  it('lists nothing that cannot be read any more', async () => {
+    const store = storeWith({
+      subject: 'did:ad:folder',
+      error: new Error('Unauthorized'),
+      props: { [DRIVE_PROP]: 'did:ad:drive' },
+    });
+    const home = homeOf(store);
+    await openShared(store, 'did:ad:folder');
+    expect(home.push).not.toHaveBeenCalled();
+    expect(home.save).not.toHaveBeenCalled();
   });
 });

@@ -28,6 +28,7 @@ import {
 import { useInlineTitleAffordances } from '@tomic/resource-ui/hooks/useInlineTitleAffordances';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import { FaPencil } from 'react-icons/fa6';
+import { TaskTitle } from '../components/MyTasks/TaskTitle';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -66,7 +67,9 @@ export function ResourcePageDefault({
     return (
       <ContainerNarrow>
         <Column gap='1.25rem'>
-          <h1>{itemTask.title}</h1>
+          <TaskTitle resource={resource}>
+            <h1>{itemTask.title}</h1>
+          </TaskTitle>
           <TaskFields
             resource={resource}
             partOf={
@@ -88,7 +91,9 @@ export function ResourcePageDefault({
         <ResourceCoverImage resource={resource} />
         <ContainerNarrow>
           <Column gap='1.25rem'>
-            <EditableTitle resource={resource} />
+            <TaskTitle resource={resource}>
+              <EditableTitle resource={resource} />
+            </TaskTitle>
             <TaskFields resource={resource}>
               <EditResourceButton resource={resource} />
             </TaskFields>

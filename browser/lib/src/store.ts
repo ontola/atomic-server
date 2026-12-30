@@ -70,6 +70,7 @@ import {
 import {
   AtomicError,
   OutboxPermissionError,
+  isReadOnlyRefusal,
   asError,
   RequestCancelledError,
   ErrorType,
@@ -398,6 +399,13 @@ export interface StoreOpts {
    * attempted. A later `setServerUrl` to a real node connects as usual.
    */
   connect?: boolean;
+  /**
+   * Whether a server runs at `url`. Left out, every `serverUrl` counts as one.
+   * An app that a plain static host serves says no for that host, so that a
+   * drive without a known server is read from this device, see
+   * {@link Store.readsLocally}.
+   */
+  runsServer?: (url: string) => boolean;
   /**
    * For native shells: drives and reads come from a native node, so no drive
    * counts as unhosted here. Without a client database an edit cannot wait on
@@ -1319,6 +1327,7 @@ export class Store {
   public readonly noServer: boolean;
   /** See {@link StoreOpts.inMemory}. */
   public readonly inMemory: boolean;
+  private readonly runsServer: (url: string) => boolean;
 
   /** Whether this Store has a server of its own: a `serverUrl`, and not `noServer`. */
   public get hasServer(): boolean {
@@ -1352,6 +1361,7 @@ export class Store {
     this.commitTransport = opts.commitTransport;
     this.noServer = opts.noServer ?? false;
     this.inMemory = opts.inMemory ?? false;
+    this.runsServer = opts.runsServer ?? (() => true);
     initOntologies();
     this._resources = new Map();
     this.webSockets = new Map();
@@ -2198,10 +2208,40 @@ export class Store {
     }
   }
 
+  /** The unhosted drives of this browser, whoever they belong to. */
+  public getUnhostedDrives(): string[] {
+    return [...this.unhostedDrives];
+  }
+
   public isUnhostedDrive(drive: string): boolean {
     // Normalized, like the write side: the set holds canonical keys, and a
     // caller may hold the `did:ad:` spelling or a trailing slash.
     return this.unhostedDrives.has(this.normalizeSubject(drive));
+  }
+
+  /**
+   * Whether what this device holds of `drive` is all there is to read: no
+   * server hosts the drive, or none is known and there is none at `serverUrl`.
+   * That last kind is not marked unhosted: a drive that came from another
+   * device can have a server this one has not heard of, so its edits stay
+   * queued.
+   */
+  public readsLocally(drive: string): boolean {
+    if (this.noServer || this.isUnhostedDrive(drive)) return true;
+    const route = this.routeOf(drive);
+
+    return !this.runsServer(
+      route.at === 'server' ? route.url : this.getServerUrl(drive),
+    );
+  }
+
+  /** {@link readsLocally} for the drive `subject` is in. */
+  private readsSubjectLocally(subject: string): boolean {
+    return (
+      this.isUnhostedSubject(subject) ||
+      (isAtomicIdentifier(subject) &&
+        this.readsLocally(this.driveOfSubject(subject)))
+    );
   }
 
   /**
@@ -2667,12 +2707,22 @@ export class Store {
         drainSubject: this.drainOutboxSubject,
         // The outbox records the refusal's message and code on the entry
         // before it calls any of these hooks.
-        isTerminalError: entry =>
+        isTerminalError: (entry, e) =>
+          isReadOnlyRefusal(e) ||
           isTerminalCommitError(
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           ),
-        onTerminalDrop: entry => {
+        onTerminalDrop: (entry, e) => {
+          if (isReadOnlyRefusal(e)) {
+            this.undoRefusedWrite(entry).catch(error =>
+              console.warn('Could not undo a refused change', error),
+            );
+            this.notifyError(e);
+
+            return;
+          }
+
           const msg = entry.lastAttemptError ?? '';
 
           // A redundant genesis (the resource already exists on the server)
@@ -3785,8 +3835,10 @@ export class Store {
       // If VV is empty but resource exists and isn't new, include it with
       // an empty VV so the server knows we have it (even if we can't diff).
       // This happens when Loro state was clobbered by a merge from server
-      // JSON-AD that doesn't include the snapshot.
-      if (!allVVs[subject]) {
+      // JSON-AD that doesn't include the snapshot. A lookup that failed or
+      // still runs is not a resource we have: claiming the drive itself made
+      // a peer link wait for rights that only its first copy brings.
+      if (!allVVs[subject] && resource.isReady()) {
         allVVs[subject] = {};
       }
     }
@@ -4473,6 +4525,27 @@ export class Store {
       this._withoutLoroHistory.delete(subject);
       this.addResource(resource, { skipCommitCompare: true });
     }
+  }
+
+  /**
+   * The app's node refused a change and keeps nothing of it: show again what
+   * the node has. A resource that was never saved goes back to being a draft,
+   * so saving it again is refused again instead of finding nothing to do.
+   */
+  private async undoRefusedWrite({
+    subject,
+    signedGenesis,
+    signedDestroy,
+  }: OutboxEntry): Promise<void> {
+    if (signedGenesis) {
+      this.resources.get(subject)?.stashGenesis(signedGenesis);
+
+      return;
+    }
+
+    await this.mergeFromLocalDatabase([subject], [], [subject]);
+
+    if (signedDestroy) await this.getResource(subject);
   }
 
   /**
@@ -5809,7 +5882,7 @@ export class Store {
     parent: string,
     localId: string,
   ): Promise<Resource | undefined> {
-    const local = this.noServer || this.isUnhostedDrive(drive);
+    const local = this.readsLocally(drive);
     const { readConnectionSubjects } = await import('./plugin-connection.js');
     const subjects = await readConnectionSubjects(
       this,
@@ -5991,7 +6064,7 @@ export class Store {
    * them all.
    */
   public exportsCsvLocally(subject: string): boolean {
-    return this.noServer || this.isUnhostedSubject(subject);
+    return this.noServer || this.readsSubjectLocally(subject);
   }
 
   /**
@@ -6030,7 +6103,7 @@ export class Store {
 
     const scoped = [parents ?? []].flat();
 
-    return scoped.length > 0 && scoped.every(p => this.isUnhostedSubject(p));
+    return scoped.length > 0 && scoped.every(p => this.readsSubjectLocally(p));
   }
 
   public async semanticSearch(
@@ -6856,7 +6929,10 @@ export class Store {
     if (
       (!opts.trustedServer && !this.canFetch(normalizedSubject, opts.drive)) ||
       (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
-      this.isUnhostedSubject(normalizedSubject)
+      this.isUnhostedSubject(normalizedSubject) ||
+      (!opts.trustedServer &&
+        isAtomicIdentifier(normalizedSubject) &&
+        this.readsLocally(opts.drive ?? this.driveOfSubject(normalizedSubject)))
     ) {
       const local = this.resources.get(normalizedSubject);
       // An override asks for what the database holds now: the host wrote
@@ -6869,7 +6945,10 @@ export class Store {
       });
       if (stored) return stored as Resource<C>;
       if (local?.isReady()) return local as Resource<C>;
-      const brought = await this.fetchThroughHost(normalizedSubject);
+      const brought =
+        (await this.fetchThroughHost(normalizedSubject)) ??
+        (!this.noServer &&
+          (await this.fetchPropertyFromClassHost(normalizedSubject)));
       if (brought) return brought as Resource<C>;
       throw this.missingLocalResource(normalizedSubject);
     }
@@ -7546,7 +7625,7 @@ export class Store {
     subject: string,
   ): Promise<HistoryAttribution | null> {
     // A drive that stays on this device has no history on the server.
-    if (!this.serverUrl || this.noServer || this.isUnhostedSubject(subject))
+    if (!this.serverUrl || this.noServer || this.readsSubjectLocally(subject))
       return null;
 
     try {

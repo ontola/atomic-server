@@ -5,6 +5,7 @@ import { styled, StyleSheetManager } from 'styled-components';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LocaleProvider } from '@components/LocaleContext';
 import { WINDOW_CONTROLS_WIDTH } from '../helpers/tauri';
+import { useTopModal } from '../hooks/useTopModal';
 import {
   historyStep,
   isReloadKey,
@@ -72,39 +73,6 @@ export function mountWindowControls(): void {
     event.preventDefault();
     history.go(step);
   });
-}
-
-/** The modal dialog on top, if any. Everything outside it is inert. */
-function useTopModal(): Element | undefined {
-  const [modals, setModals] = useState<Element[]>([]);
-
-  useEffect(() => {
-    const dialogs = document.getElementsByTagName('dialog');
-
-    const update = () =>
-      setModals(before => {
-        const open = [...dialogs].filter(d => d.matches(':modal'));
-        const kept = before.filter(d => open.includes(d as HTMLDialogElement));
-        const added = open.filter(d => !before.includes(d));
-
-        return added.length === 0 && kept.length === before.length
-          ? before
-          : [...kept, ...added];
-      });
-
-    const observer = new MutationObserver(update);
-    observer.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['open'],
-    });
-    update();
-
-    return () => observer.disconnect();
-  }, []);
-
-  return modals.at(-1);
 }
 
 export function WindowControls(): JSX.Element {

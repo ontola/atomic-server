@@ -25,6 +25,7 @@ import {
   Datatype,
   commits,
   core,
+  taskSchema,
   type JSONObject,
   type JSONValue,
   LoroLoader,
@@ -113,6 +114,8 @@ async function renderCell(
     contentLanguage?: string;
     /** What the row's class says about the column. */
     constraint?: JSONObject;
+    /** Other values of the row. */
+    values?: Record<string, JSONValue>;
   } = {},
 ): Promise<Resource> {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
@@ -145,6 +148,10 @@ async function renderCell(
     noParent: true,
   });
   await row.set(property.subject, stored, false);
+
+  for (const [prop, value] of Object.entries(options.values ?? {})) {
+    await row.set(prop, value, false);
+  }
 
   if (options.constraint) {
     const rowClass = new Resource(ROW_CLASS);
@@ -718,5 +725,77 @@ describe('closing the cell editor', () => {
 
     expect(row.get(COUNT)).toBe(7);
     expect(save).toHaveBeenCalledWith({ background: true, localFirst: true });
+  });
+});
+
+describe('the due date of a repeating task', () => {
+  const { dueDate, repeat, repeatOn, routineLog } = taskSchema.properties;
+  const due: Property = {
+    subject: dueDate,
+    datatype: Datatype.DATE,
+    shortname: 'due-date',
+    description: '',
+  };
+  const shown = (y: number, m: number, d: number) =>
+    new Date(y, m - 1, d).toLocaleDateString();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 12), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the deadline of this week and changes its day', async () => {
+    const row = await renderCell(due, '2026-12-28', {
+      values: {
+        [repeat]: [taskSchema.intervals.weekly],
+        [repeatOn]: '2026-12-27',
+      },
+    });
+    expect(editedCell().textContent).toBe(shown(2027, 1, 3));
+
+    fireEvent.mouseDown(editedCell());
+    fireEvent.click(editedCell());
+    fireEvent.keyDown(editedCell(), { key: 'Enter' });
+    const input = editedCell().querySelector('input')!;
+    expect(input.value).toContain('2027');
+    fireEvent.change(input, { target: { value: '2027-01-01' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(row.get(repeatOn)).toBe('2027-01-01');
+    expect(row.get(dueDate)).toBe('2026-12-28');
+    expect(editedCell().textContent).toBe(shown(2027, 1, 1));
+  });
+
+  it.each([
+    ['daily', { [repeat]: [taskSchema.intervals.daily] }],
+    [
+      'an interval after the last time',
+      {
+        [repeat]: [taskSchema.intervals.weekly],
+        [routineLog]: [
+          {
+            kind: 'plan',
+            id: 'plan',
+            at: new Date(2026, 11, 28).getTime(),
+            rule: 'weekly',
+            from: 'last',
+            target: 1,
+            unit: '',
+            personal: false,
+          },
+        ],
+      },
+    ],
+  ])('cannot be edited when it repeats %s', async (_name, values) => {
+    const row = await renderCell(due, '2026-12-01', { values });
+    expect(editedCell().textContent).toBe(shown(2026, 12, 28));
+    fireEvent.mouseDown(editedCell());
+    fireEvent.click(editedCell());
+    fireEvent.keyDown(editedCell(), { key: 'Enter' });
+    expect(editedCell().querySelector('input')).toBeNull();
+    expect(row.get(dueDate)).toBe('2026-12-01');
+    expect(row.get(repeatOn)).toBeUndefined();
   });
 });

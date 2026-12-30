@@ -758,6 +758,7 @@ msgstr "Deze drive is privé. Log in om deze te bekijken"
 msgid "Favorites"
 msgstr "Favorieten"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Met mij gedeeld"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Stel een titel in"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -2990,6 +2992,7 @@ msgstr "Zoeken"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Uitgeschakeld"
@@ -3184,6 +3187,7 @@ msgid "Could not restore your account."
 msgstr "Kan je account niet herstellen."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Herstellen…"
 
@@ -3240,6 +3244,7 @@ msgid "Subtract 15 minutes"
 msgstr "15 minuten eerder"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3321,6 +3326,7 @@ msgstr "Rij"
 msgid "Open a resource to see its comments."
 msgstr "Open een resource om de opmerkingen te bekijken."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -5898,11 +5904,6 @@ msgstr "Drive openen"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Deze uitnodiging is ongeldig of verlopen. Vraag om een nieuwe uitnodiging."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Browsersynchronisatie · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Je bent uitgenodigd om deze drive te bewerken"
@@ -7442,7 +7443,6 @@ msgstr "<0/> Link kopiëren"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8093,6 +8093,7 @@ msgstr "{0} heeft een opmerking geplaatst bij {1}"
 msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -8783,7 +8784,6 @@ msgstr "Formulieren"
 msgid "Tag name"
 msgstr "Tagnaam"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Geen server verbonden"
@@ -9182,6 +9182,7 @@ msgstr "Je hebt {0} berichten gemist terwijl je weg was"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -10529,7 +10530,7 @@ msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Inloggen op je {0}-account opent deze identiteit nog niet: deze back-up is gemaakt voordat dat mogelijk was. Bevestig één keer met je herstelcode om het in te schakelen."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Een eigenschap kan niet naar een andere ontologie worden verplaatst."
 
@@ -11264,14 +11265,6 @@ msgstr "Hier is nog niets."
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Drive settings"
 msgstr "Drive-instellingen"
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Server via welke leden elkaar vinden voor gratis browsersynchronisatie."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Browsersynchronisatieserver"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
@@ -12490,7 +12483,6 @@ msgstr "Het model eindigde zonder een antwoord te schrijven."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
 
@@ -12990,19 +12982,6 @@ msgstr "Drives zonder server worden in je browser bewaard, en deze browser heeft
 msgid "This browser can’t store data on this device"
 msgstr "Deze browser kan geen gegevens op dit apparaat opslaan"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Andere browsers"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Verbonden met 1 browser"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Verbonden met {0} browsers"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
 msgstr "Dit is een apparaatcode. Open de Atomic-app op dat apparaat om het te koppelen; hier kun je alleen een serveradres toevoegen."
@@ -13301,12 +13280,12 @@ msgstr "Cloud Vault, Cloud Server, je abonnement en een apparaat koppelen."
 msgid "Current drive"
 msgstr "Huidige drive"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Kon {0} niet verwijderen: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Drive verwijderen"
@@ -13320,8 +13299,8 @@ msgstr "Uit mijn lijst verwijderen"
 msgid "The drive itself stays as it is."
 msgstr "De drive zelf blijft zoals hij is."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "{0} verwijderen?"
 
@@ -13466,6 +13445,7 @@ msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om h
 #: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Toewijzen…"
@@ -13588,11 +13568,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Deadline {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -13951,10 +13930,6 @@ msgstr "Deze personen hebben al toegang."
 msgid "Access granted."
 msgstr "Toegang verleend."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen e-mail."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Opmerking bij deze rij plaatsen"
@@ -14055,7 +14030,6 @@ msgstr "Geen ontologieën in deze drive."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
@@ -14181,7 +14155,6 @@ msgid "Reassign {0}"
 msgstr "{0} opnieuw toewijzen"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mijn taken"
 
@@ -14436,10 +14409,6 @@ msgstr "Meer opties in de zijbalk"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Typ een zin of selecteer wat tekst en maak die vet."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Reacties"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Pauzeer de timer en stop met het koppelen van wijzigingen in deze drive"
@@ -14477,7 +14446,6 @@ msgstr "Geen openstaande taken"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -14647,6 +14615,7 @@ msgstr "Details van Cloud Vault"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "De verbinding is klaar, maar je werkruimte is hier nog niet beschikbaar."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Je drive zoeken…"
@@ -16714,11 +16683,11 @@ msgstr "Lokale database nog niet gereed"
 msgid "Local copy not confirmed"
 msgstr "Lokale kopie niet bevestigd"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Geen back-up of gekoppeld apparaat gevonden. Dit is mogelijk je enige kopie. Je kunt het verwijderen van deze drive niet ongedaan maken."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Je kunt het verwijderen van deze drive niet ongedaan maken. Ook gegevens op gekoppelde apparaten en in Cloud Vault kunnen hierdoor verdwijnen."
 
@@ -16835,7 +16804,6 @@ msgstr "De app heeft de server van deze drive nog niet gevonden. Open de drive o
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Overgeslagen"
 
@@ -16973,11 +16941,6 @@ msgid "Skip for all"
 msgstr "Samen overslaan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "Nog te doen"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
 msgstr "· Overgeslagen"
 
@@ -16990,7 +16953,7 @@ msgid "Day of week"
 msgstr "Dag van de week"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Eerste deadline"
 
@@ -18982,6 +18945,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "We sturen een link die één keer werkt, binnen 24 uur, en een code die je invult waar je om de e-mail vroeg. De code werkt één keer, 10 minuten lang, en nergens anders. Wie je inbox kan lezen, kan inloggen. De e-mail gaat via onze mailprovider Postmark."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19378,6 +19342,22 @@ msgstr "{0} kan {1} niet wijzigen"
 msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
 msgstr "{0} wil rijen wijzigen in {1} ({2}), maar je mag die tabel zelf niet bewerken. Vraag iemand die dat wel mag om je toegang te geven."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Nog niet gedaan"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Toegewezen personen wijzigen"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Details"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Timer starten"
+
 #. 0: app; 1: title; 2: place
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
@@ -19510,6 +19490,35 @@ msgstr "met 1 rij"
 msgid "1 item in it"
 msgstr "met 1 item"
 
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Directe synchronisatie · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Andere apparaten"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Connected to 1 device"
+msgstr "Verbonden met 1 apparaat"
+
+#. 0: directPeers
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Connected to {0} devices"
+msgstr "Verbonden met {0} apparaten"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Helpt de apparaten van leden elkaar te vinden, zodat ze direct met elkaar kunnen synchroniseren. Deze server ziet je gegevens niet."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Server voor directe synchronisatie"
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Deze drive staat niet op een server, dus andere mensen kunnen een openbare link niet openen"
@@ -19592,3 +19601,114 @@ msgstr "Het kan verbinding maken met {0}, om bestanden te kopiëren en te tonen 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Het bewaart niets dat van andere servers wordt geladen."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Dit verwijdert de drive met alles erin, voor iedereen die hem gebruikt. Je kunt dit niet ongedaan maken."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Uit je lijst verwijderd"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "{0} terugzetten"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Terugzetten"
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Kon dit niet toevoegen aan Met mij gedeeld."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} heeft {1} met je gedeeld"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen bericht, want deze drive staat niet op een server. Stuur zelf een link."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Wie je via een Atomic-ID toevoegt, krijgt een melding in de app, geen e-mail."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Sommige rijen konden niet worden gewijzigd."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "De kolominstellingen van deze tabel ontbreken. Deze kolommen komen uit de rijen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Sommige rijen hebben nog de oude kolominstellingen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Kolommen herstellen"
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Het model stopte twee keer na alleen nadenken en gaf geen antwoord. Vraag het om verder te gaan, of vraag een kleinere stap."
+
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "“{0}” kan niet worden geopend op {1}. Volgens het openbare adresrecord staat deze drive op <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Die server ontvangt deze drive en je wijzigingen erin. Ga alleen verder als je deze server kent."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Deze drive openen op {0}?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Openen op {0}"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Deze drive kon niet worden geopend op {0}."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Geen ander apparaat verbonden"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Staat Atomic open op een van je andere apparaten, dan komt je drive daarvandaan en opent die vanzelf."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server en een eventueel abonnement voor deze drive lopen door tot je ze stopt in je atomic.place-account."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Deze drive staat op dit apparaat. Deze app kent er geen server voor."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Je kunt dit alleen lezen, dus er is niets gewijzigd."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Je kunt dit alleen lezen, dus je kunt hier niets toevoegen."

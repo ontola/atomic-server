@@ -29,21 +29,17 @@ Upload `build/app/outputs/bundle/release/app-release.aab` to Play Console.
 
 The same workflow builds the Wear OS app in [`wear`](../wear/README.md) and
 attaches it as `atomic-tasks-wear-aab`. It has the same application ID and
-upload key as the phone app, but its own track: `wear:qa`, internal testing for
+upload key as the phone app, but its own track: `wear:internal`, internal testing for
 Wear OS.
 
 Google allows each version code only once per application ID. The phone app
 uses the minutes since 1970 (about 30 million), the watch app 100,000,000 plus
 that number.
 
-The `wear:qa` track exists only after Wear OS has been added to the app in
-the Play Console. So the first time:
-
-1. Add the Wear OS form factor in the Play Console.
-2. Download `atomic-tasks-wear-aab` from a workflow run and upload it by hand
-   to the internal testing track for Wear OS.
-3. Set the repository variable `PLAY_WEAR_UPLOAD` to `true`. From then on the
-   workflow uploads the watch app itself, after the phone app.
+The `wear:internal` track exists only after Wear OS has been added as a form factor in
+the Play Console (Advanced settings, Form factors). For atomic.place this was
+done on 25 December 2026. The workflow uploads the watch app itself, after the
+phone app.
 
 If the watch app fails to build or upload, the run turns red, but the phone app
 has already been uploaded.

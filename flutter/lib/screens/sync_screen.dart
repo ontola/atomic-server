@@ -402,6 +402,11 @@ class _SyncScreenState extends State<SyncScreen> {
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),
+                // The home shows the drive of the shell.
+                onInviteOpened: shell == null
+                    ? null
+                    : () => shell.drive.value =
+                        _backend.getActiveDrive() ?? shell.drive.value,
                 avatarBuilder: (agent, radius) =>
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,
@@ -832,10 +837,12 @@ String broughtAlongMessage(List<String> names,
   return t('Added to your account: {names}.', {'names': list});
 }
 
-/// "Add account": the login screen's sign-in options, on top of this screen.
-/// With another account the app starts over ([Accounts.changes]).
+/// "Add account": the login screen's sign-in options, over the whole app.
+/// With another account the app starts over ([Accounts.changes]), but only once
+/// its drive is here: until then the shell, bottom bar included, is still that
+/// of the account before and must stay out of reach.
 Future<void> addAccount(BuildContext context, {WidgetBuilder? signInPage}) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
       builder: signInPage ??
           (_) => LoginScreen(addAccount: true, onLoggedIn: () {}),
     ));

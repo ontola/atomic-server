@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { decodeBrowserInvite } from '@tomic/lib';
 import { useStore } from '@tomic/react';
 import { claimInvitedTask } from '../helpers/tasks/inviteTask';
+import { listJoinedDrives } from '../helpers/joinedDrives';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
 import { Spinner } from '../components/Spinner';
@@ -11,7 +12,9 @@ import { ErrorLook } from '../components/ErrorLook';
 import { getManagedPortalUrl } from '../helpers/managed/cloudSync';
 import {
   automaticPeerRoom,
+  nodeSyncsPeers,
   requirePeerSignalingUrl,
+  askToEdit,
   savePeerLink,
   resumePeerLinks,
   peerLinkStatus,
@@ -31,6 +34,10 @@ const LOCAL_STORAGE_WAIT = 20_000;
  * arrives in parts; a task that comes later is still assigned, but then the
  * drive opens instead (see `watchInvitedTasks`). */
 const TASK_WAIT = 3_000;
+
+/** How long opening the drive waits until it is on the person's list. Then it
+ * opens anyway; `BrowserPeerWatcher` goes on trying. */
+const LIST_WAIT = 5_000;
 
 export function PeerInvitePage({ token }: { token: string }) {
   const store = useStore();
@@ -56,15 +63,18 @@ export function PeerInvitePage({ token }: { token: string }) {
   const drive = invite?.drive;
   // The inviter opening their own link on another device: nothing to accept.
   const ownInvite = !!agent && !!invite && agent.subject === invite.issuer;
+  const asksToEdit = !!invite?.write && !ownInvite;
   useEffect(() => {
-    const update = () => {
-      const current = drive ? peerLinkStatus(drive) : '';
+    const update = async () => {
+      const current = drive ? peerLinkStatus(drive) : undefined;
+      const here = drive ? store.resources.get(drive) : undefined;
       const connected =
-        !!drive &&
-        !!store.resources.get(drive)?.isReady() &&
-        current.startsWith(/* @wc-ignore */ 'Connected to');
+        !!here?.isReady() &&
+        !!current?.connected &&
+        // Someone who could only read it has to join again to edit.
+        (!asksToEdit || (await here.canWrite(agent?.subject))[0]);
       if (connected) readyAt.current ??= Date.now();
-      setStatus(current);
+      setStatus(current?.text ?? '');
       setReady(connected);
       setStalled(
         !connected &&
@@ -73,7 +83,7 @@ export function PeerInvitePage({ token }: { token: string }) {
       );
     };
 
-    update();
+    void update();
     window.addEventListener(PEER_LINK_CHANGED, update);
     const timer = setInterval(update, 500);
 
@@ -81,19 +91,18 @@ export function PeerInvitePage({ token }: { token: string }) {
       clearInterval(timer);
       window.removeEventListener(PEER_LINK_CHANGED, update);
     };
-  }, [drive, store]);
+  }, [agent, asksToEdit, drive, store]);
 
   const join = async () => {
     try {
       const checked = decodeBrowserInvite(token);
-      if (!store.getAgent() || !store.getClientDb())
+      const db = store.getClientDb();
+      if (!store.getAgent() || !(db || nodeSyncsPeers()))
         throw new Error('Sign in and wait for local storage to be ready.');
       // Only a newly received drive is made unhosted. Existing server placement
       // belongs to its explicit hosting flow, not to invitation routing.
-      if (
-        !(await store.getClientDb()!.getResourceWithSnapshot(checked.drive))
-          .snapshot
-      )
+      // In the desktop app it goes to the app's own node.
+      if (db && !(await db.getResourceWithSnapshot(checked.drive)).snapshot)
         store.registerUnhostedDrive(checked.drive);
       savePeerLink(store, {
         drive: checked.drive,
@@ -102,6 +111,7 @@ export function PeerInvitePage({ token }: { token: string }) {
         expectedPeer: checked.issuer,
         invitation: token,
       });
+      if (checked.write) askToEdit(store, checked.drive);
       resumePeerLinks(store);
       joinedAt.current = Date.now();
       setJoining(true);
@@ -117,6 +127,11 @@ export function PeerInvitePage({ token }: { token: string }) {
   const open = async () => {
     if (!drive || opening) return;
     setOpening(true);
+    // Opening loads the page again, which would cut this off halfway.
+    const listed = Promise.race([
+      listJoinedDrives(store, { atOnce: true }),
+      new Promise(resolve => setTimeout(resolve, LIST_WAIT)),
+    ]);
     const until = (readyAt.current ?? Date.now()) + TASK_WAIT;
     let task: string | undefined;
 
@@ -131,6 +146,7 @@ export function PeerInvitePage({ token }: { token: string }) {
       store.notifyError(e as Error);
     }
 
+    await listed;
     setDrive(drive);
     window.location.assign(
       `/app/show?${new URLSearchParams({ subject: task ?? drive })}`,
@@ -146,7 +162,10 @@ export function PeerInvitePage({ token }: { token: string }) {
     void (async () => {
       // Local storage can be slow to open on a cold start, but not forever:
       // say so instead of spinning.
-      if (!(await store.waitForClientDb(LOCAL_STORAGE_WAIT))) {
+      if (
+        !nodeSyncsPeers() &&
+        !(await store.waitForClientDb(LOCAL_STORAGE_WAIT))
+      ) {
         setError(
           new Error(
             'Local storage did not open. Reload the page to try again.',

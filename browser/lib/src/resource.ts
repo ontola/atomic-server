@@ -53,7 +53,11 @@ import {
   Datatype,
   datatypeFromUrl,
 } from './datatypes.js';
-import { isUnauthorized, RequestCancelledError } from './error.js';
+import {
+  isReadOnlyRefusal,
+  isUnauthorized,
+  RequestCancelledError,
+} from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
@@ -1776,6 +1780,25 @@ export class Resource<C extends OptionalClass = any> {
    *  @internal store-level drain only — not part of the public API. */
   public getLastCommitForChain(): string | undefined {
     return this.get(properties.commit.lastCommit)?.toString();
+  }
+
+  /**
+   * Whether the next commit brings this resource into being. Without a
+   * `lastCommit` stamp (server-acked, or set by a local save) it does, unless
+   * the document already holds someone else's changes: what arrived from
+   * another device over a peer link has its history but no stamp, and a second
+   * genesis, signed by whoever edits it first here, is refused there.
+   */
+  private isStillToBeCreated(): boolean {
+    if (this.getLastCommitForChain()) return false;
+    if (this.new || this.subject.startsWith('_new:')) return true;
+    const doc = this._loroDoc;
+    if (!doc) return true;
+    const own = doc.peerIdStr;
+
+    return ![...doc.oplogVersion().toJSON()].some(
+      ([peer, counter]) => peer !== own && counter > 0,
+    );
   }
 
   /** Compare two Loro VersionVectors by their JSON representation. */
@@ -3851,11 +3874,7 @@ export class Resource<C extends OptionalClass = any> {
     this.getLoroDoc();
     this.rebuildCacheFromLoro();
 
-    // Genesis detection uses the lastCommit stamp (server-acked). Under
-    // sign-at-drain there's at most one signed-but-unposted commit
-    // per subject (the optional `signedGenesis` in the outbox).
-    const lastCommit = this.getLastCommitForChain();
-    const isFirstCommit = !lastCommit;
+    const isFirstCommit = this.isStillToBeCreated();
 
     // Stamp the resource's `drive` at genesis (mirrors
     // `lib/src/commit.rs::create_did`). This is the genesis chokepoint that
@@ -3947,7 +3966,7 @@ export class Resource<C extends OptionalClass = any> {
     const builder = new CommitBuilder(this.subject);
     builder.setLoroUpdate(loroDelta);
 
-    // Auto-detect genesis: no lastCommit stamp means this is a new resource.
+    // Auto-detect genesis: see `isStillToBeCreated`.
     // The server requires is_genesis=true for DID resources that do not
     // yet exist. Only for DID-eligible subjects (_new: or did:ad:) —
     // HTTP URLs use server-assigned subjects.
@@ -4269,8 +4288,12 @@ export class Resource<C extends OptionalClass = any> {
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
-      this.commitError =
-        error instanceof Error ? error : new Error(String(error));
+      // Not after a read-only refusal: nothing of the edit is left to retry.
+      this.commitError = isReadOnlyRefusal(error)
+        ? undefined
+        : error instanceof Error
+          ? error
+          : new Error(String(error));
       this.applyToStore('local-pre-push');
       throw error;
     } finally {

@@ -38,6 +38,8 @@ const Map<String, Map<String, String>> kTranslations = {
     '{name} replied to you': '{name} heeft je geantwoord',
     'New comment': 'Nieuwe reactie',
     '{name} commented': '{name} heeft gereageerd',
+    'Someone shared something with you': 'Iemand heeft iets met je gedeeld',
+    '{name} shared something with you': '{name} heeft iets met je gedeeld',
     'New message': 'Nieuw bericht',
     '{n} new messages': '{n} nieuwe berichten',
     'Tasks': 'Taken',
@@ -66,11 +68,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'In die secret staat niet bij welk account hij hoort.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier.',
+    'Cancel': 'Annuleren',
     'Link this account?': 'Dit account koppelen?',
     'Use {address} as the linked account on this device?':
         '{address} gebruiken als gekoppeld account op dit apparaat?',
-    'Cancel': 'Annuleren',
     'Link account': 'Account koppelen',
+    'Open this invite?': 'Deze uitnodiging openen?',
+    'The drive goes on your list of drives and opens.':
+        'De drive komt in je lijst met drives en wordt geopend.',
+    'Open': 'Openen',
+    'Opening the invite…': 'Uitnodiging openen…',
     'Signed in': 'Ingelogd',
     'Could not sign in with the link': 'Inloggen met de link is niet gelukt',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -131,6 +138,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent, begint hij als nieuw.',
     'Close the app': 'App sluiten',
+    'Open this drive on {server}?': 'Deze drive openen op {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent.',
+    'Not now': 'Niet nu',
+    'Open on {server}': 'Openen op {server}',
     'Change photo': 'Foto wijzigen',
     'Add photo': 'Foto toevoegen',
     'Profile': 'Profiel',
@@ -176,11 +190,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Plakken',
     'Drive not synced yet. Try again.':
         'De drive is nog niet gesynchroniseerd. Probeer het opnieuw.',
-    'Not a node ID': 'Dit is geen node-ID',
     'Paste node ID': 'Node-ID plakken',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Dit is geen node-ID',
+    'Connect by address': 'Verbinden met een adres',
+    'Not an address': 'Dit is geen adres',
+    'Connecting to {server}…': 'Verbinden met {server}…',
+    'Couldn’t get your drive from {server}':
+        'Je drive kon niet worden opgehaald van {server}',
+    'This server does not have the drive of this account.':
+        'Op deze server staat de drive van dit account niet.',
+    'Check the address, and whether the server is on.':
+        'Controleer het adres, en of de server aanstaat.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren.',
+    'Connect': 'Verbinden',
     'Back': 'Terug',
     'Syncing your drive…': 'Je drive wordt gesynchroniseerd…',
     'Looking for your devices': 'Zoekt naar je apparaten',
@@ -195,7 +218,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Meldingen aanzetten?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Krijg een seintje als iemand je een bericht stuurt of een taak geeft.',
-    'Not now': 'Niet nu',
     'Turn on': 'Inschakelen',
     'Sync in the background': 'Synchroniseren op de achtergrond',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -523,6 +545,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Uit de lijst halen',
     'Couldn’t remove “{name}” from the list.':
         'Kon “{name}” niet uit de lijst halen.',
+    'Couldn’t put “{name}” back on the list.':
+        'Kon “{name}” niet terugzetten in de lijst.',
+    'Removed from your list': 'Uit je lijst verwijderd',
+    'Put back': 'Terugzetten',
+    'Put back {name}': '{name} terugzetten',
     'Current drive, {name}': 'Huidige drive, {name}',
     'Switch to {name}': 'Wisselen naar {name}',
     'Removing drive': 'Drive weghalen',
@@ -636,7 +663,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Microfoon aanzetten',
     'Turn microphone off': 'Microfoon uitzetten',
     'Live meeting': 'Live vergadering',
-    'Open': 'Openen',
     'Join': 'Deelnemen',
     'Following': 'Je volgt mee',
     'Following {name}': 'Je volgt {name}',
@@ -821,9 +847,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er is geen drive om voor uit te nodigen.',
     'This device cannot be reached by others right now. {why}':
         'Andere apparaten kunnen dit apparaat nu niet bereiken. {why}',
-    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'It is still loading from the other device.':
         'Hij wordt nog geladen vanaf het andere apparaat.',
+    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'the drive': 'de drive',
     'You can now edit {what}, and it is open.':
         'Je kunt {what} nu bewerken en de drive is geopend.',
@@ -939,6 +965,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 item ontvangen',
     '{n} items received': '{n} items ontvangen',
     'Up to date': 'Bijgewerkt',
+    'Connected to {name}': 'Verbonden met {name}',
     'Can\'t reach {name}': 'Kan {name} niet bereiken',
     'Syncing with {name} did not finish':
         'Synchroniseren met {name} is niet afgerond',
@@ -1054,6 +1081,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Dit is geen koppelcode van Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Dat is geen uitnodigingslink. Plak de hele link die je hebt gekregen.',
+    'This is not a valid invite. Check the link and try again.':
+        'Dit is geen geldige uitnodiging. Controleer de link en probeer het opnieuw.',
+    'This invite has expired. Ask for a new one.':
+        'Deze uitnodiging is verlopen. Vraag om een nieuwe.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Het apparaat dat deze uitnodiging maakte is offline. Vraag de ander om de app te openen en probeer het dan opnieuw.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'De drive is niet aangekomen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Deze app kan deze uitnodiging niet openen. Open de link in een browser.',
     'This account is not kept on this device.':
         'Dit account is niet bewaard op dit apparaat.',
     'Sign in with an account, or with the secret key of a device.':
@@ -1105,6 +1142,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er ging iets mis bij het synchroniseren. Probeer het zo opnieuw.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbinden is niet gelukt. Controleer je internetverbinding en probeer het opnieuw.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Je kunt deze drive nog steeds alleen lezen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'You can only read this, so nothing was changed.':
+        'Je kunt dit alleen lezen, dus er is niets gewijzigd.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Synchroniseren is na 25 seconden gestopt. Houd beide apparaten open op wifi en probeer het opnieuw.',
     'Link your atomic.place account to use this.':
@@ -1198,7 +1239,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server.',
     'Switching copies this drive to the new server.':
         'Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd.',
-    'Connect by address': 'Verbinden met een adres',
     'Your devices': 'Jouw apparaten',
     'Paired with this device, for all your drives.':
         'Gekoppeld met dit apparaat, voor al je drives.',
@@ -1235,11 +1275,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
     'Self-hosted': 'Zelf gehost',
+    'Named in the public record of this drive, not in use':
+        'Staat in het openbare adresrecord van deze drive, niet in gebruik',
     'Not connected': 'Niet verbonden',
     'Sync drive here': 'Drive hierheen synchroniseren',
     'Switch to this': 'Hierop overschakelen',
     'Not reachable': 'Niet bereikbaar',
     'files {files} · edits {edits}': 'bestanden {files} · bewerkingen {edits}',
+    'Another device': 'Een ander apparaat',
     'Connected to you · not saved': 'Met jou verbonden · niet bewaard',
     'Server, address unknown': 'Server, adres onbekend',
     'Up to date, syncing live': 'Bijgewerkt, synchroniseert live',
@@ -1361,6 +1404,8 @@ const Map<String, Map<String, String>> kTranslations = {
     '{name} replied to you': '{name} hat dir geantwortet',
     'New comment': 'Neuer Kommentar',
     '{name} commented': '{name} hat kommentiert',
+    'Someone shared something with you': 'Jemand hat etwas mit dir geteilt',
+    '{name} shared something with you': '{name} hat etwas mit dir geteilt',
     'New message': 'Neue Nachricht',
     '{n} new messages': '{n} neue Nachrichten',
     'Tasks': 'Aufgaben',
@@ -1389,11 +1434,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'In diesem Geheimnis steht nicht, zu welchem Konto es gehört.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Das Geheimnis ist beschädigt: Der private Schlüssel hat die falsche Länge. Kopiere das ganze Geheimnis noch einmal und füge es hier ein.',
+    'Cancel': 'Abbrechen',
     'Link this account?': 'Dieses Konto verknüpfen?',
     'Use {address} as the linked account on this device?':
         '{address} als verknüpftes Konto auf diesem Gerät verwenden?',
-    'Cancel': 'Abbrechen',
     'Link account': 'Konto verknüpfen',
+    'Open this invite?': 'Diese Einladung öffnen?',
+    'The drive goes on your list of drives and opens.':
+        'Das Drive kommt in deine Liste der Drives und wird geöffnet.',
+    'Open': 'Öffnen',
+    'Opening the invite…': 'Einladung wird geöffnet…',
     'Signed in': 'Angemeldet',
     'Could not sign in with the link': 'Anmeldung mit dem Link fehlgeschlagen',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -1453,6 +1503,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Schließe die App in der App-Übersicht, um den Vorgang abzuschließen. Beim nächsten Öffnen startet sie wie neu.',
     'Close the app': 'App schließen',
+    'Open this drive on {server}?': 'Dieses Laufwerk auf {server} öffnen?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst.',
+    'Not now': 'Nicht jetzt',
+    'Open on {server}': 'Auf {server} öffnen',
     'Change photo': 'Foto ändern',
     'Add photo': 'Foto hinzufügen',
     'Profile': 'Profil',
@@ -1499,11 +1556,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Einfügen',
     'Drive not synced yet. Try again.':
         'Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal.',
-    'Not a node ID': 'Keine Node-ID',
     'Paste node ID': 'Node-ID einfügen',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Keine Node-ID',
+    'Connect by address': 'Mit einer Adresse verbinden',
+    'Not an address': 'Keine Adresse',
+    'Connecting to {server}…': 'Verbindung mit {server} wird hergestellt…',
+    'Couldn’t get your drive from {server}':
+        'Dein Laufwerk konnte nicht von {server} geladen werden',
+    'This server does not have the drive of this account.':
+        'Dieser Server hat das Laufwerk dieses Kontos nicht.',
+    'Check the address, and whether the server is on.':
+        'Prüfe die Adresse und ob der Server läuft.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren.',
+    'Connect': 'Verbinden',
     'Back': 'Zurück',
     'Syncing your drive…': 'Dein Laufwerk wird synchronisiert …',
     'Looking for your devices': 'Sucht nach deinen Geräten',
@@ -1518,7 +1584,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Benachrichtigungen einschalten?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Erfahre es, wenn dir jemand eine Nachricht schickt oder eine Aufgabe gibt.',
-    'Not now': 'Nicht jetzt',
     'Turn on': 'Einschalten',
     'Sync in the background': 'Im Hintergrund synchronisieren',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -1853,6 +1918,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Aus der Liste entfernen',
     'Couldn’t remove “{name}” from the list.':
         '„{name}“ konnte nicht aus der Liste entfernt werden.',
+    'Couldn’t put “{name}” back on the list.':
+        '„{name}“ konnte nicht in die Liste zurückgeholt werden.',
+    'Removed from your list': 'Aus deiner Liste entfernt',
+    'Put back': 'Zurückholen',
+    'Put back {name}': '{name} zurückholen',
     'Current drive, {name}': 'Aktuelles Laufwerk, {name}',
     'Switch to {name}': 'Zu {name} wechseln',
     'Removing drive': 'Laufwerk wird entfernt',
@@ -1969,7 +2039,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Mikrofon einschalten',
     'Turn microphone off': 'Mikrofon ausschalten',
     'Live meeting': 'Live-Besprechung',
-    'Open': 'Öffnen',
     'Join': 'Teilnehmen',
     'Following': 'Du folgst',
     'Following {name}': 'Du folgst {name}',
@@ -2159,9 +2228,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Es gibt kein Laufwerk, zu dem du einladen kannst.',
     'This device cannot be reached by others right now. {why}':
         'Dieses Gerät ist für andere gerade nicht erreichbar. {why}',
-    'Invitation accepted.': 'Einladung angenommen.',
     'It is still loading from the other device.':
         'Es wird noch vom anderen Gerät geladen.',
+    'Invitation accepted.': 'Einladung angenommen.',
     'the drive': 'das Laufwerk',
     'You can now edit {what}, and it is open.':
         'Du kannst {what} jetzt bearbeiten, und es ist geöffnet.',
@@ -2277,6 +2346,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 Element empfangen',
     '{n} items received': '{n} Elemente empfangen',
     'Up to date': 'Aktuell',
+    'Connected to {name}': 'Verbunden mit {name}',
     'Can\'t reach {name}': '{name} ist nicht erreichbar',
     'Syncing with {name} did not finish':
         'Synchronisierung mit {name} wurde nicht abgeschlossen',
@@ -2395,6 +2465,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Das ist kein Kopplungscode von Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Das ist kein Einladungslink. Füge den ganzen Link ein, den du bekommen hast.',
+    'This is not a valid invite. Check the link and try again.':
+        'Das ist keine gültige Einladung. Prüfe den Link und versuche es erneut.',
+    'This invite has expired. Ask for a new one.':
+        'Diese Einladung ist abgelaufen. Bitte um eine neue.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Das Gerät, das diese Einladung erstellt hat, ist offline. Bitte die Person, die App zu öffnen, und versuche es dann erneut.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Das Drive ist nicht angekommen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Diese App kann diese Einladung nicht öffnen. Öffne den Link in einem Browser.',
     'This account is not kept on this device.':
         'Dieses Konto ist nicht auf diesem Gerät gespeichert.',
     'Sign in with an account, or with the secret key of a device.':
@@ -2447,6 +2527,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Beim Synchronisieren ist etwas schiefgelaufen. Versuche es gleich noch einmal.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbindung fehlgeschlagen. Prüfe deine Internetverbindung und versuche es noch einmal.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Du kannst dieses Drive weiterhin nur lesen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'You can only read this, so nothing was changed.':
+        'Du kannst dies nur lesen, daher wurde nichts geändert.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Die Synchronisierung wurde nach 25 Sekunden abgebrochen. Lass beide Geräte im WLAN geöffnet und versuche es noch einmal.',
     'Link your atomic.place account to use this.':
@@ -2544,7 +2628,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen.',
     'Switching copies this drive to the new server.':
         'Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert.',
-    'Connect by address': 'Mit einer Adresse verbinden',
     'Your devices': 'Deine Geräte',
     'Paired with this device, for all your drives.':
         'Mit diesem Gerät gekoppelt, für alle deine Laufwerke.',
@@ -2581,11 +2664,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Erneut suchen',
     'In use': 'In Verwendung',
     'Self-hosted': 'Selbst gehostet',
+    'Named in the public record of this drive, not in use':
+        'Im öffentlichen Eintrag dieses Laufwerks genannt, nicht in Verwendung',
     'Not connected': 'Nicht verbunden',
     'Sync drive here': 'Laufwerk hierhin synchronisieren',
     'Switch to this': 'Hierzu wechseln',
     'Not reachable': 'Nicht erreichbar',
     'files {files} · edits {edits}': 'Dateien {files} · Änderungen {edits}',
+    'Another device': 'Ein anderes Gerät',
     'Connected to you · not saved': 'Mit dir verbunden · nicht gespeichert',
     'Server, address unknown': 'Server, Adresse unbekannt',
     'Up to date, syncing live': 'Aktuell, synchronisiert live',
@@ -2708,6 +2794,10 @@ const Map<String, Map<String, String>> kTranslations = {
     '{name} replied to you': '{name} vous a répondu',
     'New comment': 'Nouveau commentaire',
     '{name} commented': '{name} a commenté',
+    'Someone shared something with you':
+        'Quelqu’un a partagé quelque chose avec vous',
+    '{name} shared something with you':
+        '{name} a partagé quelque chose avec vous',
     'New message': 'Nouveau message',
     '{n} new messages': '{n} nouveaux messages',
     'Tasks': 'Tâches',
@@ -2736,11 +2826,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce secret n’indique pas à quel compte il appartient.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici.',
+    'Cancel': 'Annuler',
     'Link this account?': 'Lier ce compte ?',
     'Use {address} as the linked account on this device?':
         'Utiliser {address} comme compte lié sur cet appareil ?',
-    'Cancel': 'Annuler',
     'Link account': 'Lier le compte',
+    'Open this invite?': 'Ouvrir cette invitation ?',
+    'The drive goes on your list of drives and opens.':
+        'Le drive est ajouté à votre liste de drives et s’ouvre.',
+    'Open': 'Ouvrir',
+    'Opening the invite…': 'Ouverture de l’invitation…',
     'Signed in': 'Connecté',
     'Could not sign in with the link':
         'Impossible de se connecter avec le lien',
@@ -2802,6 +2897,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Fermez l’application dans le sélecteur d’applications pour terminer. À la prochaine ouverture, elle repartira de zéro.',
     'Close the app': 'Fermer l’application',
+    'Open this drive on {server}?': 'Ouvrir ce lecteur sur {server} ?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur.',
+    'Not now': 'Pas maintenant',
+    'Open on {server}': 'Ouvrir sur {server}',
     'Change photo': 'Changer la photo',
     'Add photo': 'Ajouter une photo',
     'Profile': 'Profil',
@@ -2848,11 +2950,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Coller',
     'Drive not synced yet. Try again.':
         'Le lecteur n’est pas encore synchronisé. Réessayez.',
-    'Not a node ID': 'Ce n’est pas un ID de nœud',
     'Paste node ID': 'Coller l’ID de nœud',
-    'Connect': 'Connecter',
+    'Not a node ID': 'Ce n’est pas un ID de nœud',
+    'Connect by address': 'Se connecter avec une adresse',
+    'Not an address': 'Ce n’est pas une adresse',
+    'Connecting to {server}…': 'Connexion à {server}…',
+    'Couldn’t get your drive from {server}':
+        'Impossible de récupérer votre lecteur depuis {server}',
+    'This server does not have the drive of this account.':
+        'Ce serveur n’a pas le lecteur de ce compte.',
+    'Check the address, and whether the server is on.':
+        'Vérifiez l’adresse et que le serveur est allumé.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret.',
+    'Connect': 'Connecter',
     'Back': 'Retour',
     'Syncing your drive…': 'Synchronisation de votre lecteur…',
     'Looking for your devices': 'Recherche de vos appareils',
@@ -2867,7 +2978,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Activer les notifications ?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Soyez prévenu quand quelqu’un vous envoie un message ou vous confie une tâche.',
-    'Not now': 'Pas maintenant',
     'Turn on': 'Activer',
     'Sync in the background': 'Synchroniser en arrière-plan',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -3198,6 +3308,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Retirer de la liste',
     'Couldn’t remove “{name}” from the list.':
         'Impossible de retirer « {name} » de la liste.',
+    'Couldn’t put “{name}” back on the list.':
+        'Impossible de remettre « {name} » dans la liste.',
+    'Removed from your list': 'Retirés de votre liste',
+    'Put back': 'Remettre',
+    'Put back {name}': 'Remettre {name}',
     'Current drive, {name}': 'Lecteur actuel, {name}',
     'Switch to {name}': 'Passer à {name}',
     'Removing drive': 'Retrait du lecteur',
@@ -3312,7 +3427,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activer le micro',
     'Turn microphone off': 'Couper le micro',
     'Live meeting': 'Réunion en direct',
-    'Open': 'Ouvrir',
     'Join': 'Rejoindre',
     'Following': 'Suivi en cours',
     'Following {name}': 'Vous suivez {name}',
@@ -3501,9 +3615,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Il n’y a pas de lecteur auquel inviter.',
     'This device cannot be reached by others right now. {why}':
         'Cet appareil n’est pas joignable par les autres pour l’instant. {why}',
-    'Invitation accepted.': 'Invitation acceptée.',
     'It is still loading from the other device.':
         'Le chargement depuis l’autre appareil est encore en cours.',
+    'Invitation accepted.': 'Invitation acceptée.',
     'the drive': 'le lecteur',
     'You can now edit {what}, and it is open.':
         'Vous pouvez maintenant modifier {what}, et il est ouvert.',
@@ -3619,6 +3733,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 élément reçu',
     '{n} items received': '{n} éléments reçus',
     'Up to date': 'À jour',
+    'Connected to {name}': 'Connecté à {name}',
     'Can\'t reach {name}': 'Impossible de joindre {name}',
     'Syncing with {name} did not finish':
         'La synchronisation avec {name} ne s\'est pas terminée',
@@ -3736,6 +3851,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce n’est pas un code d’association Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Ce n’est pas un lien d’invitation. Collez le lien entier que vous avez reçu.',
+    'This is not a valid invite. Check the link and try again.':
+        'Cette invitation n’est pas valide. Vérifiez le lien et réessayez.',
+    'This invite has expired. Ask for a new one.':
+        'Cette invitation a expiré. Demandez-en une nouvelle.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'L’appareil qui a créé cette invitation est hors ligne. Demandez à la personne d’ouvrir l’application, puis réessayez.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Le drive n’est pas arrivé. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Cette application ne peut pas ouvrir cette invitation. Ouvrez le lien dans un navigateur.',
     'This account is not kept on this device.':
         'Ce compte n’est pas conservé sur cet appareil.',
     'Sign in with an account, or with the secret key of a device.':
@@ -3789,6 +3914,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un problème est survenu pendant la synchronisation. Réessayez dans un instant.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Connexion impossible. Vérifiez votre connexion Internet et réessayez.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Vous pouvez toujours seulement lire ce drive. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'You can only read this, so nothing was changed.':
+        'Vous pouvez seulement lire ceci, donc rien n’a été modifié.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La synchronisation a expiré après 25 s. Gardez les deux appareils ouverts en Wi-Fi et réessayez.',
     'Link your atomic.place account to use this.':
@@ -3884,7 +4013,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien.',
     'Switching copies this drive to the new server.':
         'Lors du changement, ce lecteur est copié sur le nouveau serveur.',
-    'Connect by address': 'Se connecter avec une adresse',
     'Your devices': 'Vos appareils',
     'Paired with this device, for all your drives.':
         'Associés à cet appareil, pour tous vos lecteurs.',
@@ -3921,11 +4049,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Rechercher à nouveau',
     'In use': 'Utilisé',
     'Self-hosted': 'Auto-hébergé',
+    'Named in the public record of this drive, not in use':
+        'Indiqué dans l’enregistrement public de ce lecteur, non utilisé',
     'Not connected': 'Non connecté',
     'Sync drive here': 'Synchroniser le lecteur ici',
     'Switch to this': 'Passer à celui-ci',
     'Not reachable': 'Injoignable',
     'files {files} · edits {edits}': 'fichiers {files} · modifications {edits}',
+    'Another device': 'Un autre appareil',
     'Connected to you · not saved': 'Connecté à vous · non enregistré',
     'Server, address unknown': 'Serveur, adresse inconnue',
     'Up to date, syncing live': 'À jour, synchronisation en direct',
@@ -4046,6 +4177,8 @@ const Map<String, Map<String, String>> kTranslations = {
     '{name} replied to you': '{name} te ha respondido',
     'New comment': 'Comentario nuevo',
     '{name} commented': '{name} ha comentado',
+    'Someone shared something with you': 'Alguien ha compartido algo contigo',
+    '{name} shared something with you': '{name} ha compartido algo contigo',
     'New message': 'Nuevo mensaje',
     '{n} new messages': '{n} mensajes nuevos',
     'Tasks': 'Tareas',
@@ -4074,11 +4207,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ese secreto no indica a qué cuenta pertenece.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí.',
+    'Cancel': 'Cancelar',
     'Link this account?': '¿Vincular esta cuenta?',
     'Use {address} as the linked account on this device?':
         '¿Usar {address} como cuenta vinculada en este dispositivo?',
-    'Cancel': 'Cancelar',
     'Link account': 'Vincular cuenta',
+    'Open this invite?': '¿Abrir esta invitación?',
+    'The drive goes on your list of drives and opens.':
+        'El drive se añade a tu lista de drives y se abre.',
+    'Open': 'Abrir',
+    'Opening the invite…': 'Abriendo la invitación…',
     'Signed in': 'Sesión iniciada',
     'Could not sign in with the link':
         'No se pudo iniciar sesión con el enlace',
@@ -4140,6 +4278,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Cierra la aplicación en el selector de aplicaciones para terminar. Cuando la abras de nuevo, empezará desde cero.',
     'Close the app': 'Cerrar la aplicación',
+    'Open this drive on {server}?': '¿Abrir esta unidad en {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'No se encontró esta unidad en este dispositivo. Su registro público indica que está en {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor.',
+    'Not now': 'Ahora no',
+    'Open on {server}': 'Abrir en {server}',
     'Change photo': 'Cambiar foto',
     'Add photo': 'Añadir foto',
     'Profile': 'Perfil',
@@ -4186,11 +4331,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Pegar',
     'Drive not synced yet. Try again.':
         'La unidad aún no está sincronizada. Inténtalo de nuevo.',
-    'Not a node ID': 'No es un ID de nodo',
     'Paste node ID': 'Pegar ID de nodo',
-    'Connect': 'Conectar',
+    'Not a node ID': 'No es un ID de nodo',
+    'Connect by address': 'Conectar con una dirección',
+    'Not an address': 'No es una dirección',
+    'Connecting to {server}…': 'Conectando con {server}…',
+    'Couldn’t get your drive from {server}':
+        'No se pudo obtener tu unidad de {server}',
+    'This server does not have the drive of this account.':
+        'Este servidor no tiene la unidad de esta cuenta.',
+    'Check the address, and whether the server is on.':
+        'Comprueba la dirección y que el servidor esté encendido.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto.',
+    'Connect': 'Conectar',
     'Back': 'Atrás',
     'Syncing your drive…': 'Sincronizando tu unidad…',
     'Looking for your devices': 'Buscando tus dispositivos',
@@ -4205,7 +4359,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': '¿Activar las notificaciones?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Entérate cuando alguien te envíe un mensaje o te asigne una tarea.',
-    'Not now': 'Ahora no',
     'Turn on': 'Activar',
     'Sync in the background': 'Sincronizar en segundo plano',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -4531,6 +4684,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Quitar de la lista',
     'Couldn’t remove “{name}” from the list.':
         'No se pudo quitar «{name}» de la lista.',
+    'Couldn’t put “{name}” back on the list.':
+        'No se pudo volver a añadir «{name}» a la lista.',
+    'Removed from your list': 'Quitadas de tu lista',
+    'Put back': 'Volver a añadir',
+    'Put back {name}': 'Volver a añadir {name}',
     'Current drive, {name}': 'Unidad actual, {name}',
     'Switch to {name}': 'Cambiar a {name}',
     'Removing drive': 'Quitando la unidad',
@@ -4644,7 +4802,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activar el micrófono',
     'Turn microphone off': 'Desactivar el micrófono',
     'Live meeting': 'Reunión en directo',
-    'Open': 'Abrir',
     'Join': 'Unirse',
     'Following': 'Siguiendo',
     'Following {name}': 'Siguiendo a {name}',
@@ -4832,9 +4989,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'No hay ninguna unidad a la que invitar.',
     'This device cannot be reached by others right now. {why}':
         'Ahora mismo otros no pueden acceder a este dispositivo. {why}',
-    'Invitation accepted.': 'Invitación aceptada.',
     'It is still loading from the other device.':
         'Todavía se está cargando desde el otro dispositivo.',
+    'Invitation accepted.': 'Invitación aceptada.',
     'the drive': 'la unidad',
     'You can now edit {what}, and it is open.':
         'Ahora puedes editar {what}, y ya está abierta.',
@@ -4951,6 +5108,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 elemento recibido',
     '{n} items received': '{n} elementos recibidos',
     'Up to date': 'Actualizado',
+    'Connected to {name}': 'Conectado a {name}',
     'Can\'t reach {name}': 'No se puede contactar con {name}',
     'Syncing with {name} did not finish':
         'La sincronización con {name} no terminó',
@@ -5066,6 +5224,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Esto no es un código de vinculación de Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Eso no es un enlace de invitación. Pega el enlace completo que te enviaron.',
+    'This is not a valid invite. Check the link and try again.':
+        'Esta invitación no es válida. Comprueba el enlace e inténtalo de nuevo.',
+    'This invite has expired. Ask for a new one.':
+        'Esta invitación ha caducado. Pide una nueva.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'El dispositivo que creó esta invitación está sin conexión. Pide a esa persona que abra la app y vuelve a intentarlo.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'El drive no ha llegado. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Esta app no puede abrir esta invitación. Abre el enlace en un navegador.',
     'This account is not kept on this device.':
         'Esta cuenta no está guardada en este dispositivo.',
     'Sign in with an account, or with the secret key of a device.':
@@ -5120,6 +5288,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Algo salió mal al sincronizar. Inténtalo de nuevo en un momento.',
     'Couldn’t connect. Check your internet connection and try again.':
         'No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Todavía solo puedes leer este drive. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'You can only read this, so nothing was changed.':
+        'Solo puedes leer esto, así que no se ha cambiado nada.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La sincronización se agotó tras 25 s. Mantén los dos dispositivos abiertos con wifi e inténtalo de nuevo.',
     'Link your atomic.place account to use this.':
@@ -5216,7 +5388,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Los cambios de esta unidad van al servidor en uso. Cada unidad tiene el suyo.',
     'Switching copies this drive to the new server.':
         'Al cambiar, esta unidad se copia al nuevo servidor.',
-    'Connect by address': 'Conectar con una dirección',
     'Your devices': 'Tus dispositivos',
     'Paired with this device, for all your drives.':
         'Vinculados con este dispositivo, para todas tus unidades.',
@@ -5253,11 +5424,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Buscar de nuevo',
     'In use': 'En uso',
     'Self-hosted': 'Autoalojado',
+    'Named in the public record of this drive, not in use':
+        'Figura en el registro público de esta unidad, no está en uso',
     'Not connected': 'Sin conexión',
     'Sync drive here': 'Sincronizar la unidad aquí',
     'Switch to this': 'Cambiar a este',
     'Not reachable': 'No accesible',
     'files {files} · edits {edits}': 'archivos {files} · cambios {edits}',
+    'Another device': 'Otro dispositivo',
     'Connected to you · not saved': 'Conectado contigo · sin guardar',
     'Server, address unknown': 'Servidor, dirección desconocida',
     'Up to date, syncing live': 'Al día, sincronizando en directo',
@@ -5381,6 +5555,9 @@ const Map<String, Map<String, String>> kTranslations = {
     '{name} replied to you': '{name} membalasmu',
     'New comment': 'Komentar baru',
     '{name} commented': '{name} berkomentar',
+    'Someone shared something with you':
+        'Seseorang membagikan sesuatu kepada Anda',
+    '{name} shared something with you': '{name} membagikan sesuatu kepada Anda',
     'New message': 'Pesan baru',
     '{n} new messages': '{n} pesan baru',
     'Tasks': 'Tugas',
@@ -5409,11 +5586,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Kunci rahasia itu tidak menyebutkan milik akun mana.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini.',
+    'Cancel': 'Batal',
     'Link this account?': 'Tautkan akun ini?',
     'Use {address} as the linked account on this device?':
         'Gunakan {address} sebagai akun tertaut di perangkat ini?',
-    'Cancel': 'Batal',
     'Link account': 'Tautkan akun',
+    'Open this invite?': 'Buka undangan ini?',
+    'The drive goes on your list of drives and opens.':
+        'Drive masuk ke daftar drive Anda dan dibuka.',
+    'Open': 'Buka',
+    'Opening the invite…': 'Membuka undangan…',
     'Signed in': 'Sudah masuk',
     'Could not sign in with the link': 'Tidak dapat masuk dengan tautan itu',
     'Couldn\'t sync right now. We\'ll keep trying.':
@@ -5473,6 +5655,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal.',
     'Close the app': 'Tutup aplikasi',
+    'Open this drive on {server}?': 'Buka drive ini di {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini.',
+    'Not now': 'Jangan sekarang',
+    'Open on {server}': 'Buka di {server}',
     'Change photo': 'Ganti foto',
     'Add photo': 'Tambah foto',
     'Profile': 'Profil',
@@ -5517,11 +5706,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Hide': 'Sembunyikan',
     'Paste': 'Tempel',
     'Drive not synced yet. Try again.': 'Drive belum disinkronkan. Coba lagi.',
-    'Not a node ID': 'Bukan ID node',
     'Paste node ID': 'Tempel ID node',
-    'Connect': 'Hubungkan',
+    'Not a node ID': 'Bukan ID node',
+    'Connect by address': 'Hubungkan lewat alamat',
+    'Not an address': 'Bukan alamat',
+    'Connecting to {server}…': 'Menghubungkan ke {server}…',
+    'Couldn’t get your drive from {server}':
+        'Tidak dapat mengambil drive-mu dari {server}',
+    'This server does not have the drive of this account.':
+        'Server ini tidak memiliki drive akun ini.',
+    'Check the address, and whether the server is on.':
+        'Periksa alamatnya, dan apakah server menyala.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia.',
+    'Connect': 'Hubungkan',
     'Back': 'Kembali',
     'Syncing your drive…': 'Menyinkronkan drive-mu…',
     'Looking for your devices': 'Mencari perangkat Anda',
@@ -5535,7 +5733,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on notifications?': 'Aktifkan notifikasi?',
     'Hear about it when someone sends you a message or gives you a task.':
         'Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas.',
-    'Not now': 'Jangan sekarang',
     'Turn on': 'Aktifkan',
     'Sync in the background': 'Sinkronkan di latar belakang',
     'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
@@ -5863,6 +6060,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Hapus dari daftar',
     'Couldn’t remove “{name}” from the list.':
         'Tidak dapat menghapus “{name}” dari daftar.',
+    'Couldn’t put “{name}” back on the list.':
+        'Tidak dapat mengembalikan “{name}” ke daftar.',
+    'Removed from your list': 'Dihapus dari daftar Anda',
+    'Put back': 'Kembalikan',
+    'Put back {name}': 'Kembalikan {name}',
     'Current drive, {name}': 'Drive saat ini, {name}',
     'Switch to {name}': 'Beralih ke {name}',
     'Removing drive': 'Menghapus drive',
@@ -5975,7 +6177,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Nyalakan mikrofon',
     'Turn microphone off': 'Matikan mikrofon',
     'Live meeting': 'Rapat langsung',
-    'Open': 'Buka',
     'Join': 'Gabung',
     'Following': 'Mengikuti',
     'Following {name}': 'Mengikuti {name}',
@@ -6162,9 +6363,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tidak ada drive untuk dibagikan lewat undangan.',
     'This device cannot be reached by others right now. {why}':
         'Perangkat ini sedang tidak dapat dijangkau orang lain. {why}',
-    'Invitation accepted.': 'Undangan diterima.',
     'It is still loading from the other device.':
         'Masih dimuat dari perangkat lain.',
+    'Invitation accepted.': 'Undangan diterima.',
     'the drive': 'drive itu',
     'You can now edit {what}, and it is open.':
         'Sekarang kamu dapat mengedit {what}, dan sudah terbuka.',
@@ -6279,6 +6480,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 item diterima',
     '{n} items received': '{n} item diterima',
     'Up to date': 'Terbaru',
+    'Connected to {name}': 'Terhubung ke {name}',
     'Can\'t reach {name}': 'Tidak dapat menjangkau {name}',
     'Syncing with {name} did not finish':
         'Sinkronisasi dengan {name} belum selesai',
@@ -6388,6 +6590,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Ini bukan kode pemasangan Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima.',
+    'This is not a valid invite. Check the link and try again.':
+        'Undangan ini tidak valid. Periksa tautannya dan coba lagi.',
+    'This invite has expired. Ask for a new one.':
+        'Undangan ini sudah kedaluwarsa. Minta yang baru.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Perangkat yang membuat undangan ini sedang offline. Minta orangnya membuka aplikasi, lalu coba lagi.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Drive tidak sampai. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Aplikasi ini tidak dapat membuka undangan ini. Buka tautannya di browser.',
     'This account is not kept on this device.':
         'Akun ini tidak disimpan di perangkat ini.',
     'Sign in with an account, or with the secret key of a device.':
@@ -6437,6 +6649,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Terjadi masalah saat menyinkronkan. Coba lagi sebentar lagi.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Tidak dapat terhubung. Periksa koneksi internetmu dan coba lagi.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Anda masih hanya dapat membaca drive ini. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'You can only read this, so nothing was changed.':
+        'Anda hanya dapat membaca ini, jadi tidak ada yang diubah.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Waktu sinkronisasi habis setelah 25 detik. Biarkan kedua perangkat terbuka di Wi-Fi dan coba lagi.',
     'Link your atomic.place account to use this.':
@@ -6527,7 +6743,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri.',
     'Switching copies this drive to the new server.':
         'Saat beralih, drive ini disalin ke server baru.',
-    'Connect by address': 'Hubungkan lewat alamat',
     'Your devices': 'Perangkat Anda',
     'Paired with this device, for all your drives.':
         'Dipasangkan dengan perangkat ini, untuk semua drive Anda.',
@@ -6563,11 +6778,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Cari lagi',
     'In use': 'Sedang dipakai',
     'Self-hosted': 'Dihosting sendiri',
+    'Named in the public record of this drive, not in use':
+        'Tercantum di catatan publik drive ini, tidak sedang dipakai',
     'Not connected': 'Tidak terhubung',
     'Sync drive here': 'Sinkronkan drive ke sini',
     'Switch to this': 'Beralih ke ini',
     'Not reachable': 'Tidak dapat dijangkau',
     'files {files} · edits {edits}': 'file {files} · perubahan {edits}',
+    'Another device': 'Perangkat lain',
     'Connected to you · not saved': 'Terhubung denganmu · tidak disimpan',
     'Server, address unknown': 'Server, alamat tidak diketahui',
     'Up to date, syncing live': 'Terbaru, disinkronkan langsung',

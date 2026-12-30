@@ -1,7 +1,7 @@
 // @wc-ignore-file
 import { APPEND_RIGHT, core, type Resource } from '@tomic/react';
 import { expect, it, vi } from 'vitest';
-import { grantShareAccess, setShareRole } from './useShareRights';
+import { directRights, grantShareAccess, setShareRole } from './useShareRights';
 
 const me = 'atomic:agent:me';
 const reader = 'did:ad:agent:reader';
@@ -153,4 +153,23 @@ it('adds to the rights the server has', async () => {
   await setShareRole(resource, 'atomic:agent:new', 'write');
 
   expect(rights[core.properties.write]).toEqual([writer, 'atomic:agent:new']);
+});
+
+it('lists one person once, whatever spelling each list uses', () => {
+  expect(
+    directRights(
+      ['did:ad:agent:writer'],
+      ['atomic:agent:appender'],
+      [
+        'atomic:agent:writer',
+        'did:ad:agent:appender',
+        'atomic:agent:reader',
+        'did:ad:agent:reader',
+      ],
+    ),
+  ).toEqual([
+    { agentSubject: 'did:ad:agent:writer', role: 'write' },
+    { agentSubject: 'atomic:agent:appender', role: 'append' },
+    { agentSubject: 'atomic:agent:reader', role: 'read' },
+  ]);
 });
