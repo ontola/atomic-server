@@ -569,9 +569,9 @@ export class ClientDbWorker {
   /** Set while the page is in the back/forward cache, or on its way there:
    *  settles the `initPromise` made on leaving; see `leaveDatabase`. */
   private onReturned: ((opened: Promise<void>) => void) | null = null;
-  /** The worker's script did not load. This page asks for one file for as long
-   *  as it is open, so it leaves the database to the other tabs. */
-  private workerMissing = false;
+  /** Set when the worker's script did not load. This page asks for one file for
+   *  as long as it is open, so it leaves the database to the other tabs. */
+  private workerMissing: Error | undefined;
   /** Workers told to close that have not answered yet. */
   private closingWorkers = new Set<Worker>();
 
@@ -1005,15 +1005,10 @@ export class ClientDbWorker {
     if (error?.name === DATABASE_HELD_ERROR_NAME) this.setBlocked(true);
   }
 
-  /** The database could not be opened. Does nothing when the attempt was lost
-   *  or destroyed meanwhile: whatever ended it has cleaned up. */
-  private openFailed(attempt: LeaderAttempt, e: unknown): void {
-    if (this.attempt !== attempt) return;
-
-    this._initError = asInitError(e);
-    this.noteIfHeld(this._initError);
-    this.worker?.terminate();
-    this.worker = null;
+  /** Go on without a local database, until a leader announces itself. */
+  private park(error: Error): void {
+    this._initError = error;
+    this.noteIfHeld(error);
     this.role = 'failed';
     this.openIsSlow = false;
     this.ready = false;
@@ -1022,10 +1017,20 @@ export class ClientDbWorker {
     for (const [id, pending] of this.pending) {
       if (!pending.onLeaderChanged) continue;
       this.pending.delete(id);
-      pending.reject(this._initError);
+      pending.reject(error);
     }
 
     this.settleLeaderTimeout(false);
+  }
+
+  /** The database could not be opened. Does nothing when the attempt was lost
+   *  or destroyed meanwhile: whatever ended it has cleaned up. */
+  private openFailed(attempt: LeaderAttempt, e: unknown): void {
+    if (this.attempt !== attempt) return;
+
+    this.worker?.terminate();
+    this.worker = null;
+    this.park(asInitError(e));
     // Let another tab try.
     this.attempt = null;
     attempt.release();
@@ -1138,7 +1143,7 @@ export class ClientDbWorker {
     this.ready = false;
     this.openIsSlow = false;
     this.ownBootIsSlow = false;
-    this.workerMissing = false;
+    this.workerMissing = undefined;
     this._initError = undefined;
     this.initPromise = new Promise<void>(resolve => {
       this.onReturned = resolve;
@@ -1343,7 +1348,7 @@ export class ClientDbWorker {
         );
 
         if (this.worker === worker) {
-          this.workerMissing = true;
+          this.workerMissing = loadError;
           // Our bid from before we stole the lock would be next in line.
           this.leaderLockAbort?.abort();
           this.leaderLockAbort = null;
@@ -2567,15 +2572,18 @@ export class ClientDbWorker {
 
   // A queued follower can win the lock while a ping or RPC is in flight. The
   // role stays 'follower' until its worker has opened OPFS.
-  private canReclaimLeaderLock(): boolean {
+  private canProbeLeader(): boolean {
     return (
       this.role === 'follower' &&
       !this.attempt &&
       !this.otherTabIsOpening &&
       !this.destroyed &&
-      !this.workerMissing &&
       !this.opts.followerOnly
     );
+  }
+
+  private canReclaimLeaderLock(): boolean {
+    return this.canProbeLeader() && !this.workerMissing;
   }
 
   /**
@@ -2622,7 +2630,7 @@ export class ClientDbWorker {
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.probingLeader || !this.bc || !this.canReclaimLeaderLock()) return;
+    if (this.probingLeader || !this.bc || !this.canProbeLeader()) return;
 
     this.probingLeader = true;
 
@@ -2631,10 +2639,14 @@ export class ClientDbWorker {
       this.bc.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
       await new Promise(resolve => setTimeout(resolve, LEADER_PROBE_WAIT_MS));
 
-      if (
-        !this.canReclaimLeaderLock() ||
-        this.lastLeaderAnnounceAt >= pingedAt
-      ) {
+      if (!this.canProbeLeader() || this.lastLeaderAnnounceAt >= pingedAt)
+        return;
+
+      if (this.workerMissing) {
+        // Nobody to ask and no way to open it here. A leader that was only
+        // busy still answers the ping, and that ends this.
+        this.park(this.workerMissing);
+
         return;
       }
 

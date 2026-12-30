@@ -1582,14 +1582,44 @@ it('does not take the database again after its worker script did not load', asyn
 
   // Too busy to answer the ping in time.
   const { bc } = leader as unknown as { bc: TestChannel };
-  channels.delete(bc);
+  const hear = bc.onmessage;
+  const missed: { data: Message }[] = [];
+  bc.onmessage = event => missed.push(event);
   const read = watch(outdated.getResource('a'));
   await vi.advanceTimersByTimeAsync(15_000);
-  channels.add(bc);
 
-  expect(read.error?.message).toContain('timed out');
+  expect(read.error?.message).toContain('Reload');
   expect(steals).toBe(1);
   expect(leader.isFollower).toBe(false);
+
+  bc.onmessage = hear;
+  missed.forEach(event => hear?.(event));
+  await vi.advanceTimersByTimeAsync(10);
+  const next = watch(outdated.getResource('a'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(next).toEqual({ done: true });
+});
+
+it('does not let reads wait when only the tab without a worker script is left', async () => {
+  const leader = await openTab();
+  const outdated = await openTab();
+  await takeOverWithoutScript(outdated);
+  leader.destroy();
+
+  const first = watch(outdated.getResource('a'));
+  await vi.advanceTimersByTimeAsync(2_001);
+  expect(first.error?.message).toContain('Reload');
+
+  const next = watch(outdated.getResource('b'));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(next.error?.message).toContain('Reload');
+  expect(steals).toBe(1);
+
+  // A tab opened after the deploy brings the database back.
+  await openTab();
+  const back = watch(outdated.getResource('c'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(back).toEqual({ done: true });
 });
 
 it('says so when its worker script does not load and no other tab is open', async () => {
