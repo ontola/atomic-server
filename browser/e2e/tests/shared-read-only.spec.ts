@@ -29,6 +29,13 @@ test.describe('shared read only', () => {
       deviceScaleFactor: 2,
     });
     const guest = await guestContext.newPage();
+    // Nobody opened the page in the editor before the reader does (#3405):
+    // opening it must not write anything, so the server refuses nothing.
+    const refused: string[] = [];
+    guest.on('console', message => {
+      if (/drain failed|No write right/.test(message.text()))
+        refused.push(message.text());
+    });
     await devDrive(guest);
     const guestId = await guest.evaluate(async name => {
       const home = await window.store.getResource(window.store.getDrive()!);
@@ -81,14 +88,7 @@ test.describe('shared read only', () => {
         reader: guestId,
       },
     );
-    // The owner opens the page once, as people do after making it: its
-    // editor sets up the body, which a reader may not write.
-    await openSubject(page, made.plans);
-    await expect(page.locator('[contenteditable="true"]').first()).toBeVisible({
-      timeout: 20_000,
-    });
     await waitForSynced(page);
-
     const crumbs = guest.getByRole('navigation', { name: 'Breadcrumbs' });
 
     // A page in a drive the reader cannot open: its own name, not the drive's
@@ -99,6 +99,20 @@ test.describe('shared read only', () => {
     });
     await guest.waitForTimeout(1_500);
     await shot(guest, 'page-in-unreadable-drive');
+    // The body shows, read only.
+    await expect(guest.locator('#document-editor')).toHaveAttribute(
+      'aria-readonly',
+      'true',
+    );
+    expect
+      .soft(
+        await guest.evaluate(
+          subject => window.store.outbox.hasPending(subject),
+          made.plans,
+        ),
+        'opening the page queued a write',
+      )
+      .toBe(false);
     await expect.soft(crumbs).not.toContainText('atomic:');
     await expect.soft(crumbs).not.toContainText('did:ad:');
     await expect.soft(crumbs).not.toContainText('Household');
@@ -129,6 +143,8 @@ test.describe('shared read only', () => {
     await guest.setViewportSize({ width: 390, height: 844 });
     await guest.waitForTimeout(1_000);
     await shot(guest, 'read-only-drive-mobile');
+
+    expect(refused, 'writes the server refused').toEqual([]);
 
     await guestContext.close();
   });

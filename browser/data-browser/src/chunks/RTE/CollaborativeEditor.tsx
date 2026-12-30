@@ -42,6 +42,11 @@ import {
 } from '@tomic/react';
 import { EditorEvents } from '@tomic/resource-ui/chunks/RTE/EditorEvents';
 import { useLoroSync } from './useLoroSync';
+import {
+  initEmptyLoroBody,
+  LoroWriteGuard,
+  LoroWriteRight,
+} from './loroWriteGuard';
 import { colorForAgent } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { EditorWrapperBase } from '@tomic/resource-ui/chunks/RTE/EditorWrapperBase';
 import styled, { useTheme } from 'styled-components';
@@ -167,6 +172,7 @@ export default function CollaborativeEditor({
   const ephemeralStore = useLoroSync(resource, doc, !!agent?.subject);
   const canWrite = useCanWrite(resource);
   const [editorReady, setEditorReady] = useState(false);
+  const [writeRight] = useState(() => new LoroWriteRight());
 
   // Read by the `docTasks` extension when something happens; the editor is
   // built once, these change with the component.
@@ -363,6 +369,9 @@ export default function CollaborativeEditor({
           name: 'loroSync',
           addProseMirrorPlugins() {
             return [
+              // A reader opening a page nobody opened yet must not write its
+              // first, empty body (#3405).
+              LoroWriteGuard(writeRight),
               LoroSyncPlugin({ doc: doc as unknown as LoroDocType }),
               LoroUndoPlugin({
                 doc: doc as unknown as LoroDocType,
@@ -503,6 +512,15 @@ export default function CollaborativeEditor({
       editor.setOptions(editorAccess(canWrite, id, placeholder));
     }
   }, [editor, canWrite, id, placeholder]);
+
+  // The guard held the empty body back until the right to write was known;
+  // a writer still gets it on open, as before.
+  useEffect(() => {
+    writeRight.set(canWrite);
+
+    if (canWrite && editor && editorReady && initEmptyLoroBody(editor.view))
+      save();
+  }, [writeRight, canWrite, editor, editorReady, save]);
 
   useEffect(() => {
     if (!editor || !editorReady) {

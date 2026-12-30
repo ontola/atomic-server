@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening a document that nobody opened yet, in a drive or page you may only read, no longer tries to save an empty text, which the server refused ("No write right"). Someone who may write still gets the empty text on opening, as before.
 - Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
 - Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
