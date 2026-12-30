@@ -11,6 +11,7 @@ import {
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { Store } from './store.js';
+import { agentSubject } from './subject.js';
 import { testStore } from './test-store.js';
 
 const GENESIS = 'https://atomicdata.dev/properties/genesis';
@@ -39,15 +40,16 @@ describe('deterministic personal drive', () => {
   it('createDrive({ personal: true }) uses the derived DID and cert', async ({
     expect,
   }) => {
-    const { store, agentDID } = await testStore();
+    const { store } = await testStore();
     const agent = store.getAgent()!;
     const expected = await agent.privateDriveSubject();
+    const me = agentSubject(await agent.getPublicKey());
 
     const drive = await store.createDrive('Home', { personal: true });
 
     expect(drive.subject).toBe(expected);
     expect(drive.get(core.properties.name)).toBe('Home');
-    expect(drive.get(core.properties.write)).toEqual([agentDID]);
+    expect(drive.get(core.properties.write)).toEqual([me]);
 
     const cert = decodeGenesisCert(decodeB64(drive.get(GENESIS) as string));
     expect(cert.createdAt).toBe(0);

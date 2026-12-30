@@ -165,6 +165,7 @@ import { SERVER_MANAGED_PROPS } from './server-managed-props.js';
 import { initOntologies } from './ontologies/index.js';
 import { decodeB64, encodeB64, encodeB64Url } from './base64.js';
 import {
+  agentSubject as agentSubjectOf,
   canonicalizeScheme,
   isAgentSubject,
   agentPublicKey,
@@ -5379,10 +5380,15 @@ export class Store {
       throw new Error('Cannot create a drive without an Agent');
     }
 
+    // Older secrets spell the same person differently, and every device has to
+    // seed the same home.
+    const me = personal
+      ? agentSubjectOf(await agent.getPublicKey())
+      : agent.subject;
     const propVals: HomeSeed = {
       [core.properties.name]: name,
-      [core.properties.write]: [agent.subject],
-      [core.properties.read]: [agent.subject],
+      [core.properties.write]: [me],
+      [core.properties.read]: [me],
     };
 
     const resolvedDescription =
