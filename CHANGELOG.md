@@ -104,6 +104,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
 - Opening a document that nobody opened yet, in a drive you may only read, no longer sends a change that the server refuses. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app on Android: when your Wear OS watch doesn't have the tasks app yet, the My tasks page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
+- Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. Your app now signs for the copy, so both servers need this version. The signature is good for that one drive, on that one server. `POST /replicate-drive` takes it as `auth`; see the [docs](docs/src/websockets.md#authentication).
 - Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
 
 ## [v0.42.6] - 2026-12-26

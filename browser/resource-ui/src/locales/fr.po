@@ -19721,3 +19721,7 @@ msgstr "Cela n’a pas fonctionné : votre montre est-elle allumée ?"
 #: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 msgid "Tick off tasks on your watch"
 msgstr "Cochez vos tâches sur votre montre"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Changement en cours…"

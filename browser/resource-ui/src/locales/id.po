@@ -19707,3 +19707,7 @@ msgstr "Itu tidak berhasil: apakah jam tangan Anda menyala?"
 #: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 msgid "Tick off tasks on your watch"
 msgstr "Centang tugas di jam tangan Anda"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Beralih…"

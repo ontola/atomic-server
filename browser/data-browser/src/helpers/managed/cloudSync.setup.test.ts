@@ -10,6 +10,9 @@ vi.mock('./enrollment', () => ({
 }));
 vi.mock('@tomic/react', () => ({
   signRequest: vi.fn(async () => ({ Authorization: 'signed' })),
+  createReplicationProof: vi.fn(async (subject: string, target: string) => ({
+    proof: `${subject} to ${target}`,
+  })),
 }));
 import { createManagedSyncEnrollment } from './enrollment';
 
@@ -133,7 +136,11 @@ describe('Cloud Server setup', () => {
       'https://source.example/replicate-drive',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ drive, target: 'https://cloud.example' }),
+        body: JSON.stringify({
+          drive,
+          target: 'https://cloud.example',
+          auth: { proof: `${drive} to https://cloud.example` },
+        }),
       }),
     );
     expect(setServer).not.toHaveBeenCalled();

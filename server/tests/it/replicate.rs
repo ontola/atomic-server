@@ -8,13 +8,16 @@
 //! Run with: cargo test -p atomic-server --test replicate
 
 use atomic_lib::{
-    agents::ForAgent,
+    agents::{Agent, ForAgent},
+    authentication::replication_subject,
     client::ws::{WsClient, WsMessage},
+    hierarchy::{check_read, check_write},
     sync::{
+        protocol,
         replicate::{merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth},
         tombstones,
     },
-    urls, Db, Storelike,
+    urls, Db, Storelike, Value,
 };
 use atomic_server_lib as atomic_server;
 
@@ -281,24 +284,263 @@ async fn set(db: &Db, subject: &str, property: &str, value: &str) {
     resource.save_locally(db).await.unwrap();
 }
 
-/// The request that the desktop app sends to its embedded node.
-async fn ask_to_merge(node: u16, host: u16, drive: &str, agent: &atomic_lib::agents::Agent) {
+/// Post `body` to `/replicate-drive` of `node`, signed by `agent`.
+async fn post_replicate(
+    node: u16,
+    body: serde_json::Value,
+    agent: &Agent,
+) -> (reqwest::StatusCode, String) {
     let url = format!("http://localhost:{node}/replicate-drive");
     let mut request = reqwest::Client::new()
         .post(&url)
         .header("Accept", "application/json")
-        .json(&serde_json::json!({
-            "drive": drive,
-            "target": format!("http://localhost:{host}"),
-            "merge": true,
-        }));
+        .json(&body);
     for (key, value) in atomic_lib::client::get_authentication_headers(&url, agent).unwrap() {
         request = request.header(key, value);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
-    let body = response.text().await.unwrap();
+    (response.status(), response.text().await.unwrap())
+}
+
+/// The request that the desktop app sends to its embedded node.
+async fn ask_to_merge(node: u16, host: u16, drive: &str, agent: &Agent) {
+    let body = serde_json::json!({
+        "drive": drive,
+        "target": format!("http://localhost:{host}"),
+        "merge": true,
+    });
+    let (status, body) = post_replicate(node, body, agent).await;
     assert!(status.is_success(), "{status} {body}");
+}
+
+/// Two servers that each run as themselves, and a drive on the first one that
+/// only Alice may read and write: what a browser makes on somebody's server.
+struct Hosted {
+    source: u16,
+    source_db: Db,
+    target: u16,
+    target_db: Db,
+    alice: Agent,
+    drive: String,
+    children: Vec<String>,
+}
+
+const PHOTO: &[u8] = b"the bytes of a photo";
+
+impl Hosted {
+    async fn new(name: &str, children: usize) -> Self {
+        let (source, source_db) = start_server_with_store(&format!("{name}_source"), &[]);
+        let (target, target_db) = start_server_with_store(&format!("{name}_target"), &[]);
+        wait_for_server(source).await;
+        wait_for_server(target).await;
+
+        let db = &source_db;
+        let node = db.get_default_agent().unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let mut root = db.get_resource(&drive.as_str().into()).await.unwrap();
+        root.ensure_materialized().unwrap();
+        for right in [urls::READ, urls::WRITE] {
+            let only_alice = Value::ResourceArray(vec![alice.subject.to_string().into()]);
+            root.set_unsafe(right.into(), only_alice).unwrap();
+        }
+        root.save_locally(db).await.unwrap();
+
+        let hash = blake3::hash(PHOTO);
+        db.put_blob(hash.as_bytes(), PHOTO).await.unwrap();
+        let blob = atomic_lib::identifiers::blob_subject(&hash.to_hex());
+        let file = vec![(urls::BLOB, Value::AtomicUrl(blob.into()))];
+        let mut subjects = vec![db
+            .create_resource(urls::FILE, &drive, "Photo", Some(file))
+            .await
+            .unwrap()];
+        for i in 1..children {
+            let label = format!("Item {i}");
+            subjects.push(
+                db.create_resource(urls::FOLDER, &drive, &label, None)
+                    .await
+                    .unwrap(),
+            );
+        }
+        db.set_default_agent(node);
+
+        Self {
+            source,
+            source_db,
+            target,
+            target_db,
+            alice,
+            drive,
+            children: subjects,
+        }
+    }
+
+    fn target_origin(&self) -> String {
+        format!("http://localhost:{}", self.target)
+    }
+
+    /// The request of the browser that turns on Cloud Server, with the proof
+    /// that Alice signed for it.
+    async fn ask_to_copy(&self) -> (reqwest::StatusCode, String) {
+        let subject = replication_subject(&self.drive, &self.target_origin());
+        let frame = protocol::encode_auth(&self.alice, &subject).unwrap();
+        let mut body = self.request();
+        body["auth"] = serde_json::from_slice(&frame[1..]).unwrap();
+        post_replicate(self.source, body, &self.alice).await
+    }
+
+    fn request(&self) -> serde_json::Value {
+        serde_json::json!({ "drive": self.drive, "target": self.target_origin() })
+    }
+
+    async fn held_at_target(&self) -> usize {
+        let mut held = 0;
+        for child in &self.children {
+            held += usize::from(name(&self.target_db, child).await.is_some());
+        }
+        held
+    }
+
+    async fn assert_copied(&self) {
+        let (status, body) = self.ask_to_copy().await;
+        assert!(
+            status.is_success(),
+            "{status} {body}\n{} of {} children are at the target",
+            self.held_at_target().await,
+            self.children.len(),
+        );
+        assert_eq!(self.held_at_target().await, self.children.len());
+
+        let target = &self.target_db;
+        assert!(target
+            .has_blob(blake3::hash(PHOTO).as_bytes())
+            .await
+            .unwrap());
+
+        // Alice reads it there; the server it came from does not.
+        let child = target
+            .get_resource(&self.children[0].as_str().into())
+            .await
+            .unwrap();
+        let root = target
+            .get_resource(&self.drive.as_str().into())
+            .await
+            .unwrap();
+        let source_agent = self.source_db.get_default_agent().unwrap().into();
+        for resource in [&child, &root] {
+            check_read(target, resource, &(&self.alice).into())
+                .await
+                .expect("Alice reads her drive at the target");
+            assert!(check_read(target, resource, &source_agent).await.is_err());
+            assert!(check_write(target, resource, &source_agent).await.is_err());
+        }
+
+        assert!(
+            self.source_db
+                .get_all_replication_targets()
+                .unwrap()
+                .is_empty(),
+            "the source cannot send it again by itself, so it keeps no target"
+        );
+    }
+}
+
+/// Turning on Cloud Server for a drive on another server.
+#[tokio::test]
+async fn copies_a_drive_that_only_its_owner_may_write() {
+    Hosted::new("replicate_owner_small", 3)
+        .await
+        .assert_copied()
+        .await;
+}
+
+/// The same for a drive that takes more than one `SYNC_PUSH`.
+#[tokio::test]
+async fn copies_all_chunks_of_a_drive_that_only_its_owner_may_write() {
+    let children = protocol::SYNC_PUSH_MAX_ENTRIES * 2 + 20;
+    let hosted = Hosted::new("replicate_owner_large", children).await;
+    hosted.assert_copied().await;
+
+    // Once more, for what changed at the source since.
+    set(
+        &hosted.source_db,
+        &hosted.children[1],
+        urls::NAME,
+        "Renamed",
+    )
+    .await;
+    let (status, body) = hosted.ask_to_copy().await;
+    assert!(status.is_success(), "{status} {body}");
+    assert_eq!(
+        name(&hosted.target_db, &hosted.children[1])
+            .await
+            .as_deref(),
+        Some("Renamed")
+    );
+}
+
+/// Someone already works on Cloud Server when the drive is copied there again.
+/// The copy arrives, and the source takes nothing back.
+#[tokio::test]
+async fn copies_to_a_target_that_is_ahead() {
+    let hosted = Hosted::new("replicate_ahead", 5).await;
+    hosted.assert_copied().await;
+    let [_, there, here, both, deleted] = hosted.children.as_slice() else {
+        unreachable!()
+    };
+    let (source, target) = (&hosted.source_db, &hosted.target_db);
+    let node = target.get_default_agent().unwrap();
+    target.set_default_agent(hosted.alice.clone());
+    set(target, there, urls::NAME, "Renamed there").await;
+    set(target, both, urls::NAME, "Renamed there").await;
+    set(source, here, urls::NAME, "Renamed here").await;
+    set(source, both, urls::DESCRIPTION, "Described here").await;
+
+    let copy = async |what: &str| {
+        let (status, body) = hosted.ask_to_copy().await;
+        assert!(status.is_success(), "{what}: {status} {body}");
+    };
+    copy("both sides changed").await;
+    copy("nothing new at the source").await;
+    assert_eq!(name(target, there).await.as_deref(), Some("Renamed there"));
+    assert_eq!(name(target, here).await.as_deref(), Some("Renamed here"));
+    let merged = target.get_resource(&both.as_str().into()).await.unwrap();
+    assert_eq!(merged.get(urls::NAME).unwrap().to_string(), "Renamed there");
+    assert_eq!(
+        merged.get(urls::DESCRIPTION).unwrap().to_string(),
+        "Described here"
+    );
+
+    let mut gone = target.get_resource(&deleted.as_str().into()).await.unwrap();
+    gone.destroy(target).await.unwrap();
+    target.set_default_agent(node);
+    copy("an item was deleted there").await;
+    assert_eq!(name(target, deleted).await, None);
+
+    for item in [there, both, deleted] {
+        let name = name(source, item).await.unwrap();
+        assert!(name.starts_with("Item"), "{name} was taken from the target");
+    }
+}
+
+/// An app from before the proof. The target would take the first chunk and
+/// refuse the rest, so nothing is sent.
+#[tokio::test]
+async fn sends_nothing_without_a_proof_or_rights() {
+    let hosted = Hosted::new("replicate_no_proof", 3).await;
+    let (status, body) = post_replicate(hosted.source, hosted.request(), &hosted.alice).await;
+    assert!(!status.is_success());
+    assert!(body.contains("Update the app and try again"), "{body}");
+    assert_eq!(hosted.held_at_target().await, 0);
+    assert_eq!(name(&hosted.target_db, &hosted.drive).await, None);
+    let targets = || hosted.source_db.get_all_replication_targets().unwrap();
+    assert!(targets().is_empty());
+
+    // A server that runs as Alice needs no proof, and keeps the target.
+    hosted.source_db.set_default_agent(hosted.alice.clone());
+    let (status, body) = post_replicate(hosted.source, hosted.request(), &hosted.alice).await;
+    assert!(status.is_success(), "{status} {body}");
+    assert_eq!(hosted.held_at_target().await, hosted.children.len());
+    assert_eq!(targets().len(), 1);
 }
 
 /// The desktop app was on its own copy of a hosted drive for a while: the copy

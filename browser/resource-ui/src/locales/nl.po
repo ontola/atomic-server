@@ -19727,3 +19727,7 @@ msgstr "Dat lukte niet: staat je horloge aan?"
 #: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 msgid "Tick off tasks on your watch"
 msgstr "Vink taken af op je horloge"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Overschakelen…"
