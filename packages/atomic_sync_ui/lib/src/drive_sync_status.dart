@@ -37,6 +37,18 @@ enum DriveSyncState {
       name == 'not_taken' ? notTaken : values.byName(name);
 }
 
+/// Where a drive that is [DriveSyncState.waiting] will come from.
+enum DriveSource {
+  /// Another device that has it.
+  device,
+
+  /// The person's Cloud Vault.
+  vault,
+
+  /// Cloud Vault, once this device is on wifi.
+  vaultOnWifi,
+}
+
 /// What the host knows about the sync of one drive.
 @immutable
 class DriveSyncStatus {
@@ -50,6 +62,7 @@ class DriveSyncStatus {
     this.lastOkMs,
     this.retrying = false,
     this.connectToGet = false,
+    this.source = DriveSource.device,
   });
 
   final String drive;
@@ -74,6 +87,22 @@ class DriveSyncStatus {
   /// With [DriveSyncState.notTaken]: connecting to the device yourself gets its
   /// changes.
   final bool connectToGet;
+
+  /// With [DriveSyncState.waiting]: where the drive comes from.
+  final DriveSource source;
+
+  DriveSyncStatus withSource(DriveSource source) => DriveSyncStatus(
+        drive: drive,
+        state: state,
+        otherSide: otherSide,
+        connected: connected,
+        received: received,
+        expected: expected,
+        lastOkMs: lastOkMs,
+        retrying: retrying,
+        connectToGet: connectToGet,
+        source: source,
+      );
 
   bool get busy =>
       state == DriveSyncState.connecting || state == DriveSyncState.syncing;
@@ -130,7 +159,12 @@ class DriveSyncStatus {
             t('{name} has changes that are not on this device', {'name': name}),
           if (connectToGet) t('connect to it to get them'),
         ].join(' · '),
-      DriveSyncState.waiting => t('Waiting for a device that has this drive'),
+      DriveSyncState.waiting => switch (source) {
+          DriveSource.device => t('Waiting for a device that has this drive'),
+          DriveSource.vault => t('Still to come from Cloud Vault'),
+          DriveSource.vaultOnWifi =>
+            t("Comes from Cloud Vault when you're on wifi"),
+        },
     };
   }
 
@@ -153,11 +187,12 @@ class DriveSyncStatus {
       other.expected == expected &&
       other.lastOkMs == lastOkMs &&
       other.retrying == retrying &&
-      other.connectToGet == connectToGet;
+      other.connectToGet == connectToGet &&
+      other.source == source;
 
   @override
   int get hashCode => Object.hash(drive, state, otherSide, connected, received,
-      expected, lastOkMs, retrying, connectToGet);
+      expected, lastOkMs, retrying, connectToGet, source);
 }
 
 /// A drive's subject without its scheme and locator: the same for every
@@ -197,6 +232,16 @@ class _OtherDrivesSyncState extends State<OtherDrivesSync> {
     );
   }
 
+  static String _waitingFor(Translate t, List<DriveSyncStatus> waiting) {
+    final vault = waiting.where((s) => s.source != DriveSource.device);
+    if (vault.length == waiting.length || waiting.length == 1) {
+      return waiting.first.line(t);
+    }
+    return vault.isEmpty
+        ? t('Waiting for a device that has these drives')
+        : t('Some come from Cloud Vault, the others from a device that has them');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.statuses.isEmpty) return const SizedBox.shrink();
@@ -224,9 +269,7 @@ class _OtherDrivesSyncState extends State<OtherDrivesSync> {
                 ? t('1 more drive not on this device yet')
                 : t('{n} more drives not on this device yet',
                     {'n': waiting.length}),
-            subtitle: waiting.length == 1
-                ? t('Waiting for a device that has this drive')
-                : t('Waiting for a device that has these drives'),
+            subtitle: _waitingFor(t, waiting),
           ),
         for (final s in cut ? done.take(_doneShown) : done) _row(context, t, s),
         if (cut)

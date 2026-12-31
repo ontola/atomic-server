@@ -29,6 +29,7 @@ import 'package:atomic_chat/atomic_chat.dart'
 
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
+import '../atomic/atomic_client.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
 import '../atomic/network_meter.dart';
@@ -167,6 +168,10 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final ValueListenable<VaultBackup?>? vaultBackup;
 
+  /// The drives that will come from Cloud Vault; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultArrivals>? vaultArrivals;
+
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
   final Widget Function(String subject)? profilePage;
@@ -211,6 +216,7 @@ class SyncScreen extends StatefulWidget {
     this.loadModels,
     this.portalCookie,
     this.vaultBackup,
+    this.vaultArrivals,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -229,6 +235,25 @@ class _SyncScreenState extends State<SyncScreen> {
   late bool _syncingDrives;
   late List<shared.DriveSyncStatus> _drives;
 
+  late final _arrivals =
+      widget.vaultArrivals ?? VaultBackupHost.instance.arrivals;
+
+  /// With where the ones that are not here yet come from.
+  List<shared.DriveSyncStatus> get _driveSync {
+    final (drives: coming, :onWifi) = _arrivals.value;
+    return [
+      for (final s in _drives)
+        s.state == shared.DriveSyncState.waiting &&
+                coming.contains(AtomicClient.driveKey(s.drive))
+            ? s.withSource(onWifi
+                ? shared.DriveSource.vaultOnWifi
+                : shared.DriveSource.vault)
+            : s,
+    ];
+  }
+
+  void _arrivalsChanged() => setState(() {});
+
   /// The Background activity row; null hides it.
   String? _work;
   bool _problem = false;
@@ -241,6 +266,7 @@ class _SyncScreenState extends State<SyncScreen> {
     _syncingDrives = _activity.value.syncingDrives;
     _drives = _activity.value.drives;
     _activity.addListener(_syncChanged);
+    _arrivals.addListener(_arrivalsChanged);
     _workChanged();
   }
 
@@ -281,6 +307,7 @@ class _SyncScreenState extends State<SyncScreen> {
   void dispose() {
     _workTimer?.cancel();
     _activity.removeListener(_syncChanged);
+    _arrivals.removeListener(_arrivalsChanged);
     _activity.stop();
     super.dispose();
   }
@@ -398,7 +425,7 @@ class _SyncScreenState extends State<SyncScreen> {
                 key: ValueKey(shell?.drive.value),
                 backend: _backend,
                 syncingDrives: _syncingDrives,
-                driveSync: _drives,
+                driveSync: _driveSync,
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),

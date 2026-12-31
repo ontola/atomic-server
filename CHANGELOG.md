@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: a drive you make in the app is backed up to Cloud Vault by itself when your private drive is. Before, you had to turn that on for every new drive. You can still turn it off per drive.
+- Flutter app: the User page says so when a drive that is not on your device yet will come from Cloud Vault, and when it waits for wifi. When Cloud Vault could not be reached, the app soon tries again by itself.
 - Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body, and what each types shows in it.
 - The history of your private drive no longer lists versions dated 1 January 1970, made from its start content or from putting back drives it had hidden, in the app and in the shell's `log` and `revert`, and restoring one of them can no longer take away the drive's name and class. The same holds for the empty body of a new document, which also no longer hides who made an older document without a genesis certificate.
 - The **New** row under a drive in the sidebar, and its New Table, New Document and other buttons, no longer jump up a line when "Syncing…" goes away right after you open a new or empty drive. A click that fell in that moment did nothing. The sync and loading lines now come below the row.
