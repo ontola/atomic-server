@@ -162,10 +162,15 @@ export async function browserDay(page: Page, offset = 0) {
     return {
       /** `YYYY-MM-DD`, what a date input takes. */
       iso: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-      /** "16 Dec", how the app shows it. */
+      /** "16 Dec", how the app shows it; with the year when it is not this
+       * year ("2 Jan 2027"). */
       short: date.toLocaleDateString(undefined, {
         day: 'numeric',
         month: 'short',
+        year:
+          date.getFullYear() === new Date().getFullYear()
+            ? undefined
+            : 'numeric',
       }),
       /** Of today, not of the day: Sunday is 0. */
       todayWeekday: new Date().getDay(),

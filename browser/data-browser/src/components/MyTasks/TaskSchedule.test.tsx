@@ -253,3 +253,46 @@ it.each(['Enter', 'Escape', 'blur'])(
     else expect(change).toHaveBeenCalledExactlyOnceWith('2026-12-25');
   },
 );
+
+it.each(['Enter', 'blur'])(
+  'does not save a half-typed year on %s',
+  async action => {
+    const change = openCalendar('2026-12-16', '2026-12-23');
+    fireEvent.click(screen.getByText('Choose date'));
+    const field = screen.getByLabelText('Due date');
+
+    // WebKit reports the "20" of a year being typed as the year 0020.
+    fireEvent.keyDown(field, { key: '0' });
+    fireEvent.change(field, { target: { value: '0020-12-23' } });
+    fireEvent.keyUp(field, { key: '0' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    if (action === 'blur') {
+      fireEvent.blur(field);
+      expect(field.isConnected).toBe(false);
+    } else {
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(field.isConnected).toBe(true);
+      fireEvent.change(field, { target: { value: '2028-12-23' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(field.isConnected).toBe(false);
+    }
+
+    if (action === 'blur') expect(change).not.toHaveBeenCalled();
+    else expect(change).toHaveBeenCalledExactlyOnceWith('2028-12-23');
+  },
+);
+
+it('saves a day picked in a calendar that the space bar opened', async () => {
+  const change = openCalendar('2026-12-16', '2026-12-23');
+  fireEvent.click(screen.getByText('Choose date'));
+  const field = screen.getByLabelText('Due date');
+
+  // The calendar takes the keyup of the space that opened it.
+  fireEvent.keyDown(field, { key: ' ' });
+  fireEvent.change(field, { target: { value: '2026-12-29' } });
+  await waitFor(() =>
+    expect(change).toHaveBeenCalledExactlyOnceWith('2026-12-29'),
+  );
+  expect(field.isConnected).toBe(false);
+});
