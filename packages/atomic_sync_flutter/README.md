@@ -578,6 +578,8 @@ An experiment for people who write in one drive and are never online together:
 their devices leave each other's changes, sealed, at the account service. A
 device of the drive's creator lets the others in over an app stream; after that
 `sync` is one small request when there is no news. See the class for the steps.
+Everyone who takes part has to be in the drive's own list of writers; a right
+through a parent or for everyone is not enough.
 
 When you take away someone's right to write the drive, the next `sync` of one
 of the owner's devices closes the vault to them. The key stays the same: a new

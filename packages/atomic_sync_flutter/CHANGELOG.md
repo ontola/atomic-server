@@ -4,7 +4,9 @@
   `sync` of one of the owner's devices closes the vault to them, before a new
   pairing. `formerWriters` is also filled on the owner's other devices that took
   part in the pairing. A copied or restored database goes on in a lane of its
-  own, and an interrupted upload is finished by the next `sync`.
+  own, and an interrupted upload is finished by the next `sync`, also with
+  `changed: false`. Only agents in the drive's own list of writers take part: a
+  right through a parent or for everyone does not count.
 * `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
   and the way back. `syncRemovedDrives(session)` keeps them the same as in the
   atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the

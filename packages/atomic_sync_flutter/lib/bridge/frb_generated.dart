@@ -14433,7 +14433,8 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
 
   /// Fetch what others wrote to the vault of `drive` and bring what this
   /// device wrote. `changed`: this device may hold changes the vault lacks.
-  /// Without it and without news this is one small request.
+  /// Without it and without news this is one small request. After an error
+  /// the next call brings what is still pending, whatever its `changed` says.
   Future<SharedVaultReport> sharedVaultSync(
           {required String session,
           required String drive,

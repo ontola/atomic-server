@@ -367,30 +367,141 @@ async fn a_copy_from_before_a_rotation_is_refused_until_it_pairs() -> AtomicResu
         .await
 }
 
-/// An account has room for a number of lanes; a device whose lane dropped off
-/// registers it again.
+/// Another account signs in on the device of a writer, and its lane has objects
+/// of the first one: it goes on in a fresh lane.
 #[tokio::test]
-async fn a_lane_that_dropped_off_is_registered_again() -> AtomicResult<()> {
-    let f = started("vault_lane_evicted").await?;
-    let before = lane(&f.b);
-    let path = format!("{VAULT}/lanes");
-    for n in 0..16 {
-        let epoch = f.cloud().epoch;
-        let body = json!({ "lane_device_pubkey": format!("{n:064x}"), "key_epoch": epoch });
-        f.phone_b.api("POST", &path, Some(body)).await?;
+async fn a_lane_of_another_account_is_left() -> AtomicResult<()> {
+    for unfinished in [false, true] {
+        let mut f = started(&format!("vault_lane_account_{unfinished}")).await?;
+        // With nothing left in it, the lane would be anybody's.
+        f.cloud().prunes = false;
+        let before = lane(&f.b);
+        f.log(&f.b, "one").await?;
+        if unfinished {
+            f.cloud().fail = Some("PUT");
+            assert!(f.sync_b(true).await.is_err());
+            assert!(Outbox::read(&f.b, VAULT)?.is_some());
+        }
+        f.phone_b.writer_id = "e".repeat(64);
+        f.pair().await?;
+        f.sync_a(true).await?;
+        f.phone_b.requests();
+        assert!(f.sync_b(true).await?.uploaded);
+        assert_ne!(lane(&f.b), before);
+        let requests = f.phone_b.requests();
+        let asked = requests.iter().filter(|r| r.ends_with("upload-urls"));
+        assert!(asked.count() <= 2, "{requests:?}");
+        f.all_have(&[], &["hello", "start", "one"]).await?;
     }
-    assert!(!f.cloud().roster.iter().any(|(lane, _)| *lane == before));
-    f.log(&f.b, "evicted").await?;
+    Ok(())
+}
+
+/// The same under the same key, where the unfinished upload is sent first.
+#[tokio::test]
+async fn an_unfinished_segment_in_a_lane_of_another_account_is_sealed_again() -> AtomicResult<()> {
+    let f = started("vault_lane_account_outbox").await?;
+    let before = lane(&f.b);
+    f.log(&f.b, "one").await?;
+    f.cloud().fail = Some("PUT");
     assert!(f.sync_b(true).await.is_err());
-    assert!(f.sync_b(true).await?.uploaded);
-    assert_eq!(lane(&f.b), before);
-    // Registered once.
-    f.log(&f.b, "next").await?;
+    let left = Outbox::read(&f.b, VAULT)?.unwrap();
+    // Every object of the lane turns out to be somebody else's.
+    let ours = |key: &String| parse_segment_key(key).is_some_and(|(lane, _)| lane == before);
+    f.cloud().objects.remove(&left.object_key);
+    for (_, object) in f.cloud().objects.iter_mut().filter(|(key, _)| ours(key)) {
+        object.by = "e".repeat(64);
+    }
     f.phone_b.requests();
-    f.sync_b(true).await?;
-    assert!(!f.phone_b.requests().contains(&"POST lanes".to_string()));
-    f.all_have(&[], &["hello", "start", "evicted", "next"])
+    assert!(f.sync_b(false).await?.uploaded);
+    assert_ne!(lane(&f.b), before);
+    let requests = f.phone_b.requests();
+    let asked = requests.iter().filter(|r| r.ends_with("upload-urls"));
+    assert_eq!(asked.count(), 2, "{requests:?}");
+    f.all_have(&[], &["hello", "start", "one"]).await
+}
+
+/// The way out for an owner whose vault is full of lanes: turn it off, which
+/// empties it, turn it on and pair again. The devices fill it.
+#[tokio::test]
+async fn an_emptied_vault_is_filled_again() -> AtomicResult<()> {
+    let f = started("vault_lane_emptied").await?;
+    f.log(&f.b, "waits").await?;
+    {
+        let mut cloud = f.cloud();
+        cloud.objects.clear();
+        cloud.checkpoints.clear();
+        cloud.roster.clear();
+    }
+    assert!(f.sync_b(true).await.is_err());
+    let before = [lane(&f.a), lane(&f.b)];
+    f.pair().await?;
+    f.all_have(&[], &["hello", "start", "waits"]).await?;
+    assert!(f
+        .cloud()
+        .objects
+        .keys()
+        .all(|key| { parse_segment_key(key).is_none_or(|(lane, _)| !before.contains(&lane)) }));
+    let tablet = f.tablet().await?;
+    pair_all(&f, &[(&tablet, &f.phone_a)]).await?;
+    f.all_have(&[(&tablet, &f.phone_a)], &["hello", "start", "waits"])
         .await
+}
+
+/// An upload was dropped, or a key renewed, and then a request failed. The host
+/// calls again without a change to report: the edit goes along all the same.
+#[tokio::test]
+async fn an_edit_whose_pass_failed_needs_no_second_report() -> AtomicResult<()> {
+    for owner in [true, false] {
+        // Offline at the first request, after which nothing says there is news.
+        let f = started(&format!("vault_lane_unsent_{owner}")).await?;
+        let (db, phone) = f.side(owner);
+        let quiet = async || sync(db, phone, &f.drive, false).await;
+        f.log(db, "offline").await?;
+        f.cloud().fail = Some("state");
+        assert!(sync(db, phone, &f.drive, true).await.is_err());
+        assert!(quiet().await?.uploaded);
+        assert_eq!(quiet().await?, SyncReport::default());
+
+        // The unfinished number went to a copy.
+        let copy = copy(db).await?;
+        f.log(db, "dropped").await?;
+        f.cloud().fail = Some("PUT");
+        assert!(sync(db, phone, &f.drive, true).await.is_err());
+        f.cloud().clock += 1;
+        f.log(&copy, "copy").await?;
+        sync(&copy, phone, &f.drive, true).await?;
+        f.cloud().fail = Some("objects");
+        assert!(quiet().await.is_err());
+        assert!(Outbox::read(db, VAULT)?.is_none(), "it was not dropped");
+        assert!(quiet().await?.uploaded);
+
+        // A new key: the vault waits for the owner's first checkpoint.
+        f.pair().await?;
+        if owner {
+            f.cloud().fail = Some("upload-urls");
+            assert!(quiet().await.is_err());
+            assert!(quiet().await?.uploaded);
+        }
+        let all = ["hello", "start", "offline", "dropped", "copy"];
+        f.all_have(&[], &all).await?;
+    }
+    Ok(())
+}
+
+/// The answer to a confirmation was lost and the account is full since. What is
+/// stored counts as stored, and the news of others comes in.
+#[tokio::test]
+async fn a_stored_segment_does_not_stop_a_pass_of_a_full_account() -> AtomicResult<()> {
+    let f = started("vault_lane_full_stored").await?;
+    f.log(&f.b, "stored").await?;
+    f.cloud().lose = Some("confirm-upload");
+    assert!(f.sync_b(true).await.is_err());
+    f.log(&f.a, "news").await?;
+    f.sync_a(true).await?;
+    f.cloud().full = true;
+    f.sync_b(false).await?;
+    assert_eq!(f.entries(&f.b).await?, ["hello", "news", "start", "stored"]);
+    Ok(())
 }
 
 /// What cannot be stored, because the account is full, does not keep out what
@@ -607,16 +718,19 @@ async fn a_removed_writer_is_out_at_the_owners_next_pass() -> AtomicResult<()> {
     f.phone_a.requests();
     f.cloud().fail = Some("remove");
     assert!(f.sync_a(false).await.is_err());
-    assert_eq!(f.phone_a.requests(), ["POST remove"]);
+    assert_eq!(f.phone_a.requests(), ["GET state", "POST remove"]);
     f.cloud().bodies.clear();
     let report = f.sync_a(false).await?;
     assert_eq!(report.former_writers, std::slice::from_ref(&bob));
     let requests = f.phone_a.requests();
-    assert_eq!(requests[..2], ["POST remove", "GET state"]);
+    assert_eq!(requests[..2], ["GET state", "POST remove"]);
     assert_eq!(requests.iter().filter(|r| r.ends_with("remove")).count(), 1);
     let (path, body) = f.cloud().bodies[0].clone();
     assert_eq!(path, format!("{VAULT}/writers/remove"));
-    assert_eq!(body, json!({ "writer_ids": [f.phone_b.writer_id] }));
+    assert_eq!(
+        body,
+        json!({ "writer_ids": [f.phone_b.writer_id], "key_epoch": 2 })
+    );
     assert_eq!(
         f.entries(&f.a).await?,
         ["hello", "start", "stored before"],
@@ -631,7 +745,6 @@ async fn a_removed_writer_is_out_at_the_owners_next_pass() -> AtomicResult<()> {
         let path = format!("{VAULT}/{what}");
         f.phone_b.api(method, &path, body).await
     };
-    let own = json!({ "lane_device_pubkey": lane(&f.b), "key_epoch": 2 });
     let request = upload_request(&left.object_key, 2, &left.sealed);
     let id = format!("{}#{}", left.object_key, content_hash(&left.sealed));
     let confirm = json!({"confirmations": [{
@@ -642,7 +755,6 @@ async fn a_removed_writer_is_out_at_the_owners_next_pass() -> AtomicResult<()> {
         ("GET", "state", None),
         ("GET", "key", None),
         ("GET", "objects", None),
-        ("POST", "lanes", Some(own)),
         ("POST", "upload-urls", Some(request)),
         ("POST", "confirm-upload", Some(confirm)),
     ] {
@@ -726,10 +838,7 @@ async fn any_device_of_the_owner_can_cut() -> AtomicResult<()> {
     on_tablet().await?;
     f.revoke(&tablet).await?;
     // The tablet stores it and is switched off before it can cut.
-    let ids = link(&tablet, &f.drive)?.unwrap().accounts;
-    update(&tablet, &f.drive, |l| {
-        l.cut = ids.into_iter().map(|(_, id)| id).collect()
-    })?;
+    update(&tablet, &f.drive, |l| l.accounts.clear())?;
     on_tablet().await?;
     assert_eq!(f.cloud().roster.len(), 1);
     assert_eq!(f.sync_a(false).await?.former_writers, [bob.as_str()]);
@@ -756,4 +865,40 @@ async fn a_device_that_is_behind_does_not_cut_a_paired_writer() -> AtomicResult<
     assert_eq!(f.cloud().roster.len(), 1);
     f.all_have(&[(&tablet, &f.phone_a)], &["hello", "start"])
         .await
+}
+
+/// Bob is let in again while the tablet is off. The tablet still has the rights
+/// and the list from before, and must not take him off.
+#[tokio::test]
+async fn a_device_that_missed_a_pairing_does_not_cut() -> AtomicResult<()> {
+    let f = started("vault_cut_missed").await?;
+    let tablet = f.tablet().await?;
+    pair_all(&f, &[(&tablet, &f.phone_a)]).await?;
+    f.revoke(&tablet).await?;
+    f.pair().await?;
+    f.phone_a.requests();
+    let missed = sync(&tablet, &f.phone_a, &f.drive, true).await;
+    let missed = missed.unwrap_err().to_string();
+    assert!(missed.contains("Pair this device again"), "{missed}");
+    assert_eq!(f.phone_a.requests(), ["GET state"]);
+
+    // It takes part in the next one, but the list does not arrive.
+    let hello = Hello {
+        drive: f.drive.to_string(),
+        owner: f.a.get_default_agent()?.subject.to_string(),
+        pseudonym: VAULT.into(),
+        epoch: f.cloud().epoch,
+    };
+    enroll_own(&tablet, &hello)?;
+    f.sync_a(true).await?;
+    sync(&tablet, &f.phone_a, &f.drive, true).await?;
+    assert_eq!(f.cloud().roster.len(), 1);
+    assert!(!f.phone_a.requests().contains(&"POST remove".to_string()));
+
+    // A pairing between the look at the epoch and the removal.
+    let ids = [f.phone_b.writer_id.clone()];
+    let old = json!({ "writer_ids": ids, "key_epoch": hello.epoch - 1 });
+    let path = format!("{VAULT}/writers/remove");
+    assert!(f.phone_a.api("POST", &path, Some(old)).await.is_err());
+    Ok(())
 }

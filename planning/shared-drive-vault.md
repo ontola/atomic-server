@@ -12,11 +12,11 @@ Do not enable it for existing drives before recovery and mobile integration.
 - [x] Exchange signed requests and responses with the selected drive writers
   over an authenticated paired channel. The conversation keyring transports
   only a one-time credential. Each writer creates an AgentSecret wrapper on
-  their device, signs it together with their vault-specific account handle
-  and device lane, and keeps their agent proof local. Keep pairing messages
+  their device, signs it together with their vault-specific account handle,
+  and keeps their agent proof local. Keep pairing messages
   out of both the bucket and the service.
-- [x] Submit the resulting ordinary SecretEnvelope and the complete lane
-  roster to `POST /rekey` with `previous_epoch`. The service swaps all three
+- [x] Submit the resulting ordinary SecretEnvelope and the account handles
+  of all writers to `POST /rekey` with `previous_epoch`. The service swaps all three
   in one transaction. Fetch `GET /key` and compare the pseudonym and epoch
   before opening with the same decoder as personal backup. An explicit empty
   roster and a fresh key revoke all paired accounts. Removing a wrapper alone
@@ -31,7 +31,7 @@ Do not enable it for existing drives before recovery and mobile integration.
   the owner publishes a fresh checkpoint before other writers can append.
   Filter agent profiles on shared import and export. Only the owner's devices
   publish checkpoints.
-- [x] Request upload URLs with `Prepared::upload_request`, which names the bytes
+- [x] Request upload URLs with `shared_vault::upload_request`, which names the bytes
   by hash. Check the returned key, PUT the bytes with the returned headers and
   confirm the upload. For checkpoints publish coverage
   before calling `Prepared::confirm`. Drop a failed receipt and retry with
@@ -51,15 +51,19 @@ the native pairing API, a checkpoint, a writer's update and revocation.
 - [x] The writers of a drive share one key per drive (decided 31 Dec 2026).
 - [x] Persist pairing pins before `POST /rekey`, so a lost answer locks nobody
   out. Keep the union of old and new writers until the answer is in, with the
-  account handle of each.
+  account handle of each and the key epoch it was paired for.
+- [x] One rule for who can take part: the drive's own `write` list. A right
+  through a parent or for everyone does not count.
 - [x] The owner can go on alone: `exchange::invite` with `replace` and no other
   writers. A dialled device that fails stops it, so nobody is dropped by
   accident.
-- [x] A pass on the owner's device starts with `POST /writers/remove` for the
-  writers who may no longer write the drive. It does the same afterwards, for a
-  removal the pass brought. A request that fails stops the pass. The device
-  remembers who it did this for until the next pairing, so a pass without news
-  stays one request. What such a writer had confirmed stays.
+- [x] On the owner's device a pass sends `POST /writers/remove` for the writers
+  who may no longer write the drive, once the key epoch is checked and before
+  anything is fetched. It does the same afterwards, for a removal the pass
+  brought. A request that fails stops the pass. The device remembers who it did
+  this for, so a pass without news stays one request. What such a writer had
+  confirmed stays. While the drive is not on the device nobody is removed: the
+  pass brings it back first.
 - [x] They still hold the key, and what they received stays readable to them. A
   new key needs a signed answer from every writer who stays, so no pass can
   rotate by itself. `SyncReport::former_writers` names them until the owner
@@ -68,10 +72,9 @@ the native pairing API, a checkpoint, a writer's update and revocation.
   with the drive as the inviting device has it. So any of them can do the
   above, and one that is behind does not take a paired writer for a former one.
   A device that missed the message syncs and names nobody new.
-- [ ] A device of the owner that was not in the latest pairing has an old list
-  and may have old rights. Its pass fails on the key epoch, but the removal
-  comes first: it can close the vault to someone who was let in again since.
-  They then have to pair again; nothing is lost.
+- [x] The request names the key epoch the list goes with, and the service
+  refuses it at any other. So a device that was not in the latest pairing, or
+  missed its list, removes nobody.
 
 ### Lanes and uploads
 
@@ -80,9 +83,13 @@ the native pairing API, a checkpoint, a writer's update and revocation.
   `GET /state`, and again with those of the listing, before anything is
   imported or sealed. A copied or restored database gets a fresh lane, keeps
   what it knows and reads the earlier lane from there on.
-- [x] A writer registers a lane the service does not have for it with
-  `POST /lanes`. The link remembers the lane and epoch. After an upload that
-  failed it registers again, as an account keeps a limited number of lanes.
+- [x] Lanes are not registered. A lane belongs to the account that has objects in
+  it, the owner's too. For another account every number in it is taken, so after
+  an account switch a device goes on in a fresh lane.
+- [x] The service refuses a new lane when the vault has 200 (for a writer) or 240
+  (for the owner), so a checkpoint can always cover them all. A new key does not
+  lower the count. The way out is to turn the vault off and on in the account and
+  pair again: the devices fill it.
 - [x] The sealed bytes of a segment are on disk (`outbox.rs`) before the first
   request that names them. The next pass sends the same bytes under the same
   number, before the lane is compared with the heads. It drops them under
@@ -91,7 +98,10 @@ the native pairing API, a checkpoint, a writer's update and revocation.
   id: the number stands for other bytes. A segment then goes to a fresh lane, a
   checkpoint to the next number. A number the heads count and the service would
   hand out again was pruned; it is left as well.
-- [x] A segment that cannot be sent does not keep out what others wrote.
+- [x] A segment that cannot be sent does not keep out what others wrote. One
+  that is stored counts as stored, also when the vault is full since.
+- [x] The link remembers that a pass did not finish. The next one sends what is
+  left, whatever its `changed` says.
 - [x] A checkpoint claims the segments this database read or wrote. One that
   follows a checkpoint this database did not read claims nothing. Checkpoints
   that nothing contains are read one per pass (`unsuperseded_checkpoints`).
@@ -103,8 +113,6 @@ the native pairing API, a checkpoint, a writer's update and revocation.
 - [ ] An older checkpoint under an earlier key that nothing contains cannot be
   read any more. Until a device that holds it publishes the next checkpoint, a
   pass without news is two requests.
-- [ ] Two agents that take turns on one device share its lane, which the service
-  keeps for one account.
 
 ## Before rollout
 

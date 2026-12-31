@@ -14,15 +14,13 @@
 
 use super::outbox::Outbox;
 use super::{
-    content_hash, upload_request, Acceptance, Enrollment, Heads, Pairing, Session, StoredKey,
+    content_hash, is_writer, upload_request, Acceptance, Enrollment, Heads, Pairing, Session,
+    StoredKey,
 };
-use crate::agents::{agent_key, same_agent, ForAgent};
 use crate::db::removed_drives::AccountService;
 use crate::db::trees::Tree;
 use crate::db::Db;
 use crate::errors::{AtomicError, AtomicResult};
-use crate::hierarchy::{check_write, MAX_PARENT_DEPTH};
-use crate::identifiers::{agent_pubkey_spellings, agent_subject};
 use crate::storelike::Storelike;
 use crate::vault::lane::{begin_lane, OwnLane};
 use crate::vault::store::{MemoryVaultStore, VaultObjectStore};
@@ -30,7 +28,7 @@ use crate::vault::sync::{
     commit_lane_state, drive_prefix, forget_shipped, merge_into_stored, parse_checkpoint_key,
     parse_segment_key, plan_pull, read_lane_state, BackupSummary, SegmentKind,
 };
-use crate::{urls, Resource, Subject};
+use crate::Subject;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -71,20 +69,12 @@ pub struct Link {
     /// each agent, never the key itself.
     key: Option<StoredKey>,
     /// On the owner's devices: the agents that take part besides the owner.
-    #[serde(default)]
     pub writers: Vec<String>,
-    /// Their accounts at the service, as `(agent, writer id)`. An agent has
-    /// two while a pairing is not known to have finished.
-    #[serde(default)]
-    accounts: BTreeSet<(String, String)>,
-    /// The writer ids this device had the service take off since the last
-    /// pairing.
-    #[serde(default)]
-    cut: BTreeSet<String>,
-    /// On a writer's device: the lane the service lets it write, and in which
-    /// epoch.
-    #[serde(default)]
-    lane: Option<(String, u32)>,
+    /// Their accounts at the service that this device can still take off:
+    /// `(agent, writer id, key epoch of that pairing)`.
+    accounts: BTreeSet<(String, String, u32)>,
+    /// This device may hold changes the vault lacks.
+    unsent: bool,
 }
 
 /// What one pass did.
@@ -334,18 +324,17 @@ impl Offer {
         let owner = db.get_default_agent()?.subject.to_string();
         let accounts: BTreeSet<_> = replies
             .iter()
-            .map(|reply| (reply.agent.clone(), reply.writer.writer_id.clone()))
+            .map(|reply| (reply.agent.clone(), reply.writer_id.clone(), epoch))
             .collect();
         let rekey = self.pairing.finish(db, &drive, epoch, replies)?;
         agree(db, &drive, &owner, &pseudonym, epoch)?;
         // Until the answer is in, either set may be the one that takes part,
         // and a later pairing must not leave someone out unnoticed.
         update(db, &drive, |link| {
-            for (writer, id) in &accounts {
+            for (writer, ..) in &accounts {
                 if !link.writers.contains(writer) {
                     link.writers.push(writer.clone());
                 }
-                link.cut.remove(id);
             }
             link.accounts.extend(accounts.clone());
         })?;
@@ -360,17 +349,16 @@ impl Offer {
 }
 
 impl Link {
-    fn pair_with(&mut self, accounts: BTreeSet<(String, String)>) {
-        self.writers = accounts.iter().map(|(agent, _)| agent.clone()).collect();
+    fn pair_with(&mut self, accounts: BTreeSet<(String, String, u32)>) {
+        self.writers = accounts.iter().map(|(agent, ..)| agent.clone()).collect();
         self.accounts = accounts;
-        self.cut.clear();
     }
 }
 
 /// Who takes part, for the owner's other devices.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Roster {
-    accounts: BTreeSet<(String, String)>,
+    accounts: BTreeSet<(String, String, u32)>,
     /// The drive as the inviting device has it. The rights in it are what
     /// `accounts` goes with: a device that has not seen someone get the right
     /// to write would take them for a former writer.
@@ -408,8 +396,7 @@ fn agree(db: &Db, drive: &Subject, owner: &str, pseudonym: &str, epoch: u32) -> 
             key: None,
             writers: Vec::new(),
             accounts: BTreeSet::new(),
-            cut: BTreeSet::new(),
-            lane: None,
+            unsent: false,
         });
     link.epochs.insert(epoch);
     save(db, drive, &link)
@@ -464,11 +451,6 @@ pub async fn accept(
         .get("writer_id")
         .and_then(Json::as_str)
         .ok_or("The account service gave no writer id")?;
-    // The heads are not known yet: the first pass compares the lane with them.
-    let lane = match OwnLane::read(db, &hello.pseudonym) {
-        Some(own) => own.lane,
-        None => begin_lane(db, &hello.pseudonym, &BTreeMap::new())?.lane,
-    };
     let reply = pairing
         .accept(
             &db.get_default_agent()?,
@@ -476,11 +458,9 @@ pub async fn accept(
             &hello.owner,
             hello.epoch,
             writer_id.into(),
-            lane_bytes(&lane)?,
         )
         .await?;
     agree(db, &drive, &hello.owner, &hello.pseudonym, hello.epoch)?;
-    update(db, &drive, |link| link.lane = Some((lane, hello.epoch)))?;
     Ok(reply)
 }
 
@@ -488,9 +468,9 @@ pub async fn accept(
 ///
 /// `changed` says whether this device may hold changes the vault lacks (after
 /// a local write, and once after a start). Without it a pass only looks
-/// whether others wrote something. An error leaves everything pending, so the
-/// host calls again with `changed` later. A call during another pass of the
-/// same drive waits for it.
+/// whether others wrote something. After an error everything is still pending,
+/// and the next pass brings it, whatever its `changed` says. A call during
+/// another pass of the same drive waits for it.
 pub async fn sync(
     db: &Db,
     http: &dyn Transport,
@@ -498,115 +478,96 @@ pub async fn sync(
     changed: bool,
 ) -> AtomicResult<SyncReport> {
     let _one_pass = db.subject_locks.lock(&link_name(drive)).await;
-    cut_former_writers(db, http, drive).await?;
-    let result = pass(db, http, drive, changed).await;
-    // Again, also after a pass that stopped halfway: it can have brought that
-    // another device of the owner took the right away.
-    let former_writers = cut_former_writers(db, http, drive).await?;
-    Ok(SyncReport {
-        former_writers,
-        ..result?
-    })
+    pass(db, http, drive, changed).await
 }
 
 /// Have the service close the vault to who may no longer write the drive. A
-/// request only for those this device has not done yet. Returns all of them:
-/// see [`SyncReport::former_writers`].
+/// request only for those this device has not done yet, and only from a list
+/// that goes with this `epoch`. Returns all of them: see
+/// [`SyncReport::former_writers`].
 async fn cut_former_writers(
     db: &Db,
     http: &dyn Transport,
     drive: &Subject,
+    epoch: u32,
 ) -> AtomicResult<Vec<String>> {
-    let former = former_writers(db, drive).await?;
-    let Some(link) = link(db, drive)? else {
-        return Ok(former);
-    };
-    let ids: BTreeSet<String> = link
-        .accounts
-        .into_iter()
-        .filter(|(agent, id)| former.iter().any(|f| same_agent(f, agent)) && !link.cut.contains(id))
-        .map(|(_, id)| id)
-        .collect();
-    if !ids.is_empty() {
+    let link = link(db, drive)?.ok_or(NO_LINK)?;
+    let former = former_writers(db, drive, link.writers);
+    let mut cut = link.accounts;
+    cut.retain(|(agent, _, of)| *of == epoch && former.contains(agent));
+    if !cut.is_empty() {
+        let ids: Vec<_> = cut.iter().map(|(_, id, _)| id).collect();
         http.api(
             "POST",
             &format!("{}/writers/remove", link.pseudonym),
-            Some(json!({ "writer_ids": ids })),
+            Some(json!({ "writer_ids": ids, "key_epoch": epoch })),
         )
         .await?;
-        update(db, drive, |now| {
-            // Not when a pairing started meanwhile: it may let them in again.
-            if now.epochs == link.epochs {
-                now.cut.extend(ids);
-            }
-        })?;
+        update(db, drive, |now| now.accounts.retain(|a| !cut.contains(a)))?;
     }
     Ok(former)
 }
 
-/// See [`SyncReport::former_writers`]. Reads only what is stored here.
-async fn former_writers(db: &Db, drive: &Subject) -> AtomicResult<Vec<String>> {
-    let writers = link(db, drive)?.map(|l| l.writers).unwrap_or_default();
-    if writers.is_empty() {
-        return Ok(writers);
+/// Those of `writers` who may no longer write the drive. Nobody while the drive
+/// is not on this device: a pull can bring it back.
+fn former_writers(db: &Db, drive: &Subject, mut writers: Vec<String>) -> Vec<String> {
+    match db.get_resource_shallow(drive) {
+        Ok(root) => writers.retain(|writer| !is_writer(&root, writer)),
+        Err(_) => writers.clear(),
     }
-    let mut root = db.get_resource_shallow(drive)?;
-    if !ancestors_are_here(db, &root) {
-        // The rights check would fetch them: the drive's own grants decide.
-        root.remove_propval(urls::PARENT)?;
-        root.remove_propval(urls::DRIVE_PROP)?;
-    }
-    let mut former = Vec::new();
-    for writer in writers {
-        if !may_write(db, &root, &writer).await {
-            former.push(writer);
-        }
-    }
-    Ok(former)
+    writers
 }
 
-fn ancestors_are_here(db: &Db, resource: &Resource) -> bool {
-    let parent = |r: &Resource| r.get(urls::PARENT).ok().map(|p| p.to_string());
-    let mut next = parent(resource);
-    for _ in 0..MAX_PARENT_DEPTH {
-        let Some(subject) = next else { return true };
-        let Ok(ancestor) = db.get_resource_shallow(&subject.into()) else {
-            return false;
-        };
-        next = parent(&ancestor);
+/// Remember whether this device may hold changes the vault lacks.
+fn set_unsent(db: &Db, drive: &Subject, unsent: bool) -> AtomicResult<()> {
+    if link(db, drive)?.ok_or(NO_LINK)?.unsent == unsent {
+        return Ok(());
     }
-    true
-}
-
-/// Whether the drive grants `agent` the right to write. Tries each spelling of
-/// the key, so that it counts the agents a pairing accepts
-/// ([`super::same_agent`]).
-async fn may_write(db: &Db, root: &Resource, agent: &str) -> bool {
-    let key = agent_key(agent).unwrap_or_default();
-    for spelling in agent_pubkey_spellings(&key) {
-        let agent = ForAgent::AgentSubject(agent_subject(&spelling).into());
-        if check_write(db, root, &agent).await.is_ok() {
-            return true;
-        }
-    }
-    false
+    update(db, drive, |link| link.unsent = unsent)
 }
 
 async fn pass(
     db: &Db,
     http: &dyn Transport,
     drive: &Subject,
-    mut changed: bool,
+    changed: bool,
 ) -> AtomicResult<SyncReport> {
+    if changed {
+        set_unsent(db, drive, true)?;
+    }
     let link = link(db, drive)?.ok_or(NO_LINK)?;
-    let vault = link.pseudonym.as_str();
-    let mut report = SyncReport::default();
-
-    let mut now = state(http, vault).await?;
+    let now = state(http, &link.pseudonym).await?;
     let epoch = now.enrollment.key_epoch;
     if !link.epochs.contains(&epoch) {
         return Err("The vault has a new key. Pair this device again".into());
     }
+    cut_former_writers(db, http, drive, epoch).await?;
+    let result = transfer(db, http, drive, link, now).await;
+    if result.is_ok() {
+        set_unsent(db, drive, false)?;
+    }
+    // Again, also when that stopped halfway: it can have brought that another
+    // device of the owner took the right away.
+    let former_writers = cut_former_writers(db, http, drive, epoch).await;
+    let report = result?;
+    Ok(SyncReport {
+        former_writers: former_writers?,
+        ..report
+    })
+}
+
+/// Fetch and store objects, after `now` was asked for.
+async fn transfer(
+    db: &Db,
+    http: &dyn Transport,
+    drive: &Subject,
+    link: Link,
+    mut now: State,
+) -> AtomicResult<SyncReport> {
+    let vault = link.pseudonym.as_str();
+    let epoch = now.enrollment.key_epoch;
+    let mut changed = link.unsent;
+    let mut report = SyncReport::default();
     let (held, previous) = match link.key {
         Some(key) if key.key_epoch == epoch => (Some(key), None),
         previous => (None, previous),
@@ -616,7 +577,7 @@ async fn pass(
     // this device stored without hearing so.
     let earlier = OwnLane::read(db, vault);
     let mut unsent = None;
-    match resume(db, http, drive, vault, epoch, &mut now.lanes).await? {
+    match resume(db, http, vault, epoch, &mut now.lanes).await? {
         Resumed::Nothing => {}
         Resumed::Stored(bytes) => {
             report.uploaded = true;
@@ -640,9 +601,10 @@ async fn pass(
         &now.unsuperseded_checkpoints,
     )
     .behind;
-    if !changed && !behind && held.is_some() {
+    if held.is_some() && !behind && (!changed || unsent.is_some()) {
         return unsent.map_or(Ok(report), Err);
     }
+    set_unsent(db, drive, true)?;
 
     let new_key = held.is_none();
     let key = match held {
@@ -757,16 +719,16 @@ async fn pass(
             object.write(db, vault)?;
         }
         let publish = checkpoint.then_some(&prepared.summary);
-        if upload(db, http, drive, vault, &object, false, publish).await? {
+        if upload(http, vault, &object, false, publish).await? {
             report.bytes += prepared.confirm()?.sealed_bytes;
             report.uploaded = true;
             Outbox::clear(db, vault)?;
             return Ok(report);
         }
-        // Other bytes hold this number, so this export is not in the vault:
+        // The number is somebody else's, so this export is not in the vault:
         // drop it and seal again. Checkpoints share their numbers, so there
-        // the next one will do. In the lane only a copy of this database can
-        // have taken it.
+        // the next one will do. The lane was written by a copy of this
+        // database, or by this one under another account.
         if checkpoint {
             heads.last_checkpoint += 1;
         } else {
@@ -809,7 +771,6 @@ enum Resumed {
 async fn resume(
     db: &Db,
     http: &dyn Transport,
-    drive: &Subject,
     vault: &str,
     epoch: u32,
     heads: &mut BTreeMap<String, u32>,
@@ -829,7 +790,7 @@ async fn resume(
         return Ok(Resumed::Dropped);
     };
     let head = head(&lane);
-    match upload(db, http, drive, vault, &object, head >= segment, None).await {
+    match upload(http, vault, &object, head >= segment, None).await {
         Ok(true) => {
             commit_lane_state(db, vault, &lane, segment)?;
             Outbox::clear(db, vault)?;
@@ -899,56 +860,12 @@ fn presigned(answer: Json, field: &str) -> AtomicResult<Vec<Presigned>> {
     )?)
 }
 
-/// Have the service let this device write `lane`, unless it does already. The
-/// owner may write any lane.
-async fn register(
-    db: &Db,
-    http: &dyn Transport,
-    drive: &Subject,
-    lane: &str,
-    epoch: u32,
-) -> AtomicResult<()> {
-    let link = link(db, drive)?.ok_or(NO_LINK)?;
-    let wanted = Some((lane.to_string(), epoch));
-    let me = db.get_default_agent()?.subject.to_string();
-    if link.lane == wanted || same_agent(&me, &link.owner) {
-        return Ok(());
-    }
-    http.api(
-        "POST",
-        &format!("{}/lanes", link.pseudonym),
-        Some(json!({ "lane_device_pubkey": lane, "key_epoch": epoch })),
-    )
-    .await?;
-    update(db, drive, |link| link.lane = wanted)
-}
-
 /// Store sealed bytes under the number in their name, and publish them when
-/// they are a checkpoint. `false` when other bytes hold the number: then this
-/// object is not in the vault and must not be committed. `used`: the service
+/// they are a checkpoint. `false` when the number is somebody else's: other
+/// bytes hold it, or another account has objects in the lane. Then this object
+/// is not in the vault and must not be committed. `used`: the service
 /// counts the number as stored already.
 async fn upload(
-    db: &Db,
-    http: &dyn Transport,
-    drive: &Subject,
-    vault: &str,
-    object: &Outbox,
-    used: bool,
-    checkpoint: Option<&BackupSummary>,
-) -> AtomicResult<bool> {
-    if let Some((lane, _)) = parse_segment_key(&object.object_key) {
-        register(db, http, drive, &lane, object.epoch).await?;
-    }
-    let sent = send(http, vault, object, used, checkpoint).await;
-    if sent.is_err() {
-        // The service keeps a limited number of lanes for an account, so this
-        // one may have been dropped. Register it again the next time.
-        let _ = update(db, drive, |link| link.lane = None);
-    }
-    sent
-}
-
-async fn send(
     http: &dyn Transport,
     vault: &str,
     object: &Outbox,

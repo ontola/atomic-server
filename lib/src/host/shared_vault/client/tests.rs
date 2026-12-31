@@ -5,7 +5,7 @@ use crate::host::NoPush;
 use crate::invite_token::grant_rights;
 use crate::runtime::AtomicNode;
 use crate::vault::sync::parse_segment_key;
-use crate::Value;
+use crate::{urls, Value};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(super) const VAULT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -17,10 +17,8 @@ pub(super) struct Service {
     envelope: String,
     pub objects: BTreeMap<String, Stored>,
     pub checkpoints: BTreeMap<u64, Published>,
-    /// `(lane, writer id)` of the current epoch, oldest first.
-    pub roster: Vec<(String, String)>,
-    /// Lanes that dropped off the roster because an account had too many.
-    evicted: Vec<(String, String)>,
+    /// The accounts that take part besides the owner.
+    pub roster: Vec<String>,
     pub requests: Vec<String>,
     /// The body of each request that has one.
     pub bodies: Vec<(String, Json)>,
@@ -30,7 +28,7 @@ pub(super) struct Service {
     pub lose: Option<&'static str>,
     /// What happens at the request after this many others, once.
     pub fault: Option<(usize, Fault)>,
-    /// Refuse every upload of a segment, as for an account that is full.
+    /// Refuse every new upload of a segment, as for an account that is full.
     pub full: bool,
     /// Upload links made before this moment have expired.
     pub clock: u32,
@@ -54,6 +52,8 @@ pub(super) enum Fault {
 /// A reservation until it is confirmed.
 pub(super) struct Stored {
     id: String,
+    /// The account that asked for it.
+    pub by: String,
     pub epoch: u32,
     size: usize,
     hash: String,
@@ -66,8 +66,6 @@ pub(super) struct Stored {
 /// The id the service gives with `already_stored` for a number that stands
 /// for other bytes.
 const NIL: &str = "00000000-0000-0000-0000-000000000000";
-
-const LANES_PER_ACCOUNT: usize = 16;
 
 /// What someone without a place in the vault hears, whatever they ask.
 const STRANGER: &str = "Cloud Vault enrollment not found";
@@ -145,20 +143,12 @@ impl Service {
         });
     }
 
-    fn may_write(&self, writer_id: &str, lane: &str) -> bool {
-        writer_id.starts_with('c')
-            || self
-                .roster
-                .iter()
-                .any(|(l, id)| l == lane && id == writer_id)
-    }
-
     fn answer(&mut self, writer_id: &str, path: &str, body: &Json) -> AtomicResult<Json> {
         // The account that enrolled the drive.
         let owner = writer_id.starts_with('c');
         let state = json!({"drive_pseudonym": VAULT, "key_epoch": self.epoch});
         let what = path.rsplit('/').next().unwrap();
-        let rostered = self.roster.iter().any(|(_, id)| id == writer_id);
+        let rostered = self.roster.iter().any(|id| id == writer_id);
         if !owner && !rostered && what != "writer-id" {
             return Err(STRANGER.into());
         }
@@ -187,50 +177,17 @@ impl Service {
                 }
                 self.epoch += 1;
                 self.envelope = body["envelope"].as_str().unwrap().into();
-                self.evicted.clear();
-                self.roster = body["writers"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|w| {
-                        let text = |field: &str| w[field].as_str().unwrap().to_string();
-                        (text("lane_device_pubkey"), text("writer_id"))
-                    })
-                    .collect();
+                self.roster = serde_json::from_value(body["writers"].clone())?;
                 json!({"key_epoch": self.epoch})
             }
             "remove" => {
-                let ids: Vec<String> = serde_json::from_value(body["writer_ids"].clone())?;
-                let on = |id: &&String| self.roster.iter().any(|(_, on)| on == *id);
-                let removed = ids.iter().filter(on).count();
-                self.roster.retain(|(_, id)| !ids.contains(id));
-                json!({ "removed": removed })
-            }
-            "lanes" => {
-                let lane = body["lane_device_pubkey"].as_str().unwrap().to_string();
                 if body["key_epoch"] != json!(self.epoch) {
                     return Err("key epoch mismatch".into());
                 }
-                if owner || self.may_write(writer_id, &lane) {
-                    return Ok(json!({}));
-                }
-                let known = self.roster.iter().chain(&self.evicted);
-                let foreign = known.clone().any(|(l, id)| *l == lane && id != writer_id);
-                let mine = known.clone().any(|(l, id)| *l == lane && id == writer_id);
-                let used = self
-                    .objects
-                    .keys()
-                    .any(|key| parse_segment_key(key).is_some_and(|(l, _)| l == lane));
-                if foreign || (used && !mine) {
-                    return Err("lane is not yours".into());
-                }
-                self.roster.push((lane, writer_id.to_string()));
-                let count = self.roster.iter().filter(|(_, id)| id == writer_id);
-                if count.count() > LANES_PER_ACCOUNT {
-                    let oldest = self.roster.iter().position(|(_, id)| id == writer_id);
-                    self.evicted.push(self.roster.remove(oldest.unwrap()));
-                }
-                json!({})
+                let ids: Vec<String> = serde_json::from_value(body["writer_ids"].clone())?;
+                let before = self.roster.len();
+                self.roster.retain(|id| !ids.contains(id));
+                json!({ "removed": before - self.roster.len() })
             }
             "key" => {
                 json!({"drive_pseudonym": VAULT, "key_epoch": self.epoch, "envelope": self.envelope})
@@ -260,12 +217,10 @@ impl Service {
                 let entry = &body["confirmations"][0];
                 let id = entry["object_id"].as_str().unwrap();
                 let found = self.objects.iter().find(|(_, o)| o.id == id);
-                let key = found.ok_or("object not found")?.0.clone();
-                let allowed = match parse_segment_key(&key) {
-                    Some((lane, _)) => self.may_write(writer_id, &lane),
-                    None => owner,
-                };
-                if !allowed {
+                let (key, by) = found
+                    .map(|(k, o)| (k.clone(), &o.by))
+                    .ok_or("object not found")?;
+                if !owner && by != writer_id {
                     return Err("object does not belong to this writer".into());
                 }
                 let object = self.objects.get_mut(&key).unwrap();
@@ -330,12 +285,6 @@ impl Service {
             crate::vault::sync::checkpoint_key(VAULT, object["checkpoint_n"].as_u64().unwrap())
         } else {
             let lane = object["lane_device_pubkey"].as_str().unwrap();
-            if !self.may_write(writer_id, lane) {
-                return Err("object does not belong to this writer".into());
-            }
-            if self.full {
-                return Err("quota exceeded".into());
-            }
             let segment = object["segment"].as_u64().unwrap() as u32;
             crate::vault::sync::segment_key(VAULT, lane, segment)
         };
@@ -346,12 +295,24 @@ impl Service {
                 "object_id": id, "object_key": key, "url": "", "already_stored": true
             }]})
         };
+        let lane = |key: &str| parse_segment_key(key).map(|(lane, _)| lane);
+        let in_lane = |k: &String| lane(&key).is_some() && lane(k) == lane(&key);
+        if self
+            .objects
+            .iter()
+            .any(|(k, o)| in_lane(k) && o.by != writer_id)
+        {
+            return Ok(taken(NIL));
+        }
         match self.objects.get(&key) {
             Some(o) if o.confirmed && o.hash == hash => return Ok(taken(&o.id)),
             Some(o) if o.confirmed || (o.hash != hash && o.issued == self.clock) => {
                 return Ok(taken(NIL))
             }
             _ => {}
+        }
+        if self.full && lane(&key).is_some() {
+            return Err("quota exceeded".into());
         }
         let id = format!("{key}#{hash}");
         let answer = json!({"uploads": [{
@@ -362,6 +323,7 @@ impl Service {
             key,
             Stored {
                 id,
+                by: writer_id.into(),
                 epoch: self.epoch,
                 size: object["size_bytes"].as_u64().unwrap() as usize,
                 hash,
@@ -634,24 +596,11 @@ async fn a_writer_without_the_right_to_write_is_reported() -> AtomicResult<()> {
         }
     }
 
-    // The right can also come from everyone having it, or from a parent.
+    // The right of everyone lets nobody take part.
     let everyone = urls::PUBLIC_AGENT.to_string();
     set(urls::WRITE, vec![owner.clone(), everyone].into()).await?;
-    assert!(former().await?.is_empty());
+    assert_eq!(former().await?, [canonical.as_str()]);
     set(urls::WRITE, vec![owner].into()).await?;
-    let mut parent =
-        f.a.get_resource(&f.a.create_drive("Above").await?.into())
-            .await?;
-    let mut root = f.a.get_resource_shallow(&f.drive)?;
-    root.set_unsafe(
-        urls::PARENT.into(),
-        Value::AtomicUrl(parent.get_subject().clone()),
-    )?;
-    assert!(!may_write(&f.a, &root, &bob).await);
-    parent.push(urls::WRITE, bob.as_str().into(), true)?;
-    parent.save_locally(&f.a).await?;
-    assert!(may_write(&f.a, &root, &bob).await);
-
     f.sync_a(true).await?;
     f.phone_a.requests();
     for _ in 0..2 {
@@ -659,58 +608,35 @@ async fn a_writer_without_the_right_to_write_is_reported() -> AtomicResult<()> {
     }
     assert_eq!(f.phone_a.requests(), ["GET state"; 2]);
     // Only the owner can do something about it.
-    assert!(former_writers(&f.b, &f.drive).await?.is_empty());
+    assert!(link(&f.b, &f.drive)?.unwrap().writers.is_empty());
 
     crate::host::shared_vault::exchange::invite(&f.a, &f.phone_a, &f.drive, &[], true).await?;
     assert!(f.sync_a(true).await?.former_writers.is_empty());
     Ok(())
 }
 
-/// A pass must not go looking for a parent that is not on this device.
+/// The drive was dropped from this device to free space. The next pass brings it
+/// back, and only then tells who may write it.
 #[tokio::test]
-async fn the_rights_of_writers_are_read_without_a_request() -> AtomicResult<()> {
-    let f = family("vault_client_local").await?;
+async fn a_pass_brings_back_a_dropped_drive() -> AtomicResult<()> {
+    let f = family("vault_client_dropped").await?;
     f.pair().await?;
-    f.sync_a(true).await?;
-    crate::client::helpers::allow_private_fetch_on_this_thread();
-    let server = std::net::TcpListener::bind("127.0.0.1:0")?;
-    server.set_nonblocking(true)?;
-    let mut root = f.a.get_resource_shallow(&f.drive)?;
-    let owner = f.a.get_default_agent()?.subject.to_string();
-    root.set_unsafe(urls::WRITE.into(), vec![owner].into())?;
-    root.set_unsafe(
-        urls::PARENT.into(),
-        Value::AtomicUrl(format!("http://{}/above", server.local_addr()?).into()),
-    )?;
-    f.a.add_resource_opts(&root, false, false, true).await?;
-    let report = f.sync_a(false).await?;
-    assert_eq!(report.former_writers, [f.bob.subject.to_string()]);
-    assert!(server.accept().is_err(), "the parent was fetched");
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_interrupted_upload_is_sent_again() -> AtomicResult<()> {
-    let f = family("vault_client_retry").await?;
-    f.pair().await?;
+    f.log(&f.a, "feeding").await?;
     f.sync_a(true).await?;
     f.sync_b(true).await?;
-    for step in ["upload-urls", "confirm-upload"] {
-        f.log(&f.b, step).await?;
-        f.cloud().fail = Some(step);
-        assert!(f.sync_b(true).await.is_err());
-        assert!(f.sync_b(true).await?.uploaded);
+    let other = f.a.create_drive("Other").await?;
+    f.a.set_active_drive(&other)?;
+    for outbox in crate::sync::outbox::Outbox::all_signers(&f.a) {
+        for entry in outbox.entries()? {
+            outbox.clear(&entry.subject)?;
+        }
     }
-    // Confirmed at the service, but this phone never heard.
-    f.log(&f.b, "lost answer").await?;
-    f.cloud().lose = Some("confirm-upload");
-    assert!(f.sync_b(true).await.is_err());
-    f.sync_b(true).await?;
-    f.sync_a(false).await?;
-    assert_eq!(
-        f.entries(&f.a).await?,
-        ["confirm-upload", "lost answer", "upload-urls"]
-    );
+    f.a.keep_only_drives(&[other]).await?;
+    f.a.drop_local_drives(&[f.drive.to_string()]).await?;
+    assert!(f.a.get_resource_shallow(&f.drive).is_err());
+    assert!(f.sync_a(false).await?.former_writers.is_empty());
+    assert_eq!(f.entries(&f.a).await?, ["feeding"]);
+    assert_eq!(f.cloud().roster.len(), 1);
     Ok(())
 }
 
@@ -943,7 +869,7 @@ async fn a_key_this_phone_did_not_agree_to_is_refused() -> AtomicResult<()> {
     assert!(err.to_string().contains("not found"), "{err}");
     // Nor when the service lets the account in.
     let account = f.phone_b.writer_id.clone();
-    f.cloud().roster.push(("e".repeat(64), account));
+    f.cloud().roster.push(account);
     let err = f.sync_b(true).await.unwrap_err();
     assert!(err.to_string().contains("Pair this device again"), "{err}");
     f.pair().await?;

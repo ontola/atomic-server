@@ -24,18 +24,11 @@ async fn pair(
     let offer = Pairing::issue(db, drive, 2, &[req], ID).await?;
     let received: Pairing = serde_json::from_slice(&serde_json::to_vec(&offer)?)?;
     let reply = received
-        .accept(
-            bob,
-            drive,
-            owner.subject.as_str(),
-            2,
-            "b".repeat(64),
-            [2; 32],
-        )
+        .accept(bob, drive, owner.subject.as_str(), 2, "b".repeat(64))
         .await?;
     let post = offer.finish(db, drive, 2, vec![reply])?;
     assert_eq!(post.previous_epoch, 1);
-    assert_eq!(post.writers.len(), 1);
+    assert_eq!(post.writers, ["b".repeat(64)]);
     // Same decoder and credential as a personal backup. Neither device
     // needs to retain the pairing offer, a peer key or a NodeKey wrapper.
     let envelope = SecretEnvelope::from_json(&post.envelope)?;
@@ -240,14 +233,14 @@ async fn requires_signed_membership_for_this_drive_owner_and_epoch() -> AtomicRe
         (&bob, &drive, stranger.subject.as_str()),
     ] {
         assert!(grant
-            .accept(actor, target, creator, 2, "b".repeat(64), [2; 32])
+            .accept(actor, target, creator, 2, "b".repeat(64))
             .await
             .is_err());
     }
     let mut receipt = grant
-        .accept(&bob, &drive, &owner, 2, "b".repeat(64), [2; 32])
+        .accept(&bob, &drive, &owner, 2, "b".repeat(64))
         .await?;
-    receipt.writer.lane_device_pubkey = "a".repeat(64);
+    receipt.writer_id = "a".repeat(64);
     assert!(grant.finish(&a, &drive, 2, vec![receipt]).is_err());
     req.member.hybrid_key = member(&stranger)?.hybrid_key;
     assert!(Pairing::issue(&a, &drive, 2, &[req], ID).await.is_err());

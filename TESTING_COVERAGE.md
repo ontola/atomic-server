@@ -2707,12 +2707,14 @@ An install writes a lane of its own (`planning/encrypted-vault-format.md`).
 session. `shared_vault/client/tests.rs` runs whole passes against an in-memory
 stand-in for the account service: overlapping passes, a taken segment number,
 an aborted or unpublished checkpoint, lost answers, edits stored just before a
-key rotation, an unlink during a pass and reporting a writer who may no longer
-write the drive. `shared_vault/client/lane_tests.rs` covers copied and restored
+key rotation, an unlink during a pass, a drive that was dropped from the device
+and reporting a writer who may no longer write the drive. `shared_vault/client/lane_tests.rs` covers copied and restored
 databases of the owner and of a writer with a service that prunes at once, an
 upload that stopped at each request, a rotation with an unfinished upload, a
-lane that dropped off the roster, a full account, two checkpoints at once, and
-closing the vault to a writer from each device of the owner.
+lane of another account, a full account, an emptied vault, two checkpoints at
+once, a failed pass followed by one without changes to report, and closing the
+vault to a writer from each device of the owner, or not from one that missed a
+pairing.
 `no_single_failure_loses_an_edit` refuses one request, loses its answer or
 stops the app there, for a sample of the requests in a script; set its `STEP` to
 1 for all of them. `shared_vault/exchange.rs` covers the

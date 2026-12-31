@@ -70,6 +70,8 @@ class SharedVault {
   /// Fetches what others wrote and brings what this device wrote. [changed]:
   /// this device may hold changes the vault lacks. Without it and without
   /// news this is one small request.
+  /// After an error everything is still pending, and the next call brings it,
+  /// whatever its [changed] says.
   ///
   /// Look at `formerWriters` of the result on the owner's devices. When
   /// someone's right to write the drive is taken away, the next pass closes
