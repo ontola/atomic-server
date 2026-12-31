@@ -102,7 +102,10 @@ class VaultBackupHost {
 
   Future<void> setFilesOnlyOnWifi(bool only) async {
     _filesOnlyOnWifi.value = only;
-    if (!only) _service.value?.tryAgain();
+    if (!only) {
+      _service.value?.tryAgain();
+      unawaited(_bringIn());
+    }
     await (await SharedPreferences.getInstance())
         .setBool(vaultFilesOnlyOnWifiKey, only);
   }
@@ -167,18 +170,30 @@ class VaultBackupHost {
     }
   }
 
-  bool _bringing = false;
+  bool _bringing = false, _bringAgain = false;
 
   /// Restores what was cut off, and the drives on the person's list that are
   /// not here. Not the others the account has a backup of: those were taken off
-  /// the list. A drive with a server comes from there.
+  /// the list. A drive with a server comes from there. Asked while it is busy, it
+  /// goes round once more: someone else may have signed in.
   Future<void> _bringIn() async {
-    final service = _service.value;
-    if (_bringing || service == null || await AccountStore.read() == null) {
-      return;
-    }
+    _bringAgain = true;
+    if (_bringing) return;
     _bringing = true;
     try {
+      while (_bringAgain) {
+        _bringAgain = false;
+        await _bringInOnce();
+      }
+    } finally {
+      _bringing = false;
+    }
+  }
+
+  Future<void> _bringInOnce() async {
+    try {
+      final service = _service.value;
+      if (service == null || await AccountStore.read() == null) return;
       final tried = <String>{};
       while (identical(service, _service.value)) {
         final next = await _nextToBringIn(service, tried);
@@ -193,8 +208,6 @@ class VaultBackupHost {
       }
     } catch (e) {
       debugPrint('[vault] looking for drives to restore failed: $e');
-    } finally {
-      _bringing = false;
     }
   }
 

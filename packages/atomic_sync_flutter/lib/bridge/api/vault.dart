@@ -27,6 +27,10 @@ abstract class AtomicVault implements RustOpaqueInterface {
   /// Hashes of the files in the drive.
   Future<List<String>> fileHashes();
 
+  /// There is nothing more to import. Until then no drive is added to the
+  /// list on a private drive that is coming in.
+  Future<void> finishPull();
+
   /// Whether the drive itself is on this device.
   Future<bool> hasDrive();
 

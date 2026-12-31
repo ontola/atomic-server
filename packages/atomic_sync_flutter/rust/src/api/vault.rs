@@ -326,6 +326,12 @@ impl AtomicVault {
         })
     }
 
+    /// There is nothing more to import. Until then no drive is added to the
+    /// list on a private drive that is coming in.
+    pub async fn finish_pull(&self) -> Result<(), AtomicError> {
+        self.run(|v, rt| rt.block_on(v.finish_pull())).await
+    }
+
     /// Whether the drive itself is on this device.
     pub async fn has_drive(&self) -> bool {
         self.inner.has_drive()

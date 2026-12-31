@@ -59,6 +59,9 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - **Cut off is not complete.** The drives being restored are kept in the app's
   preferences. Until such a drive was read to its end nothing is sent to its
   vault, because what is missing could pass for deleted.
+  A private drive that is coming in is also marked in the store, from its first
+  import until `finish_pull`: drives made meanwhile wait, so they do not compete
+  with a newer list that is still to come (`Db::holds_private_drive`).
 - **A download has no total deadline**, only one minute without a byte: a large
   piece on a slow line is fine, a dead connection must not hold up later passes.
 - **Proof of identity.** As the web app, plus: an account that names no identity
