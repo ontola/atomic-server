@@ -1,11 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:atomic_chat/atomic_chat.dart' show mediaTypeOf;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ProfilePicture;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart' show BuildContext;
 
-import '../assistant/file_attachment_picker.dart' show mediaTypeOf;
 import '../assistant/photo_picker.dart';
 
 const _images = XTypeGroup(

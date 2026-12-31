@@ -80,10 +80,15 @@ it.each([
     vi.spyOn(vault, 'getVaultState').mockImplementation(
       async () => ({ confirmed_objects: 2 }) as never,
     );
-    const vaultFileHashes = vi.fn(async () => ['aa', 'bb']);
+    // The missing one lacks two chunks, and is one file to the person.
+    const referenced: [string, string[]][] = [
+      ['aa', []],
+      ['bb', ['b1', 'b2', 'aa']],
+    ];
+    const vaultFileChunks = vi.fn(async () => new Map(referenced));
     const props = {
       db: {
-        vaultFileHashes,
+        vaultFileChunks,
         vaultBlobPresent: async (hash: string) => hash === 'aa',
       } as unknown as vault.VaultCapableDb,
       store: {
@@ -104,7 +109,7 @@ it.each([
     expect(hook.result.current.missingFiles).toBe(expected);
 
     // A pull brought in another one; the number of stored objects is the same.
-    vaultFileHashes.mockResolvedValue(['aa', 'bb', 'cc']);
+    vaultFileChunks.mockResolvedValue(new Map([...referenced, ['cc', []]]));
     await act(async () => {
       await hook.result.current.refresh();
     });

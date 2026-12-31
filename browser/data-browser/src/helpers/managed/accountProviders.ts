@@ -206,28 +206,43 @@ export async function signInWithEmailCode(
   noteManagedSessionChanged();
 }
 
-const prices = new Map<string, Promise<string | undefined>>();
+export type CloudServerOffer = {
+  /** What Cloud Server costs ("€30/month"), if the service says. */
+  price?: string;
+  /** A Cloud Server can publish websites. Off unless the service says so. */
+  websiteHosting: boolean;
+};
 
-/** What the service says Cloud Server costs ("€30/month"), if it says. Never a price of our own. */
-export function getCloudServerPrice(service: string) {
-  const known = prices.get(service);
+const offers = new Map<string, Promise<CloudServerOffer>>();
+
+/** What the service says about Cloud Server, asked once per page. Never an offer of our own. */
+export function getCloudServerOffer(
+  service: string,
+): Promise<CloudServerOffer> {
+  const known = offers.get(service);
 
   if (known) return known;
 
-  const price = fetch(new URL('/api/auth/providers', service), {
+  const offer = fetch(new URL('/api/auth/providers', service), {
     credentials: 'omit',
   })
     .then(res => res.json())
     .then(body => {
-      const value = body?.cloud_server_price_from;
+      const price = body?.cloud_server_price_from;
 
-      return typeof value === 'string' && value.length <= 40
-        ? value
-        : undefined;
+      return {
+        price:
+          typeof price === 'string' && price.length <= 40 ? price : undefined,
+        websiteHosting: body?.website_hosting === true,
+      };
     })
-    .catch(() => undefined);
+    .catch(() => ({ websiteHosting: false }));
 
-  prices.set(service, price);
+  offers.set(service, offer);
 
-  return price;
+  return offer;
 }
+
+/** What the service says Cloud Server costs ("€30/month"), if it says. Never a price of our own. */
+export const getCloudServerPrice = (service: string) =>
+  getCloudServerOffer(service).then(offer => offer.price);

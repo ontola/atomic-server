@@ -14,8 +14,10 @@ import {
   type DiscoveryDeps,
 } from './discoverHomeServer';
 import { serverURLStorage } from './serverURLStorage';
+import { currentDriveServerQuestion } from '../components/DriveServerQuestion/driveServerQuestionState';
 
 const DRIVE = 'did:ad:home';
+const ME = 'did:ad:agent:me';
 
 function setup(overrides: Partial<DiscoveryDeps> = {}) {
   const store = {
@@ -25,6 +27,7 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
     getKnownDriveServer: vi.fn((): string | undefined => undefined),
     setDriveServer: vi.fn(),
     waitForServerConnected: vi.fn(async () => true),
+    getAgent: vi.fn(() => ({ subject: ME }) as Agent | undefined),
   };
   const persist = vi.fn();
   const deps: DiscoveryDeps = {
@@ -33,6 +36,7 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
     hasDriveData: async () => false,
     resolveOrigins: async () => ['https://a.example', 'https://b.example'],
     verifyGenesis: async () => true,
+    agree: async () => true,
     ...overrides,
   };
 
@@ -209,6 +213,46 @@ describe('discoverHomeServer', () => {
     expect(store.setServerUrl).not.toHaveBeenCalled();
   });
 
+  it('waits for the person without a deadline, and sets nothing meanwhile', async () => {
+    vi.useFakeTimers();
+    const answer = Promise.withResolvers<boolean>();
+    const { store, persist, deps } = setup({ agree: () => answer.promise });
+    const result = discoverHomeServer(store, DRIVE, persist, deps, 1_000);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.setDriveServer).not.toHaveBeenCalled();
+    expect(store.setServerUrl).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+
+    answer.resolve(true);
+    expect(await result).toBe(true);
+    expect(store.setServerUrl).toHaveBeenCalledWith('https://a.example');
+    vi.useRealTimers();
+  });
+
+  it.each<[string, (store: ReturnType<typeof setup>['store']) => void]>([
+    [
+      'someone else signed in',
+      store => store.getAgent.mockReturnValue(undefined),
+    ],
+    [
+      'the drive became unhosted',
+      store => store.isUnhostedDrive.mockReturnValue(true),
+    ],
+  ])('does not act on a yes when %s meanwhile', async (_, change) => {
+    const { store, persist, deps } = setup();
+
+    deps.agree = async () => {
+      change(store);
+
+      return true;
+    };
+
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
+    expect(store.setServerUrl).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+  });
+
   it('skips a node that does not serve the drive', async () => {
     const { store, persist, deps } = setup({
       verifyGenesis: async origin => origin === 'https://b.example',
@@ -264,38 +308,118 @@ describe('discoverHomeServerForApp', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('remembers the server as inferred, not explicit', async () => {
-    const setBaseURL = vi.fn();
-    const store = {
-      getServerUrl: () => 'https://app.example',
-      setServerUrl: vi.fn(),
-      isUnhostedDrive: vi.fn(() => false),
-      getKnownDriveServer: () => undefined,
-      setDriveServer: vi.fn(),
-      waitForServerConnected: vi.fn(async () => true),
-    };
+  const setBaseURL = vi.fn();
+  const FOUND = 'https://a.example';
 
-    // A previous explicit choice must not keep vouching for the new server.
-    serverURLStorage.set('https://chosen.example', true);
-    expect(serverURLStorage.wasExplicitlyChosen()).toBe(true);
-
-    const found = await discoverHomeServerForApp(
-      store,
+  function start(options: { askAgain?: boolean; signal?: AbortSignal } = {}) {
+    const { store } = setup();
+    const result = discoverHomeServerForApp(
+      Object.assign(store, {
+        resources: new Map(),
+        normalizeSubject: (subject: string) => subject,
+        getClientDb: () => undefined,
+      }),
       DRIVE,
       setBaseURL,
       async () => false,
+      options,
       {
         wasExplicitlyChosen: () => false,
         hasEmbeddedNode: () => false,
-        resolveOrigins: async () => ['https://a.example'],
+        resolveOrigins: async () => [FOUND],
         verifyGenesis: async () => true,
       },
     );
 
-    expect(found).toBe(true);
-    expect(setBaseURL).toHaveBeenCalledWith('https://a.example');
-    expect(serverURLStorage.get()).toBe('https://a.example');
+    return { store, result };
+  }
+
+  const question = () =>
+    vi.waitFor(() => {
+      const asked = currentDriveServerQuestion();
+      expect(asked).toBeDefined();
+
+      return asked!;
+    });
+
+  const nothingSet = (store: ReturnType<typeof setup>['store']) => {
+    expect(store.setDriveServer).not.toHaveBeenCalled();
+    expect(store.setServerUrl).not.toHaveBeenCalled();
+    expect(setBaseURL).not.toHaveBeenCalled();
+    expect(serverURLStorage.get()).toBeUndefined();
+    expect(serverURLStorage.getKnownServers()).toEqual([]);
+  };
+
+  beforeEach(() => setBaseURL.mockClear());
+
+  it('uses a server it knows without a question, remembered as inferred', async () => {
+    serverURLStorage.addKnownServer(FOUND);
+    // A previous explicit choice must not keep vouching for the new server.
+    serverURLStorage.set('https://chosen.example', true);
+    expect(serverURLStorage.wasExplicitlyChosen()).toBe(true);
+
+    expect(await start().result).toBe(true);
+    expect(currentDriveServerQuestion()).toBeUndefined();
+    expect(setBaseURL).toHaveBeenCalledWith(FOUND);
+    expect(serverURLStorage.get()).toBe(FOUND);
     expect(serverURLStorage.wasExplicitlyChosen()).toBe(false);
+  });
+
+  it('asks about a server it does not know, and uses it after a yes', async () => {
+    const { store, result } = start();
+    const asked = await question();
+    expect(asked.question).toMatchObject({
+      drive: DRIVE,
+      agent: ME,
+      found: FOUND,
+      signingIn: true,
+    });
+    nothingSet(store);
+
+    asked.answer('yes');
+    expect(await result).toBe(true);
+    expect(store.setDriveServer).toHaveBeenCalledWith(DRIVE, FOUND);
+    expect(serverURLStorage.getKnownServers()).toEqual([FOUND]);
+    // The next time it is one that this device knows.
+    expect(await start().result).toBe(true);
+  });
+
+  it('remembers a no, and asks again only when told to', async () => {
+    const first = start();
+    (await question()).answer('no');
+    expect(await first.result).toBe(false);
+    nothingSet(first.store);
+    // The page after signing in can use the other spelling of the drive.
+    expect(serverURLStorage.getDeclined(ME, 'atomic:home')).toEqual([FOUND]);
+
+    expect(await start().result).toBe(false);
+
+    const again = start({ askAgain: true });
+    (await question()).answer('yes');
+    expect(await again.result).toBe(true);
+  });
+
+  it('drops the question when the sign-in ends, and does not ask after that', async () => {
+    const ended = new AbortController();
+    const { store, result } = start({ signal: ended.signal });
+    const asked = await question();
+    ended.abort();
+    expect(await result).toBe(false);
+    expect(currentDriveServerQuestion()).toBeUndefined();
+    asked.answer('yes');
+    expect(await start({ signal: ended.signal }).result).toBe(false);
+    nothingSet(store);
+    expect(serverURLStorage.getDeclined(ME, DRIVE)).toEqual([]);
+  });
+
+  it('does not move to a server it knows when the sign-in ended during the lookup', async () => {
+    serverURLStorage.addKnownServer(FOUND);
+    const ended = new AbortController();
+    const { store, result } = start({ signal: ended.signal });
+    ended.abort();
+    expect(await result).toBe(false);
+    expect(store.setDriveServer).not.toHaveBeenCalled();
+    expect(setBaseURL).not.toHaveBeenCalled();
   });
 });
 

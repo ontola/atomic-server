@@ -21,14 +21,17 @@
 use std::sync::Arc;
 
 use crate::{
-    agents::Agent,
+    agents::{Agent, ForAgent},
     commit::{Commit, CommitOpts, CommitResponse},
     db::{kv_store::KvStore, Db},
-    errors::AtomicResult,
+    errors::{AtomicError, AtomicErrorType, AtomicResult},
+    hierarchy::{check_rights, Right, MAX_PARENT_DEPTH},
+    loro::AtomicLoroDoc,
     storelike::{Query, QueryResult},
     sync::engine::{ingest_commit, CommitIngestOpts},
     sync::outbox::{CommitTransport, DrainReport, Outbox},
-    Resource, Storelike,
+    sync::protocol::error_code,
+    urls, Resource, Storelike, Subject,
 };
 
 /// The trust role under which a signed commit is ingested. `Hub` and `Peer`
@@ -67,7 +70,13 @@ pub enum IngestPolicy {
 #[derive(Clone)]
 pub struct AtomicNode {
     db: Db,
+    for_person: bool,
 }
+
+/// What a person sees when they try to change what they may only read.
+/// `READ_ONLY_REFUSAL` in `browser/lib/src/error.ts` recognises these words:
+/// change both.
+pub const READ_ONLY: &str = "You can only read this, so nothing was changed.";
 
 impl AtomicNode {
     /// Open a node over an application-supplied storage backend.
@@ -92,7 +101,19 @@ impl AtomicNode {
     /// Wrap an already-opened store. Adapters construct `Db` themselves
     /// (the WASM `ClientDb`, the server's `AppState`) and bind here.
     pub fn from_db(db: Db) -> Self {
-        Self { db }
+        Self {
+            db,
+            for_person: false,
+        }
+    }
+
+    /// The agent of this node is a person using an app. The rights of the drive
+    /// then count for local writes too: everyone else refuses what they do not
+    /// allow, so it would stay on this device. Without this the agent is the
+    /// node itself, which may write anything.
+    pub fn for_person(mut self) -> Self {
+        self.for_person = true;
+        self
     }
 
     /// **Internal:** the underlying store, for operations this surface does not name
@@ -134,13 +155,76 @@ impl AtomicNode {
         Outbox::new(self.db.clone())
     }
 
-    fn local_db(&self) -> AtomicResult<Db> {
+    /// The store as this node writes to it: with its outbox.
+    pub(crate) fn local_db(&self) -> AtomicResult<Db> {
         Ok(self.db.for_local_write(self.db.get_default_agent()?))
     }
 
     /// Sign a local edit and persist it together with its outbox entry.
     pub async fn save_locally(&self, resource: &mut Resource) -> AtomicResult<CommitResponse> {
+        let parent = resource.get(urls::PARENT).ok().map(|p| p.to_string());
+        self.check_person(resource.get_subject(), parent).await?;
         resource.save_locally(&self.local_db()?).await
+    }
+
+    /// Refuses a write of the person's that only this device would accept.
+    /// `append` is enough here, so whether it covers all of the change is left
+    /// to the others, and so are rights that this device does not know.
+    async fn check_person(&self, subject: &Subject, parent: Option<String>) -> AtomicResult<()> {
+        let (true, Ok(agent)) = (self.for_person, self.db.get_default_agent()) else {
+            return Ok(());
+        };
+        let agent = ForAgent::from(agent);
+        let stored = self.db.get_resource_shallow(subject).ok();
+        let stays = |parent: &String| {
+            let old = stored.as_ref().and_then(|r| r.get(urls::PARENT).ok());
+            old.is_some_and(|old| old.to_string() == *parent)
+        };
+        // Where it is made or moved to counts like the resource itself.
+        let to = parent.filter(|parent| !stays(parent));
+        let to = to.and_then(|p| self.db.get_resource_shallow(&p.as_str().into()).ok());
+        // The person has root access in their own store.
+        let plain = self.db.with_own_agent(None);
+        for target in stored.iter().chain(&to) {
+            if self.knows_rights_of(target)
+                && check_rights(&plain, target, &agent, Right::Append)
+                    .await
+                    .is_err()
+            {
+                return Err(AtomicError {
+                    error_type: AtomicErrorType::UnauthorizedError,
+                    ..AtomicError::from(READ_ONLY).with_code(error_code::UNAUTHORIZED_WRITE)
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether everything above `resource` is here, up to a drive that says who
+    /// may write it.
+    fn knows_rights_of(&self, resource: &Resource) -> bool {
+        let mut top = resource.clone();
+        for _ in 0..MAX_PARENT_DEPTH {
+            let Ok(parent) = top.get(urls::PARENT).map(|p| p.to_string()) else {
+                return top.get(urls::WRITE).is_ok();
+            };
+            match self.db.get_resource_shallow(&parent.as_str().into()) {
+                Ok(parent) => top = parent,
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// [`Self::check_person`] for a commit. A change that needs what is stored
+    /// already does not say its parent, so it does not move anything.
+    async fn check_person_commit(&self, commit: &Commit) -> AtomicResult<()> {
+        let doc = AtomicLoroDoc::new();
+        if let Some(update) = commit.loro_update.as_ref().filter(|_| self.for_person) {
+            doc.import_update(update)?;
+        }
+        let parent = doc.get_string_property(urls::PARENT);
+        self.check_person(&commit.subject, parent).await
     }
 
     /// Apply a commit this node signed itself (a destroy, an undo built
@@ -156,6 +240,7 @@ impl AtomicNode {
         if commit.signature.is_none() || commit.signer.pure_id() != agent.subject.pure_id() {
             return Err("Local commit must be signed by the active agent".into());
         }
+        self.check_person_commit(&commit).await?;
         self.db
             .for_local_write(agent)
             .apply_commit(commit, opts)
@@ -198,7 +283,10 @@ impl AtomicNode {
             IngestPolicy::Peer => {
                 ingest_commit(&self.db, commit_json, &CommitIngestOpts::peer()).await
             }
-            IngestPolicy::LocalCache => Self::apply_trusted_json(&self.db, commit_json).await,
+            IngestPolicy::LocalCache => {
+                let commit = Self::parse_commit(&self.db, commit_json).await?;
+                Self::apply_trusted(&self.db, commit).await
+            }
         }
     }
 
@@ -206,10 +294,13 @@ impl AtomicNode {
     /// delivery, while a LocalCache mirror already got the commit from a hub.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn apply_local_json(&self, json: &str) -> AtomicResult<CommitResponse> {
-        Self::apply_trusted_json(&self.local_db()?, json).await
+        let db = self.local_db()?;
+        let commit = Self::parse_commit(&db, json).await?;
+        self.check_person_commit(&commit).await?;
+        Self::apply_trusted(&db, commit).await
     }
 
-    async fn apply_trusted_json(db: &Db, commit_json: &str) -> AtomicResult<CommitResponse> {
+    async fn parse_commit(db: &Db, commit_json: &str) -> AtomicResult<Commit> {
         // `DontSave`: the default would persist the parsed Commit
         // resource (validating required props) before `apply_commit`
         // runs; `apply_commit` is the persistence step here.
@@ -222,7 +313,10 @@ impl AtomicNode {
             },
         )
         .await?;
-        let commit = crate::Commit::from_resource(commit_resource)?;
+        Commit::from_resource(commit_resource)
+    }
+
+    async fn apply_trusted(db: &Db, commit: Commit) -> AtomicResult<CommitResponse> {
         let opts = crate::commit::CommitOpts {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
@@ -240,7 +334,8 @@ mod tests {
         trees::{Operation, Tree},
     };
     use crate::{
-        agents::ForAgent, client::commit_to_wire_json, db::DbEvent, urls, Resource, Subject, Value,
+        agents::ForAgent, client::commit_to_wire_json, commit::CommitBuilder, db::DbEvent, urls,
+        Resource, Subject, Value,
     };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -616,5 +711,89 @@ mod tests {
         peer.apply_commit(&tampered, IngestPolicy::Peer)
             .await
             .expect_err("Peer validates the signature and must reject the tampered commit");
+    }
+
+    /// An app refuses what everyone else would, before it is stored, and only
+    /// that. The node of a server or a desktop may write anything.
+    #[tokio::test]
+    async fn a_person_cannot_change_what_they_may_only_read() {
+        let node = open_test_node("person").await;
+        let db = node.db().clone();
+        let (alice, home) = db.setup("Alice").await.unwrap();
+        let drive = db.create_drive("Household").await.unwrap();
+        let add = |parent: String| {
+            let db = db.clone();
+            async move {
+                db.create_resource(urls::FOLDER, &parent, "By Alice", None)
+                    .await
+            }
+        };
+        let (closed, open) = (
+            add(drive.clone()).await.unwrap(),
+            add(drive.clone()).await.unwrap(),
+        );
+        let (public, deep) = (
+            add(drive.clone()).await.unwrap(),
+            add(open.clone()).await.unwrap(),
+        );
+        let bob = Agent::new(Some("Bob")).unwrap();
+        for (subject, right, who) in [
+            (&drive, urls::READ, bob.subject.to_string()),
+            (&open, urls::APPEND, bob.subject.to_string()),
+            (&public, urls::WRITE, urls::PUBLIC_AGENT.to_string()),
+        ] {
+            let mut r = db.get_resource(&subject.as_str().into()).await.unwrap();
+            r.set_unsafe(right.into(), vec![who].into()).unwrap();
+            r.save_locally(&db).await.unwrap();
+        }
+
+        db.set_default_agent(bob.clone());
+        let person = AtomicNode::from_db(db.clone()).for_person();
+        let create = |node: AtomicNode, parent: String| async move {
+            let mut builder = CommitBuilder::new("placeholder".into());
+            builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+            builder.set(urls::NAME.into(), Value::String("By Bob".into()));
+            let commit = Commit::create_did(builder, &node.agent().unwrap(), node.db()).await?;
+            let id = commit.subject.to_string();
+            let opts = crate::host::own_commit_opts();
+            node.apply_local_commit(commit, &opts).await.map(|_| id)
+        };
+        for parent in [&drive, &closed, &home] {
+            let refused = create(person.clone(), parent.clone()).await.unwrap_err();
+            assert_eq!(refused.message, READ_ONLY);
+            assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE);
+        }
+        assert!(person.outbox().entries().unwrap().is_empty());
+        // Granted there or above it, or not known here.
+        for parent in [&open, &deep, &public, &"did:ad:elsewhere".to_string()] {
+            create(person.clone(), parent.clone()).await.unwrap();
+        }
+
+        let rename = |node: AtomicNode, subject: String, to: Option<String>| async move {
+            let mut r = node.db().get_resource(&subject.as_str().into()).await?;
+            r.set_unsafe(urls::NAME.into(), Value::String("Renamed".into()))?;
+            if let Some(parent) = to {
+                r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))?;
+            }
+            node.save_locally(&mut r).await
+        };
+        assert!(rename(person.clone(), closed.clone(), None).await.is_err());
+        rename(person.clone(), public.clone(), None).await.unwrap();
+        // Moving asks for a right on both ends.
+        assert!(rename(person.clone(), public.clone(), Some(closed.clone()))
+            .await
+            .is_err());
+
+        // Bob's own drives, and the same change on a node that is not a person.
+        db.ensure_private_drive().await.unwrap();
+        let own = db.create_drive("Bob's").await.unwrap();
+        create(person.clone(), own).await.unwrap();
+        create(person.clone(), db.private_drive_subject().unwrap())
+            .await
+            .unwrap();
+        create(node.clone(), drive.clone()).await.unwrap();
+        // Another account of the same device.
+        db.set_default_agent(alice);
+        create(person, drive).await.unwrap();
     }
 }

@@ -13,6 +13,8 @@ import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { useQueryScopeHandler } from '../hooks/useQueryScope';
 import { useNewRoute } from '../helpers/useNewRoute';
 import { useFavorites } from '../hooks/useFavorites';
+import { usePrivateDrive } from '../hooks/usePrivateDrive';
+import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { useInlineTitleAffordances } from '@tomic/resource-ui/hooks/useInlineTitleAffordances';
 import {
   newContextItem,
@@ -88,6 +90,7 @@ export async function buildActionContext(
     drive: input.drive,
     parent: resource.get(core.properties.parent) as string | undefined,
     trashFolder: input.store.peekTrashFolder(input.drive),
+    privateDrive: agent && (await fetchPrivateDriveSubject(input.store, agent)),
     titleAffordancesInline: false,
     toggleSidebar: input.toggleSidebar,
   };
@@ -120,11 +123,12 @@ export function useActionContext(
   );
   const titleAffordancesInline = useInlineTitleAffordances();
   const { setPanelOpen } = useRightPanel();
+  const { privateDrive, loading: findingPrivateDrive } = usePrivateDrive();
 
   const addToChat = () => {
     setContextItems(prev => [
       ...prev.filter(
-        x => x.type === 'atomic-resource' && x.subject !== subject,
+        x => x.type !== 'atomic-resource' || x.subject !== subject,
       ),
       newContextItem({
         type: 'atomic-resource',
@@ -163,6 +167,7 @@ export function useActionContext(
     drive,
     parent,
     trashFolder,
+    privateDrive: findingPrivateDrive ? undefined : privateDrive,
     titleAffordancesInline,
     ...overrides,
   };

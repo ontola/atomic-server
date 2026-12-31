@@ -57,6 +57,21 @@ keeps the size and place it was given (`tauri-plugin-window-state`).
 The macOS menu bar icon is `icons/tray-template.png`, a template image generated
 by `brand/generate.mjs`. Windows and Linux show the colour app icon.
 
+## Direct sync with browsers
+
+The page of the desktop app has no database of its own: its data is in the
+embedded node. So the node, not the page, syncs with browsers over WebRTC
+(`src/peer_sync.rs`, `atomic_lib::sync::webrtc`). The main window calls one
+command, `peer_sync`, every two seconds: it passes who is signed in, the
+signalling service, the saved peer links and the drives a Cloud Server already
+carries, and gets the state per drive back. The node keeps syncing on the last
+answer while the window is hidden, and stops when the person signs out or quits.
+
+The signalling service is the one the drive names, else the one set in the page
+(`peer-signaling-url` in localStorage), else the portal of the build
+(`VITE_MANAGED_PORTAL_URL`). Without any of these the app contacts nobody.
+A plain `atomic-server` does not do this.
+
 ## Self-update
 
 Release builds update themselves. A few seconds after launch, and then every few

@@ -65,7 +65,10 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Exact, because ci-reuse.mjs puts the Node version in the environment
+          # receipt. With "22" each runner keeps the 22.x it cached first, so a
+          # develop push only reused its batch on the machine that tested it.
+          node-version: 22.24.0
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:

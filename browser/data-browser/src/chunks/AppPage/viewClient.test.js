@@ -66,6 +66,34 @@ describe('viewClient host transport', () => {
     }
   });
 
+  it.each(['window', 'port'])(
+    'says at once what cannot be sent over the %s',
+    async over => {
+      const win = fakeWindow();
+      const postMessage = message => void structuredClone(message);
+      win.parent = { postMessage };
+      vi.stubGlobal('window', win);
+      vi.stubGlobal('__atomicCollectionPort', undefined);
+      vi.stubGlobal(
+        '__atomicHostPort',
+        over === 'port'
+          ? Promise.resolve({ postMessage, addEventListener() {}, start() {} })
+          : undefined,
+      );
+      const { store } = await import('./viewClient.js');
+      const row = { subject: 'did:ad:row', save() {} };
+
+      await expect(store.search(row)).rejects.toThrow(
+        'store.search: `text` is a whole resource: give its `.subject`.',
+      );
+      await expect(
+        store.ui.setPreference('sort', { by: () => 1 }),
+      ).rejects.toThrow(
+        'store.ui.setPreference: `value.by` is a function, which cannot be sent.',
+      );
+    },
+  );
+
   it('stops reading host messages from the window once the port is in use', async () => {
     const win = fakeWindow();
     const port = {
@@ -164,6 +192,34 @@ describe('viewClient host transport', () => {
     expect(typing()).toBe(false);
     typeIn({ isConnected: true, isContentEditable: true, textContent: 'x' });
     expect(typing()).toBe(true);
+  });
+
+  it('tells the host now and then that somebody is using it', async () => {
+    vi.useFakeTimers();
+    const win = fakeWindow();
+    const sent = [];
+    win.parent.postMessage = message => sent.push(message);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', undefined);
+    vi.stubGlobal('__atomicHostPort', undefined);
+
+    try {
+      await import('./viewClient.js');
+
+      const move = () => {
+        for (const { type, listener } of win.listeners)
+          if (type === 'pointermove') listener({});
+      };
+
+      move();
+      move();
+      expect(sent).toEqual([{ type: 'atomic.view.active', version: 1 }]);
+      vi.advanceTimersByTime(30_000);
+      move();
+      expect(sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens the host resource menu on a right-click on a row', async () => {

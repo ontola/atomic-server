@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collections, core, dataBrowser } from '@tomic/lib';
+import { collections, core, dataBrowser, server } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   before,
@@ -218,11 +218,11 @@ test.describe('what an app can read', () => {
       await expect(changes).not.toHaveText('changes 0');
 
       // Taken back, it ends in the app that is still open.
-      await contextMenuClick('appReads', page);
+      await contextMenuClick('appAccess', page);
       const list = page.getByRole('dialog');
       await expect(list.getByRole('listitem')).toHaveText(/Diary/);
-      await list.getByRole('button', { name: 'Remove' }).click();
-      await expect(list).toContainText('It can only read its own data.');
+      await list.getByRole('button', { name: 'Remove access' }).click();
+      await expect(list).toContainText('Only its own data.');
       await list.getByRole('button', { name: 'Done' }).click();
 
       const seen = await changes.textContent();
@@ -231,6 +231,374 @@ test.describe('what an app can read', () => {
       await question.getByRole('button', { name: 'Deny' }).click();
       await expect(lines).toHaveText([...REFUSED, 'run 2']);
       await expect(changes).toHaveText(seen!);
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`nothing reaches another server before the person allows it, in a drive that is ${kind}`, async ({
+      page,
+      browserDiagnostics,
+    }) => {
+      const address = 'https://api.example.com/prices?q=secret';
+      browserDiagnostics.expect(
+        'error',
+        /404/,
+        'The other server has nothing at this address.',
+        2,
+      );
+      const requests: string[] = [];
+      await page.route(/api\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      await newApp(page);
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'Load';
+          let run = 0;
+          button.onclick = async () => {
+            const code = await store.getResource(${JSON.stringify(address)})
+              .then(() => 'read', e => e.code ?? 'failed');
+            out.textContent = code + ' ' + ++run;
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      const load = app.getByRole('button', { name: 'Load' });
+      const question = page
+        .getByRole('dialog')
+        .filter({ hasText: 'contact api.example.com?' });
+
+      await load.click();
+      await expect(question).toBeVisible();
+      expect(requests).toEqual([]);
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(out).toHaveText('forbidden 1');
+      await load.click();
+      await expect(out).toHaveText('forbidden 2');
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await load.click();
+      await question.getByRole('button', { name: 'Allow' }).click();
+      await expect.poll(() => requests).not.toEqual([]);
+      await expect(out).toHaveText(/ 1$/);
+
+      await contextMenuClick('appAccess', page);
+      const list = page.getByRole('dialog');
+      await expect(list.getByRole('listitem')).toHaveText(/api\.example\.com/);
+      await list.getByRole('button', { name: 'Remove access' }).click();
+      await list.getByRole('button', { name: 'Done' }).click();
+      const sent = requests.length;
+      await load.click();
+      await expect(question).toBeVisible();
+      expect(requests).toHaveLength(sent);
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`a form loads nothing from another server before the person allows it, in a drive that is ${kind}`, async ({
+      page,
+      browserDiagnostics,
+    }) => {
+      browserDiagnostics.expect(
+        'error',
+        /404/,
+        'The other server has nothing at the address of the relation.',
+        2,
+      );
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/\/\/\w+\.example\.com/, route => {
+        const { host } = new URL(route.request().url());
+        requests.push(host);
+
+        return host.startsWith('images')
+          ? route.fulfill({
+              contentType: 'image/svg+xml',
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+            })
+          : route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      await newApp(page);
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const { rowClass } = await store.getData();
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'New';
+          button.onclick = async () => {
+            const propVals = {
+              '${core.properties.classtype}': 'https://api.example.com/a?q=secret',
+              '${core.properties.description}':
+                '![A picture](https://images.example.com/b.svg?q=secret)',
+            };
+            out.textContent = await store.ui.form({ class: rowClass, propVals })
+              .then(() => 'closed', e => e.code ?? String(e));
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const open = app.getByRole('button', { name: 'New' });
+      const question = (host: string) =>
+        page
+          .getByRole('dialog')
+          .filter({ hasText: `contact ${host}.example.com?` });
+      const form = page.getByRole('dialog').filter({ hasText: 'Asked by' });
+
+      await open.click();
+      await question('api').getByRole('button', { name: 'Deny' }).click();
+      await expect(app.getByRole('status')).toHaveText('forbidden');
+      await expect(form).toBeHidden();
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await open.click();
+      await question('api').getByRole('button', { name: 'Allow' }).click();
+      await expect(question('images')).toBeVisible();
+      expect(requests).not.toContain('images.example.com');
+      await question('images').getByRole('button', { name: 'Allow' }).click();
+      await expect(form.getByAltText('A picture')).toBeVisible();
+      expect(requests).toContain('images.example.com');
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`choosing a file loads no preview from another server, in a drive that is ${kind}`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/files\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      await newApp(page);
+      await page.evaluate(
+        async ({ parent, isA, propVals }) => {
+          await window.store.uploadFiles(
+            [
+              new File(
+                [
+                  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle cx="4.5" cy="4.5" r="4" fill="teal"/></svg>',
+                ],
+                'drawing.svg',
+                { type: 'image/svg+xml' },
+              ),
+            ],
+            parent,
+          );
+          const made = await window.store.newResource({
+            parent,
+            isA,
+            propVals,
+          });
+          await made.save();
+        },
+        {
+          parent: await getCurrentSubject(page),
+          isA: server.classes.file,
+          propVals: {
+            [core.properties.name]: 'Holiday',
+            [server.properties.downloadUrl]:
+              'https://files.example.com/a.png?v=1',
+            [server.properties.mimetype]: 'image/png',
+            [server.properties.filesize]: 10,
+          },
+        },
+      );
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'Choose';
+          button.onclick = async () => {
+            const picked = await store.ui.pickFile();
+            out.textContent = (await store.getResource(picked)).title;
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      await app.getByRole('button', { name: 'Choose' }).click();
+
+      const picker = page.getByRole('dialog').filter({ hasText: 'Asked by' });
+      const card = (name: string) => picker.getByRole('button', { name });
+      await expect(card('drawing.svg').locator('img')).toHaveAttribute(
+        'src',
+        /^blob:/,
+      );
+      await expect(card('Holiday')).toContainText(
+        'This file is on another server',
+      );
+      expect(requests).toEqual([]);
+
+      await card('Holiday').click();
+      await expect(out).toHaveText('Holiday');
+      expect(requests).toEqual([]);
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`an app asks before it saves what is on another server, in a drive that is ${kind}`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+        });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      // The app gets its key a moment later, and needs that to write.
+      const hasKey =
+        kind === 'hosted' &&
+        page.waitForResponse(
+          response =>
+            new URL(response.url()).pathname === '/app-agent' &&
+            response.request().method() === 'POST' &&
+            response.ok(),
+          { timeout: 60_000 },
+        );
+      await newApp(page);
+      await hasKey;
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = (label, onClick) => {
+            const b = document.createElement('button');
+            b.textContent = label;
+            b.onclick = async () => {
+              out.textContent = '';
+              out.textContent = await onClick().catch(e => e.code ?? String(e));
+            };
+            root.append(b);
+          };
+          const folder = async propVals => {
+            await store.newResource({
+              isA: ['${dataBrowser.classes.folder}'],
+              propVals,
+            });
+            return 'saved';
+          };
+          button('Save picture', async () => {
+            const file = await store.newResource({
+              isA: ['${server.classes.file}'],
+              propVals: {
+                '${core.properties.name}': 'Picture',
+                '${server.properties.downloadUrl}':
+                  'https://files.example.com/a.svg',
+                '${server.properties.mimetype}': 'image/svg+xml',
+                '${server.properties.filesize}': 10,
+              },
+            });
+            return folder({
+              '${core.properties.name}': 'Folder with a picture',
+              '${dataBrowser.properties.icon}': file.subject,
+            });
+          });
+          button('Save relation', () => folder({
+            '${core.properties.name}': 'Folder with a relation',
+            '${core.properties.classtype}': 'https://links.example.com/a',
+          }));
+          button('Save text', () => folder({
+            '${core.properties.name}': 'Folder with a text',
+            '${core.properties.description}':
+              '![A picture](https://texts.example.com/a.svg)',
+          }));
+          button('Save document', async () => {
+            const { subject } = await store.newResource({
+              isA: ['${dataBrowser.classes.documentV2}'],
+              propVals: { '${core.properties.name}': 'Document' },
+            });
+            const refusal = await store.documents
+              .setMarkdown(subject, '![A picture](https://docs.example.com/a.svg)')
+              .then(() => 'saved', e => e.code);
+            return refusal + ' ' +
+              JSON.stringify(await store.documents.getMarkdown(subject));
+          });
+          root.append(out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      const save = app.getByRole('button', { name: 'Save picture' });
+      const questionAbout = (host: string) =>
+        page
+          .getByRole('dialog')
+          .filter({ hasText: `contact ${host}.example.com?` });
+      const question = questionAbout('files');
+      const folder = page
+        .getByTestId('sidebar')
+        .getByText('Folder with a picture');
+
+      await save.click();
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(out).toHaveText('forbidden');
+      await expect(folder).toHaveCount(0);
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await save.click();
+      await question.getByRole('button', { name: 'Allow' }).click();
+      await expect(out).toHaveText('saved');
+      // The sidebar shows the folder with its icon.
+      await expect(folder).toBeVisible();
+      await expect.poll(() => requests).not.toEqual([]);
+
+      const refuse = async (what: string, host: string, answer: string) => {
+        await app.getByRole('button', { name: `Save ${what}` }).click();
+        await questionAbout(host).getByRole('button', { name: 'Deny' }).click();
+        await expect(out).toHaveText(answer);
+      };
+
+      await refuse('relation', 'links', 'forbidden');
+      await refuse('text', 'texts', 'forbidden');
+      // Without a server nothing converts a body.
+      if (kind === 'hosted') await refuse('document', 'docs', 'forbidden ""');
+      await expect(
+        page.getByTestId('sidebar').getByText(/Folder with a (relation|text)/),
+      ).toHaveCount(0);
+      expect(requests.filter(url => !url.includes('//files.'))).toEqual([]);
     });
   }
 

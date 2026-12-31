@@ -1013,6 +1013,26 @@ fn mentions_are_read_from_the_composer_markup() {
     );
 }
 
+#[test]
+fn one_space_shows_after_a_mention() {
+    // The composer puts a space behind a picked name; people type their own.
+    let anna = "[@ id=\"did:ad:agent:a\" label=\"Anna\"]";
+    for (after, shown) in [
+        ("  hoi  daar", " hoi  daar"),
+        ("   hoi", " hoi"),
+        (" hoi", " hoi"),
+        (", hoi", ", hoi"),
+        // Line breaks and what is indented on purpose stay.
+        ("  \n    code", "  \n    code"),
+        ("\n\n  - item", "\n\n  - item"),
+    ] {
+        assert_eq!(
+            plain_text(&format!("  {anna}{after}")),
+            format!("  @Anna{shown}")
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_mention_in_a_comment_tells_the_mentioned_agent_once() {
     let w = World::new().await;
@@ -2299,6 +2319,19 @@ async fn an_own_inbox_goes_before_one_that_was_given() {
         text(&written, urls::PARENT).map(|p| pure(&p)),
         Some(pure(&inbox[0]))
     );
+}
+
+/// A device that was offline sends the drive before the Inbox it made.
+#[tokio::test]
+async fn an_inbox_that_has_not_arrived_yet_is_not_replaced() {
+    let w = World::new().await;
+    let drive = older_drive(&w).await;
+    let on_its_way = "atomic:inboxThatIsNotHereYet";
+    let link = Value::AtomicUrl(on_its_way.into());
+    edit_as(&w.store, &w.anna, &drive, INBOX, link).await;
+    assert_eq!(ensure_inbox(&w.store, &drive).await.unwrap(), on_its_way);
+    let drive = w.store.get_resource(&drive.into()).await.unwrap();
+    assert_eq!(drive.get(INBOX).unwrap().to_string(), on_its_way);
 }
 
 #[tokio::test]

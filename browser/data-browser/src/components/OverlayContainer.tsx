@@ -14,7 +14,7 @@ import { useLauncherRequest, useLauncherResults } from './useLauncherRequest';
 import { LauncherResourcePreview } from './LauncherResourcePreview';
 import type { LauncherRequest, LauncherRow } from '../launcherProtocol';
 import { displayShortcut, shortcuts } from '../actions/shortcuts';
-import { listShortcutHelp } from '../actions/catalog';
+import { browserMenuHelp, listShortcutHelp } from '../actions/catalog';
 import { matchActionsForPalette } from '../actions/matchActions';
 import { usePaletteItems } from '../actions/usePaletteItems';
 import type { MenuItemMinimial } from '@tomic/resource-ui/components/Dropdown/index';
@@ -47,6 +47,7 @@ import {
   useTitle,
   type Ai,
   type DataBrowser,
+  aiChatsParent,
   type Resource,
   type Server,
   type Store,
@@ -419,7 +420,7 @@ const handleStartAIChat = async (
   n: (url: string) => void,
 ): Promise<void> => {
   const chatResource = await s.newResource<Ai.AiChat>({
-    parent: d,
+    parent: await aiChatsParent(s, d),
     isA: ai.classes.aiChat,
     propVals: {
       [core.properties.name]: DEFAULT_AICHAT_NAME,
@@ -1605,7 +1606,7 @@ function ShortcutsOverlay(): JSX.Element {
 
   // Rendered from the action registry so this overlay can't drift from
   // the actual bindings or the `/app/shortcuts` page.
-  const shortcuts_list = listShortcutHelp();
+  const shortcuts_list = [...listShortcutHelp(), browserMenuHelp()];
 
   const search = query.trim().toLowerCase();
   const visibleShortcuts = shortcuts_list.filter(

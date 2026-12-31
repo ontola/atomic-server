@@ -93,24 +93,25 @@ msgstr "KI-Agenten"
 
 #: ../data-browser/src/chunks/AI/ConfigEditorDialog.tsx
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -259,8 +260,6 @@ msgstr "Komprimiere die Unterhaltung automatisch, wenn die Eingabe-Tokens diesen
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -279,6 +278,7 @@ msgstr "Entfernen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
@@ -452,6 +452,7 @@ msgstr "Optionale HTTP-Header, die beim Verbinden mit diesem MCP-Server gesendet
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
@@ -601,6 +602,7 @@ msgstr "Denkt nach"
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
@@ -756,6 +758,7 @@ msgstr "Dieses Laufwerk ist privat. Melde dich an, um es anzusehen"
 msgid "Favorites"
 msgstr "Favoriten"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Mit mir geteilt"
@@ -1180,6 +1183,7 @@ msgstr "Ordner"
 msgid "ChatRoom"
 msgstr "Chatraum"
 
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
@@ -1243,6 +1247,8 @@ msgstr "Bildunterschrift hinzufügen …"
 msgid "Alt text"
 msgstr "Alternativtext"
 
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1392,6 +1398,7 @@ msgstr "Dieses Gerät"
 msgid "Add"
 msgstr "Hinzufügen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -1479,7 +1486,7 @@ msgid "Write"
 msgstr "Schreiben"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Nicht verfügbar"
@@ -1515,6 +1522,7 @@ msgid "Set a title"
 msgstr "Titel festlegen"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -1911,6 +1919,7 @@ msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels
 msgstr "Mit der Eingabetaste bearbeiten. Tab und Umschalt+Tab wechseln die Zelle. Escape bricht die Bearbeitung ab."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/Drive/DriveHome.tsx
@@ -1952,6 +1961,7 @@ msgstr "Neues Laufwerk"
 msgid "New Article"
 msgstr "Neuer Artikel"
 
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: src/components/Tag/TagEditorPopover.tsx
 msgid "<0/> Delete"
 msgstr "<0/> Löschen"
@@ -2104,10 +2114,14 @@ msgid "Write Request"
 msgstr "Schreibanfrage"
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Deny"
 msgstr "Ablehnen"
 
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
 msgstr "Erlauben"
@@ -2243,6 +2257,8 @@ msgstr "Neue Eigenschaft"
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
+#: src/components/forms/InputOptions.tsx
+#: src/components/forms/InputOptions.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
@@ -2428,6 +2444,7 @@ msgid "Open tag page"
 msgstr "Tag-Seite öffnen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link in die Zwischenablage kopiert"
@@ -2564,10 +2581,12 @@ msgstr "Diese Ressource hat <0/> untergeordnete Ressourcen"
 #. 0: label
 #. 0: label
 #. 0: title
+#. 0: editedName
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
 #: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit {0}"
 msgstr "{0} bearbeiten"
@@ -2973,6 +2992,7 @@ msgstr "Suchen"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/helpers/managed/prepareDriveSharing.ts
 #: ../data-browser/src/helpers/managed/reconcile.ts
+#: ../data-browser/src/helpers/managed/reconcile.ts
 #: ../data-browser/src/helpers/managed/refusedDrive.ts
 msgid "Disabled"
 msgstr "Deaktiviert"
@@ -3167,6 +3187,7 @@ msgid "Could not restore your account."
 msgstr "Dein Konto konnte nicht wiederhergestellt werden."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt …"
 
@@ -3223,6 +3244,7 @@ msgid "Subtract 15 minutes"
 msgstr "15 Minuten früher"
 
 #: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3273,6 +3295,7 @@ msgstr "Vorheriger Monat"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
@@ -3303,6 +3326,7 @@ msgstr "Zeile"
 msgid "Open a resource to see its comments."
 msgstr "Öffne eine Ressource, um ihre Kommentare anzusehen."
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Comments"
@@ -3732,10 +3756,6 @@ msgid "Sync now"
 msgstr "Jetzt synchronisieren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Node ID"
-msgstr "Knoten-ID"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Local database"
 msgstr "Lokale Datenbank"
 
@@ -3773,8 +3793,10 @@ msgid "Pairing device"
 msgstr "Gerät wird gekoppelt"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
@@ -3832,9 +3854,7 @@ msgstr "Dein Arbeitsbereich ist da"
 msgid "Bring your workspace over"
 msgstr "Deinen Arbeitsbereich übertragen"
 
-#. 0: serverLabel(status.serverUrl ?? '')
 #. 0: device
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Paired with {0}"
 msgstr "Mit {0} gekoppelt"
@@ -4008,22 +4028,6 @@ msgstr "Gerät verbinden"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connect a device below first."
 msgstr "Verbinde zuerst unten ein Gerät."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Pair another device to sync directly, or connect an always-on one to reach your data from anywhere."
-msgstr "Kopple ein weiteres Gerät zur direkten Synchronisierung oder verbinde ein dauerhaft eingeschaltetes Gerät, um deine Daten überall zu erreichen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connect an always-on device to back up your data and reach it from anywhere."
-msgstr "Verbinde ein dauerhaft eingeschaltetes Gerät, um deine Daten zu sichern und überall zu erreichen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on · in use"
-msgstr "Dauerhaft eingeschaltet · in Verwendung"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on device"
-msgstr "Dauerhaft eingeschaltetes Gerät"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Scan this from that device"
@@ -4527,6 +4531,7 @@ msgid "Stop the running entry when another starts"
 msgstr "Laufenden Eintrag stoppen, wenn ein anderer startet"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -4991,6 +4996,7 @@ msgstr "Bearer {0}"
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Cloud Server"
 
@@ -4998,6 +5004,7 @@ msgstr "Cloud Server"
 msgid "Working…"
 msgstr "Wird verarbeitet …"
 
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Back up now"
 msgstr "Jetzt sichern"
@@ -5105,7 +5112,6 @@ msgid "Reconnect"
 msgstr "Erneut verbinden"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/helpers/browserPeerSync.ts
 msgid "Not connected"
 msgstr "Nicht verbunden"
 
@@ -5113,9 +5119,7 @@ msgstr "Nicht verbunden"
 msgid "Switch"
 msgstr "Wechseln"
 
-#. 0: accountAddressLabel ?? 'your account'
 #. 0: accountAddress(phase.account)
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signed in as {0}."
 msgstr "Angemeldet als {0}."
@@ -5198,11 +5202,6 @@ msgstr "{0} fehlgeschlagen: {1}"
 msgid "Sign in →"
 msgstr "Anmelden →"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, so this email gets you back in on a new device."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf. Mit dieser E-Mail erhältst du auf einem neuen Gerät wieder Zugriff."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Set up email recovery"
 msgstr "Wiederherstellung per E-Mail einrichten"
@@ -5271,11 +5270,6 @@ msgstr "Wird gespeichert …"
 msgid "Store it with {0}"
 msgstr "Bei {0} speichern"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in."
-msgstr "{0}. Deine Sicherung ist nur in diesem Browser verschlüsselt gespeichert. Sie lässt sich hier entsperren, aber ein neues Gerät könnte dir keinen Zugriff verschaffen."
-
 #. 0: detail
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Could not delete: {0}"
@@ -5309,11 +5303,6 @@ msgstr "Aus Cloud Vault wiederherstellen"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Only your passkey opens this account. If it isn't on this device, unlock on the one where you set it up and add a recovery code under Settings — that gets you in anywhere."
 msgstr "Nur dein Passkey öffnet dieses Konto. Ist er nicht auf diesem Gerät, entsperre das Konto auf dem Gerät, auf dem du ihn eingerichtet hast, und füge in den Einstellungen einen Wiederherstellungscode hinzu. Damit erhältst du überall Zugriff."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf, aber nur dein Passkey öffnet ihn. In einem Browser, mit dem dein Passkey nicht synchronisiert wurde, erhältst du keinen Zugriff. Ein Wiederherstellungscode würde das ermöglichen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5627,6 +5616,7 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Datei konnte nicht vorbereitet werden. Wähle sie erneut aus."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -5699,6 +5689,7 @@ msgstr "Wird gelesen"
 msgid "Config"
 msgstr "Konfiguration"
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Update"
 msgstr "Aktualisieren"
@@ -5909,11 +5900,6 @@ msgstr "Laufwerk öffnen"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Diese Einladung ist ungültig oder abgelaufen. Bitte um eine neue Einladung."
-
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Browser-Synchronisierung · {0}"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
@@ -6183,6 +6169,7 @@ msgid "Fix it"
 msgstr "Beheben"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Dismiss"
 msgstr "Schließen"
 
@@ -6642,7 +6629,6 @@ msgstr "Prüfe diese externe Aktion, bevor du sie genehmigst."
 
 #: ../data-browser/src/chunks/PluginRuns/FileImport.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Preparing preview…"
 msgstr "Vorschau wird vorbereitet …"
 
@@ -6970,72 +6956,17 @@ msgstr "Die Verfügbarkeit von Bearbeitungsplätzen für dieses Laufwerk ist unb
 msgid "Preparing invite…"
 msgstr "Einladung wird vorbereitet …"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Prepare release"
-msgstr "Veröffentlichung vorbereiten"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Create release"
-msgstr "Veröffentlichung erstellen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review release"
-msgstr "Veröffentlichung prüfen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "This freezes the pages shown below. It does not make your website public."
-msgstr "Dies friert die unten angezeigten Seiten ein. Deine Website wird dadurch nicht öffentlich."
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review website release"
-msgstr "Website-Veröffentlichung prüfen"
-
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Page"
 msgstr "Seite"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add a document"
-msgstr "Dokument hinzufügen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show draft"
-msgstr "Entwurf anzeigen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show release"
-msgstr "Veröffentlichung anzeigen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Release review"
-msgstr "Veröffentlichungsprüfung"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Frozen release"
-msgstr "Eingefrorene Veröffentlichung"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Website preview"
 msgstr "Website-Vorschau"
 
 #: ../data-browser/src/routes/NewResource/createDriveResource.ts
 msgid "My website"
 msgstr "Meine Website"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Done editing"
-msgstr "Bearbeitung beenden"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Saving content…"
-msgstr "Inhalt wird gespeichert …"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Content saved. The existing release is unchanged."
-msgstr "Inhalt gespeichert. Die bestehende Veröffentlichung bleibt unverändert."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The response was interrupted."
@@ -7099,37 +7030,18 @@ msgstr "Website herunterladen"
 
 #: ../data-browser/src/chunks/Plugins/NewPluginButton.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Publishing…"
 msgstr "Wird veröffentlicht …"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Update site"
-msgstr "Website aktualisieren"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Publish site"
-msgstr "Website veröffentlichen"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Previous version"
 msgstr "Vorherige Version"
 
 #. 0: app.version
-#. 0: status.state!.deployments.indexOf(entry.deployment) + 1
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0}"
 msgstr "Version {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "View site"
-msgstr "Website ansehen"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Hosted on your Atomic Server. Updates publish the current draft."
-msgstr "Auf deinem Atomic Server gehostet. Aktualisierungen veröffentlichen den aktuellen Entwurf."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Choose a version"
@@ -7139,80 +7051,34 @@ msgstr "Version auswählen"
 msgid "Design with AI"
 msgstr "Mit KI gestalten"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add content"
-msgstr "Inhalt hinzufügen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add to page"
-msgstr "Zur Seite hinzufügen"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Dateien zum Anhängen ablegen"
 
 #. 0: error instanceof Error ? error.message \\: String(error)
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/useWebsiteDraft.ts
 msgid "Website preview failed: {0}"
 msgstr "Website-Vorschau fehlgeschlagen: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Publishing is unavailable until the draft preview can be built. Check access to the selected content, then retry."
-msgstr "Veröffentlichen ist erst möglich, wenn die Entwurfsvorschau erstellt werden kann. Prüfe den Zugriff auf die ausgewählten Inhalte und versuche es erneut."
-
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Retry preview"
 msgstr "Vorschau erneut versuchen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Preview unavailable. Resolve the error above and retry."
-msgstr "Vorschau nicht verfügbar. Behebe den Fehler oben und versuche es erneut."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Could not load website hosting status: {0}"
 msgstr "Website-Hostingstatus konnte nicht geladen werden: {0}"
 
-#. 0: String(error)
+#. 0: String(cause)
 #: ../data-browser/src/chunks/Website/useWebsitePreviewHtml.ts
 msgid "Website preview assets failed: {0}"
 msgstr "Dateien der Website-Vorschau konnten nicht geladen werden: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Up to date"
-msgstr "Aktuell"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Cannot check changes"
-msgstr "Änderungen können nicht geprüft werden"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Checking changes…"
-msgstr "Änderungen werden geprüft …"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "All changes are published"
-msgstr "Alle Änderungen sind veröffentlicht"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Unpublished changes"
-msgstr "Unveröffentlichte Änderungen"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Not published yet"
-msgstr "Noch nicht veröffentlicht"
-
-#. 0: new Date(artifact.createdAt).toLocaleString()
+#. 0: new Date(artifact.createdAt).toLocaleString(getAppLocale())
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Saved version · {0}"
 msgstr "Gespeicherte Version · {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-msgid "Preview page"
-msgstr "Seitenvorschau"
 
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Back to website"
@@ -7226,18 +7092,6 @@ msgstr "Exportaktionen"
 msgid "Loading saved preview…"
 msgstr "Gespeicherte Vorschau wird geladen …"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Website content"
-msgstr "Website-Inhalt"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Could not load saved website version: "
-msgstr "Gespeicherte Website-Version konnte nicht geladen werden: "
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Updating preview…"
-msgstr "Vorschau wird aktualisiert …"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Website versions"
@@ -7247,26 +7101,9 @@ msgstr "Website-Versionen"
 msgid "Preview, restore and inspect publication history"
 msgstr "Veröffentlichungsverlauf ansehen, wiederherstellen und prüfen"
 
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Click an outlined field to edit its Atomic record. Leave the field to save. Documents save automatically as you type."
-msgstr "Klicke auf ein umrandetes Feld, um seinen Atomic-Datensatz zu bearbeiten. Verlasse das Feld zum Speichern. Dokumente werden beim Schreiben automatisch gespeichert."
-
-#. 0: targets.length; 1: documents.length
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "{0} editable fields and {1} documents"
-msgstr "{0} bearbeitbare Felder und {1} Dokumente"
-
 #: src/chunks/RTE/LinkPopoverButton.tsx
 msgid "Set link"
 msgstr "Link festlegen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Page edit"
-msgstr "Seitenbearbeitung"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "AI edit"
-msgstr "KI-Bearbeitung"
 
 #: ../data-browser/src/components/ForkBar.tsx
 msgid "Hide changes"
@@ -7596,13 +7433,14 @@ msgstr "Das ausgewählte Modell steht nicht in der Liste der Modelle ohne Datens
 msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -7619,10 +7457,6 @@ msgstr "KI-Einstellungen …"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Benutzer"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This workspace could not be read on this device. Try opening it again."
-msgstr "Dieser Arbeitsbereich konnte auf diesem Gerät nicht gelesen werden. Versuche, ihn erneut zu öffnen."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -7798,8 +7632,10 @@ msgid "Pinned to <0/>"
 msgstr "An <0/> angeheftet"
 
 #. 0: pending.release.url
+#. 0: offer.price
 #. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
 msgstr "von {0}"
@@ -7892,6 +7728,10 @@ msgstr "{0} weitere über {1} <0/>"
 msgid "Show"
 msgstr "Anzeigen"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Remove access"
 msgstr "Zugriff entfernen"
@@ -8250,6 +8090,7 @@ msgstr "{0} hat {1} kommentiert"
 msgid "{0} in {1}"
 msgstr "{0} in {1}"
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -8677,6 +8518,8 @@ msgid "Unpublish"
 msgstr "Veröffentlichung aufheben"
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publish"
 msgstr "Veröffentlichen"
 
@@ -8938,7 +8781,6 @@ msgstr "Formulare"
 msgid "Tag name"
 msgstr "Tag-Name"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Kein Server verbunden"
@@ -9337,6 +9179,7 @@ msgstr "Du hast während deiner Abwesenheit {0} Nachrichten verpasst"
 
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
@@ -9389,11 +9232,13 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Verbinde in den Synchronisierungseinstellungen einen Server oder betreibe selbst einen, um es zu teilen."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Cloud Server erhalten"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Open Sync settings"
 msgstr "Synchronisierungseinstellungen öffnen"
 
@@ -10198,16 +10043,14 @@ msgstr "Teilbare Links und API-Zugriff"
 msgid "Search across everything"
 msgstr "Alles durchsuchen"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No need for another device to be awake"
-msgstr "Kein weiteres Gerät muss eingeschaltet sein"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing backed up to {0} yet"
 msgstr "Noch nichts bei {0} gesichert"
 
+#. 0: ago
 #. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Gesichert {0}"
@@ -10225,7 +10068,7 @@ msgstr "Tarif verwalten"
 msgid "Turn on Cloud Server"
 msgstr "Cloud Server aktivieren"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
 msgid "Upgrade to Cloud Server"
 msgstr "Auf Cloud Server upgraden"
 
@@ -10379,7 +10222,7 @@ msgstr "Nach Prüfung beim Anbieter bestätigt:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Ausführen"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "Der letzte Hintergrunddurchlauf ist fehlgeschlagen: {0}"
@@ -10398,11 +10241,6 @@ msgstr "Als <0/> verwendet. Die URLs werden zur Laufzeit erstellt. Gib daher an,
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} Ereignisse in der Warteschlange. Sie bleiben während der Prüfung gespeichert."
 
-#. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Version {0} {1}"
-msgstr "Version {0} {1}"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Preview version"
 msgstr "Versionsvorschau"
@@ -10414,15 +10252,6 @@ msgstr "Veröffentlichungsverlauf"
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Restore version"
 msgstr "Version wiederherstellen"
-
-#. 0: page.title; 1: page.documents.length; 2: ' '; 3: page.tables.reduce((n, table) => n + table.rows.length, 0); 4: ' '
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "{0}: {1} documents,{2} {3}{4} selected rows"
-msgstr "{0}: {1} Dokumente,{2} {3}{4} ausgewählte Zeilen"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Loading document editor…"
-msgstr "Dokumenteditor wird geladen …"
 
 #: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table/src/QuickAddFields.tsx
@@ -10565,7 +10394,9 @@ msgid "Showing the largest {0} groups"
 msgstr "Die größten {0} Gruppen werden angezeigt"
 
 #. 0: rowName.toLowerCase()
+#. 0: klass.title
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 msgid "New {0}"
 msgstr "Neue Ressource vom Typ {0}"
 
@@ -10597,7 +10428,9 @@ msgid "<0/> Also delete the results table and its responses"
 msgstr "<0/> Auch die Ergebnistabelle und ihre Antworten löschen"
 
 #. 0: hidden
+#. 0: rest
 #: ../data-browser/src/chunks/FormBuilder/FieldPreview.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "and {0} more"
 msgstr "und {0} weitere"
 
@@ -10680,11 +10513,6 @@ msgstr "Mit deinem Passkey bestätigen"
 msgid "Confirm with your code"
 msgstr "Mit deinem Code bestätigen"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf, aber eine Anmeldung öffnet ihn noch nicht. Bestätige einmal mit deinem Passkey oder Wiederherstellungscode, um dies zu aktivieren."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Turn it on"
 msgstr "Aktivieren"
@@ -10699,7 +10527,7 @@ msgstr "Die Anmeldung bei deinem {0}-Konto öffnet diese Identität noch nicht: 
 msgid "Signing in to your {0} account does not open this identity yet: this backup was made before that was possible. Confirm once with your recovery code to turn it on."
 msgstr "Die Anmeldung bei deinem {0}-Konto öffnet diese Identität noch nicht: Diese Sicherung wurde erstellt, bevor das möglich war. Bestätige einmal mit deinem Wiederherstellungscode, um dies zu aktivieren."
 
-#: ../data-browser/src/hooks/useAddToOntology.ts
+#: src/helpers/addToOntology.ts
 msgid "A property can't be moved to another ontology."
 msgstr "Eine Eigenschaft kann nicht in eine andere Ontologie verschoben werden."
 
@@ -10859,20 +10687,8 @@ msgid "That is not a server address."
 msgstr "Das ist keine Serveradresse."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Codes only route. Your key still decides what syncs."
-msgstr "Codes dienen nur der Verbindung. Dein Schlüssel bestimmt weiterhin, was synchronisiert wird."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "An always-on device has an address. One you carry has a code."
-msgstr "Ein dauerhaft eingeschaltetes Gerät hat eine Adresse. Ein mobiles Gerät hat einen Code."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Show this device"
 msgstr "Dieses Gerät anzeigen"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Paste a pairing code, or type the address of an always-on device."
-msgstr "Kopplungscode einfügen oder Adresse eines dauerhaft eingeschalteten Geräts eingeben."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -11222,6 +11038,7 @@ msgstr "Diese Ressource aus dem Papierkorb an ihren ursprünglichen Ort zurückv
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
@@ -11233,6 +11050,7 @@ msgid "Trash"
 msgstr "Papierkorb"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Moved to Trash"
 msgstr "In den Papierkorb verschoben"
@@ -11305,6 +11123,7 @@ msgstr "Warte, bis die aktuelle Sicherung abgeschlossen ist."
 msgid "Discard history"
 msgstr "Verlauf verwerfen"
 
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dies kann nicht rückgängig gemacht werden."
@@ -11391,6 +11210,7 @@ msgid "This device hasn't kept a copy of the drive and isn't connected to its se
 msgstr "Dieses Gerät hat keine Kopie des Laufwerks gespeichert und ist noch nicht mit seinem Server verbunden. Es wird geöffnet, sobald der Server antwortet."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "Move to Trash"
 msgstr "In den Papierkorb verschieben"
 
@@ -11442,14 +11262,6 @@ msgstr "Noch nichts hier."
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Drive settings"
 msgstr "Drive-Einstellungen"
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Server, über den Mitglieder für die kostenlose Browser-Synchronisierung zusammenfinden."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Browser-Synchronisierungsserver"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
@@ -11595,10 +11407,6 @@ msgid "Sync this drive with this server"
 msgstr "Dieses Laufwerk mit diesem Server synchronisieren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Off stops server sync for this drive on this browser. The server’s existing copy and other devices are unchanged; browser sync can still connect open browsers."
-msgstr "Deaktivieren stoppt die Serversynchronisierung dieses Laufwerks in diesem Browser. Die vorhandene Serverkopie und andere Geräte bleiben unverändert. Browser-Synchronisierung kann weiterhin geöffnete Browser verbinden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Drive sync off"
 msgstr "Laufwerksynchronisierung aus"
 
@@ -11643,20 +11451,6 @@ msgstr "{0} hat Cloud Server zu diesem Laufwerk hinzugefügt. Es wartet auf dein
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive’s plan includes Cloud Server. It waits for your consent."
 msgstr "Der Tarif dieses Laufwerks enthält Cloud Server. Es wartet auf deine Zustimmung."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Melde dich bei deinem {0}-Konto an, um die E-Mail-Wiederherstellung zu prüfen. Die Anmeldung bei diesem Laufwerk mit Passkey oder Geheimnis verbindet dein Cloud-Konto nicht automatisch."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. No recovery backup stored, so losing every device loses this drive."
-msgstr "{0}. Keine Wiederherstellungssicherung gespeichert. Wenn du alle Geräte verlierst, verlierst du dieses Laufwerk."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here."
-msgstr "Alles aus Cloud Vault, dazu ein gehostetes, jederzeit erreichbares Laufwerk auf atomic.place. Unsere Server verarbeiten die Inhalte, die du hier ablegst."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "<0>Before you turn it on:</0> unlike Cloud Vault, Cloud Server stores a readable, unencrypted copy of this drive on our servers, so we can run search, shareable links and the API for it. Your sharing permissions still control who else sees it, and you can turn it off at any time."
@@ -11768,7 +11562,7 @@ msgstr "Zeit zwischen"
 msgid "Days since"
 msgstr "Tage seit"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Total"
 msgstr "Gesamt"
@@ -12198,11 +11992,6 @@ msgstr "Wechsle hier zurück zu deinem vorherigen Drive"
 
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Dein Konto"
 
@@ -12338,10 +12127,6 @@ msgstr "Wiederhergestellt, aber nicht alles: {0}. Lade die Seite neu, um das Wie
 msgid "Encrypted backup of your data and files. Only you can read it."
 msgstr "Verschlüsselte Sicherung deiner Daten und Dateien. Nur du kannst sie lesen."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Files are included. They are encrypted on this device like everything else, and count toward this backup's Cloud Vault storage."
-msgstr "Dateien sind enthalten. Sie werden auf diesem Gerät verschlüsselt wie alles andere und zählen zum Cloud-Vault-Speicher dieser Sicherung."
-
 #. 0: formatBytes(usage.reclaimable_bytes)
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "{0} of old history can be removed. Nothing you can see is lost."
@@ -12405,14 +12190,6 @@ msgid "<0/> Report"
 msgstr "<0/> Melden"
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "Nothing keeps this drive online while your devices are off."
-msgstr "Nichts hält dieses Laufwerk online, solange deine Geräte aus sind."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Get an always-on server"
-msgstr "Hol dir einen Server, der immer läuft"
-
-#: ../data-browser/src/components/HostingHint.tsx
 msgid "Browser sync has reached its limit of peer connections."
 msgstr "Die Browser-Synchronisierung hat ihr Limit an Peer-Verbindungen erreicht."
 
@@ -12427,14 +12204,6 @@ msgstr "Du möchtest einen eigenen Server?"
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get one hosted"
 msgstr "Lass einen hosten"
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Free browser sync is meant for small groups of up to 4 people."
-msgstr "Die kostenlose Browser-Synchronisierung ist für kleine Gruppen mit bis zu 4 Personen gedacht."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "For more people, use a Cloud Server"
-msgstr "Für mehr Personen nutze einen Cloud Server"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -12655,6 +12424,7 @@ msgid "Start here"
 msgstr "Hier starten"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Aufgaben"
 
@@ -12709,7 +12479,7 @@ msgstr "Das Modell wurde beendet, ohne eine Antwort zu schreiben."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
 msgid "Details"
 msgstr "Details"
 
@@ -13049,16 +12819,8 @@ msgid "Show AI Chats panel"
 msgstr "Bereich „KI-Chats“ anzeigen"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Hier nicht gehostet"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used here"
-msgstr "Hier nicht verwendet"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -13217,24 +12979,6 @@ msgstr "Laufwerke ohne Server werden in deinem Browser gespeichert, und dieser B
 msgid "This browser can’t store data on this device"
 msgstr "Dieser Browser kann auf diesem Gerät keine Daten speichern"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Andere Browser"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Mit 1 Browser verbunden"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Mit {0} Browsern verbunden"
-
-#. 0: browserPeers.relayed
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} relayed"
-msgstr "{0} weitergeleitet"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
 msgstr "Das ist ein Gerätecode. Öffne die Atomic-App auf diesem Gerät, um es zu koppeln; hier kannst du nur eine Serveradresse hinzufügen."
@@ -13274,6 +13018,7 @@ msgstr "Kein Kontext für eine installierte App und ein Konto"
 msgid "Open external link"
 msgstr "Externen Link öffnen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Link öffnen"
@@ -13341,6 +13086,7 @@ msgid "The active collection changed."
 msgstr "Die aktive Sammlung hat sich geändert."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Copy link"
 msgstr "Link kopieren"
 
@@ -13464,6 +13210,7 @@ msgid "Overdue"
 msgstr "Überfällig"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "This week"
 msgstr "Diese Woche"
 
@@ -13530,12 +13277,12 @@ msgstr "Cloud Vault, Cloud Server, dein Tarif und ein Gerät verbinden."
 msgid "Current drive"
 msgstr "Aktuelles Laufwerk"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "{0} konnte nicht gelöscht werden: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Laufwerk löschen"
@@ -13549,8 +13296,8 @@ msgstr "Aus meiner Liste entfernen"
 msgid "The drive itself stays as it is."
 msgstr "Das Laufwerk selbst bleibt, wie es ist."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "{0} löschen?"
 
@@ -13692,8 +13439,10 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Etwas hier liegt auf einem Server auf deinem eigenen Computer oder in deinem Heimnetz. Um es anzuzeigen, fragt dein Browser, ob diese Seite auf andere Apps und Dienste auf diesem Gerät zugreifen darf. Nur {0} wird kontaktiert; sonst wird nichts in deinem Netzwerk durchsucht."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Zuweisen…"
@@ -13794,6 +13543,7 @@ msgstr "Deine Änderungen bleiben auf diesem Gerät, unter der Identität, die s
 msgid "{0} assigned you a comment on {1}"
 msgstr "{0} hat dir einen Kommentar zu {1} zugewiesen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
@@ -13815,11 +13565,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Fällig {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -14178,10 +13927,6 @@ msgstr "Diese Personen haben bereits Zugriff."
 msgid "Access granted."
 msgstr "Zugriff gewährt."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "People added by Atomic ID won't receive an email."
-msgstr "Wer per Atomic-ID hinzugefügt wird, erhält keine E-Mail."
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Diese Zeile kommentieren"
@@ -14280,8 +14025,9 @@ msgid "No ontologies in this drive."
 msgstr "Keine Ontologien auf diesem Laufwerk."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
@@ -14355,10 +14101,6 @@ msgid "<0/> All{0} <1/>"
 msgstr "<0/> Alle{0} <1/>"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> This week"
-msgstr "<0/> Diese Woche"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Task status"
 msgstr "Aufgabenstatus"
 
@@ -14410,7 +14152,6 @@ msgid "Reassign {0}"
 msgstr "{0} neu zuweisen"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Meine Aufgaben"
 
@@ -14432,6 +14173,8 @@ msgid "Tomorrow"
 msgstr "Morgen"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Next week"
 msgstr "Nächste Woche"
 
@@ -14460,48 +14203,39 @@ msgstr "Aufgaben-Timer starten"
 msgid "Elapsed task time"
 msgstr "Verstrichene Aufgabenzeit"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Open time log <0/>"
 msgstr "Zeitprotokoll öffnen <0/>"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "<0/> Private time log"
 msgstr "<0/> Privates Zeitprotokoll"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Couldn’t load your time log."
 msgstr "Dein Zeitprotokoll konnte nicht geladen werden."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Loading time log"
 msgstr "Zeitprotokoll wird geladen"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By project"
 msgstr "Nach Projekt"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By task"
 msgstr "Nach Aufgabe"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Group by"
 msgstr "Gruppieren nach"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Refresh week"
-msgstr "Woche aktualisieren"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Start a task timer and pause it to see your time here."
 msgstr "Starte den Timer einer Aufgabe und pausiere ihn, um deine Zeit hier zu sehen."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "My completed intervals this week"
-msgstr "Meine abgeschlossenen Intervalle diese Woche"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Unassigned"
 msgstr "Nicht zugewiesen"
 
@@ -14672,10 +14406,6 @@ msgstr "Weitere Einträge in der Seitenleiste"
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Schreibe einen Satz oder markiere etwas Text und formatiere ihn fett."
 
-#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
-msgid "<0/> Comments"
-msgstr "<0/> Kommentare"
-
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Pause timer and stop linking edits in this drive"
 msgstr "Timer pausieren und Änderungen in diesem Laufwerk nicht mehr verknüpfen"
@@ -14713,7 +14443,6 @@ msgstr "Keine offenen Aufgaben"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -14883,6 +14612,7 @@ msgstr "Cloud-Vault-Details"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "Die Verbindung ist hergestellt, aber dein Arbeitsbereich ist hier noch nicht verfügbar."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Dein Laufwerk wird gesucht…"
@@ -16935,35 +16665,6 @@ msgid "Could not check the encrypted backup for this drive."
 msgstr "Die verschlüsselte Sicherung dieses Laufwerks konnte nicht geprüft werden."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is available in local storage."
-msgstr "Dieses Laufwerk ist im lokalen Speicher verfügbar."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Server hosting is not confirmed for this drive."
-msgstr "Das Hosting auf Cloud Server ist für dieses Laufwerk nicht bestätigt."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Server sync is configured for this drive."
-msgstr "Die Serversynchronisierung ist für dieses Laufwerk eingerichtet."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "You can sync this drive with another browser."
-msgstr "Du kannst dieses Laufwerk mit einem anderen Browser synchronisieren."
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}."
-msgstr "Cloud Vault ist unter {0} aktiviert."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is on."
-msgstr "Cloud Vault ist aktiviert."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "No local copy has been confirmed for this drive."
-msgstr "Für dieses Laufwerk ist keine lokale Kopie bestätigt."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Local storage is off"
 msgstr "Lokaler Speicher ist deaktiviert"
 
@@ -16979,25 +16680,13 @@ msgstr "Lokale Datenbank noch nicht bereit"
 msgid "Local copy not confirmed"
 msgstr "Lokale Kopie nicht bestätigt"
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive found on the embedded server"
-msgstr "Laufwerk auf dem integrierten Server gefunden"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive cached locally · some files may need a connection"
-msgstr "Laufwerk lokal zwischengespeichert · einige Dateien erfordern möglicherweise eine Verbindung"
-
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Keine Sicherung und kein gekoppeltes Gerät gefunden. Dies könnte deine einzige Kopie sein. Das Löschen dieses Laufwerks lässt sich nicht rückgängig machen."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Das Löschen dieses Laufwerks lässt sich nicht rückgängig machen. Dabei können auch Daten auf gekoppelten Geräten und in Cloud Vault gelöscht werden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server does not report active hosting for this drive."
-msgstr "Dieser Server meldet kein aktives Hosting für dieses Laufwerk."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Server sync is off"
@@ -17010,14 +16699,6 @@ msgstr "Verbinde einen Server, um dieses Laufwerk zu synchronisieren. Du kannst 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Keine weiteren Geräte verbunden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer for this drive"
-msgstr "Peer-to-Peer für dieses Laufwerk"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device · activity across all drives"
-msgstr "Gekoppeltes Gerät · Aktivität auf allen Laufwerken"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Another account enabled Vault. Waiting for the first backup."
@@ -17060,10 +16741,6 @@ msgstr "Dein Browser hat die Passkey-Abfrage nie angezeigt. Versuche es auf ande
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect to {0}"
 msgstr "Mit {0} verbinden"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is only on this device."
-msgstr "Dieses Laufwerk ist nur auf diesem Gerät."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "There is no backup."
@@ -17114,10 +16791,6 @@ msgstr "Einige Änderungen in {0} warten"
 msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
 msgstr "Sie können nicht an den Server gesendet werden, mit dem du verbunden bist, und bleiben deshalb auf diesem Gerät. Öffne das Laufwerk und kehre zu dieser Seite zurück, um zu sehen, welchen Server sie brauchen."
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A connected device may not have everything in this drive."
-msgstr "Ein verbundenes Gerät hat möglicherweise nicht alles aus diesem Laufwerk."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server not found yet"
 msgstr "Server noch nicht gefunden"
@@ -17128,7 +16801,6 @@ msgstr "Die App hat den Server dieses Laufwerks noch nicht gefunden. Öffne das 
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Übersprungen"
 
@@ -17266,11 +16938,6 @@ msgid "Skip for all"
 msgstr "Für alle überspringen"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Still to do"
-msgstr "Noch zu erledigen"
-
-#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
 msgstr "· Übersprungen"
 
@@ -17283,7 +16950,7 @@ msgid "Day of week"
 msgstr "Wochentag"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Erster Fälligkeitstermin"
 
@@ -17364,10 +17031,6 @@ msgstr "Beschreibe die gewünschte App in einem neuen KI-Chat. Bitte zum Beispie
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon."
 msgstr "Wähle im Menü „Teilen“ deines Browsers die Option „Zum Home-Bildschirm“ oder im Browsermenü „App installieren“. Öffne Atomic dann über das neue Symbol."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
-msgstr "Drücke bei dieser Aufgabe auf das Startsymbol und dann auf Pause, um sie abzuschließen. Nur du siehst die erfasste Zeit, unter „Diese Woche“ in „Meine Aufgaben“."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
@@ -18444,6 +18107,8 @@ msgid "This app was updated. Refresh to use the new version."
 msgstr "Diese App wurde aktualisiert. Lade sie neu, um die neue Version zu verwenden."
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Refresh"
 msgstr "Neu laden"
 
@@ -18721,7 +18386,7 @@ msgstr "Öffnet, was der Assistent erstellt oder ändert, damit du zusehen kanns
 msgid "Still being built"
 msgstr "Wird noch erstellt"
 
-#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+#: ../data-browser/src/chunks/AppPage/BuildingScreen.tsx
 msgid "Ask the assistant to finish it"
 msgstr "Den Assistenten bitten, sie fertigzustellen"
 
@@ -18821,11 +18486,117 @@ msgstr "Sie ist weder auf diesem Gerät noch auf dem Server. Möglicherweise wur
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Möglicherweise wurde sie gelöscht, oder ein anderes Gerät muss sie noch synchronisieren."
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
-msgstr "Kein Server hostet dieses Laufwerk, daher kann diese Website nicht veröffentlicht werden. Du kannst sie weiterhin bearbeiten und in der Vorschau ansehen."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Der Code hat sich geändert, nachdem dies eingeschaltet wurde. Deshalb läuft es nicht mehr von selbst. Prüfe zuerst den Code und genehmige ihn dann."
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Aktuellen Code genehmigen"
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Der Code hat sich erneut geändert. Prüfe ihn noch einmal."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Ich habe den neuen Code geprüft"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Ein Durchlauf mit dem früheren Code wartet auf eine Integrationsaktion. Er kann mit dem neuen Code nicht fortgesetzt werden. Gib diesen Durchlauf zuerst im Aktionsverlauf der Integration auf."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Ein Durchlauf mit dem früheren Code wartet auf eine Integrationsaktion. Er kann mit dem neuen Code nicht fortgesetzt werden. Verwirf diesen Durchlauf zuerst."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Fill in both a start and an end."
+msgstr "Gib einen Beginn und ein Ende an."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end has to be after the start."
+msgstr "Das Ende muss nach dem Beginn liegen."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end can’t be in the future."
+msgstr "Das Ende kann nicht in der Zukunft liegen."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "This ends after the timer that is running now was started. Choose an earlier end, or pause that timer first."
+msgstr "Dies endet, nachdem der gerade laufende Timer gestartet wurde. Wähle ein früheres Ende oder pausiere zuerst diesen Timer."
+
+#. 0: reason instanceof Error ? reason.message \\: 'unknown error'
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Couldn’t save this change: {0}"
+msgstr "Diese Änderung konnte nicht gespeichert werden: {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time"
+msgstr "Zeit bearbeiten"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Minutes"
+msgstr "Minuten"
+
+#. 0: formatElapsedExact(elapsed, locale)
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Exactly {0}"
+msgstr "Genau {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Start <0/>"
+msgstr "Beginn <0/>"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "End <0/>"
+msgstr "Ende <0/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Time spent"
+msgstr "<0/> Zeitaufwand"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Previous week"
+msgstr "Vorherige Woche"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Week"
+msgstr "Woche"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "By day"
+msgstr "Nach Tag"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Time spent"
+msgstr "Zeitaufwand"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Yesterday"
+msgstr "Gestern"
+
+#. 0: label; 1: range; 2: duration
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time for {0}, {1}, {2}"
+msgstr "Zeit bearbeiten für {0}, {1}, {2}"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under Time spent in My tasks."
+msgstr "Drücke bei dieser Aufgabe auf das Startsymbol und dann auf Pause, um sie abzuschließen. Nur du siehst die erfasste Zeit, unter „Zeitaufwand“ in „Meine Aufgaben“."
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "No time spent in that week."
+msgstr "Keine Zeit in dieser Woche erfasst."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgctxt "duration"
+msgid "Hours"
+msgstr "Stunden"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Das Veröffentlichen von Websites ist auf diesem Server nicht eingeschaltet. Du kannst diese Website weiterhin bearbeiten und in der Vorschau ansehen."
 
@@ -18882,22 +18653,41 @@ msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
 msgid "Could not sign in with the code. Try again."
 msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."
 
-#. 0: title
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "What “{0}” can read"
-msgstr "Was „{0}“ lesen kann"
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Website updated"
+msgstr "Website aktualisiert"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "You let it read everything that you can read."
-msgstr "Du lässt die App alles lesen, was du lesen kannst."
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Your website is online"
+msgstr "Deine Website ist online"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "It can only read its own data. It asks you for anything else."
-msgstr "Diese App kann nur ihre eigenen Daten lesen. Für alles andere fragt sie dich."
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "QR code for the website link"
+msgstr "QR-Code für den Link zur Website"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "Besides its own data, you let it read these on this device:"
-msgstr "Neben ihren eigenen Daten darf diese App auf diesem Gerät auch das hier lesen:"
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Changes you make stay private until you click Update."
+msgstr "Deine Änderungen bleiben privat, bis du auf „Aktualisieren“ klickst."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with this link can open it."
+msgstr "Jeder mit diesem Link kann sie öffnen."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "An older version"
+msgstr "Eine ältere Version"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Put your website online"
+msgstr "Bring deine Website online"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "A website needs a server that is always on. This drive has no server yet, so nobody else can open your website."
+msgstr "Eine Website braucht einen Server, der immer läuft. Dieses Laufwerk hat noch keinen Server, daher kann niemand sonst deine Website öffnen."
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Connect or self-host a server in Sync settings to publish it."
+msgstr "Verbinde in den Synchronisierungseinstellungen einen Server oder betreibe selbst einen, um sie zu veröffentlichen."
 
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "Only open it if you trust who changed it."
@@ -18920,14 +18710,6 @@ msgstr "Sie kann ihre eigenen Daten lesen und das, was du ihr schon erlaubt hast
 msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
 msgstr "Sie kann ihre eigenen Daten lesen, „{0}“ mit allem, was darin steht, und das, was du ihr schon erlaubt hast. Bevor sie etwas anderes liest, fragt sie dich."
 
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "What it can read"
-msgstr "Was die App lesen kann"
-
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "See and take back what you let this app read"
-msgstr "Ansehen und zurücknehmen, was du diese App lesen lässt"
-
 #. 0: app; 1: title
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
@@ -18937,10 +18719,6 @@ msgstr "„{0}“ möchte den ganzen Drive „{1}“ lesen, mit allem, was darin
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "“{0}” wants to read “{1}” and everything in it."
 msgstr "„{0}“ möchte „{1}“ lesen, mit allem, was darin steht."
-
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-msgid "You can take this back later: choose “What it can read” in the menu of the app."
-msgstr "Du kannst das später zurücknehmen: Wähle „Was die App lesen kann“ im Menü der App."
 
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "The app can then read what you choose, and everything in it."
@@ -19164,6 +18942,7 @@ msgid "We send a link that works once, within 24 hours, and a code to type where
 msgstr "Wir senden einen Link, der einmal und nur 24 Stunden lang funktioniert, und einen Code, den du dort eingibst, wo du die E-Mail angefordert hast. Der Code funktioniert einmal, 10 Minuten lang, und nirgendwo sonst. Wer dein Postfach lesen kann, kann sich anmelden. Die E-Mail wird über unseren Mailanbieter Postmark versendet."
 
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
@@ -19185,6 +18964,88 @@ msgstr "<0/> Mir zuweisen"
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Diese Zuweisung wurde endgültig gelöscht. Weise das Element erneut zu."
 
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website is being built. It appears here as soon as there is something to see."
+msgstr "Diese Website wird gerade erstellt. Sie erscheint hier, sobald es etwas zu sehen gibt."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Building this website seems to have stopped before it was done."
+msgstr "Die Erstellung dieser Website scheint abgebrochen zu sein, bevor sie fertig war."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Being built"
+msgstr "Wird erstellt"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Change the text on the page"
+msgstr "Text auf der Seite ändern"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website cannot be shown now."
+msgstr "Diese Website kann gerade nicht angezeigt werden."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Something on this website does not work yet, so it cannot go online."
+msgstr "Etwas auf dieser Website funktioniert noch nicht, deshalb kann sie nicht online gehen."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Fix with AI"
+msgstr "Mit KI beheben"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Whether this website is online could not be checked."
+msgstr "Es konnte nicht geprüft werden, ob diese Website online ist."
+
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
+msgid "Website is loading"
+msgstr "Website wird geladen"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "<0/> Online"
+msgstr "<0/> Online"
+
+#. 0: madeAt(entry.deployment)
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "The version of {0}"
+msgstr "Die Version vom {0}"
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: someone else changed this in the meantime. Look at what it says now and try again."
+msgstr "„{0}“ wurde nicht gespeichert: Jemand anderes hat dies inzwischen geändert. Sieh dir an, was jetzt dort steht, und versuche es erneut."
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: a number goes here."
+msgstr "„{0}“ wurde nicht gespeichert: Hier gehört eine Zahl hin."
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change this document"
+msgstr "Dieses Dokument ändern"
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Open this in Atomic to change it"
+msgstr "In Atomic öffnen, um es zu ändern"
+
+#. 0: shown
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change “{0}”"
+msgstr "„{0}“ ändern"
+
+#. 0: monthly
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "from {0} per month"
+msgstr "ab {0} pro Monat"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "With a Cloud Server your website stays online, also when your laptop is closed."
+msgstr "Mit einem Cloud Server bleibt deine Website online, auch wenn dein Laptop zugeklappt ist."
+
+#: ../data-browser/src/chunks/Website/starterWebsite.ts
+msgid "Click Edit to change this text."
+msgstr "Klicke auf Bearbeiten, um diesen Text zu ändern."
+
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "Nicht alle Aufgaben konnten geladen werden"
@@ -19201,3 +19062,650 @@ msgstr "Sie konnten nicht vom Server gelesen werden. Prüfe deine Verbindung und
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Zu diesem Laufwerk wechseln"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "You let it contact these servers:"
+msgstr "Du erlaubst ihr, diese Server zu kontaktieren:"
+
+#. 0: app; 1: serverName(asked)
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "Let “{0}” contact {1}?"
+msgstr "„{0}“ erlauben, {1} zu kontaktieren?"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "It can send that server what it knows."
+msgstr "Sie kann diesem Server senden, was sie weiß."
+
+#. 0: host
+#: ../data-browser/src/chunks/PluginRuns/pluginContacts.ts
+msgid "You have not allowed this app to contact {0}."
+msgstr "Du hast dieser App nicht erlaubt, {0} zu kontaktieren."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device. There is no backup."
+msgstr "Dieses Laufwerk ist nur auf diesem Gerät. Es gibt keine Sicherung."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Has this drive"
+msgstr "Hat dieses Laufwerk"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "Ab {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes."
+msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt daher dessen Änderungen ab."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Turning this off keeps the drive in this browser. The copy on the server stays."
+msgstr "Wenn du dies ausschaltest, bleibt das Laufwerk in diesem Browser. Die Kopie auf dem Server bleibt bestehen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Hält dieses Drive online, auch wenn deine Geräte aus sind. Unsere Server können den Inhalt lesen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Eine eigene Webadresse"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to your {0} account to check email recovery."
+msgstr "Melde dich bei deinem {0}-Konto an, um die E-Mail-Wiederherstellung zu prüfen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your key is stored, but signing in does not open it yet."
+msgstr "Dein Schlüssel ist gespeichert, aber die Anmeldung öffnet ihn noch nicht."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Only your passkey opens your stored key. A recovery code works in any browser."
+msgstr "Nur dein Passkey öffnet deinen gespeicherten Schlüssel. Ein Wiederherstellungscode funktioniert in jedem Browser."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your backup is only in this browser, so a new device cannot get you back in."
+msgstr "Deine Sicherung ist nur in diesem Browser, daher kommst du auf einem neuen Gerät nicht wieder hinein."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Es gibt keine Sicherung deines Schlüssels. Wenn du alle Geräte verlierst, verlierst du dieses Laufwerk."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of this device"
+msgstr "Node-ID dieses Geräts"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of the server"
+msgstr "Node-ID des Servers"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Backup folder"
+msgstr "Backup-Ordner"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is not on this computer."
+msgstr "Dieser Drive ist nicht auf diesem Computer."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive belongs to a web address and cannot be backed up."
+msgstr "Dieser Drive gehört zu einer Webadresse und kann nicht gesichert werden."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Its server could not be reached, so the newest changes may be missing."
+msgstr "Der Server war nicht erreichbar. Die neuesten Änderungen können fehlen."
+
+#. 0: problem.count; 1: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "{0} files could not be found, such as: {1}"
+msgstr "{0} Dateien wurden nicht gefunden, zum Beispiel: {1}"
+
+#. 0: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Files that could not be found: {0}"
+msgstr "Nicht gefundene Dateien: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is too large to back up."
+msgstr "Dieser Drive ist zu groß für ein Backup."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Part of the backup could not be read."
+msgstr "Ein Teil des Backups konnte nicht gelesen werden."
+
+#. 0: problem.detail
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "The backup failed: {0}"
+msgstr "Das Backup ist fehlgeschlagen: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Not backed up yet"
+msgstr "Noch nicht gesichert"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "These drives are back on this computer:"
+msgstr "Diese Drives sind wieder auf diesem Computer:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "There is no Atomic backup in this folder."
+msgstr "In diesem Ordner ist kein Atomic-Backup."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose the drives to restore. Changes you made since the backup are kept."
+msgstr "Wähle die Drives, die du wiederherstellen möchtest. Änderungen seit dem Backup bleiben erhalten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Another app or computer is using this folder."
+msgstr "Eine andere App oder ein anderer Computer verwendet diesen Ordner."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Sign in to back up your drives, or to restore a backup."
+msgstr "Melde dich an, um deine Drives zu sichern oder ein Backup wiederherzustellen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restoring"
+msgstr "Wiederherstellen:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Backing up"
+msgstr "Sichern:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Folder: <0/>"
+msgstr "Ordner: <0/>"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> This folder is not available now. The backup continues when it is back."
+msgstr "<0/> Dieser Ordner ist gerade nicht verfügbar. Das Backup geht weiter, sobald er wieder da ist."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Change folder"
+msgstr "Ordner ändern"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose folder"
+msgstr "Ordner wählen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Stop backing up"
+msgstr "Backup beenden"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restore from a folder"
+msgstr "Aus einem Ordner wiederherstellen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made with another secret. Sign in with that secret to restore it."
+msgstr "Dieses Backup wurde mit einem anderen Secret erstellt. Melde dich mit diesem Secret an, um es wiederherzustellen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that were backed up with another secret."
+msgstr "In diesem Ordner sind auch Drives, die mit einem anderen Secret gesichert wurden."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Keep an encrypted copy of your drives in a folder, for example on an external disk. Only your secret opens it, so keep that secret somewhere else."
+msgstr "Bewahre eine verschlüsselte Kopie deiner Drives in einem Ordner auf, zum Beispiel auf einer externen Festplatte. Nur dein Secret öffnet sie, also bewahre es woanders auf."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Unknown drive"
+msgstr "Unbekannter Drive"
+
+#. 0: ' '; 1: elsewhere.map((drive, i) => ( <React.Fragment key={drive.subject}> {i > 0 && ', '} <DriveName drive={drive} /> </React.Fragment> ))
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> Not on this computer, so not in the backup:{0} {1}"
+msgstr "<0/> Nicht auf diesem Computer und daher nicht im Backup:{0} {1}"
+
+#. 0: ago
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Last change {0}"
+msgstr "Letzte Änderung {0}"
+
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Noch nicht hinzugefügt: Eine Tabelle dieses Drives kommt auf diesem Gerät noch an. Versuche es gleich noch einmal."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "What is on this website"
+msgstr "Was auf dieser Website steht"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From another or an unknown drive"
+msgstr "Aus einem anderen oder unbekannten Laufwerk"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From this drive"
+msgstr "Aus diesem Laufwerk"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with the link to your website can then read what it shows of these:"
+msgstr "Jeder mit dem Link zu deiner Website kann dann lesen, was sie davon zeigt:"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "This becomes public"
+msgstr "Das wird öffentlich"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "A picture in this document"
+msgstr "Ein Bild in diesem Dokument"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Picture"
+msgstr "Bild"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Only the name"
+msgstr "Nur der Name"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Some of its fields"
+msgstr "Einige Felder davon"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "Was „{0}“ lesen und ändern kann"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Could not load what this app can change."
+msgstr "Was diese App ändern kann, konnte nicht geladen werden."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Nur die eigenen Daten. Braucht die App etwas anderes von dir, wirst du zuerst gefragt."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Außer den eigenen Daten:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Alles, was du lesen kannst"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Darf lesen und Zeilen hinzufügen, ändern und löschen"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Darf lesen, auf diesem Gerät"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} kann {1} nicht ändern"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} möchte Zeilen in {1} ({2}) ändern, aber du darfst diese Tabelle selbst nicht bearbeiten. Bitte jemanden, der das darf, dir Zugriff zu geben."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Not done yet"
+msgstr "Noch nicht erledigt"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Edit assignees"
+msgstr "Zugewiesene Personen bearbeiten"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Details"
+msgstr "<0/> Details"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "<0/> Start timer"
+msgstr "<0/> Timer starten"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} möchte Zeilen in {1} ({2}) ändern. Jemand anderes hat diese App erstellt, und nur diese Person kann das erlauben. Bitte sie, die App zu öffnen und das einmal zu tun."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "Darf {0} {1} lesen und ändern?"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "Darf {0} {1} ändern?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} kann dann alles in {1} ({2}) lesen und dort auch Zeilen hinzufügen, ändern und löschen."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} kann dann Zeilen in {1} ({2}) hinzufügen, ändern und löschen."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "Die Spalten der Tabelle und wer Zugriff hat, kann die App nicht ändern. Du kannst das im Menü der App unter „Was die App lesen und ändern kann“ zurücknehmen."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "Nicht erlauben"
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Angefragt von {0}, für die Tabelle {1}"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "Was die App lesen und ändern kann"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "Ansehen und zurücknehmen, was diese App lesen und ändern darf"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "Du kannst das später zurücknehmen: Wähle „Was die App lesen und ändern kann“ im Menü der App."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Eine neuere Version von Atomic hat das Backup dieses Drives erstellt. Aktualisiere diese App, um es fortzusetzen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> Diese Drives konnten nicht wiederhergestellt werden:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Dieses Backup wurde mit einer neueren Version von Atomic erstellt. Aktualisiere diese App, um es wiederherzustellen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "In diesem Ordner sind auch Drives, die eine neuere Version von Atomic gesichert hat. Aktualisiere diese App, um sie wiederherzustellen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> Das letzte Backup hat nicht geklappt, deshalb können deine neuesten Änderungen in diesem Ordner fehlen. Atomic versucht es weiter."
+
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "This file is on another server"
+msgstr "Diese Datei liegt auf einem anderen Server"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "You can restore it from the Trash later."
+msgstr "Du kannst es später aus dem Papierkorb wiederherstellen."
+
+#. 0: forGood
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} of these are in the Trash already and will be gone for good."
+msgstr "{0} davon sind bereits im Papierkorb und werden endgültig gelöscht."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "The assistant wants to delete this:"
+msgstr "Der Assistent möchte Folgendes löschen:"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete \"{0}\" permanently?"
+msgstr "\"{0}\" endgültig löschen?"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move \"{0}\" to the Trash?"
+msgstr "\"{0}\" in den Papierkorb verschieben?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete {0} items permanently?"
+msgstr "{0} Elemente endgültig löschen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move {0} items to the Trash?"
+msgstr "{0} Elemente in den Papierkorb verschieben?"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} rows in it"
+msgstr "mit {0} Zeilen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} items in it"
+msgstr "mit {0} Elementen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "more than {0} items in it"
+msgstr "mit mehr als {0} Elementen"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 row in it"
+msgstr "mit 1 Zeile"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 item in it"
+msgstr "mit 1 Element"
+
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Direkte Synchronisierung · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Andere Geräte"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Connected to 1 device"
+msgstr "Mit 1 Gerät verbunden"
+
+#. 0: directPeers
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Connected to {0} devices"
+msgstr "Mit {0} Geräten verbunden"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Hilft den Geräten der Mitglieder, einander zu finden, damit sie direkt synchronisieren können. Er sieht deine Daten nicht."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Server für direkte Synchronisierung"
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Dieses Laufwerk liegt nicht auf einem Server, daher können andere einen öffentlichen Link nicht öffnen"
+
+#: ../data-browser/src/routes/ShortcutsRoute.tsx
+msgid "Documents"
+msgstr "Dokumente"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "right-click"
+msgstr "Rechtsklick"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "Open the menu of your browser, with spelling suggestions"
+msgstr "Das Menü deines Browsers öffnen, mit Rechtschreibvorschlägen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Cut"
+msgstr "Ausschneiden"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste"
+msgstr "Einfügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste without formatting"
+msgstr "Ohne Formatierung einfügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Ask AI…"
+msgstr "KI fragen…"
+
+#. 0: newTasks
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create {0} tasks"
+msgstr "{0} Aufgaben erstellen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create task"
+msgstr "Aufgabe erstellen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Assigned to you, so you find it in My tasks"
+msgstr "Dir zugewiesen, du findest es unter Meine Aufgaben"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Open task"
+msgstr "Aufgabe öffnen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Edit link"
+msgstr "Link bearbeiten"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Remove link"
+msgstr "Link entfernen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Add link"
+msgstr "Link hinzufügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Clear formatting"
+msgstr "Formatierung löschen"
+
+#. 0: keys
+#: ../data-browser/src/chunks/RTE/editorClipboard.ts
+msgid "Your browser does not let this menu paste. Press {0} instead."
+msgstr "Dein Browser lässt das Einfügen über dieses Menü nicht zu. Drücke stattdessen {0}."
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Delete"
+msgstr "Löschen"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files and show what is there."
+msgstr "Es kann {0} kontaktieren, um Dateien zu kopieren und anzuzeigen, was dort liegt."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It saves nothing that is loaded from other servers."
+msgstr "Es speichert nichts, was von anderen Servern geladen wird."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Das löscht das Laufwerk mit allem darin, für alle, die es nutzen. Das lässt sich nicht rückgängig machen."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Aus deiner Liste entfernt"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "{0} zurückholen"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Zurückholen"
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Could not add this to Shared with me."
+msgstr "Konnte nicht zu „Mit mir geteilt“ hinzugefügt werden."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} shared {1} with you"
+msgstr "{0} hat {1} mit dir geteilt"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID are not told, because this drive has no server. Send them a link."
+msgstr "Wer per Atomic-ID hinzugefügt wird, erfährt es nicht, weil dieses Drive keinen Server hat. Schick selbst einen Link."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID get a notification in the app, not an email."
+msgstr "Wer per Atomic-ID hinzugefügt wird, erhält eine Benachrichtigung in der App, keine E-Mail."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Einige Zeilen konnten nicht geändert werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "Die Spalteneinstellungen dieser Tabelle fehlen. Diese Spalten stammen aus ihren Zeilen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Einige Zeilen haben noch die alten Spalteneinstellungen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Spalten wiederherstellen"
+
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+msgstr "Das Modell hat zweimal nur nachgedacht und dann aufgehört, ohne zu antworten. Bitte es, weiterzumachen, oder bitte um einen kleineren Schritt."
+
+#. 0: title; 1: serverLabel(refusedBy)
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
+msgstr "„{0}“ kann auf {1} nicht geöffnet werden. Laut dem öffentlichen Eintrag liegt dieses Laufwerk auf <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive this drive and your changes to it. Only continue if you know this server."
+msgstr "Dieser Server erhält dieses Laufwerk und deine Änderungen daran. Fahre nur fort, wenn du diesen Server kennst."
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open this drive on {0}?"
+msgstr "Dieses Laufwerk auf {0} öffnen?"
+
+#. 0: host
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "Open on {0}"
+msgstr "Auf {0} öffnen"
+
+#. 0: serverLabel(origin)
+#: ../data-browser/src/helpers/managed/reconcile.ts
+msgid "This drive could not be opened on {0}."
+msgstr "Dieses Laufwerk konnte auf {0} nicht geöffnet werden."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Kein anderes Gerät verbunden"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Ist Atomic auf einem deiner anderen Geräte geöffnet, kommt dein Laufwerk von dort und öffnet sich von selbst."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server und ein eventuelles Abo für dieses Laufwerk laufen weiter, bis du sie in deinem atomic.place-Konto beendest."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Dieses Laufwerk ist auf diesem Gerät. Diese App kennt keinen Server dafür."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Du kannst dies nur lesen, daher wurde nichts geändert."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Du kannst dies nur lesen, deshalb kannst du hier nichts hinzufügen."

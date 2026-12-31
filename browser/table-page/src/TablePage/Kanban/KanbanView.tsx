@@ -36,6 +36,7 @@ import { styled } from 'styled-components';
 import { useDragSensors } from '@tomic/table';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import {
+  setTaskWorkflow,
   taskRoles,
   toggleTaskRole,
   useTaskWorkflow,
@@ -103,13 +104,19 @@ export function KanbanView({
   const table = useResource(tableSubject);
 
   // A Status column the board creates itself starts new rows in Todo, the same
-  // as one a template sets up.
+  // as one a template sets up, and its Done completes a task.
   const handleStatusCreated = useCallback(
     async (property: string, tagsByName: Record<string, string>) => {
-      const todo = tagsByName[DEFAULT_STATUS_TAGS[0].name];
+      const [todo, doing, done] = DEFAULT_STATUS_TAGS.map(
+        ({ name }) => tagsByName[name],
+      );
 
       if (todo) {
         await setRowDefault(table, property, [todo]);
+      }
+
+      if (todo && doing && done) {
+        await setTaskWorkflow(table, { status: property, todo, doing, done });
       }
     },
     [table],

@@ -46,6 +46,7 @@ import {
   installDesktopDriveRouting,
   prepareDesktopDrive,
 } from './helpers/managed/desktopDrive';
+import { installFolderBackups } from './helpers/folderBackup';
 import { registerRefusedDriveHealing } from './helpers/managed/refusedDrive';
 import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
 
@@ -165,6 +166,7 @@ const store = new Store({
   agent: initalAgent,
   serverUrl,
   connect: !isOriginWithoutNode(serverUrl),
+  runsServer: url => !isOriginWithoutNode(url),
   requireOnlineWrites: isRunningInTauri(),
 });
 
@@ -179,8 +181,13 @@ const fromPage = store.parseMetaTags();
 
 if (isRunningInTauri()) {
   store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
-  const stop = installDesktopDriveRouting(store);
-  if (import.meta.hot) import.meta.hot.dispose(stop);
+  const stopRouting = installDesktopDriveRouting(store);
+  const stopBackups = installFolderBackups(store);
+  if (import.meta.hot)
+    import.meta.hot.dispose(() => {
+      stopRouting();
+      stopBackups();
+    });
 }
 
 const storedDrive = driveStorage.get();

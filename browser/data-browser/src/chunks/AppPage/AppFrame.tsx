@@ -46,12 +46,14 @@ import {
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
+import { APP_LOOK } from './appLook';
 import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { subscribeAppKeyHandover } from './appKeyHandover';
+import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
+import type { TableQuestions } from './tableQuestions';
 import { OpenAppGate } from './OpenAppGate';
 import { AppBuilding } from './AppBuilding';
 import { useAppBuilding } from './useAppBuilding';
@@ -61,7 +63,8 @@ import {
 } from './BackgroundDialog';
 import { checkClient, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
-import { useAppReadConsent } from './useAppReadConsent';
+import { useAppAccess } from './useAppAccess';
+import { addressesSaved, idsLookedUp } from './otherServers';
 import { isReadableById, type AppPlace, type ReadConsent } from './appReads';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -135,18 +138,9 @@ function FinishedAppFrame(props: AppFrameProps) {
 }
 
 function InstalledAppFrame(props: AppFrameProps) {
-  const store = useStore();
   const [actor] = useCurrentAgent();
-  // Another one starts the app again: with its new key, or its new source.
+  // Another one starts the app again, with its new source.
   const [revision, setRevision] = useState(0);
-  useEffect(
-    () =>
-      subscribeAppKeyHandover(store, recovered => {
-        if (recovered.app === props.app && recovered.drive === props.drive)
-          setRevision(current => current + 1);
-      }),
-    [store, props.app, props.drive],
-  );
 
   return (
     <LoadedAppFrame
@@ -340,14 +334,19 @@ function AppFrameSession({
   /** Set while the frame is asked whether somebody is typing in it. */
   const startOverRef = useRef<(() => void) | undefined>(undefined);
   const stylesheet = useCreateThemeVars();
+  // What it asks for outside its own data.
   const {
     consent,
+    questions,
     allow,
-    dialog: readDialog,
-  } = useAppReadConsent(app, drive, appTitle);
+    dialog: accessDialog,
+  } = useAppAccess({ app, drive, table, pageOf }, appTitle);
   const hostUI = useHostUI({
     writeRoot: app,
     onPicked: allow,
+    requireRead: subject =>
+      appReads(store, { app, drive, table, pageOf }, consent).read(subject),
+    contacts: appReads(store, { app, drive, table, pageOf }, consent),
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 
@@ -421,7 +420,7 @@ function AppFrameSession({
     const frame = frameRef.current;
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
-    const changes = appChanges(store, drive, app);
+    const changes = appChanges(store, drive, app, questions);
     // What goes wrong from here on, for the app's author. A check is not
     // somebody using the app, and without a server there is nobody to tell.
     const errors =
@@ -492,199 +491,224 @@ function AppFrameSession({
 
       if (!isHostRequest(data)) return;
 
-      if (
-        handleUI(
-          data as unknown as Parameters<typeof handleUI>[0],
-          session.post,
-          session.isActive,
-        )
-      ) {
-        return;
-      }
-
-      if (data.op === 'proxyConnect') {
-        if (store.noServer) {
-          session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
-
-          return;
-        }
-
-        if (!isPlatformId(data.platform)) {
-          session.post({ id: data.id, error: 'platform is required' });
-
-          return;
-        }
-
-        // One question at a time; a second ask answers the first.
-        const previous = connectAskRef.current;
-        previous?.reply({ id: previous.id, result: { status: 'cancelled' } });
-        const ask: ConnectAsk = {
+      const place: AppPlace = { app, drive, table, pageOf };
+      // The frame gives up on a request after a while, but not on a person.
+      const waiting = () =>
+        originalSession.post({
+          type: 'atomic.view.waiting',
+          version: 1,
           id: data.id,
-          platform: data.platform!,
-          reply: session.post,
-        };
-        connectAskRef.current = ask;
-        setConnectAsk(ask);
+        });
+      const asking: ReadConsent = {
+        ...consent,
+        ask: root => {
+          waiting();
 
-        // Offer a connection the person already has for this platform, so
-        // using it for one more app needs no second trip through OAuth. A
-        // proxy that cannot list them still lets them connect a new one.
-        existingConnections(store, data.platform!)
-          .catch((): ProxyConnection[] => [])
-          .then(existing => {
-            if (connectAskRef.current !== ask) return;
-            const withExisting = { ...ask, existing };
-            connectAskRef.current = withExisting;
-            setConnectAsk(withExisting);
-          });
+          return consent.ask(root);
+        },
+        askContact: origin => {
+          waiting();
 
-        return;
-      }
+          return consent.askContact(origin);
+        },
+      };
 
-      if (data.op === 'execution') {
-        const target = data.subject ?? pageOf ?? table ?? app;
-        const body = { drive, app, target };
-        const post = (op: string, more: Record<string, unknown> = {}) =>
-          postSigned<BackgroundState>(store, '/app-background', {
-            ...body,
-            op,
-            ...more,
-          });
-        const fail = (e: unknown) =>
-          session.post({ id: data.id, error: (e as Error).message });
-
-        if (store.noServer || store.isUnhostedDrive(drive)) {
-          session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
-
+      const serve = () => {
+        if (
+          handleUI(
+            data as unknown as Parameters<typeof handleUI>[0],
+            session.post,
+            session.isActive,
+          )
+        ) {
           return;
         }
 
-        if (data.action !== 'enable') {
-          const known = [
-            'state',
-            'disable',
-            'start',
-            'cancel',
-            'claim',
-            'release',
-          ];
-
-          if (!known.includes(String(data.action))) {
-            session.post({ id: data.id, error: 'Unknown execution action' });
+        if (data.op === 'proxyConnect') {
+          if (store.noServer) {
+            session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
 
             return;
           }
 
-          post(String(data.action), {
-            ...(data.action === 'start' && data.args !== undefined
-              ? { request: data.args }
-              : {}),
-            ...(data.action === 'claim' && typeof data.ttlMs === 'number'
-              ? { ttlMs: data.ttlMs }
-              : {}),
-            ...(data.action === 'claim' || data.action === 'release'
-              ? { owner: frameOwner }
-              : {}),
-          })
-            .then(result => session.post({ id: data.id, result }))
+          if (!isPlatformId(data.platform)) {
+            session.post({ id: data.id, error: 'platform is required' });
+
+            return;
+          }
+
+          // One question at a time; a second ask answers the first.
+          const previous = connectAskRef.current;
+          previous?.reply({ id: previous.id, result: { status: 'cancelled' } });
+          const ask: ConnectAsk = {
+            id: data.id,
+            platform: data.platform!,
+            reply: session.post,
+          };
+          connectAskRef.current = ask;
+          setConnectAsk(ask);
+
+          // Offer a connection the person already has for this platform, so
+          // using it for one more app needs no second trip through OAuth. A
+          // proxy that cannot list them still lets them connect a new one.
+          existingConnections(store, data.platform!)
+            .catch((): ProxyConnection[] => [])
+            .then(existing => {
+              if (connectAskRef.current !== ask) return;
+              const withExisting = { ...ask, existing };
+              connectAskRef.current = withExisting;
+              setConnectAsk(withExisting);
+            });
+
+          return;
+        }
+
+        if (data.op === 'execution') {
+          const target = data.subject ?? pageOf ?? table ?? app;
+          const body = { drive, app, target };
+          const post = (op: string, more: Record<string, unknown> = {}) =>
+            postSigned<BackgroundState>(store, '/app-background', {
+              ...body,
+              op,
+              ...more,
+            });
+          const fail = (e: unknown) =>
+            session.post({ id: data.id, error: (e as Error).message });
+
+          if (store.noServer || store.isUnhostedDrive(drive)) {
+            session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
+
+            return;
+          }
+
+          if (data.action !== 'enable') {
+            const known = [
+              'state',
+              'disable',
+              'start',
+              'cancel',
+              'claim',
+              'release',
+            ];
+
+            if (!known.includes(String(data.action))) {
+              session.post({ id: data.id, error: 'Unknown execution action' });
+
+              return;
+            }
+
+            post(String(data.action), {
+              ...(data.action === 'start' && data.args !== undefined
+                ? { request: data.args }
+                : {}),
+              ...(data.action === 'claim' && typeof data.ttlMs === 'number'
+                ? { ttlMs: data.ttlMs }
+                : {}),
+              ...(data.action === 'claim' || data.action === 'release'
+                ? { owner: frameOwner }
+                : {}),
+            })
+              .then(result => session.post({ id: data.id, result }))
+              .catch(fail);
+
+            return;
+          }
+
+          // Turning it on: ask the person here, with what the package declares.
+          post('state')
+            .then(async state => {
+              if (!state.declared)
+                throw new Error('This plugin declares no background work.');
+              // One question at a time; a second ask answers the first.
+              const previous = backgroundAskRef.current;
+              previous?.reply({ id: previous.id, result: previous.state });
+              const ask: BackgroundAsk = {
+                id: data.id,
+                target,
+                targetTitle: (await store.getResource(target)).title,
+                declared: state.declared,
+                state,
+                platform:
+                  isPlatformId(data.platform) && state.declared.proxy
+                    ? data.platform
+                    : undefined,
+                connectionId: data.connectionId,
+                reply: session.post,
+              };
+              backgroundAskRef.current = ask;
+              setBackgroundAsk(ask);
+            })
             .catch(fail);
 
           return;
         }
 
-        // Turning it on: ask the person here, with what the package declares.
-        post('state')
-          .then(async state => {
-            if (!state.declared)
-              throw new Error('This plugin declares no background work.');
-            // One question at a time; a second ask answers the first.
-            const previous = backgroundAskRef.current;
-            previous?.reply({ id: previous.id, result: previous.state });
-            const ask: BackgroundAsk = {
-              id: data.id,
-              target,
-              targetTitle: (await store.getResource(target)).title,
-              declared: state.declared,
-              state,
-              platform:
-                isPlatformId(data.platform) && state.declared.proxy
-                  ? data.platform
-                  : undefined,
-              connectionId: data.connectionId,
-              reply: session.post,
-            };
-            backgroundAskRef.current = ask;
-            setBackgroundAsk(ask);
-          })
-          .catch(fail);
+        if (data.op === 'subscribe' && typeof data.subject === 'string') {
+          const subject = data.subject;
 
-        return;
-      }
+          // A change says that something is there, so the app must be allowed to
+          // read it, and still be when the change comes.
+          const changed = async () => {
+            const resource = await store.getResource(subject);
+            if (
+              isReadableById(resource) ||
+              (await appReads(store, place, consent).allows(subject))
+            )
+              session.post({ __atomicChanged: subject });
+            else session.unwatch(subject);
+          };
 
-      const place: AppPlace = { app, drive, table, pageOf };
-      // The frame gives up on a request after a while, but not on a person.
-      const asking: ReadConsent = {
-        ...consent,
-        ask: root => {
-          originalSession.post({
-            type: 'atomic.view.waiting',
-            version: 1,
-            id: data.id,
-          });
+          appReads(store, place, asking)
+            .read(subject)
+            .then(
+              () => {
+                session.watch(subject, () =>
+                  subscribeWithin(
+                    store,
+                    subject,
+                    () => void changed().catch(() => {}),
+                  ),
+                );
+                session.post({ id: data.id, result: true });
+              },
+              (e: Error) => session.post(failure(data.id, e)),
+            );
 
-          return consent.ask(root);
-        },
+          return;
+        }
+
+        if (data.op === 'unsubscribe' && typeof data.subject === 'string') {
+          session.unwatch(data.subject);
+          session.post({ id: data.id, result: true });
+
+          return;
+        }
+
+        void answer(
+          store,
+          app,
+          drive,
+          table,
+          data,
+          session.post,
+          changes,
+          asking,
+          questions,
+          view,
+          pageOf,
+        );
       };
 
-      if (data.op === 'subscribe' && typeof data.subject === 'string') {
-        const subject = data.subject;
+      // The host's own UI loads what the app names too, so nothing of a request
+      // is served before the person allowed the servers it is on.
+      const contacts = [...idsLookedUp(data), ...addressesSaved(data)];
 
-        // A change says that something is there, so the app must be allowed to
-        // read it, and still be when the change comes.
-        const changed = async () => {
-          const resource = await store.getResource(subject);
-          if (
-            isReadableById(resource) ||
-            (await appReads(store, place, consent).allows(subject))
-          )
-            session.post({ __atomicChanged: subject });
-          else session.unwatch(subject);
-        };
-
+      if (contacts.length === 0) serve();
+      else
         appReads(store, place, asking)
-          .read(subject)
-          .then(
-            () => {
-              session.watch(subject, () =>
-                store.subscribe(subject, () => void changed().catch(() => {})),
-              );
-              session.post({ id: data.id, result: true });
-            },
-            (e: Error) => session.post(failure(data.id, e)),
-          );
-
-        return;
-      }
-
-      if (data.op === 'unsubscribe' && typeof data.subject === 'string') {
-        session.unwatch(data.subject);
-        session.post({ id: data.id, result: true });
-
-        return;
-      }
-
-      void answer(
-        store,
-        app,
-        drive,
-        table,
-        data,
-        session.post,
-        changes,
-        asking,
-        view,
-        pageOf,
-      );
+          .reachFor(data)
+          .then(serve)
+          .catch((e: Error) => session.post(failure(data.id, e)));
     };
 
     // Both of these shells are this build's own, and always ask for a port.
@@ -728,10 +752,14 @@ function AppFrameSession({
     check,
     frameOwner,
     consent,
+    questions,
   ]);
 
   useEffect(() => {
-    bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);
+    bridgeRef.current?.setStyle(
+      `${resetCss}\n${stylesheet}\n${APP_LOOK}`,
+      colorScheme,
+    );
   }, [stylesheet, colorScheme, src, srcDoc]);
 
   /** Answers `ask`, unless a newer ask took its place and answered it. */
@@ -773,6 +801,8 @@ function AppFrameSession({
       target: ask.target,
       op: 'enable',
       ...(proxy ? { proxy } : {}),
+      // What the person read in the dialog.
+      importHosts: ask.declared.importHosts ?? [],
     });
   };
 
@@ -862,7 +892,7 @@ function AppFrameSession({
         </Bar>
       )}
       {hostUI.element}
-      {readDialog}
+      {accessDialog}
       {connectAsk && (
         <ConnectDialog
           app={appTitle}
@@ -951,6 +981,7 @@ async function answer(
   post: (reply: HostReply) => void,
   changes: ViewChanges,
   consent: ReadConsent,
+  questions: TableQuestions,
   view?: string,
   resource?: string,
 ): Promise<void> {
@@ -968,6 +999,7 @@ async function answer(
         view,
         resource,
         consent,
+        questions,
       ),
     });
   } catch (e) {

@@ -9,7 +9,9 @@
 //! stored state, so the Loro history the resource has here is kept.
 
 use super::{profiles::AgentProfiles, LocalWritePusher};
-use crate::{errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Value};
+use crate::{
+    conversation, errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Value,
+};
 use serde_json::{json, Map, Value as Json};
 
 /// The agent's picture: a File resource (what the web app's profile editor
@@ -30,11 +32,7 @@ pub async fn file_bytes(store: &Db, file: &str) -> AtomicResult<Option<Vec<u8>>>
     let Ok(resource) = store.get_resource_shallow(&file.into()) else {
         return Ok(None);
     };
-    let Some(hash) = resource.blob_hash() else {
-        return Ok(None);
-    };
-    let bytes = store.get_blob(&hash).await?;
-    Ok(bytes.filter(|b| !b.is_empty() && b.len() <= MAX_FILE_BYTES))
+    super::files::stored_bytes(store, &resource, MAX_FILE_BYTES).await
 }
 
 /// Whether `bytes` look like a picture: the type the server gave or the
@@ -398,6 +396,67 @@ pub async fn set_own_profile(
     agent.name = Some(name.to_string());
     store.set_default_agent(agent);
     Ok(())
+}
+
+/// Publishes the agent's `encryptionKey` and `hybridEncryptionKey` at the
+/// server `origin`, unless it has them: without them nobody there can send
+/// this person a direct message. They follow from the agent's key, so every
+/// device and the web app publish the same ones. Returns whether it did.
+///
+/// Sent straight to that server, without the name or anything else the person
+/// filled in. A profile edit goes through the outbox, to the server of the
+/// private drive, and most private drives have none.
+pub async fn publish_encryption_keys(store: &Db, origin: &str) -> AtomicResult<bool> {
+    let agent = store.get_default_agent()?;
+    let proof = super::conversations::vault_proof(&agent)?;
+    let keys = [
+        (
+            urls::ENCRYPTION_KEY,
+            conversation::encryption_public_key(&proof),
+        ),
+        (
+            urls::HYBRID_ENCRYPTION_KEY,
+            conversation::hybrid_public_key(&proof),
+        ),
+    ];
+    let origin = origin.trim_end_matches('/');
+    let url = format!("{origin}/{}", agent.subject);
+    let body = crate::client::fetch_body(&url, crate::parse::JSON_AD_MIME, Some(&agent)).await?;
+    let on_server: Map<String, Json> = serde_json::from_str(&body)
+        .map_err(|e| format!("The profile at {origin} is not JSON-AD: {e}"))?;
+    // What makes it an Agent that others can read. A server answers this for
+    // every agent, but once it stores something, only what it stores.
+    let bare = [urls::IS_A, urls::PUBLIC_KEY, urls::READ];
+    if bare.iter().all(|p| on_server.contains_key(*p))
+        && keys
+            .iter()
+            .all(|(p, key)| on_server.get(*p).and_then(Json::as_str) == Some(key))
+    {
+        return Ok(false);
+    }
+    // Only these properties: they merge into what the server has.
+    let mut builder = crate::commit::CommitBuilder::new(agent.subject.clone());
+    let own = agent.to_resource()?;
+    for property in bare {
+        let stored = on_server.get(property).and_then(Json::as_array);
+        let value = match stored {
+            Some(list) => Value::ResourceArray(
+                list.iter()
+                    .filter_map(Json::as_str)
+                    .map(Into::into)
+                    .collect(),
+            ),
+            None => own.get(property)?.clone(),
+        };
+        builder.set(property.into(), value);
+    }
+    for (property, key) in keys {
+        builder.set(property.into(), Value::String(key));
+    }
+    let blank = Resource::new(agent.subject.to_string());
+    let commit = builder.sign(&agent, store, &blank).await?;
+    crate::client::post_commit_to(origin, &commit, store).await?;
+    Ok(true)
 }
 
 #[cfg(test)]

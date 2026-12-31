@@ -357,6 +357,20 @@ impl Resource {
             }
         }
 
+        // A slot starts with a seed that is the same on every device. Who made
+        // it and when is in the marks that follow, and only there: a value in
+        // the document would depend on which device saved last.
+        if propvals.contains_key(urls::SLOT_ORIGIN) && propvals.contains_key(urls::SLOT_KEY) {
+            if let Some(first) = crate::slot::marks(doc).into_iter().next() {
+                propvals.insert(urls::CREATED_AT.into(), Value::Timestamp(first.made_at));
+                propvals.insert(
+                    urls::CREATED_BY.into(),
+                    Value::AtomicUrl(first.agent.into()),
+                );
+                return;
+            }
+        }
+
         let Some(genesis) = doc.genesis_change() else {
             return;
         };
@@ -904,6 +918,24 @@ impl Resource {
     pub fn blob_hash(&self) -> Option<[u8; 32]> {
         let value = self.propvals.get(urls::BLOB)?;
         Subject::from_raw(&value.to_string(), None).blob_hash()
+    }
+
+    /// Hashes of the blobs this File's bytes are cut into, in order. Empty
+    /// when it is not in chunks. The desktop app's virtual drive stores a large
+    /// file like that, and then nothing is stored under [`Self::blob_hash`],
+    /// which is that of the whole.
+    ///
+    /// Also empty when an entry is no blob reference: the bytes cannot be put
+    /// together from such a list.
+    pub fn chunk_hashes(&self) -> Vec<[u8; 32]> {
+        match self.propvals.get(urls::CHUNKS) {
+            Some(Value::ResourceArray(chunks)) => chunks
+                .iter()
+                .map(|chunk| Subject::from_raw(&chunk.to_string(), None).blob_hash())
+                .collect::<Option<_>>()
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
     }
 
     /// Get a value by property URL
@@ -1627,7 +1659,7 @@ impl Resource {
     }
 
     /// No-op save response when there is nothing to commit.
-    fn empty_commit_response(&self, signer: Subject) -> CommitResponse {
+    pub(crate) fn empty_commit_response(&self, signer: Subject) -> CommitResponse {
         CommitResponse {
             commit: crate::Commit {
                 subject: self.get_subject().clone(),

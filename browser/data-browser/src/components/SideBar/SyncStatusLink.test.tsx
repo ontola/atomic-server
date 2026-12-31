@@ -33,6 +33,15 @@ vi.mock('@tanstack/react-router', async original => ({
   ),
 }));
 
+const connected = vi.hoisted(() => new Map<string, number>());
+vi.mock('../../helpers/browserPeerSync', () => ({
+  PEER_LINK_CHANGED: 'atomic-peer-link-changed',
+  peerLinkStatus: (drive: string) => ({
+    text: '',
+    connected: connected.get(drive) ?? 0,
+  }),
+}));
+
 let store: Store;
 
 afterEach(cleanup);
@@ -98,4 +107,23 @@ it('shows the same icon, words and way to Sync in every place', () => {
     store.setServerConnected(false);
   });
   same('Offline');
+});
+
+it('says so when a device connects to the open drive, and only to that one', () => {
+  showAll();
+  act(() => {
+    store.setDrive('atomic:one');
+    store.setServerConnected(false);
+  });
+
+  const connect = (drive: string) =>
+    act(() => {
+      connected.set(drive, 1);
+      window.dispatchEvent(new Event('atomic-peer-link-changed'));
+    });
+
+  connect('atomic:other');
+  expect(links()[0].title).toBe('Sync: Offline');
+  connect('atomic:one');
+  expect(links()[0].title).toBe('Sync: Connected to 1 device');
 });

@@ -267,7 +267,7 @@ Add three facts (absent ⇒ treat as Open, so old nodes keep working):
 | Property | Meaning |
 | --- | --- |
 | `hostMode` | `open` \| `owner` |
-| `acceptsNewDrives` | `true` only in Open. Owner is always `false` — new Drives enroll only when the signer matches `ATOMIC_OWNER_AGENT`. |
+| `acceptsNewDrives` | Answered per requester. Open: always `true`. Owner: `true` for a request signed by `ATOMIC_OWNER_AGENT` or a member of `ATOMIC_MEMBER_DRIVE`, `false` for everyone else, unsigned requests included. |
 | `ownerSet` | whether `ATOMIC_OWNER_AGENT` is set (Owner mode that booted) |
 
 In Owner mode, **do not** give `ForAgent::Public` the Iroh node id or

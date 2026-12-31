@@ -520,6 +520,28 @@ async fn e2e_a_deferred_edit_goes_out_over_the_next_link() {
     assert!(delivered, "the edit is still waiting");
 }
 
+/// An edit that a peer refused because its parent was not there is sent again
+/// after a sync of the drive.
+#[tokio::test]
+async fn e2e_an_edit_parked_for_its_parent_goes_out_after_a_sync() {
+    let pair = setup_pair("e2e_outbox_parent").await;
+    sync_b_from_a(&pair).await;
+    let node_b = crate::runtime::AtomicNode::from_db(pair.db_b.clone());
+    let drive: crate::Subject = pair.drive.as_str().into();
+    let mut edited = pair.db_b.get_resource(&drive).await.unwrap();
+    let name = crate::Value::String("renamed on B".into());
+    edited.set_unsafe(crate::urls::NAME.into(), name).unwrap();
+    node_b.save_locally(&mut edited).await.unwrap();
+    node_b.outbox().park_for_missing_parent(&pair.drive);
+
+    sync_b_from_a(&pair).await;
+    let delivered = wait_until(std::time::Duration::from_secs(20), || async {
+        !node_b.outbox().has_pending(&pair.drive)
+    })
+    .await;
+    assert!(delivered, "the edit is still waiting");
+}
+
 #[tokio::test]
 async fn e2e_stroke_append_after_sync() {
     let pair = setup_pair("e2e_stroke").await;
@@ -726,6 +748,80 @@ async fn e2e_a_file_uploaded_during_a_live_link_arrives_with_its_bytes() {
     })
     .await;
     assert!(link_arrived, "the document's link to the File arrives");
+}
+
+/// A File of `parts` MiB as the desktop app's virtual drive stores a large one:
+/// in chunks, with nothing under the hash of the whole. Returns the chunks.
+async fn add_file_in_chunks(db: &Db, drive: &str, seed: u8, parts: u8) -> Vec<Vec<u8>> {
+    use crate::{identifiers::blob_subject, urls, values::SubResource, Value};
+    let chunks: Vec<Vec<u8>> = (0..parts).map(|i| vec![seed + i; 1024 * 1024]).collect();
+    let whole = blake3::hash(&chunks.concat()).to_hex().to_string();
+    let mut refs = Vec::new();
+    for chunk in &chunks {
+        let hash = blake3::hash(chunk);
+        db.put_blob(hash.as_bytes(), chunk).await.unwrap();
+        refs.push(SubResource::from(blob_subject(&hash.to_hex())));
+    }
+    let props = vec![
+        (urls::INTERNAL_ID, Value::String(whole.clone())),
+        (urls::BLOB, Value::AtomicUrl(blob_subject(&whole).into())),
+        (urls::CHUNKS, Value::ResourceArray(refs)),
+    ];
+    db.create_resource(urls::FILE, drive, "large", Some(props))
+        .await
+        .unwrap();
+    chunks
+}
+
+async fn chunks_arrive(db: &Db, chunks: &[Vec<u8>]) -> bool {
+    for _ in 0..100 {
+        let mut here = 0;
+        for chunk in chunks {
+            here += db.has_blob(blake3::hash(chunk).as_bytes()).await.unwrap() as usize;
+        }
+        if here == chunks.len() {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    false
+}
+
+/// More chunks than are asked for at once, in the first exchange and over the
+/// live link after it.
+#[tokio::test]
+async fn e2e_a_file_in_chunks_arrives_with_its_bytes() {
+    let pair = setup_pair("chunked_file").await;
+    let first = add_file_in_chunks(&pair.db_a, &pair.drive, 10, 9).await;
+    sync_b_from_a(&pair).await;
+    assert!(chunks_arrive(&pair.db_b, &first).await, "bulk sync");
+    wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
+    let later = add_file_in_chunks(&pair.db_a, &pair.drive, 40, 9).await;
+    assert!(chunks_arrive(&pair.db_b, &later).await, "live link");
+}
+
+/// Both sides have the same history, so nothing but the bytes is left to ask.
+#[tokio::test]
+async fn e2e_a_level_sync_asks_for_bytes_that_did_not_arrive() {
+    let pair = setup_pair("chunked_file_repair").await;
+    let chunks = add_file_in_chunks(&pair.db_a, &pair.drive, 70, 6).await;
+    let whole = blake3::hash(&chunks.concat());
+    let late = &chunks[2..];
+    for chunk in late {
+        let key = *blake3::hash(chunk).as_bytes();
+        let blobs = crate::db::trees::Tree::Blobs;
+        pair.db_a.kv.remove(blobs, &key).unwrap();
+    }
+    sync_b_from_a(&pair).await;
+    assert!(chunks_arrive(&pair.db_b, &chunks[..2]).await);
+    for chunk in late {
+        let hash = blake3::hash(chunk);
+        pair.db_a.put_blob(hash.as_bytes(), chunk).await.unwrap();
+    }
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert!(outcome.in_sync, "the history was level");
+    assert!(chunks_arrive(&pair.db_b, &chunks).await);
+    assert!(!pair.db_b.has_blob(whole.as_bytes()).await.unwrap());
 }
 
 /// Engine pull still works when live is unavailable (documents mobile fallback path).
@@ -2122,16 +2218,19 @@ async fn dialed_link(prefix: &str) -> DialedLink {
 
 /// A new drive is private. Lets `reader` read `drive`, and nothing more.
 async fn let_read(db: &Db, drive: &str, reader: &crate::agents::Agent) {
+    add_to_list(db, drive, crate::urls::READ, reader.subject.as_str()).await;
+}
+
+/// Lets `writer` read and change `drive`.
+async fn let_write(db: &Db, drive: &str, writer: &crate::agents::Agent) {
+    add_to_list(db, drive, crate::urls::WRITE, writer.subject.as_str()).await;
+}
+
+async fn add_to_list(db: &Db, drive: &str, list: &str, agent: &str) {
     let mut root = db.get_resource(&drive.into()).await.unwrap();
-    let mut readers = root
-        .get(crate::urls::READ)
-        .unwrap()
-        .to_subjects(None)
-        .unwrap();
-    readers.push(reader.subject.to_string());
-    root.set(crate::urls::READ.into(), readers.into(), db)
-        .await
-        .unwrap();
+    let mut agents = root.get(list).unwrap().to_subjects(None).unwrap();
+    agents.push(agent.to_string());
+    root.set(list.into(), agents.into(), db).await.unwrap();
     root.save_locally(db).await.unwrap();
 }
 
@@ -2569,6 +2668,247 @@ async fn e2e_a_paired_device_keeps_relaying_after_an_automatic_reconnect() {
     assert_eq!(link.paired_drives(), Some(vec![paired]));
 }
 
+/// Two people who may both change a drive have not paired their devices. Bob's
+/// app finds Anna's by itself, and both get each other's changes: what was made
+/// before, and what is made while the link is up.
+#[tokio::test]
+async fn e2e_two_people_sync_a_shared_drive_without_pairing() {
+    let link = dialed_link("auto_shared").await;
+    // `peer::start` runs this for the node only.
+    crate::sync::peer::start_live_sync(link.db_bob.clone());
+    let drive = link.db_node.create_drive("Shared").await.unwrap();
+    let_write(&link.db_node, &drive, &link.bob).await;
+    let make = async |db: &Db, name: &str| {
+        db.create_resource(CANVAS_CLASS, &drive, name, None)
+            .await
+            .unwrap()
+    };
+    let arrives = async |db: &Db, page: &str| {
+        wait_until(std::time::Duration::from_secs(5), || async {
+            db.has_resource_locally(page)
+        })
+        .await
+    };
+    // Nothing of it is here yet: the first fetch, from who made it.
+    let first = make(&link.db_node, "First").await;
+    link.dial_automatically(&drive).await;
+    assert!(link.db_bob.has_resource_locally(&first));
+    crate::sync::peer::remove_live_peer_any(&link.node_id);
+
+    let by_anna = make(&link.db_node, "By Anna").await;
+    let by_bob = make(&link.db_bob, "By Bob").await;
+    assert!(!link.dial_automatically(&drive).await.not_taken);
+    assert!(arrives(&link.db_bob, &by_anna).await);
+    assert!(arrives(&link.db_node, &by_bob).await);
+
+    let live_anna = make(&link.db_node, "By Anna, live").await;
+    let live_bob = make(&link.db_bob, "By Bob, live").await;
+    assert!(arrives(&link.db_bob, &live_anna).await);
+    assert!(arrives(&link.db_node, &live_bob).await);
+    assert_eq!(link.paired_drives(), None, "nobody was paired");
+}
+
+/// Bob's new phone has nothing of his drive yet.
+async fn new_phone(link: &mut DialedLink, name: &str) {
+    let phone = Db::init_temp(name).await.unwrap();
+    phone.set_default_agent(link.bob.clone());
+    link.db_bob = phone;
+}
+
+/// Bob's drive with a page, held by the node as well.
+async fn drive_at_node(link: &DialedLink) -> (String, String) {
+    let drive = link.db_bob.create_drive("Bob's").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let page = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &drive, "Page", None)
+        .await
+        .unwrap();
+    link.dial(&drive, true).await;
+    let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&page)
+    })
+    .await;
+    assert!(has_page);
+    crate::sync::peer::remove_live_peer_any(&link.node_id);
+    (drive, page)
+}
+
+/// The first fetch of a drive by the app itself, from a device of the same
+/// person, from someone else who may change the drive, and from a device whose
+/// agent may not. Before the drive is here, nothing here says who may change
+/// it, and the state that arrives is not signed as a whole. So the last one
+/// can't be told from the others and is taken as well.
+#[tokio::test]
+async fn e2e_a_first_fetch_takes_the_drive_from_a_device_whose_rights_are_not_known_here() {
+    for who in ["own", "writer", "neither"] {
+        let mut link = dialed_link(&format!("first_{who}")).await;
+        let (drive, page) = drive_at_node(&link).await;
+        match who {
+            "own" => link.db_node.set_default_agent(link.bob.clone()),
+            "writer" => {
+                add_to_list(
+                    &link.db_bob,
+                    &drive,
+                    crate::urls::WRITE,
+                    link.node_agent.subject.as_str(),
+                )
+                .await;
+                link.dial(&drive, true).await;
+            }
+            _ => {}
+        }
+        new_phone(&mut link, &format!("first_{who}_phone")).await;
+        assert!(!link.dial_automatically(&drive).await.not_taken, "{who}");
+        assert!(link.db_bob.has_resource_locally(&page), "{who}");
+        let unfinished = crate::sync::first_transfer::is_unfinished(&link.db_bob, &drive);
+        assert!(!unfinished, "{who}");
+    }
+}
+
+/// The drive's own resource came along with a page earlier, so who may change
+/// the drive is known here. The app takes the rest from a device with that
+/// right, and not from one without it.
+#[tokio::test]
+async fn e2e_the_rest_of_a_known_drive_comes_from_who_may_change_it() {
+    use crate::sync::first_transfer;
+    for may_write in [false, true] {
+        let mut link = dialed_link(&format!("rest_of_known_{may_write}")).await;
+        let (drive, page) = drive_at_node(&link).await;
+        if may_write {
+            let_write(&link.db_bob, &drive, &link.node_agent).await;
+        }
+        let root = link.db_bob.get_loro_snapshot_bytes(&drive).unwrap();
+        new_phone(&mut link, &format!("rest_of_known_{may_write}_phone")).await;
+        crate::sync::ws_apply::apply_state_update(&link.db_bob, &drive, &root)
+            .await
+            .unwrap();
+        first_transfer::root_only(&link.db_bob, &drive).unwrap();
+
+        let outcome = link.dial_automatically(&drive).await;
+        assert_eq!(outcome.not_taken, !may_write);
+        assert_eq!(link.db_bob.has_resource_locally(&page), may_write);
+        assert_eq!(
+            first_transfer::is_unfinished(&link.db_bob, &drive),
+            !may_write
+        );
+        if !may_write {
+            // Bob connects to the device himself.
+            link.dial(&drive, true).await;
+            assert!(link.db_bob.has_resource_locally(&page));
+        }
+    }
+}
+
+/// A page in `drive` that anyone may read.
+async fn public_page(db: &Db, drive: &str) -> String {
+    let page = db
+        .create_resource(CANVAS_CLASS, drive, "Public page", None)
+        .await
+        .unwrap();
+    let mut resource = db.get_resource(&page.as_str().into()).await.unwrap();
+    let readers = vec![crate::urls::PUBLIC_AGENT.to_string()];
+    resource
+        .set(crate::urls::READ.into(), readers.into(), db)
+        .await
+        .unwrap();
+    resource.save_locally(db).await.unwrap();
+    page
+}
+
+/// The node has nothing of the drive and may read one page of it. Being given
+/// that page does not make it a device that had the drive: the transfer that
+/// was cut off is not finished, the first time nor once both have the page.
+#[tokio::test]
+async fn e2e_a_reader_of_one_page_does_not_finish_a_first_transfer() {
+    use crate::sync::first_transfer;
+    let link = dialed_link("page_unfinished").await;
+    let drive = link.db_bob.create_drive("Half").await.unwrap();
+    let page = public_page(&link.db_bob, &drive).await;
+    first_transfer::started(&link.db_bob, &drive).unwrap();
+    for _ in 0..2 {
+        link.dial_automatically(&drive).await;
+        let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+            link.db_node.has_resource_locally(&page)
+        })
+        .await;
+        assert!(has_page);
+        assert!(!link.db_node.has_resource_locally(&drive));
+        assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+        crate::sync::peer::remove_live_peer_any(&link.node_id);
+    }
+}
+
+/// The same for a private drive that was made on this device while the real one
+/// had not arrived.
+#[tokio::test]
+async fn e2e_a_reader_of_one_page_does_not_vouch_for_a_private_drive() {
+    let mut link = dialed_link("page_home").await;
+    let home = link.home.clone();
+    let db = Db::init_temp("page_home_phone").await.unwrap();
+    db.set_default_agent(link.bob.clone());
+    db.ensure_private_drive().await.unwrap();
+    public_page(&db, &home).await;
+    link.db_bob = db;
+    for _ in 0..2 {
+        link.dial_automatically(&home).await;
+        assert!(!link.db_node.has_resource_locally(&home));
+        assert!(!link.db_bob.holds_private_drive(&home));
+        crate::sync::peer::remove_live_peer_any(&link.node_id);
+    }
+}
+
+/// A public drive syncs with any device: the first time, the rest of one that
+/// is known here, and what came later.
+#[tokio::test]
+async fn e2e_a_public_drive_syncs_with_a_device_without_rights_of_its_own() {
+    use crate::sync::first_transfer;
+    for root_is_here in [false, true] {
+        let mut link = dialed_link(&format!("auto_public_{root_is_here}")).await;
+        let drive = link.db_bob.create_drive("Public").await.unwrap();
+        add_to_list(
+            &link.db_bob,
+            &drive,
+            crate::urls::READ,
+            crate::urls::PUBLIC_AGENT,
+        )
+        .await;
+        for name in ["First", "Second"] {
+            let page = link
+                .db_bob
+                .create_resource(CANVAS_CLASS, &drive, name, None)
+                .await
+                .unwrap();
+            link.dial_automatically(&drive).await;
+            let landed = wait_until(std::time::Duration::from_secs(5), || async {
+                link.db_node.has_resource_locally(&page)
+            })
+            .await;
+            assert!(landed, "{name}");
+        }
+        crate::sync::peer::remove_live_peer_any(&link.node_id);
+
+        let root = link.db_bob.get_loro_snapshot_bytes(&drive).unwrap();
+        let held =
+            crate::sync::engine::collect_drive_subjects(&link.db_bob, &drive.as_str().into())
+                .await
+                .len();
+        new_phone(&mut link, &format!("auto_public_{root_is_here}_phone")).await;
+        if root_is_here {
+            crate::sync::ws_apply::apply_state_update(&link.db_bob, &drive, &root)
+                .await
+                .unwrap();
+            first_transfer::root_only(&link.db_bob, &drive).unwrap();
+        }
+        assert!(!link.dial_automatically(&drive).await.not_taken);
+        let here =
+            crate::sync::engine::collect_drive_subjects(&link.db_bob, &drive.as_str().into())
+                .await
+                .len();
+        assert_eq!(here, held);
+    }
+}
+
 /// State on a live link is held to the id it names, as in a push.
 #[tokio::test]
 async fn e2e_a_live_property_matches_the_hash_in_its_id() {
@@ -2708,4 +3048,58 @@ async fn app_stream_refuses_an_agent_without_read_rights_and_unknown_channels() 
     .expect_err("an unknown channel is refused");
     assert!(err.to_string().contains("Nobody listens"), "{err}");
     app_stream::unlisten("test/private");
+}
+
+/// Two devices make the same slot (`crate::slot`) before they meet, and each
+/// adds something to its list. One peer sync later both have one slot with
+/// both items, and agree on when it was made.
+#[tokio::test]
+async fn e2e_a_slot_made_on_both_peers_merges() {
+    let pair = setup_pair("e2e_slot").await;
+    let list = crate::urls::RECOMMENDS;
+    let seed = crate::slot::SlotSeed::new(
+        &pair.drive,
+        "tasks",
+        "Tasks",
+        &[crate::urls::FOLDER],
+        vec![(list, crate::Value::ResourceArray(vec![]))],
+    )
+    .unwrap();
+    // B has the drive, not what is in it.
+    sync_b_from_a(&pair).await;
+    for peer in crate::sync::peer::live_peer_ids() {
+        crate::sync::peer::remove_live_peer_any(&peer);
+    }
+
+    let id = seed.id().unwrap();
+    for (db, item) in [(&pair.db_a, "atomic:a"), (&pair.db_b, "atomic:b")] {
+        let made = crate::slot::ensure_slot_if(db, &seed, None, true).await;
+        assert_eq!(made.unwrap().as_ref(), Some(&id));
+        let mut slot = db.get_resource(&id.as_str().into()).await.unwrap();
+        slot.push(list, item.into(), true).unwrap();
+        slot.save_locally(db).await.unwrap();
+    }
+    sync_b_from_a(&pair).await;
+
+    let merged = |db: Db| {
+        let id = id.clone();
+        async move {
+            let slot = db.get_resource(&id.as_str().into()).await.unwrap();
+            let mut items = slot.get_subjects(list);
+            items.sort();
+            let made = slot.get(crate::urls::CREATED_AT).unwrap().to_string();
+            (items, made)
+        }
+    };
+    let both = ["atomic:a", "atomic:b"].map(String::from).to_vec();
+    let ok = wait_until(std::time::Duration::from_secs(10), || async {
+        merged(pair.db_a.clone()).await.0 == both && merged(pair.db_b.clone()).await.0 == both
+    })
+    .await;
+    assert!(ok, "A: {:?}", merged(pair.db_a.clone()).await);
+    let (a, b) = (
+        merged(pair.db_a.clone()).await,
+        merged(pair.db_b.clone()).await,
+    );
+    assert_eq!(a.1, b.1);
 }

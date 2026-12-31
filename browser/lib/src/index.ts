@@ -100,14 +100,16 @@ export * from './forks.js';
 export * from './copy.js';
 export * from './store.js';
 export * from './property-identity.js';
-export {
-  getOrCreateDriveLocation,
-  DEFAULT_ONTOLOGY_DESCRIPTION,
-} from './drive-location.js';
+export { aiChatsParent, getOrCreateDriveLocation } from './drive-location.js';
 export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
+export * from './slot.js';
+export * from './slot-ensure.js';
+export * from './standard-slots.js';
+export * from './task-table.js';
 export * from './subject.js';
+export { chunkHashes, localFileBytes } from './file-bytes.js';
 export * from './value.js';
 export * from './urls.js';
 export * from './local-network.js';
@@ -301,7 +303,9 @@ export * from './agent-grants.js';
 export * from './issue-access-agent.js';
 export {
   addAppTable,
+  appTableKey,
   appBuildingSince,
+  appIdentityOf,
   setAppBuilding,
   appSourceOf,
   readSchema,
@@ -314,6 +318,7 @@ export {
   setAppTables,
   updateApp,
   type AppDescription,
+  type BeforeAppGrant,
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,

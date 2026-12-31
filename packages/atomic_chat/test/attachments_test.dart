@@ -109,6 +109,12 @@ bool _enabled(WidgetTester tester, String key) =>
     tester.widget<ListTile>(find.byKey(Key(key))).enabled;
 
 void main() {
+  test('media types by extension', () {
+    expect(mediaTypeOf('a.JPG'), 'image/jpeg');
+    expect(mediaTypeOf('notes.md'), 'text/markdown');
+    expect(mediaTypeOf('x'), 'application/octet-stream');
+  });
+
   testWidgets(
       'a text file is attached as a chip, sent as its text and saved as a '
       'file part; the included AI cannot take photos', (tester) async {

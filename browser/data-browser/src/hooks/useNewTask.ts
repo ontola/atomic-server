@@ -11,10 +11,14 @@ import {
 import {
   createAssignedTask,
   newTaskTable,
+  TaskTableArrivingError,
 } from '@tomic/table-page/TablePage/newTask';
 import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
-import { addToOntology, driveOntology } from './useAddToOntology';
+import {
+  addToOntology,
+  driveOntology,
+} from '@tomic/resource-ui/helpers/addToOntology';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 async function createInPage(
@@ -106,6 +110,14 @@ export function useNewTask(inDrive?: string) {
 
       return row;
     } catch (e) {
+      if (e instanceof TaskTableArrivingError) {
+        toast.error(
+          'Not added yet: a table of this drive is still arriving on this device. Try again in a moment.',
+        );
+
+        return undefined;
+      }
+
       toast.error(e instanceof Error ? e.message : 'Could not add the task');
 
       return undefined;

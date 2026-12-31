@@ -1,7 +1,17 @@
-import { dataBrowser, core, classes, ai, canvas, forms } from '@tomic/react';
+import {
+  aiChatsParent,
+  dataBrowser,
+  core,
+  classes,
+  ai,
+  canvas,
+  forms,
+} from '@tomic/react';
 import { createForm } from './createForm';
 import { registerBasicInstanceHandler } from '../useNewResourceUI';
 import { DEFAULT_AICHAT_NAME } from '../../../AI/aiContstants';
+import { sameDrive } from '../../../../helpers/driveSubjects';
+import { fetchPrivateDriveSubject } from '../../../../helpers/privateDrive';
 
 /**
  * These handlers do not show any UI / inputs when creating new instances.
@@ -44,7 +54,7 @@ export const registerBasicInstanceHandlers = () => {
   registerBasicInstanceHandler(
     dataBrowser.classes.document,
     async (parent, createAndNavigate) => {
-      createAndNavigate(
+      await createAndNavigate(
         dataBrowser.classes.document,
         {
           [core.properties.name]: 'Document',
@@ -59,7 +69,7 @@ export const registerBasicInstanceHandlers = () => {
   registerBasicInstanceHandler(
     dataBrowser.classes.documentV2,
     async (parent, createAndNavigate) => {
-      createAndNavigate(
+      await createAndNavigate(
         dataBrowser.classes.documentV2,
         {
           [core.properties.name]: 'Document',
@@ -99,14 +109,20 @@ export const registerBasicInstanceHandlers = () => {
 
   registerBasicInstanceHandler(
     ai.classes.aiChat,
-    async (parent, createAndNavigate) => {
+    async (parent, createAndNavigate, { store }) => {
+      const agent = store.getAgent();
+      const home = agent && (await fetchPrivateDriveSubject(store, agent));
+
       await createAndNavigate(
         ai.classes.aiChat,
         {
           [core.properties.name]: DEFAULT_AICHAT_NAME,
         },
         {
-          parent,
+          parent:
+            home && sameDrive(parent, home)
+              ? await aiChatsParent(store, parent)
+              : parent,
         },
       );
     },

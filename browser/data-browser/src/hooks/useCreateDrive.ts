@@ -1,6 +1,6 @@
 import {
   core,
-  useResources,
+  server as serverOntology,
   useStore,
   type Resource,
   type Store,
@@ -13,12 +13,12 @@ import {
   type NewDrivePlace,
 } from '../helpers/newDrivePlaces';
 import { serverLabel } from '../helpers/serverUrl';
+import { withDeadline } from '../helpers/withDeadline';
 import { createFlush } from '../embed/flush';
 import { putDriveOnServer } from '../embed/hostActions';
 import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
 import { paths } from '../routes/paths';
 import { showUiHint } from './uiHint';
-import { useSavedDrives } from './useSavedDrives';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 /** One creation at a time, so a double click or a StrictMode re-run shares it. */
@@ -37,6 +37,24 @@ export function nextDriveName(existing: Iterable<string | undefined>): string {
   while (taken.has(`My drive ${n}`)) n++;
 
   return `My drive ${n}`;
+}
+
+/** Making a drive never waits longer than this for one that does not load. */
+const LOAD_MS = 3000;
+
+/**
+ * The names of the personal drive and the drives on its list, read from the
+ * store now: the page that makes a drive on load is there before they are.
+ */
+async function driveNames(store: Store): Promise<(string | undefined)[]> {
+  const load = (subject: string) =>
+    withDeadline(store.getResource(subject), LOAD_MS, undefined);
+  const home = await load(await store.privateDriveSubject());
+  const listed = home?.getSubjects(serverOntology.properties.drives) ?? [];
+
+  return [home, ...(await Promise.all(listed.map(load)))].map(
+    drive => drive?.get(core.properties.name) as string | undefined,
+  );
 }
 
 /** The drive was made, but on this device: the chosen server does not have it. */
@@ -70,19 +88,18 @@ async function moveToServer(store: Store, drive: Resource, server: string) {
  * (numbered when the device already has one), makes it the current drive and
  * opens it. The name is changed later on the drive page. For `cloud` it opens
  * the drive's Sync page instead, also with `skipNavigation`: the person turns
- * Cloud Server on there, nothing here does.
+ * Cloud Server on there, nothing here does. `replace` is asked once the drive
+ * is there: whether it takes the current page's place in the history.
  * Rejects when creating fails; callers must show the error. After a
  * {@link DriveStayedHereError} there is a drive, which callers have to open.
  */
 export function useCreateDrive(): (
   place: NewDrivePlace,
-  options?: { skipNavigation?: boolean },
+  options?: { skipNavigation?: boolean; replace?: () => boolean },
 ) => Promise<Resource> {
   const store = useStore();
   const { drive: previousDrive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const [savedDrives] = useSavedDrives();
-  const savedResources = useResources(savedDrives);
 
   return (place, options) => {
     inFlight ??= (async () => {
@@ -90,14 +107,7 @@ export function useCreateDrive(): (
         await prepareTemplateDrive(store);
         const where = createOptionsFor(store, place);
         const resource = await store.createDrive(
-          nextDriveName(
-            savedDrives.map(
-              subject =>
-                savedResources.get(subject)?.get(core.properties.name) as
-                  | string
-                  | undefined,
-            ),
-          ),
+          nextDriveName(await driveNames(store)),
           {
             personal: false,
             ...where,
@@ -126,10 +136,12 @@ export function useCreateDrive(): (
     })();
 
     return inFlight.then(resource => {
-      if (place === 'cloud')
-        navigate(`${paths.sync}&drive=${encodeURIComponent(resource.subject)}`);
-      else if (!options?.skipNavigation)
-        navigate(constructOpenURL(resource.subject));
+      const to =
+        place === 'cloud'
+          ? `${paths.sync}&drive=${encodeURIComponent(resource.subject)}`
+          : constructOpenURL(resource.subject);
+      if (place === 'cloud' || !options?.skipNavigation)
+        navigate({ to, replace: options?.replace?.() });
 
       return resource;
     });

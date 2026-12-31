@@ -75,6 +75,19 @@ export function driveCheck({
     return this.checkValidity();
   };
 
+  // The browser takes its time for this in a frame that is out of sight, and
+  // nothing here would know that the app is still waiting for it.
+  if (globalThis.HTMLCanvasElement?.prototype.toBlob)
+    HTMLCanvasElement.prototype.toBlob = function (hear, ...as) {
+      const [head, data] = this.toDataURL(...as).split(',');
+      const bytes = Uint8Array.from(atob(data ?? ''), each =>
+        each.charCodeAt(0),
+      );
+      const type = /^data:([^;]+)/.exec(head)?.[1];
+      const blob = bytes.length > 0 ? new Blob([bytes], { type }) : null;
+      void Promise.resolve().then(() => hear(blob));
+    };
+
   let presses = 0;
   /** The values that were set on a resource, and at which press. */
   const staged = new Map();
@@ -109,7 +122,11 @@ export function driveCheck({
     while (isWaiting() && performance.now() < until);
     reportDead();
     lookAtClasses();
+    id ??= idIn(document.body.innerText);
   };
+
+  /** The first id that was shown to the person, if any. */
+  let id;
 
   /** The best each button got, by label: hidden, disabled or usable. */
   const states = new Map();
@@ -144,32 +161,144 @@ export function driveCheck({
 
   /** Whether an element has an attribute `className`, which does nothing. */
   let misnamed = false;
-  /** The classes in the styles of the app, until an element has one of them. */
-  const unused = new Set();
-  let styled = false;
+  /** The selectors in the styles of the app. Of each with a class, those
+   *  classes that no element had while there was one for the rest of the selector. */
+  const rules = new Map();
+  const selectors = new Set();
+  /** Of the classes in them: whether an element had it at any time. */
+  const classes = new Map();
 
   function lookAtClasses() {
-    if (styled) return;
     // The theme is ours: `appFrameDocument.ts`.
     for (const { sheet } of document.querySelectorAll(
       'style:not(#__atomic_theme)',
     ))
-      for (const name of classesIn(sheet)) unused.add(name);
-    styled = [...unused].some(
-      name => document.getElementsByClassName(name).length > 0,
-    );
+      for (const selector of selectorsIn(sheet)) {
+        selectors.add(selector);
+        if (classesOf(selector).length > 0 && !rules.has(selector))
+          rules.set(selector, new Set());
+      }
+
+    for (const [selector, without] of rules)
+      for (const name of classesOf(selector)) {
+        const isThere =
+          classes.get(name) || document.getElementsByClassName(name).length > 0;
+        classes.set(name, isThere);
+        if (
+          !isThere &&
+          !selectors.has(plainOf(selector, name)) &&
+          isOfSomething(withoutClass(selector, name))
+        )
+          without.add(name);
+      }
   }
 
-  /** Why the app looks bare, if none of its styles for a class did anything. */
+  /**
+   * Why the app looks bare, if its styles for a class did nothing: as `message`,
+   * and whether that is so for all of them, which is `certain` when what they
+   * are for was there.
+   */
   function styleMistake() {
     if (misnamed)
-      return 'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.';
-    if (styled || unused.size === 0) return undefined;
+      return {
+        message:
+          'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.',
+      };
+    // One class around everything that no element has.
+    const all = [...rules];
+    const missing = [...classes]
+      .filter(([, isThere]) => !isThere)
+      .map(([name]) => ({
+        name,
+        hang: all.filter(([selector]) => classesOf(selector).includes(name))
+          .length,
+        would: all.filter(([, without]) => without.has(name)).length,
+      }))
+      .filter(({ hang, would }) => would >= FEW_RULES && hang > all.length / 2)
+      .sort((a, b) => b.hang - a.hang)[0];
 
-    return `The <style> of the app has ${listed(
-      'the classes',
-      [...unused].map(name => `.${name}`),
-    )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`;
+    if (missing)
+      return {
+        message: `${missing.hang} of the ${all.length} style rules with a class need ".${missing.name}" around what they style, and no element has that class, so they do nothing. Give it to the element around it all, as in root.className = 'atomic-ui ${missing.name}', or take it out of the rules.`,
+        certain: missing.hang === all.length,
+      };
+
+    if ([...classes.values()].some(Boolean) || classes.size === 0)
+      return undefined;
+
+    return {
+      message: `The <style> of the app has ${listed(
+        'the classes',
+        [...classes.keys()].map(name => `.${name}`),
+      )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`,
+    };
+  }
+
+  /** Variables of the theme that it does not have: such a colour is none. */
+  function themeMistake() {
+    const theme = document.getElementById('__atomic_theme')?.textContent ?? '';
+    if (!theme.includes('--t-')) return undefined;
+
+    const own = [
+      ...document.querySelectorAll('style:not(#__atomic_theme), [style]'),
+    ]
+      .map(each => each.getAttribute('style') ?? each.textContent)
+      .join('\n');
+    const unknown = new Set(
+      // One with a second value after a comma has something to fall back on.
+      [...own.matchAll(/var\(\s*(--t-[\w-]+)\s*\)/g)]
+        .map(([, name]) => name)
+        .filter(name => !`${theme}${own}`.includes(`${name}:`)),
+    );
+    if (unknown.size === 0) return undefined;
+    const colors = [...new Set(theme.match(/--t-color-[\w-]+(?=:)/g))];
+
+    return {
+      message: `The theme has no ${[...unknown].slice(0, 8).join(', ')}, so what uses that has no colour or size. ${listed('Its colours:', colors)}`,
+    };
+  }
+
+  /**
+   * A canvas of which most is cut off and cannot be scrolled to, as the column
+   * around it is not as high as what is in it: a drawing board in a window that
+   * is not high. Only when that is why: it says so if the canvas is there once
+   * its box does not shrink. A view on a larger world is not.
+   */
+  let cutOff;
+
+  function lookAtCanvases() {
+    if (cutOff) return;
+
+    for (const canvas of document.querySelectorAll('canvas')) {
+      const { height } = canvas.getBoundingClientRect();
+      if (height < 100 || !isShown(canvas)) continue;
+
+      for (
+        let box = canvas.parentElement;
+        box && box !== document.body;
+        box = box.parentElement
+      ) {
+        const { overflowY } = getComputedStyle(box);
+        if (/auto|scroll/.test(overflowY)) break;
+        const before = box.clientHeight;
+        if (!/hidden|clip/.test(overflowY) || before > height / 2) continue;
+        const own = box.getAttribute('style');
+        box.style.setProperty('flex-shrink', '0', 'important');
+        const after = box.clientHeight;
+        if (own === null) box.removeAttribute('style');
+        else box.setAttribute('style', own);
+        if (after < height * 0.9) continue;
+        const name = box.classList[0]
+          ? `.${box.classList[0]}`
+          : `<${box.tagName.toLowerCase()}>`;
+        cutOff = {
+          message: `Of the canvas, ${Math.round(height)} px high, only ${before} px can be seen in a window of ${window.innerHeight} px: the flex column it is in is lower than what is in it, and shrinks "${name}" (overflow: hidden) around the canvas. Give "${name}" \`flex-shrink: 0\`, or let the column be as high as its content (min-height instead of height).`,
+          certain: true,
+        };
+
+        return;
+      }
+    }
   }
 
   const inState = wanted =>
@@ -185,7 +314,7 @@ export function driveCheck({
   function left() {
     const seen = new Map();
 
-    return [...document.querySelectorAll(BUTTONS)]
+    return [...within().querySelectorAll(BUTTONS)]
       .filter(isUsable)
       .map(element => {
         const label = labelOf(element);
@@ -204,7 +333,12 @@ export function driveCheck({
   async function use() {
     await settle();
     noteStates();
-    post({ type: '__atomic_check_shows', text: document.body.innerText });
+    lookAtCanvases();
+    post({
+      type: '__atomic_check_shows',
+      text: document.body.innerText,
+      children: document.getElementById('root')?.childElementCount,
+    });
     const until = performance.now() + MAX_MS;
     let next;
 
@@ -223,6 +357,7 @@ export function driveCheck({
       button.element.click();
       await settle();
       noteStates();
+      lookAtCanvases();
     }
 
     post({
@@ -230,7 +365,8 @@ export function driveCheck({
       left: left().length,
       hidden: inState(0),
       disabled: inState(1),
-      style: styleMistake(),
+      style: cutOff ?? styleMistake() ?? themeMistake(),
+      id,
       unsaved: unsaved(),
     });
   }
@@ -256,9 +392,10 @@ export function driveCheck({
   const takeStep = stepTaker(settle, wait);
 
   const step = async given => {
-    if (given.press !== undefined || given.key !== undefined) presses++;
+    if ([given.press, given.select, given.key].some(each => each !== undefined))
+      presses++;
 
-    return { ...(await takeStep(given)), ...look(), unsaved: unsaved() };
+    return { ...(await takeStep(given)), ...look(), id, unsaved: unsaved() };
   };
 
   listen(message => {
@@ -271,15 +408,76 @@ export function driveCheck({
   });
 }
 
-/** Also of the rules inside `@media` and the like. */
-function classesIn(rules) {
-  return [...(rules?.cssRules ?? [])].flatMap(rule => [
-    ...[...(rule.selectorText ?? '').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(
-      ([, name]) => name,
-    ),
-    ...classesIn(rule),
-  ]);
+/** The rule that `.night .card` is a variant of: another look for what `.card`
+ *  styles already, which may wait for its class. */
+const plainOf = (selector, name) =>
+  selector.replaceAll(`.${name}`, '').replace(/\s+/g, ' ').trim();
+
+/** Below this, rules that style nothing say nothing: a state that never came. */
+const FEW_RULES = 5;
+
+/** One for each part between commas, also of the rules inside `@media` and
+ *  inside another rule. */
+function selectorsIn(rules, around) {
+  return [...(rules?.cssRules ?? [])].flatMap(rule => {
+    const own = partsOf(rule.selectorText ?? '').map(part =>
+      around === undefined
+        ? part
+        : part.includes('&')
+          ? part.replaceAll('&', `:is(${around})`)
+          : `${around} ${part}`,
+    );
+
+    return [
+      ...own,
+      ...(own.length > 0
+        ? own.flatMap(part => selectorsIn(rule, part))
+        : selectorsIn(rule, around)),
+    ];
+  });
 }
+
+/** Without a comma in `:is(a, b)`. */
+const partsOf = selector =>
+  selector
+    .split(/,(?![^(]*\))/)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+const CLASS = /\.(-?[a-z_][\w-]*)/gi;
+const classesOf = selector => [
+  ...new Set([...selector.matchAll(CLASS)].map(([, name]) => name)),
+];
+
+/** The same, where an element does not need the class. */
+const withoutClass = (selector, name) =>
+  selector.replaceAll(CLASS, (all, found) =>
+    found === name ? ':not(atomic-none)' : all,
+  );
+
+/** Whether an element has this style, also if only while it is pointed at. */
+function isOfSomething(selector) {
+  const lasting = selector
+    .replace(
+      /::?(before|after|placeholder|marker|backdrop|selection|[a-z]*-[a-z-]+(\([^)]*\))?)/gi,
+      '',
+    )
+    .replace(
+      /:(hover|active|focus|visited|target|checked|disabled|enabled|invalid|valid|empty|open)\b/gi,
+      '',
+    )
+    .trim();
+
+  try {
+    return document.querySelector(lasting || '*') !== null;
+  } catch {
+    // Not one this can read, so nothing is wrong with it.
+    return true;
+  }
+}
+
+/** An id where a person expects a name. A style can show it in capitals. */
+const idIn = text => /\b(atomic|did|internal):[\w:/.-]{8,}/i.exec(text)?.[0];
 
 function isUsable(element) {
   return (
@@ -303,7 +501,13 @@ const namesOfButton = element => [
   element.innerText,
   element.value,
   element.title,
+  // In English, of a part of the platform.
+  element.dataset.label,
 ];
+
+/** Where a person can press and type: in the form of the host, once open. */
+const within = () =>
+  document.querySelector('[data-check-form]') ?? document.body;
 
 /** What the app shows now. What is drawn on a canvas cannot be read. */
 function look() {
@@ -437,7 +641,7 @@ function stepTaker(settle, wait) {
         element.maxLength > 0 ? text.slice(0, element.maxLength) : text;
       if (text && !element.value)
         throw new Cannot(
-          `the field "${name}" is of type ${element.type} and does not take "${text}"${/date|time|month|week/.test(element.type) ? '. A date is written as 2026-12-31, a time as 18:30' : ''}`,
+          `the field "${name}" is of type ${element.type} and does not take "${text}"${/date|time|month|week/.test(element.type) ? '. A date is written as 2026-12-31, a time as 18:30, both as 2026-12-31 18:30' : ''}`,
         );
     }
 
@@ -452,6 +656,23 @@ function stepTaker(settle, wait) {
     element.dispatchEvent(new Event('change', { bubbles: true }));
 
     return note;
+  }
+
+  /** An option, in the only list that has it. A list can be made of buttons. */
+  function selectOption(text) {
+    const having = fields().filter(
+      ({ element }) => element.tagName === 'SELECT' && optionOf(element, text),
+    );
+    if (having.length === 0) return press(text);
+    if (having.length > 1)
+      throw new Cannot(
+        `more than one list has the option "${text}": say with \`into\` which. ${listed(
+          'They are',
+          having.map(each => each.label),
+        )}`,
+      );
+
+    return typeInto(text, having[0].label);
   }
 
   function pressKey(name) {
@@ -558,15 +779,17 @@ function stepTaker(settle, wait) {
       const note =
         step.press !== undefined
           ? press(step.press)
-          : step.type !== undefined
-            ? typeInto(step.type, step.into)
-            : step.key !== undefined
-              ? pressKey(step.key)
-              : step.drag !== undefined
-                ? await drag(step.drag, step.to)
-                : step.wait !== undefined
-                  ? await wait(step.wait)
-                  : undefined;
+          : step.select !== undefined
+            ? selectOption(step.select)
+            : step.type !== undefined
+              ? typeInto(step.type, step.into)
+              : step.key !== undefined
+                ? pressKey(step.key)
+                : step.drag !== undefined
+                  ? await drag(step.drag, step.to)
+                  : step.wait !== undefined
+                    ? await wait(step.wait)
+                    : undefined;
       went = { note };
     } catch (e) {
       if (e instanceof Missing && performance.now() < until) {
@@ -576,7 +799,11 @@ function stepTaker(settle, wait) {
       }
 
       // Anything else than `Cannot` is a mistake of this check.
-      went = { problem: e.message, unsure: e.unsure ?? true };
+      went = {
+        problem: e.message,
+        unsure: e.unsure ?? true,
+        missing: e instanceof Missing,
+      };
     }
 
     await settle();
@@ -585,13 +812,16 @@ function stepTaker(settle, wait) {
   };
 }
 
-function choose(select, text) {
-  const options = [...select.options];
-  const same = option =>
+const optionOf = (select, text) =>
+  [...select.options].find(option =>
     [option.text, option.value].some(
       each => clean(each).toLowerCase() === clean(text).toLowerCase(),
-    );
-  const option = options.find(same);
+    ),
+  );
+
+function choose(select, text) {
+  const options = [...select.options];
+  const option = optionOf(select, text);
   if (!option)
     throw new Cannot(
       `there is no option "${text}" in that list. ${listed(
@@ -599,7 +829,8 @@ function choose(select, text) {
         options.map(each => clean(each.text)),
       )}`,
     );
-  select.value = option.value;
+  if (select.multiple) option.selected = true;
+  else select.value = option.value;
 }
 
 /** Only the events: the real focus belongs to the person, who may be typing. */
@@ -691,13 +922,30 @@ function pick(wanted, named) {
         };
 
   const partly = having(name => low(name).includes(low(whole)));
-  if (whole.length > 2 && partly.length === 1)
+  if (whole.length > 2 && partly.length === 1 && !deletesInstead(partly[0]))
     return { ...partly[0], note: `it is called "${partly[0].label}"` };
+
+  /** "Delete Bram" is not what is meant by "Bram". */
+  function deletesInstead({ label }) {
+    return DELETES.test(label) && !DELETES.test(whole);
+  }
 }
+
+const DELETES =
+  /delete|remove|verwijder|wissen|löschen|entfernen|eliminar|borrar|supprimer|effacer|hapus|^×|×$|[✕✖🗑]/iu;
 
 /** A button, or else anything that is called or says exactly that. */
 function findPressable(label) {
-  const buttons = [...document.querySelectorAll(BUTTONS)]
+  // The drawing itself, and no button that has the word in it.
+  const canvas = pick(
+    label,
+    [...within().querySelectorAll('canvas')]
+      .filter(isShown)
+      .map(element => ({ element, names: ['canvas'], label: 'canvas' })),
+  );
+  if (canvas) return canvas;
+
+  const buttons = [...within().querySelectorAll(BUTTONS)]
     .filter(isShown)
     .map(element => ({
       element,
@@ -711,7 +959,7 @@ function findPressable(label) {
   if (pick(label, buttons))
     throw new Missing(`"${label}" is there, but it is disabled`);
 
-  const others = [...document.body.querySelectorAll('*')]
+  const others = [...within().querySelectorAll('*')]
     .filter(isShown)
     .map(element => ({
       element,
@@ -756,7 +1004,7 @@ function findPressable(label) {
 }
 
 function fields() {
-  return [...document.querySelectorAll(FIELDS)]
+  return [...within().querySelectorAll(FIELDS)]
     .filter(isShown)
     .map(element => {
       const names = [

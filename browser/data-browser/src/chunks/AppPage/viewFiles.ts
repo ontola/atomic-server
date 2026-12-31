@@ -1,5 +1,12 @@
 // @wc-ignore-file
-import { blobHashHex, hexToBytes, server, BLOB, type Store } from '@tomic/lib';
+import {
+  blobHashHex,
+  localFileBytes,
+  server,
+  BLOB,
+  CHUNKS,
+  type Store,
+} from '@tomic/lib';
 
 const MAX_FILE_BYTES = 50_000_000;
 const downloadPath = /^\/download\/files\/([a-f0-9]{64})$/;
@@ -33,7 +40,11 @@ export async function readViewFile(
   const hash = typeof blob === 'string' ? blobHashHex(blob) : undefined;
 
   if (hash) {
-    const bytes = await store.getClientDb()?.getBlob(hexToBytes(hash));
+    const bytes = await localFileBytes(
+      store.getClientDb(),
+      blob,
+      file.get(CHUNKS),
+    );
     assertCurrent();
 
     if (bytes) {

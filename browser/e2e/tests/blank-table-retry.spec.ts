@@ -118,7 +118,8 @@ test('retrying a blank table keeps one row class and one table', async ({
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await Promise.race([
     dialog.waitFor({ state: 'hidden' }),
-    dialog.getByText(failure, { exact: true }).waitFor({ state: 'visible' }),
+    // The message below the form; the same text also shows as a toast.
+    dialog.getByRole('alert').filter({ hasText: failure }).waitFor(),
   ]);
   const retained = await dialog.isVisible();
   const first = await readSaved(page, row, name);
@@ -134,7 +135,7 @@ test('retrying a blank table keeps one row class and one table', async ({
   if (!retained) {
     await fill();
   } else {
-    const alert = dialog.getByText(failure, { exact: true });
+    const alert = dialog.getByRole('alert').filter({ hasText: failure });
     await expect(alert).toBeInViewport({ ratio: 1 });
     await testInfo.attach('Blank table after failed save', {
       body: await dialog.screenshot({ animations: 'disabled' }),

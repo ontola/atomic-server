@@ -1,3 +1,4 @@
+mod folder_backup;
 mod kept_agents;
 mod launcher;
 mod mcp_import;
@@ -5,6 +6,7 @@ mod mcp_stdio;
 mod mcp_store;
 #[cfg(not(windows))]
 mod menu;
+mod peer_sync;
 mod system_tray;
 mod updates;
 mod vault_blobs;
@@ -61,6 +63,7 @@ const PAIR_LINK_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_se
 struct EmbeddedNode {
   store: std::sync::OnceLock<atomic_lib::Db>,
   config_file: std::sync::OnceLock<std::path::PathBuf>,
+  data_dir: std::sync::OnceLock<std::path::PathBuf>,
   /// Why the node is not running, if it isn't: it never came up, or it stopped
   /// later because its database no longer accepts changes. The server runs on
   /// its own thread, so a failure there used to be an unwind into nothing: the
@@ -766,6 +769,8 @@ pub fn run() {
     .manage(PairLinks::default())
     .manage(node)
     .manage(vault_blobs::BlobCache::default())
+    .manage(folder_backup::FolderBackup::default())
+    .manage(peer_sync::PeerSync::default())
     .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
@@ -785,12 +790,20 @@ pub fn run() {
       vault_pull::vault_import,
       vault_pull::vault_lane,
       vault_pull::vault_pull_plan,
-      vault_blobs::vault_file_hashes,
+      vault_blobs::vault_file_chunks,
       vault_blobs::vault_blob_present,
       vault_blobs::vault_blob_open,
       vault_blobs::vault_blob_chunk,
       vault_blobs::vault_blob_close,
       vault_blobs::vault_blob_restore,
+      folder_backup::folder_backup_status,
+      folder_backup::folder_backup_choose,
+      folder_backup::folder_backup_stop,
+      folder_backup::folder_backup_include,
+      folder_backup::folder_backup_run,
+      folder_backup::folder_backup_open,
+      folder_backup::folder_backup_restore,
+      peer_sync::peer_sync,
       virtual_drive_start,
       virtual_drive_stop,
       virtual_drive_status,
@@ -825,12 +838,20 @@ pub fn run() {
     vault_pull::vault_lane,
     vault_pull::vault_import,
     vault_pull::vault_pull_plan,
-    vault_blobs::vault_file_hashes,
+    vault_blobs::vault_file_chunks,
     vault_blobs::vault_blob_present,
     vault_blobs::vault_blob_open,
     vault_blobs::vault_blob_chunk,
     vault_blobs::vault_blob_close,
     vault_blobs::vault_blob_restore,
+    folder_backup::folder_backup_status,
+    folder_backup::folder_backup_choose,
+    folder_backup::folder_backup_stop,
+    folder_backup::folder_backup_include,
+    folder_backup::folder_backup_run,
+    folder_backup::folder_backup_open,
+    folder_backup::folder_backup_restore,
+    peer_sync::peer_sync,
     mcp_stdio::mcp_stdio_list,
     mcp_stdio::mcp_stdio_add,
     mcp_stdio::mcp_stdio_add_many,
@@ -909,6 +930,9 @@ pub fn run() {
       let _ = node_for_server
         .config_file
         .set(config.config_file_path.clone());
+      if let Some(data_dir) = config.store_path.parent() {
+        let _ = node_for_server.data_dir.set(data_dir.to_path_buf());
+      }
       let app_handle = app.handle().clone();
       // This is not the cleanest solution, but running actix inside the tauri / tokio runtime is not
       std::thread::spawn(move || {
@@ -959,8 +983,20 @@ pub fn run() {
     .build(context)
     .expect("Tauri Error.")
     .run(move |app, event| match event {
-      // Local MCP servers must not outlive the app.
-      tauri::RunEvent::Exit => mcp_stdio_for_exit.kill_all(),
+      tauri::RunEvent::Exit => {
+        use tauri::Manager;
+        // Local MCP servers must not outlive the app.
+        mcp_stdio_for_exit.kill_all();
+        tauri::async_runtime::block_on(app.state::<peer_sync::PeerSync>().quit());
+      }
+      tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::Focused(true),
+        ..
+      } if label == "main" => {
+        use tauri::Manager;
+        app.state::<peer_sync::PeerSync>().retry_now();
+      }
       // Quitting (Cmd+Q, the tray, a restart after an update) does not come
       // through here: it ends the event loop without closing windows.
       tauri::RunEvent::WindowEvent {

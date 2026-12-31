@@ -45,6 +45,13 @@ function driveAppStore(f: ReturnType<typeof frame>) {
   );
 }
 
+/** What a view asked of the host. A drive app's client also asks for the
+ *  person's language before its first resource; that is left out. */
+const requests = (f: ReturnType<typeof frame>) =>
+  f.parent.postMessage.mock.calls
+    .map(([message]) => message)
+    .filter(message => message.op !== 'environment');
+
 const methods = (object: object) =>
   [
     ...Object.keys(object),
@@ -80,7 +87,11 @@ it('gives a drive app and a packaged view one store API', () => {
     expect(typeof (packaged as never)[name], name).toBe('function');
   }
 
-  expect(methods(app.ui)).toEqual(methods(packaged.ui));
+  // `list` draws a ready-made list inside the app itself, for apps written as
+  // one file of plain JavaScript. A packaged view brings its own components.
+  expect(methods(app.ui).filter(name => name !== 'list')).toEqual(
+    methods(packaged.ui),
+  );
   expect(methods(app.files)).toEqual(methods(packaged.files));
 });
 
@@ -211,7 +222,7 @@ it.each(['packaged', 'drive app'])(
     const store = kind === 'packaged' ? new ViewStore() : driveAppStore(f);
 
     const pending = store.getResource('https://x.dev/row');
-    const request = f.parent.postMessage.mock.calls[0][0];
+    const [request] = requests(f);
     expect(isViewRequest(request)).toBe(true);
     f.reply({
       type: 'atomic.view.response',
@@ -223,6 +234,24 @@ it.each(['packaged', 'drive app'])(
         props: { 'https://atomicdata.dev/properties/isA': ['https://x.dev/C'] },
       },
     });
+
+    // A drive app's client looks up the class too, for the names of columns.
+    // Without an answer the resource is there all the same.
+    if (kind === 'drive app') {
+      const lookup = await vi.waitFor(() => {
+        const [, next] = requests(f);
+        expect(next).toBeDefined();
+
+        return next;
+      });
+      f.reply({
+        type: 'atomic.view.response',
+        version: 1,
+        id: lookup.id,
+        error: 'Not allowed',
+      });
+    }
+
     const resource = await pending;
 
     expect(resource.title).toBe('Row');
@@ -232,7 +261,7 @@ it.each(['packaged', 'drive app'])(
     // Stages, then sends only what changed, removals apart.
     resource.set('https://x.dev/a', 1).remove('https://x.dev/b');
     void resource.save();
-    const save = f.parent.postMessage.mock.calls[1][0];
+    const save = requests(f).at(-1);
     expect(save).toMatchObject({
       op: 'save',
       args: {

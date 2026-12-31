@@ -2,6 +2,7 @@
 import { canonicalizeScheme } from '@tomic/lib';
 import { core, urls, type Resource, type Store } from '@tomic/react';
 import { sameAgentKey } from '../verifyAgentSecret';
+import installed from './installed.json';
 
 /** Host-selected, never accepted from iframe request arguments. */
 export interface ViewPolicy {
@@ -16,6 +17,9 @@ export interface ViewPolicy {
    */
   agent?: string;
 }
+
+/** Who may do what with a resource and what is in it, and where it is. */
+export const RIGHTS: string[] = installed.rights;
 
 /** Whether `writers` (a `write` value) names `agent`, in either spelling. */
 export function namesAgent(writers: unknown, agent: string): boolean {

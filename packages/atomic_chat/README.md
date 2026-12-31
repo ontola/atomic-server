@@ -128,9 +128,50 @@ answers with the JSON of `atomic_lib::host` (lists, chats, conversations,
 search), `AssistantJson` reads it. `hostedAi()` returns the linked account's
 AI: read the saved session from your own storage and call
 `HostedAi.forSession(session)`; return null when no account is linked.
-`embedCall` answers the embedded page's calls (see `ResourceView`). The
-atomic.place app's implementation is `flutter/lib/assistant/atomic_assistant_api.dart`
-(over the flutter_rust_bridge bindings, which stay in the app).
+`embedCall` answers the embedded page's calls (see `ResourceView`). An app
+with a store of `atomic_sync_flutter` extends `StoreAssistantApi`
+(`packages/atomic_chat_store`), as the atomic.place app does in
+`flutter/lib/assistant/atomic_assistant_api.dart`.
+
+**Some of the web app's tools.** `ChatScreen` takes the host's own tools
+(`tools`) and the web app's (`toolBridge`). With both, the web app's tools win on
+a name clash and its system prompt is used. A host with its own rules for
+changing data wraps the bridge, and passes its rules as the prompt:
+
+```dart
+final page = WebViewToolBridge(api: api, drive: () async => driveSubject);
+final bridge = SelectedToolBridge(page,
+    names: {'create_app', 'update_app', 'try_app', 'create_table',
+        'add_table_columns'},
+    prompt: houseRules); // null: the web app's prompt; '': none of either
+```
+
+The app builder reads code and data with the `sh` tool: keep the web app's by
+adding `'sh'`, or have your own in `tools` (`assistantTools` has it when the host
+runs scripts). Make both once per chat screen, not in `build`, and call `page.close()` when the
+screen goes. Reviewing edits (Keep, Undo) works as without the wrapper.
+
+The classes of an app or a table go into the drive's default ontology. A drive
+made in the web app has one; for another drive `WebViewToolBridge` has the store
+make it before the page opens (`embedCall('ensureDefaultOntology')`), if the
+person may edit the drive. An answer has at most 8 rounds of tool calls:
+`HostedAi(maxToolRounds: …)`, also on `forSession`, sets another limit.
+
+**Undoing the AI's edits.** Edits are saved at once. The bar over the field
+counts those of the web app's tools (a `toolBridge` that is a `ReviewableBridge`)
+and of the host's tools (`changes`), and undoes each where it was made. For tools
+that write through a `Store` of `atomic_sync`, `RecordedChanges`
+(`packages/atomic_chat_store`) is such a source:
+
+```dart
+final changes = RecordedChanges(ChangeRecorder(store)); // once per screen
+ChatScreen(api: api, tools: changes.tools(houseTools), changes: changes,
+    toolBridge: bridge, undoOnly: true);
+```
+
+By default the person keeps or undoes each edit, and leaving with some undecided
+asks. With `undoOnly` the bar offers only Undo (of all of them), leaving asks
+nothing, and the next message keeps the edits so far.
 
 **Host pages.** The user's page (agent, sync, account) belongs to the host:
 pass it as `AppShell.profile` (or `ChatsScreen.profile`). It pops with `true`

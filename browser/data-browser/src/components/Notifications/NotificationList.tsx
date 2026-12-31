@@ -27,6 +27,7 @@ import {
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useInbox } from '../../hooks/useInbox';
 import {
+  ACCESS_GRANTED,
   commentOf,
   documentItemOf,
   groupNotifications,
@@ -36,6 +37,7 @@ import {
   opensComments,
   type NotificationGroup,
 } from '../../helpers/notifications/inbox';
+import { openShared } from '../../helpers/inviteHostDrive';
 import { actorName } from '../../helpers/notifications/actorName';
 import { itemName, withoutIds } from '../../helpers/notifications/withoutIds';
 import { paths } from '../../routes/paths';
@@ -173,7 +175,10 @@ function Notification({
   const [storedBody] = useString(latest, core.properties.description);
   const names = useActorNames(group);
   const title = useHeadline(group, names);
-  const body = storedBody && withoutIds(storedBody, names, 'Someone');
+  const isShare = group.kind === ACCESS_GRANTED;
+  // Of a share it is only the name of the thing, for the phone.
+  const body =
+    storedBody && !isShare && withoutIds(storedBody, names, 'Someone');
   const timestamp = occurredAt(latest);
   const date = new Date(timestamp);
   const time = timestamp > 0 && Number.isFinite(date.getTime()) && (
@@ -198,6 +203,13 @@ function Notification({
       onOpen: () => {
         onPanelOpen?.();
         if (docItem) focusItem(docItem);
+
+        // Also when it was read before: only this puts it on their lists.
+        if (isShare && group.about) {
+          void openShared(store, group.about).catch(() =>
+            toast.error('Could not add this to Shared with me.'),
+          );
+        }
 
         if (!detail && group.unread) {
           void markRead(

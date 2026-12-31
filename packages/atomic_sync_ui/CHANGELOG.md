@@ -1,9 +1,17 @@
 ## Unreleased
 
+* `DriveSyncState.connected`: syncing live with a device that does not tell when
+  it is up to date, such as a browser. A connected device without a node ID is
+  shown as "Another device". **Changed:** a `switch` over all values needs a case
+  for it.
+* **Changed:** `AtomicServerBackend.discoverServers` only returns the servers it
+  found, and no longer adds them to the known ones. `ServerSettingsSection` shows
+  them as not in use while it is open; choosing one is `moveDriveTo`.
 * `AtomicAccountClient.requestEmailCode` and `loginWithEmailCode`: sign in with
   the 6-digit code in the sign-in email, next to its link. `EmailCodeField` is
   the field for it. `requestEmailSignIn` still asks for an email with only the
   link, so an app without the field needs no change.
+* "Open an invite" says that it is busy while it looks for the other device.
 * Removing an account from the device says that its data stays there.
 * `AtomicUserPanel.addAccount`: "Add account", below the accounts of the
   device, which now show their picture (`AccountRow`, `SyncRow.leading`) or,

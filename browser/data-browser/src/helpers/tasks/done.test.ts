@@ -175,8 +175,13 @@ describe('setDone', () => {
   ])(
     'creates a task that repeats %s on %s from %s as setting it later does',
     async (rule, repeatOn, from) => {
-      const later = await resource({ [status]: [Todo] });
+      const { dueDate } = taskSchema.properties;
+      const later = await resource({
+        [status]: [Todo],
+        [dueDate]: '2026-12-28',
+      });
       await setRepeat(later.r, rule, repeatOn, from);
+      expect(later.r.get(dueDate)).toBeUndefined();
       const values = scheduleValues({ repeat: rule, repeatOn, from });
       expect(values[taskSchema.properties.dueDate]).toBeNull();
       delete values[taskSchema.properties.dueDate];

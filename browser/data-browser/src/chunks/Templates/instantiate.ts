@@ -3,6 +3,7 @@ import {
   canvas,
   core,
   createAppShell,
+  type CreatedAppShell,
   dataBrowser,
   enableLoro,
   setAppTables,
@@ -16,8 +17,14 @@ import {
 import { buildDashboardFromSpec } from '@tomic/table-page/DashboardPage/createDashboardFromSpec';
 import { buildFormFromSpec } from '../FormBuilder/createFormFromSpec';
 import { handOverAppKey } from '../AppPage/appAgent';
-import { subscribeAppKeyHandover } from '../AppPage/appKeyHandover';
-import { addToOntology, driveOntology } from '../../hooks/useAddToOntology';
+import {
+  issueKeptAppKey,
+  subscribeAppKeyHandover,
+} from '../AppPage/appKeyHandover';
+import {
+  addToOntology,
+  driveOntology,
+} from '@tomic/resource-ui/helpers/addToOntology';
 import type {
   AppPart,
   DashboardPart,
@@ -184,16 +191,22 @@ async function makeParts(
   };
 
   const makeApp = async (part: AppPart) => {
-    const { app, secret } = await createAppShell(store, {
-      drive,
-      name: part.name,
-      emoji: part.emoji,
-      description: part.description,
-      source: part.source,
-    });
-    await keys.handOver(app, secret);
+    const made = await issueKeptAppKey(store, drive, beforeGrant =>
+      createAppShell(
+        store,
+        {
+          drive,
+          name: part.name,
+          emoji: part.emoji,
+          description: part.description,
+          source: part.source,
+        },
+        beforeGrant,
+      ),
+    );
+    await keys.handOver(made);
 
-    return app;
+    return made.app;
   };
 
   const makeDashboard = async (part: DashboardPart) => {
@@ -384,11 +397,11 @@ function deliverAppKeys(store: Store, drive: string) {
   const needsDelivery = !store.noServer && !store.isUnhostedDrive(drive);
 
   return {
-    async handOver(app: string, secret: string) {
+    async handOver({ app, secret, agent }: CreatedAppShell) {
       if (needsDelivery) waiting.add(app);
 
       try {
-        await handOverAppKey(store, { drive, app, secret });
+        await handOverAppKey(store, { drive, app, secret, agent });
       } catch (error) {
         failures.set(app, error);
       }

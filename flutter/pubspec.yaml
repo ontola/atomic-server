@@ -7,7 +7,7 @@ publish_to: 'none'
 # scripts/bump-version.mjs keeps it in step with the repo version. The part
 # after `+` is the build number, which must keep increasing in App Store
 # Connect (TestFlight is at 13).
-version: 0.42.5+14
+version: 0.42.7+14
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -15,6 +15,8 @@ environment:
 dependencies:
   atomic_chat:
     path: ../packages/atomic_chat
+  atomic_chat_store:
+    path: ../packages/atomic_chat_store
   atomic_sync:
     path: ../packages/atomic_sync
   atomic_sync_flutter:
@@ -43,11 +45,14 @@ dependencies:
   image_picker_android: ^0.8.13+26
   image_picker_platform_interface: ^2.11.2
   share_plus: ^12.0.2
-  # Peer links with the browser: the data channel and the signalling socket.
-  flutter_webrtc: ^1.0.0
-  web_socket_channel: ^3.0.3
   crypto: ^3.0.6
   workmanager: ^0.10.10
+  # Not 23: that needs the Android Gradle Plugin 9 and compileSdk 37.
+  flutter_local_notifications: ^22.3.3
+  # Android only, and the last majors for the Android Gradle Plugin 8: 5 and 17
+  # are built for 9 (lib/atomic/push.dart).
+  firebase_core: ^4.15.2
+  firebase_messaging: ^16.7.1
   wear_sync:
     path: wear_sync
 

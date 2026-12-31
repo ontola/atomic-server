@@ -159,6 +159,21 @@ function driver() {
   };
 }
 
+it('does not press what deletes something for its name', async () => {
+  document.body.innerHTML = '<button>Bram verwijderen</button>';
+  const pressed = vi.fn();
+  document.body.addEventListener('click', pressed);
+
+  const { take } = driver();
+
+  expect((await take({ press: 'Bram' })).problem).toContain(
+    'What can be pressed: "Bram verwijderen"',
+  );
+  expect(pressed).not.toHaveBeenCalled();
+  expect((await take({ press: 'verwijderen' })).problem).toBeUndefined();
+  expect(pressed).toHaveBeenCalledOnce();
+});
+
 it('presses by label, also what is no button, and the second one of a name', async () => {
   document.body.innerHTML = `<button>Opslaan</button><button>Opslaan</button>
     <button disabled>Uit</button><div><span>Tafel 1</span></div><p>Kies Tafel 1 uit de lijst</p>`;
@@ -325,9 +340,11 @@ it('says that no style for a class did anything', async () => {
   document.body.innerHTML = `${BARE}<div>Kaart</div><button>Meer</button>`;
 
   expect((await use()).at(-1)).toMatchObject({
-    style: expect.stringMatching(
-      /the classes "\.card", "\.row", but no element/,
-    ),
+    style: {
+      message: expect.stringMatching(
+        /the classes "\.card", "\.row", but no element/,
+      ),
+    },
   });
 });
 
@@ -354,7 +371,68 @@ it('says that an attribute className gives no class', async () => {
   document.querySelector('p')!.setAttribute('className', 'card');
 
   expect((await use()).at(-1)).toMatchObject({
-    style: expect.stringContaining('setAttribute("class", "…")'),
+    style: { message: expect.stringContaining('setAttribute("class", "…")') },
+  });
+});
+
+/** The rules of a board, all inside one class. */
+const BOARD = ['.board', '.square', '.square.dark', 'h1', '.side > p', '.moves']
+  .map(each => `.chess ${each} { color: red }`)
+  .join('\n');
+const CHESS =
+  '<h1>Schaken</h1><div class="board"><i class="square dark"></i></div><div class="side"><p>Wit</p><p class="moves"></p></div>';
+
+const styleOf = async (html: string) => {
+  document.body.innerHTML = html;
+
+  return ((await use()).at(-1) as { style?: { certain?: boolean } }).style;
+};
+
+it('names the class around everything that no element has', async () => {
+  expect(await styleOf(`<style>${BOARD}</style>${CHESS}`)).toEqual({
+    message: expect.stringMatching(
+      /^6 of the 6 style rules with a class need "\.chess" .*root\.className = 'atomic-ui chess'/,
+    ),
+    certain: true,
+  });
+  // Some of it does something.
+  expect(
+    await styleOf(
+      `<style>${BOARD} .moves { color: blue } @media (min-width: 9px) { .chess .board { color: blue } }</style>${CHESS}`,
+    ),
+  ).toMatchObject({ certain: false });
+});
+
+it('says nothing about rules for what is not there yet', async () => {
+  for (const css of [
+    // The class is there.
+    BOARD.replaceAll('.chess ', 'body '),
+    // States, and a dark look next to a light one.
+    `.board {} .square {} .side {} .square.selected {} .square.won {} .board.over .square {} .check:hover {} .toast {}`,
+    `${BOARD.replaceAll('.chess ', '')} ${BOARD.replaceAll('.chess ', '.night ')}`,
+    // Too few to tell.
+    '.chess .board {} .chess .side {} .chess .square {}',
+  ])
+    expect(await styleOf(`<style>${css}</style>${CHESS}`)).toBeUndefined();
+
+  // Another screen, that nothing on this one is a part of.
+  expect(
+    await styleOf(
+      `<style>${BOARD} .menu {}</style><h2 class="menu">Menu</h2><p>Kies</p>`,
+    ),
+  ).toBeUndefined();
+});
+
+it('gives the id that a person saw', async () => {
+  document.body.innerHTML = '<p>Soep</p><button>Meer</button>';
+
+  document.querySelector('button')!.onclick = () => {
+    document.querySelector('p')!.textContent = 'Soort: atomic:2PsvctAbC';
+  };
+
+  expect((await use()).at(-1)).toMatchObject({
+    // jsdom puts no line between the two.
+    id: expect.stringMatching(/^atomic:2PsvctAbC/),
   });
 });
 
@@ -383,4 +461,37 @@ it('names what was set some presses ago and not saved', async () => {
   expect((await use({ onStaged, nameOf })).at(-1)).toMatchObject({
     unsaved: [],
   });
+});
+
+it('says which variables the theme does not have', async () => {
+  document.body.innerHTML = `
+    <style id="__atomic_theme">:root { --t-color-text: #000; --t-radius: 4px }</style>
+    <style>p { --mine: 1px; color: var(--t-color-text); margin: var(--mine); background: var(--t-bg-1) }</style>
+    <p style="color: var(--t-text); fill: var(--t-line, red)">Trend</p>`;
+  const { style } = (await use()).at(-1) as unknown as {
+    style: { message: string };
+  };
+
+  expect(style.message).toBe(
+    'The theme has no --t-bg-1, --t-text, so what uses that has no colour or size. Its colours: "--t-color-text"',
+  );
+});
+
+it('finds an id that a style shows in capitals', async () => {
+  document.body.innerHTML = '<h2>ATOMIC:KNAE123456</h2>';
+
+  expect((await use()).at(-1)).toMatchObject({ id: 'ATOMIC:KNAE123456' });
+});
+
+it('draws on the canvas, not on a button that has the word in it', async () => {
+  document.body.innerHTML =
+    '<button>Nieuw wit canvas, wis alles</button><canvas></canvas>';
+  const clicked = vi.fn();
+  const drawn = vi.fn();
+  document.querySelector('button')!.onpointerdown = clicked;
+  document.querySelector('canvas')!.onpointerdown = drawn;
+
+  expect((await driver().take({ drag: 'canvas' })).problem).toBeUndefined();
+  expect(drawn).toHaveBeenCalledOnce();
+  expect(clicked).not.toHaveBeenCalled();
 });

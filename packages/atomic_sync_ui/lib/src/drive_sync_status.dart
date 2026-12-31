@@ -16,6 +16,10 @@ enum DriveSyncState {
   /// The last exchange completed.
   done,
 
+  /// Syncing live with a device that does not tell when it is up to date, such
+  /// as a browser.
+  connected,
+
   /// The last attempt got no connection.
   unreachable,
 
@@ -110,6 +114,7 @@ class DriveSyncStatus {
           else
             '$name, ${relativeTime(lastOkMs!, t)}',
         ].join(' · '),
+      DriveSyncState.connected => t('Connected to {name}', {'name': name}),
       DriveSyncState.unreachable => [
           t("Can't reach {name}", {'name': name}),
           ...again,
@@ -199,7 +204,8 @@ class _OtherDrivesSyncState extends State<OtherDrivesSync> {
     List<DriveSyncStatus> where(bool Function(DriveSyncStatus) test) =>
         widget.statuses.where(test).toList();
     final waiting = where((s) => s.state == DriveSyncState.waiting);
-    final done = where((s) => s.state == DriveSyncState.done);
+    final done = where((s) =>
+        s.state == DriveSyncState.done || s.state == DriveSyncState.connected);
     // One hidden row would take as much space as the row that says so.
     final cut = !_all && done.length > _doneShown + 1;
     return SyncSection(

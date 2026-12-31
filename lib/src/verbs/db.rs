@@ -180,16 +180,23 @@ pub trait CommitGate {
 
     /// After it was applied, with what applying it returned.
     fn applied(&self, _response: &CommitResponse) {}
-}
 
-/// What a script of the web app's assistant is told when it tries to delete.
-pub const WEB_DESTROY_REFUSED: &str = "A script cannot delete. \
-     Use delete_resource, which asks the person first.";
+    /// See [`Backend::deletes_later`].
+    fn deletes_later(&self, _subject: &str) -> bool {
+        false
+    }
+}
 
 /// What a script of the web app's assistant is told when it tries to share.
 pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
      (read, write, append) or move a drive. \
      Open the share settings for the person instead (open_share_settings).";
+
+/// What a script of an app's assistant is told when it writes the files of a
+/// website, which only the tools for websites do: those check them.
+pub const WEBSITE_REFUSED: &str = "A script cannot change the pages of a website. \
+     Use update_website, or create_website for a new one. \
+     Without those tools, tell the person, who can change them in the app.";
 
 /// Whether a commit changes a grant: `read`, `write` or `append` of any
 /// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
@@ -202,9 +209,28 @@ pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a re
 /// tidying up. The rights check still decides whether the agent may write
 /// in both places.
 pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
+    Ok(change_of(db, commit).await?.shares)
+}
+
+/// What a commit would change.
+#[derive(Default)]
+pub struct Change {
+    properties: HashSet<String>,
+    /// See [`changes_sharing`].
+    pub shares: bool,
+}
+
+impl Change {
+    /// Whether the value of this property changes.
+    pub fn touches(&self, property: &str) -> bool {
+        self.properties.contains(property)
+    }
+}
+
+pub async fn change_of(db: &Db, commit: &Commit) -> AtomicResult<Change> {
     // A destroy changes no grant; the store's rights check decides it.
     if commit.destroy == Some(true) && commit.loro_update.is_none() {
-        return Ok(false);
+        return Ok(Change::default());
     }
     let classes = |resource: &Resource| {
         resource
@@ -219,21 +245,22 @@ pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
     };
     let was_drive = classes(&before).iter().any(|c| c == urls::DRIVE);
     let applied = commit.apply_changes(before).await?;
-    let changes = |property: &str| {
-        applied.changed_props.contains(property)
-            || applied.changed_property_keys.iter().any(|k| k == property)
-    };
-    if [urls::READ, urls::WRITE, urls::APPEND]
-        .into_iter()
-        .any(changes)
-    {
-        return Ok(true);
-    }
+    let properties: HashSet<String> = applied
+        .changed_props
+        .iter()
+        .chain(&applied.changed_property_keys)
+        .cloned()
+        .collect();
+    let changes = |property: &str| properties.contains(property);
     let is_drive = was_drive
         || classes(&applied.resource_new)
             .iter()
             .any(|c| c == urls::DRIVE);
-    Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
+    let shares = [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+        || (is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes));
+    Ok(Change { properties, shares })
 }
 
 /// A script with the short refs an assistant is given (`#<start of a
@@ -558,6 +585,10 @@ impl<'a> Backend for DbBackend<'a> {
 
     fn default_drive(&self) -> Option<String> {
         self.drive.clone()
+    }
+
+    fn deletes_later(&self, subject: &str) -> bool {
+        self.gate.is_some_and(|gate| gate.deletes_later(subject))
     }
 
     fn drives(&self) -> Vec<String> {

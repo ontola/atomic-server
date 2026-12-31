@@ -1,5 +1,12 @@
 import { resourceTheme } from '../../theme.js';
-import { Resource } from '@tomic/react';
+import {
+  BLOB,
+  CHUNKS,
+  Resource,
+  server,
+  useString,
+  useValue,
+} from '@tomic/react';
 import { FaTriangleExclamation } from 'react-icons/fa6';
 import { useFilePreviewSizeLimit } from '../../hooks/useFilePreviewSizeLimit.js';
 import { useFileImageTransitionStyles } from './useFileImageTransitionStyles.js';
@@ -12,15 +19,22 @@ import { TextPreview } from './TextPreview.js';
 import { ErrorBoundary } from '../../components/ErrorBoundary.js';
 import { Row } from '@tomic/ui/components/Row';
 
-import type { JSX } from 'react';
+import { useContext, type JSX } from 'react';
+import { MayLoadFileContext, useMayLoadFile } from './MayLoadFileContext.js';
 
 interface FilePreviewThumbnailProps {
   resource: Resource;
+  /** For a Markdown file, see `Markdown`. */
+  remoteImages?: 'load' | 'link';
 }
 
 export function FilePreviewThumbnail(
   props: FilePreviewThumbnailProps,
 ): JSX.Element {
+  const Preview = useContext(MayLoadFileContext)
+    ? FilePreviewIfAllowed
+    : FilePreviewThumbnailInner;
+
   return (
     <ErrorBoundary
       key={props.resource.subject}
@@ -33,13 +47,31 @@ export function FilePreviewThumbnail(
         </TextWrapper>
       )}
     >
-      <FilePreviewThumbnailInner {...props} />
+      <Preview {...props} />
     </ErrorBoundary>
   );
 }
 
+/** Decides before `useFileInfo`, which can contact the address already. */
+function FilePreviewIfAllowed({
+  resource,
+}: FilePreviewThumbnailProps): JSX.Element {
+  const [address] = useString(resource, server.properties.downloadUrl);
+  const [blob] = useValue(resource, BLOB);
+  const [chunks] = useValue(resource, CHUNKS);
+  const mayLoad = useMayLoadFile(address, blob, chunks);
+
+  if (mayLoad === undefined) return <TextWrapper>Loading...</TextWrapper>;
+
+  if (!mayLoad)
+    return <TextWrapper>This file is on another server</TextWrapper>;
+
+  return <FilePreviewThumbnailInner resource={resource} remoteImages='link' />;
+}
+
 function FilePreviewThumbnailInner({
   resource,
+  remoteImages,
 }: FilePreviewThumbnailProps): JSX.Element {
   const file = useFileInfo(resource);
   const previewSizeLimit = useFilePreviewSizeLimit();
@@ -78,6 +110,7 @@ function FilePreviewThumbnailInner({
     return (
       <StyledTextPreview
         nestedInLink
+        remoteImages={remoteImages}
         downloadUrl={downloadUrl}
         mimeType={mimeType}
       />

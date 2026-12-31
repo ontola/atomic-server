@@ -42,13 +42,15 @@ export function useKanbanGroupBy(
   allColumns: Property[],
   viewGroupBy: string | undefined,
   setViewGroupBy: (property: string) => void,
-  canWrite: boolean,
+  mayWrite: boolean,
   onCreated?: (
     property: string,
     tagsByName: Record<string, string>,
   ) => Promise<void>,
 ): UseKanbanGroupByResult {
   const store = useStore();
+  // The columns of a missing class are a stand-in: nothing is adopted from them.
+  const canWrite = mayWrite && !tableClass.error;
   // Read at creation time rather than listed as an effect dependency: a new
   // callback identity must not re-run the create-once effect.
   const onCreatedRef = useRef(onCreated);

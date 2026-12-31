@@ -56,6 +56,10 @@ export function usePluginRPC(
     writeRoot: currentSubject ?? '',
     mayWriteUnder: async subject =>
       (await serverRef.current?.mayWrite(subject)) ?? false,
+    requireRead: async subject => {
+      if (!serverRef.current) throw new Error('This view is closed');
+      await serverRef.current.requireRead(subject);
+    },
     appTitle: pluginResource.title,
     frame: frameRef,
   });

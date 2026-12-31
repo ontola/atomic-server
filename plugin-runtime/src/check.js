@@ -1871,10 +1871,12 @@ globalThis.__check = (function () {
       if (height !== undefined) image.setAttribute('height', height);
       return image;
     },
-    Option: function (text = '', value) {
+    Option: function (text = '', value, byDefault = false, selected = false) {
       const option = new Element('option');
       option.textContent = text;
       if (value !== undefined) option.value = value;
+      if (byDefault) option.setAttribute('selected', '');
+      if (selected) option.selected = true;
       return option;
     },
     addEventListener: (...args) => windowTarget.addEventListener(...args),
@@ -2172,6 +2174,7 @@ globalThis.__check = (function () {
       // is not there yet: waiting takes no time here, but each look does.
       if (message?.type === '__atomic_check_wait')
         return start(() => tell({ type: '__atomic_check_waited' }), 100, [], false);
+      if (message?.type === '__atomic_check_listed') return hosted().listed(message);
       desk?.hears(stringify(message) ?? 'null');
       if (message?.type !== 'atomic.view.request') return;
       const { id, op, args } = message;
@@ -2187,6 +2190,9 @@ globalThis.__check = (function () {
   const NO_DATA =
     'The app loaded, then asked while opening for something the check does not have: data, a file or another service. So it could not tell whether the app works beyond that point. No error was found in the code that ran before it.';
   let noData = NO_DATA;
+  /** The rule of both hosts for a value that was made up (`checkAnswers.js`). */
+  let isAboutExample;
+  let isUnknownColumn;
   let source = '';
   let sourceLines = [];
 
@@ -2251,19 +2257,25 @@ globalThis.__check = (function () {
       return could(
         `The app used something the check does not have (${[...missed].join(', ')}), so this error may not happen in a browser.`,
       );
+    // Which columns there are is not made up, and no answer brings one back.
+    if (isUnknownColumn?.(message)) return { verdict: 'broken', message, unknownColumn: true, ...at };
     // As `isCertain` in the browser's check: no answer brings back a name.
     if (host?.limited() && phase !== 'parse' && !/^ReferenceError/.test(message))
       return could('The app asked for something the check does not have, so that may be why it stopped.');
 
-    return { verdict: 'broken', message, ...at };
+    const aboutExample = !!spec.filled && isAboutExample(message);
+
+    return { verdict: 'broken', message, ...(aboutExample ? { aboutExample } : {}), ...at };
   }
 
   return {
     root,
     fire,
     /** Before the app's module: forgets what loading the store client touched. */
-    begin(text, noDataMessage) {
+    begin(text, noDataMessage, aboutExample, unknownColumn) {
       source = text;
+      isAboutExample = aboutExample;
+      isUnknownColumn = unknownColumn;
       sourceLines = text.split('\n');
       noData = noDataMessage;
       // The driver has one that finds nothing without a layout.

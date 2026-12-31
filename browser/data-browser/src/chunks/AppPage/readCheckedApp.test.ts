@@ -176,7 +176,12 @@ it('describes a table its code names, and reads no row of it', async () => {
   code.current = '';
 
   expect(known.outside).toEqual([
-    { table: 'atomic:salaries', rowClass: 'atomic:salary', writable: false },
+    {
+      table: 'atomic:salaries',
+      rowClass: 'atomic:salary',
+      writable: false,
+      asks: false,
+    },
   ]);
   expect(known.resources['atomic:salaries']).toEqual({
     [p.name]: 'Salarissen',
@@ -185,6 +190,13 @@ it('describes a table its code names, and reads no row of it', async () => {
     [p.classtype]: 'atomic:salary',
   });
   expect(known.resources['atomic:salary-row']).toBeUndefined();
+  // Only where it is, for code that takes it for a table.
+  expect(known.rows).toEqual({
+    'atomic:salary-row': {
+      table: 'atomic:salaries',
+      rowClass: 'atomic:salary',
+    },
+  });
   expect(JSON.stringify(known)).not.toContain('1234');
   expect(read.mock.calls.flat().join()).not.toContain('elsewhere');
   // Nor in what the app then gets: only what was made up.

@@ -96,6 +96,7 @@ it('keeps the edited date and title when saving fails, and retries', async () =>
   fireEvent.change(screen.getByLabelText('Due date'), {
     target: { value: '2026-12-18' },
   });
+  fireEvent.blur(screen.getByLabelText('Due date'));
   fireEvent.click(add);
   await screen.findByRole('alert');
   expect(screen.getByDisplayValue('Walk')).toBe(input);

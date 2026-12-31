@@ -112,6 +112,21 @@ impl PeerSearchStatus {
             attempts,
         }
     }
+
+    /// The status with `devices` linked over another transport than the
+    /// dialer's (`sync::webrtc`). The same device may be on both, so the larger
+    /// number counts, not the sum.
+    pub fn with_linked(self, devices: usize) -> Self {
+        let dialled = match self.state {
+            PeerSearchState::Connected { devices } => devices,
+            _ => 0,
+        };
+        if devices <= dialled {
+            return self;
+        }
+        let state = PeerSearchState::Connected { devices };
+        Self::new(state, None, self.last_checked_ms, self.attempts)
+    }
 }
 
 fn message_for(state: &PeerSearchState) -> String {
@@ -728,6 +743,19 @@ mod tests {
 
     fn drives() -> Vec<String> {
         vec![DRIVE.to_string()]
+    }
+
+    #[test]
+    fn a_device_on_another_transport_counts_as_connected_once() {
+        let status = |state| PeerSearchStatus::new(state, Some("why".into()), Some(1), 2);
+        let alone = status(PeerSearchState::Searching);
+        assert_eq!(alone.clone().with_linked(0), alone);
+        let linked = alone.with_linked(1);
+        assert_eq!(linked.state, PeerSearchState::Connected { devices: 1 });
+        assert_eq!(linked.message, "Connected to 1 device");
+        assert_eq!(linked.detail, None);
+        let two = status(PeerSearchState::Connected { devices: 2 });
+        assert_eq!(two.clone().with_linked(1), two);
     }
 
     #[tokio::test]

@@ -13,14 +13,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    errors::{AtomicErrorType, AtomicResult},
+    commit::CommitResponse,
+    errors::AtomicResult,
     property_identity::is_property_id,
+    slot::slot_id,
+    standard_slots::{get_or_create_location, TRASH},
     storelike::Query,
     urls, Db, Resource, Storelike, Subject, Value,
 };
 
 /// Name of the folder created for a drive's Trash.
-pub const TRASH_FOLDER_NAME: &str = "Trash";
+pub const TRASH_FOLDER_NAME: &str = TRASH.name;
 
 /// Longest ancestor chain followed: the shared parent chain bound. Parent
 /// cycles end earlier (visited set).
@@ -50,32 +53,22 @@ pub fn read_trash_folder(drive: &Resource) -> Option<String> {
 /// one and never fetches.
 pub fn peek_trash_folder(store: &Db, drive: &str) -> Option<String> {
     let drive = store.get_resource_shallow(&Subject::from(drive)).ok()?;
-    read_trash_folder(&drive)
+    read_trash_folder(&drive).or_else(|| trash_slot(store, &drive))
 }
 
-/// The drive's Trash folder, created on first use. A pointer to a folder that
-/// no longer exists is stale and is overwritten; any other read failure is
-/// returned, so a real folder is never orphaned by a transient error.
+/// The Trash that somebody made who may add to the drive but not change it, so
+/// that the drive does not point at it.
+fn trash_slot(store: &Db, drive: &Resource) -> Option<String> {
+    let slot = slot_id(&drive.get_subject().pure_id(), TRASH.key).ok()?;
+    store
+        .get_resource_shallow(&Subject::from(slot.as_str()))
+        .is_ok()
+        .then_some(slot)
+}
+
+/// The drive's Trash folder, created on first use.
 pub async fn get_or_create_trash_folder(store: &Db, drive: &str) -> AtomicResult<String> {
-    let mut drive_resource = store.get_resource(&Subject::from(drive)).await?;
-
-    if let Some(existing) = read_trash_folder(&drive_resource) {
-        match store.get_resource(&Subject::from(existing.as_str())).await {
-            Ok(_) => return Ok(existing),
-            Err(e) if e.error_type == AtomicErrorType::NotFoundError => {}
-            Err(e) => return Err(e),
-        }
-    }
-
-    let trash = store
-        .create_resource(urls::FOLDER, drive, TRASH_FOLDER_NAME, None)
-        .await?;
-    drive_resource.set_unsafe(
-        urls::TRASH_FOLDER.into(),
-        Value::AtomicUrl(trash.as_str().into()),
-    )?;
-    drive_resource.save(store).await?;
-
+    let (trash, _) = get_or_create_location(store, drive, urls::TRASH_FOLDER, &TRASH).await?;
     Ok(trash)
 }
 
@@ -184,7 +177,7 @@ pub async fn fold_duplicate_trash_folders(store: &Db, drive: &str) -> AtomicResu
 
 /// Moves a trashed resource back to the parent it came from. Falls back to the
 /// drive root when that parent is gone (destroyed or unreadable).
-pub async fn restore(store: &Db, subject: &str, drive: &str) -> AtomicResult<()> {
+pub async fn restore(store: &Db, subject: &str, drive: &str) -> AtomicResult<CommitResponse> {
     let mut resource = store.get_resource(&Subject::from(subject)).await?;
     let from = resource.get(urls::TRASHED_FROM).ok().map(|v| v.to_string());
     let mut target = drive.to_string();
@@ -200,9 +193,7 @@ pub async fn restore(store: &Db, subject: &str, drive: &str) -> AtomicResult<()>
     }
 
     apply_restore(&mut resource, &target)?;
-    resource.save(store).await?;
-
-    Ok(())
+    resource.save(store).await
 }
 
 /// Whether the resource sits directly in the drive's Trash folder. With
@@ -214,6 +205,35 @@ pub fn is_trashed(store: &Db, resource: &Resource, drive: &str, deep: bool) -> b
         return false;
     };
     lookup.parent_in_trash(resource, &trash, deep)
+}
+
+/// Whether a resource, or anything around it, is in the Trash of the drive it
+/// is in now. Finds that drive by its parents: the `drive` stored on a
+/// resource stays behind when a folder around it moves to another drive.
+/// Reads each ancestor once, and only its stored row.
+pub fn is_in_trash(store: &Db, resource: &Resource) -> bool {
+    let mut seen = HashSet::from([pure(resource.get_subject().as_str())]);
+    let mut next = parent_of(resource);
+    let mut trash = None;
+    while let Some(subject) = next.take() {
+        if seen.len() > MAX_TRASH_DEPTH || !seen.insert(subject.clone()) {
+            break;
+        }
+        let Ok(above) = store.get_resource_shallow(&Subject::from(subject.as_str())) else {
+            break;
+        };
+        if above.has_class(urls::DRIVE) {
+            trash = Some(read_trash_folder(&above));
+            break;
+        }
+        next = parent_of(&above);
+    }
+    let trash = trash.unwrap_or_else(|| {
+        let drive = resource.get_drive()?;
+        peek_trash_folder(store, drive.as_str())
+    });
+    seen.remove(&pure(resource.get_subject().as_str()));
+    trash.is_some_and(|trash| seen.contains(&pure(&trash)))
 }
 
 /// [`is_trashed`] for a subject. A subject that cannot be read is not trashed.
@@ -252,7 +272,7 @@ impl<'a> TrashLookup<'a> {
             .store
             .get_resource_shallow(&Subject::from(key.as_str()))
             .ok()
-            .and_then(|d| read_trash_folder(&d))
+            .and_then(|d| read_trash_folder(&d).or_else(|| trash_slot(self.store, &d)))
             .map(|t| pure(&t));
         self.drive_trash.insert(key, trash.clone());
         trash

@@ -2,12 +2,17 @@ import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show InviteAcceptorVia, Sharing, acceptInviteOn, openInviteLink;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' show AtomicStore;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'accounts.dart';
+import 'agree_to_drive_server.dart';
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_profile.dart';
+import 'peer_sync_host.dart';
 import 'move_drive.dart' as move;
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
@@ -69,7 +74,10 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   }
 
   @override
-  Future<List<String>> listDrives() => AtomicClient.listDrives();
+  Future<List<String>> listDrives() async => [
+        for (final drive in await AtomicClient.listDrivesWithNames())
+          drive.subject,
+      ];
   @override
   String? getActiveDrive() => AtomicClient.getActiveDrive();
   @override
@@ -126,10 +134,31 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
         }
         final result = await AtomicClient.peerSync(nodeId)
             .timeout(const Duration(seconds: 30));
-        return result.describe(
-            null,
-            shared.tFor(shared.AtomicLocale.override ??
-                PlatformDispatcher.instance.locale.languageCode));
+        return result.describe(null, _t);
+      };
+
+  static shared.Translate get _t => shared.tFor(shared.AtomicLocale.override ??
+      PlatformDispatcher.instance.locale.languageCode);
+
+  /// Replaced in tests.
+  @visibleForTesting
+  InviteAcceptorVia acceptInvite = (token, nodes) =>
+      acceptInviteOn(AtomicStore.defaultStore(), token, nodes);
+
+  @override
+  Future<String> Function(String linkOrToken) get openInvite =>
+      (linkOrToken) async {
+        // The drive of a browser invite comes over browser sync.
+        await PeerSyncHost.instance.start();
+        final line = await openInviteLink(_t, () async {
+          final joined =
+              await Sharing.acceptInviteWith(acceptInvite, linkOrToken);
+          // Open again after a restart of the app.
+          if (getActiveDrive() == joined.drive) await switchDrive(joined.drive);
+          return joined;
+        }, openDrive: getActiveDrive, nameOf: getDriveName);
+        AtomicClient.notifyStoreChanged();
+        return line;
       };
 
   @override
@@ -252,6 +281,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
       await AtomicClient.closeWsSync();
       // Picked by the person: never replaced by the account's answer.
       await AtomicSession.setActiveServer(url, chosen: true);
+      await tellDeclinedServers();
       await AtomicClient.openWsSync(url, chosen: true);
     });
   }
@@ -280,7 +310,11 @@ class AppServerBackend extends shared.AtomicServerBackend {
   Future<void> moveDriveTo(String url) => move.moveDriveTo(url);
 
   @override
-  Future<void> add(String url) => AtomicSession.addKnownServer(url);
+  Future<void> add(String url) async {
+    await AtomicSession.addKnownServer(url);
+    await tellDeclinedServers();
+  }
+
   @override
   Future<void> remove(String url) => oneSessionAtATime(() async {
         if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
@@ -294,17 +328,14 @@ class AppServerBackend extends shared.AtomicServerBackend {
   Future<int> pushWorkspace(String url) => AtomicClient.syncDriveToServer(url);
 
   /// The servers the active drive's pkarr record names and that prove they
-  /// hold it: added to the known list (not put in use), so a server that hosts
-  /// the drive (an atomic.place node, a self-hosted one) is listed without
-  /// being typed in.
+  /// hold it, so one that hosts the drive (an atomic.place node, a self-hosted
+  /// one) is listed without being typed in. Only shown: a known server is
+  /// connected to without a question ([AtomicClient.connectKnownServer]), so
+  /// it is remembered once the person switches to it.
   @override
   Future<List<String>> discoverServers() async {
     final drive = AtomicClient.getActiveDrive();
     if (drive == null) return const [];
-    final found = await AtomicClient.verifiedDriveOrigins(drive);
-    for (final origin in found) {
-      await AtomicSession.addKnownServer(origin);
-    }
-    return found;
+    return AtomicClient.verifiedDriveOrigins(drive);
   }
 }

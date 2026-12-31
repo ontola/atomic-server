@@ -60,7 +60,8 @@ Each step ships on its own and has a test that fails without it.
   bottom bar, home, AI chat, conversations, search, `ResourceView` /
   `EmbedServer` / `ResourceWebView`, the native view registry
   (`registerNativeView`), voice and `HostedAi`. `AssistantApi` is now an
-  interface; the app implements it over the bridge
+  interface; `packages/atomic_chat_store` implements it over an `AtomicStore`
+  and the app adds its own part
   (`flutter/lib/assistant/atomic_assistant_api.dart`), and the JSON of
   `atomic_lib::host` is read by `AssistantJson` in the package. App-owned
   pages are parameters (`AppShell.profile`, `ChatsScreen.onOpenGallery`). The

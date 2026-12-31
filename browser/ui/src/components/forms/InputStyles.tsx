@@ -92,19 +92,6 @@ export const InlineErrMessage = styled.span`
   color: ${props => uiTheme(props.theme).colors.alert};
 `;
 
-/** Wraps an inline resource, which is displayed on top of an input */
-export const InputOverlay = styled.div`
-  ${inputStyle}
-
-  position: absolute;
-  pointer-events: none !important;
-  /* box-sizing: border-box; */
-  border: transparent;
-  line-height: 1rem;
-  width: 100%;
-  border-color: rgba(0, 0, 0, 0);
-`;
-
 export const Input: React.FC<
   React.ComponentProps<'input'> & InputWrapperProps
 > = ({ $invalid, hasPrefix, ...props }) => (

@@ -420,7 +420,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const creditPurchaseUrl =
     canPurchaseHostedAICredits(hostedAI) &&
     activeModel.provider === AIProvider.Hosted
-      ? `${new URL(getManagedApiBase(), window.location.origin).origin}/dashboard`
+      ? `${new URL(getManagedApiBase(), window.location.origin).origin}/dashboard?tab=ai`
       : undefined;
 
   const [userSelectedContextItems, setUserSelectedContextItems] = useState<
@@ -498,8 +498,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       ),
     );
 
-  const { tools: atomicTools } = useAtomicMCPTools({
+  const { tools: atomicTools, deleteAll } = useAtomicMCPTools({
     work,
+    skills: selectedAgent.skillsEnabled,
     editModel: activeModel,
     // A voice task by someone who chose Ollama stays on Ollama, edits included.
     hosted:
@@ -519,12 +520,15 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     additionalSystemPrompt: selectedAgent.skillsEnabled
       ? getSkillsSystemPromptPart()
       : undefined,
-    tools: withCodeMode({
-      ...(selectedAgent.canReadAtomicData ? atomicTools.read : {}),
-      ...(selectedAgent.canWriteAtomicData ? atomicTools.write : {}),
-      ...(selectedAgent.skillsEnabled ? skillTools : {}),
-      ...getToolsForAgent(selectedAgent),
-    }),
+    tools: withCodeMode(
+      {
+        ...(selectedAgent.canReadAtomicData ? atomicTools.read : {}),
+        ...(selectedAgent.canWriteAtomicData ? atomicTools.write : {}),
+        ...(selectedAgent.skillsEnabled ? skillTools : {}),
+        ...getToolsForAgent(selectedAgent),
+      },
+      deleteAll,
+    ),
     resolveOutputModalities: getOutputModalities,
     resolveParameterSupport: checkORModelSupport,
     addContextToMessages,
@@ -845,6 +849,10 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const visibleContextItems = allContextItems.filter(
     item => item.type !== 'skill',
   );
+
+  const quoteCount = externalContextItems.filter(
+    item => item.type === 'quote',
+  ).length;
 
   const handleSubmit = async (inputOverride?: string) => {
     if (liveActive) return;
@@ -1315,7 +1323,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                   <AIChatInput
                     prefill={handoffDraft}
                     large={isEmptyChat && fullView}
-                    focusSignal={inputFocusSignal}
+                    // A quote was attached: the person types their question now.
+                    focusSignal={inputFocusSignal + quoteCount}
                     // Never block typing — only the SEND is gated on an available
                     // provider (the notice above the input explains why).
                     disabled={false}

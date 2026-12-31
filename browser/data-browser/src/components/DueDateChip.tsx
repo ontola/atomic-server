@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { FaCalendarDays, FaXmark } from 'react-icons/fa6';
 import { css, styled } from 'styled-components';
 import { formatDueDate } from '../helpers/tasks/myTasks';
+import { TaskDateInput } from './TaskDateInput';
 
 interface DueDateChipProps {
   /** The date a repeating task opens again, not a deadline. */
@@ -28,21 +29,6 @@ export function DueDateChip({
   subtleWhenEmpty = false,
 }: DueDateChipProps): React.JSX.Element | null {
   const [editing, setEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!editing) return;
-    const input = inputRef.current;
-    input?.focus();
-
-    // Open the calendar at once where the browser can; the input itself
-    // stays usable where it can not.
-    try {
-      input?.showPicker?.();
-    } catch {
-      // Not allowed without a user gesture, or not supported.
-    }
-  }, [editing]);
 
   if (!onChange) {
     return value ? (
@@ -55,28 +41,11 @@ export function DueDateChip({
 
   if (editing) {
     return (
-      <DateInput
-        ref={inputRef}
-        type='date'
-        aria-label='Due date'
-        data-testid='due-date-input'
-        value={value ?? ''}
-        onChange={e => {
-          const next = e.target.value;
-
-          if (next) {
-            onChange(next);
-            setEditing(false);
-          }
-        }}
-        onBlur={() => setEditing(false)}
-        onKeyDown={e => {
-          if (e.key === 'Escape' || e.key === 'Enter') {
-            e.preventDefault();
-            e.stopPropagation();
-            setEditing(false);
-          }
-        }}
+      <TaskDateInput
+        compact
+        value={value}
+        onChange={onChange}
+        onClose={() => setEditing(false)}
       />
     );
   }
@@ -188,14 +157,4 @@ export const Remove = styled.button`
   &:focus-visible {
     color: ${p => p.theme.colors.text};
   }
-`;
-
-const DateInput = styled.input`
-  font: inherit;
-  font-size: 0.8rem;
-  padding: 0 0.3rem;
-  border: 1px solid ${p => p.theme.colors.main};
-  border-radius: ${p => p.theme.radius};
-  background: ${p => p.theme.colors.bg};
-  color: ${p => p.theme.colors.text};
 `;

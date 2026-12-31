@@ -1,6 +1,5 @@
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_app/assistant/fake_ai.dart';
-import 'package:atomic_app/assistant/file_attachment_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -36,11 +35,5 @@ void main() {
     // Never mistaken for the real AI.
     expect(text, startsWith(fakeAiMark));
     expect(text, contains('```dart'));
-  });
-
-  test('media types by extension', () {
-    expect(mediaTypeOf('a.JPG'), 'image/jpeg');
-    expect(mediaTypeOf('notes.md'), 'text/markdown');
-    expect(mediaTypeOf('x'), 'application/octet-stream');
   });
 }

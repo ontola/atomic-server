@@ -244,8 +244,8 @@ export class NodeClientDb {
     await this.requireDb().applyCommit(commitJsonAd);
   }
 
-  async removeResource(subject: string): Promise<void> {
-    await this.requireDb().removeResource(subject);
+  async removeResource(subject: string, destroyedAt?: number): Promise<void> {
+    await this.requireDb().removeResource(subject, destroyedAt);
   }
 
   async query(opts: ClientDbQueryOpts = {}): Promise<ClientDbQueryResult> {

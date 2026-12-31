@@ -1,4 +1,4 @@
-import { Resource, useStore } from '@tomic/react';
+import { isReadOnlyRefusal, Resource, useStore } from '@tomic/react';
 import { useCallback, useState } from 'react';
 import toast from 'react-hot-toast';
 
@@ -13,10 +13,12 @@ export type UseSaveResourceResult = [
  *
  * @param resource The resource to save.
  * @param onSaveSucces Callback that is called when the resource is saved successfully.
+ * @param saveWith Saves instead of `resource.save()`.
  */
 export const useSaveResource = (
   resource: Resource,
   onSaveSucces?: () => void,
+  saveWith?: () => Promise<unknown>,
 ): UseSaveResourceResult => {
   const store = useStore();
   const [saving, setSaving] = useState(false);
@@ -29,7 +31,7 @@ export const useSaveResource = (
       setErr(undefined);
 
       try {
-        await resource.save();
+        await (saveWith ? saveWith() : resource.save());
         setSaving(false);
         onSaveSucces?.();
 
@@ -39,10 +41,11 @@ export const useSaveResource = (
       } catch (err) {
         setErr(err);
         setSaving(false);
-        toast.error('Could not save resource');
+        // The store said that the person can only read this.
+        if (!isReadOnlyRefusal(err)) toast.error('Could not save resource');
       }
     },
-    [resource, store, onSaveSucces],
+    [resource, store, onSaveSucces, saveWith],
   );
 
   return [save, saving, error];

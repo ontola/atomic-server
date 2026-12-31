@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getOrCreateDriveLocation } from './drive-location.js';
+import { standardSlots } from './standard-slots.js';
 import type { Store } from './store.js';
 
-const DRIVE = 'did:ad:drive';
+const DRIVE = 'atomic:drive';
 const POINTER = 'https://example.com/p/trashFolder';
 
 /** An in-memory store where creating takes a tick, as a signed save does. */
@@ -18,9 +19,18 @@ const fakeStore = () => {
   };
   const store = {
     isUnhostedSubject: () => true,
+    isDestroyed: () => false,
+    getAgent: () => undefined,
     serverConnected: false,
-    getResource: async (s: string) =>
-      s === DRIVE ? drive : { error: undefined, subject: s },
+    getResource: async (s: string) => {
+      if (s === DRIVE) return drive;
+      const made = s.startsWith('did:ad:folder');
+
+      return { subject: s, error: made ? undefined : new Error('not here') };
+    },
+    getLocalResource: async () => {
+      throw new Error('not here');
+    },
     newResource: async () => {
       await new Promise(r => setTimeout(r, 5));
 
@@ -33,7 +43,7 @@ const fakeStore = () => {
 };
 
 describe('getOrCreateDriveLocation', () => {
-  const create = { isA: 'folder', name: 'Trash' };
+  const create = standardSlots.trash;
 
   it('creates exactly one location for concurrent callers', async () => {
     const { store, created, props } = fakeStore();

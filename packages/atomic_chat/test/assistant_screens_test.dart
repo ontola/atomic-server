@@ -161,6 +161,15 @@ class FakeApi extends UnimplementedApi {
     return notificationList;
   }
 
+  /// Notifications that were opened.
+  final openedNotifications = <String>[];
+
+  @override
+  Future<void> openNotification(String subject) {
+    openedNotifications.add(subject);
+    return super.openNotification(subject);
+  }
+
   @override
   Future<void> markNotificationRead(String subject) async {
     markedRead.add(subject);
@@ -175,6 +184,7 @@ class FakeApi extends UnimplementedApi {
                 kind: n.kind,
                 occurredAt: n.occurredAt,
                 read: true,
+                comment: n.comment,
                 actor: null
               )
             : n,
@@ -423,6 +433,7 @@ void main() {
             kind: 'chat',
             occurredAt: now - 5 * 60 * 1000,
             read: false,
+            comment: null,
             actor: null
           ),
           (
@@ -433,6 +444,7 @@ void main() {
             kind: 'chat',
             occurredAt: now - 3 * 3600 * 1000,
             read: true,
+            comment: null,
             actor: null
           ),
         ],
@@ -460,6 +472,42 @@ void main() {
       await _leave(tester);
       expect(api.opened, ['did:ad:teamchat']);
       await tester.pump(const Duration(milliseconds: 500));
+    });
+
+    testWidgets('opening a share lists it, also when it was read before',
+        (tester) async {
+      HomeLayout.fresh =
+          HomeLayout.fresh.setHidden(HomeSection.notifications, false);
+      NotificationItem read(String subject, String kind, String title) => (
+            subject: subject,
+            title: title,
+            body: '',
+            about: 'did:ad:$subject',
+            kind: kind,
+            occurredAt: DateTime.now().millisecondsSinceEpoch,
+            read: true,
+            comment: null,
+            actor: null
+          );
+      final api = FakeApi(notificationList: [
+        read('s1', 'access-granted', 'Joep shared Household with you'),
+        read('n1', 'chat', 'Polle in Team chat'),
+      ]);
+      await tester
+          .pumpWidget(app(ChatsScreen(drive: 'did:ad:drive', api: api)));
+      await tester.pumpAndSettle();
+      expect(api.openedNotifications, isEmpty, reason: 'not by being there');
+      ResourceView.serverFactory = () async => throw 'no server in a test';
+      for (final title in [
+        'Joep shared Household with you',
+        'Polle in Team chat'
+      ]) {
+        await tester.tap(find.text(title));
+        await tester.pump();
+        await _leave(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(api.openedNotifications, ['s1']);
     });
 
     testWidgets('Notifications off: no panel, empty or not', (tester) async {

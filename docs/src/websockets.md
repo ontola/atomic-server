@@ -89,6 +89,7 @@ The current list (`protocol::CAPABILITIES`):
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
 | `envelope-refs/loro-1.18` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update: every edit, and every creation since creations sign an update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
 | `envelope-refs-snapshot64/loro-1.18` | With `envelope-refs/loro-1.18`: also reads a reference for an older commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
+| `missing-blobs` | After the `SYNC_OK` that answers a `SYNC`, asks (`BLOB_REQUEST`) for bytes of files that it still lacks. See [Blobs](#blobs). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
 An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
@@ -163,6 +164,7 @@ the end of the frame.
 [0x15] [request_id: u16] [count: u16] ([subject_len: u16] [subject_utf8])*   // GET_MANY
 [0x16] [request_id: u16] [count: u16] ([frame_len: u32] [frame])*             // GET_MANY_RESULT
 [0x12] [request_id: u16] [subject_utf8]                  // DESTROY
+[0x12] [request_id: u16] [subject_utf8] [0x00] [deleted_at] // DESTROY of a slot
 [0x13] [request_id: u16] [signed_commit_json_ad_utf8]    // COMMIT
 [0x14] [request_id: u16] [created_commit_json_ad_utf8]   // COMMIT_OK, full form
 [0x14] [request_id: u16] [commit_id_utf8]                 // COMMIT_OK, slim form (client HELLO lists commit-ok-slim)
@@ -558,7 +560,12 @@ order: `AUTH_OK`, its own `HELLO`, then an `AUTH` of its own back to the
 initiator, signed for the remote node key. Best effort: a node with no
 default agent does not send it and stays unidentified, with `Public`
 semantics. The initiator's own order is `AUTH`, wait for `AUTH_OK`, `HELLO`,
-`SYNC`.
+`SYNC`. An initiator that picked the responder by itself (nobody asked for the
+sync, paired the two or invited the device) also waits for the responder's
+`AUTH`, for a few seconds at most. If the initiator holds the drive and the agent
+in that `AUTH` may read nothing of it, the initiator closes the stream. Otherwise
+it leaves the name in its `HELLO` empty unless that agent may read the drive, and
+its full `SYNC` lists only the resources that agent may read.
 
 ## What is refused before AUTH
 
@@ -968,7 +975,7 @@ correct. On `SYNC_RESEND` the initiator sends the full `SYNC`, in the sparse
 encoding with hash version 2 when the responder advertises `sparse-sync` and
 otherwise the dense table with hash version 1 (one counter per resource per
 peer in the drive). A responder without `sync-probe` gets the full `SYNC`
-straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
+instead of the probe. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
 
@@ -1080,6 +1087,12 @@ The server validates and applies it, then fans a `DESTROY (0x12)` out to
 every subscriber of that subject and to every drive-wide subscriber of the
 drive it lived under, skipping the originating connection.
 
+A [slot](schema/slot-ids.md) can be made again under the same ID, and the frame
+can arrive after that. So for a slot it also says when the deletion was, in
+Unix milliseconds as decimal text after a zero byte. A client keeps a slot that
+was made later than that. A server sends no `DESTROY` for a cascade-deleted slot
+that already exists again.
+
 **Live, over an Iroh peer link.** A destroy crosses as the signed
 `COMMIT (0x13)` that caused it, so the peer validates signature, rights and
 timestamp exactly as for any other commit. A **naked `DESTROY (0x12)` from a
@@ -1119,8 +1132,33 @@ lacks records the hash against the (already admitted) drive and emits the
 request. The response handler consumes that record and re-checks the drive
 against the sync policy, since enrollment or quota can change in between. A
 response with no matching record answers `ERROR` `UNKNOWN`
-`Unsolicited blob response`; one for a no-longer-admitted drive answers
-`Drive not admitted for sync`. A pending request expires after 5 minutes.
+`Unsolicited blob response`, unless the node has those bytes by now; one for a
+no-longer-admitted drive answers `Drive not admitted for sync`. A pending
+request expires 5 minutes after it was made, or after the last bytes for its
+drive arrived.
+
+**Files in chunks.** A `File` with `chunks` is stored as those blobs, in order,
+and not under the hash in `blob`, which is that of the whole. The receiver asks
+for each chunk by its own hash, so the sender needs to know nothing of chunks,
+and after an edit only the changed ones are asked for. A Rust receiver has a few
+requests per file under way (4) and sends the next when a `BLOB_RESPONSE`
+arrives, on the same connection. A device can hold such a file as one blob, for
+instance after a restore. `Blob not found` does not name the blob, so when the
+chunks were asked for and none came, the next sync asks for the whole as well.
+
+**Bytes that did not arrive.** Equal version vectors say nothing about the bytes
+of files. A responder with the `missing-blobs` capability therefore follows the
+`SYNC_OK` that answers a `SYNC` (probe or full) with a `BLOB_REQUEST` for files
+of that drive it still lacks, at most 32 files per sync, going on where the last
+one stopped. It asks only for files that the other side may read, and nothing
+of an unauthenticated one. An Iroh initiator does the same after it reads
+`SYNC_OK`. A client that wants to know whether everything landed sends a `SYNC`
+and then a `KEEPALIVE`: when the echo comes without a `BLOB_REQUEST` before it,
+the server found nothing missing.
+
+Over HTTP, `PUT /blob/<hash>` takes the bytes of a blob that a resource on the
+server names in `blob` or lists in `chunks`, when the drive of that resource is
+admitted for writes.
 
 Over WebSocket, `BLOB_RESPONSE` additionally requires `AUTH`.
 

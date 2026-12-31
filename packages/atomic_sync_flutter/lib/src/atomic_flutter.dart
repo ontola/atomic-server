@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'agent_secrets.dart';
 import 'app_streams.dart';
 import 'bridge_store_backend.dart';
+import 'browser_sync.dart';
 import 'drives.dart';
 import 'identity.dart';
 import 'log.dart';
@@ -20,6 +21,21 @@ import 'init_native.dart' if (dart.library.js_interop) 'init_web.dart' as impl;
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
 import '../bridge/api/simple/store.dart' as bridge_store;
+
+/// Opens an invite [token] with [handle]; see [Sharing.acceptInviteWith].
+Future<AcceptedInvite> acceptInviteOn(
+    bridge.AtomicStore handle, String token, List<String> nodes) async {
+  try {
+    final r = await handle.acceptInviteVia(token: token, nodes: nodes);
+    return AcceptedInvite(
+        drive: r.drive,
+        write: r.write,
+        imported: r.imported,
+        syncPending: r.syncPending);
+  } on bridge.AtomicError catch (e) {
+    throw storeExceptionFromBridge(e);
+  }
+}
 
 /// Entry point of `package:atomic_sync_flutter`.
 ///
@@ -269,18 +285,10 @@ class AtomicNode implements AtomicParts {
                 maxUsages: _int64(maxUsages),
                 serverOrigin: origin),
         acceptorVia: (token, nodes) async {
-          try {
-            final r = await handle.acceptInviteVia(token: token, nodes: nodes);
-            // A hosted invite can also target a resource inside a drive.
-            store.drive = handle.drive();
-            return AcceptedInvite(
-                drive: r.drive,
-                write: r.write,
-                imported: r.imported,
-                syncPending: r.syncPending);
-          } on bridge.AtomicError catch (e) {
-            throw storeExceptionFromBridge(e);
-          }
+          final accepted = await acceptInviteOn(handle, token, nodes);
+          // A hosted invite can also target a resource inside a drive.
+          store.drive = handle.drive();
+          return accepted;
         });
   }
 
@@ -299,6 +307,10 @@ class AtomicNode implements AtomicParts {
 
   /// An app's own messages and datagrams to other devices of the drive.
   late final AppStreams apps = AppStreams(handle);
+
+  /// Direct sync with web browsers. Off, and no service is told anything,
+  /// until [BrowserSync.start].
+  late final BrowserSync browserSync = BrowserSync(handle);
 
   /// One vault for all writers of a drive, for devices that are not online
   /// together. The backup of the person's own drives is `VaultBackup`.

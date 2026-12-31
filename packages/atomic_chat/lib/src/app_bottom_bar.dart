@@ -600,7 +600,8 @@ class _ProfileButton extends StatelessWidget {
             valueListenable: act,
             builder: (context, sync, child) => Semantics(
               button: true,
-              label: label + BackgroundActivityBadge.labelSuffix(sync),
+              label: label + 
+                  BackgroundActivityBadge.labelSuffix(sync, tOf(context)),
               excludeSemantics: true,
               onTap: current ? null : onPressed,
               child: child,

@@ -30,6 +30,23 @@ const Map<String, Map<String, String>> kTranslations = {
         '{received} items ontvangen van {name}',
     'Already in sync with {name}': 'Al gesynchroniseerd met {name}',
     'Nothing to sync with {name}': 'Niets te synchroniseren met {name}',
+    'You have a new task': 'Je hebt een nieuwe taak',
+    '{name} gave you a task': '{name} heeft je een taak gegeven',
+    'Someone mentioned you': 'Iemand heeft je genoemd',
+    '{name} mentioned you': '{name} heeft je genoemd',
+    'Someone replied to you': 'Iemand heeft je geantwoord',
+    '{name} replied to you': '{name} heeft je geantwoord',
+    'New comment': 'Nieuwe reactie',
+    '{name} commented': '{name} heeft gereageerd',
+    'Someone shared something with you': 'Iemand heeft iets met je gedeeld',
+    '{name} shared something with you': '{name} heeft iets met je gedeeld',
+    'New message': 'Nieuw bericht',
+    '{n} new messages': '{n} nieuwe berichten',
+    'Tasks': 'Taken',
+    'Messages': 'Berichten',
+    '{amount} this month': '{amount} deze maand',
+    '{amount} used': '{amount} gebruikt',
+    '{amount} left': '{amount} over',
     'On a device or browser that is signed in, open Settings and copy your secret, then paste it here.':
         'Open Instellingen op een apparaat of in een browser waar je bent ingelogd, kopieer daar je secret en plak hem hier.',
     'Paste your secret': 'Plak je secret',
@@ -51,15 +68,21 @@ const Map<String, Map<String, String>> kTranslations = {
         'In die secret staat niet bij welk account hij hoort.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier.',
+    'Cancel': 'Annuleren',
     'Link this account?': 'Dit account koppelen?',
     'Use {address} as the linked account on this device?':
         '{address} gebruiken als gekoppeld account op dit apparaat?',
-    'Cancel': 'Annuleren',
     'Link account': 'Account koppelen',
+    'Open this invite?': 'Deze uitnodiging openen?',
+    'The drive goes on your list of drives and opens.':
+        'De drive komt in je lijst met drives en wordt geopend.',
+    'Open': 'Openen',
+    'Opening the invite…': 'Uitnodiging openen…',
     'Signed in': 'Ingelogd',
     'Could not sign in with the link': 'Inloggen met de link is niet gelukt',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchroniseren lukt nu niet. We blijven het proberen.',
+    'Welcome to Atomic': 'Welkom bij Atomic',
     'Could not switch account': 'Wisselen van account is niet gelukt',
     'OpenRouter API key': 'OpenRouter-API-sleutel',
     'Remove key': 'Sleutel verwijderen',
@@ -115,6 +138,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent, begint hij als nieuw.',
     'Close the app': 'App sluiten',
+    'Open this drive on {server}?': 'Deze drive openen op {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Deze drive staat niet op dit apparaat. Volgens het openbare adresrecord staat deze drive op {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Die server ontvangt de wijzigingen die je in deze drive maakt. Ga alleen verder als je deze server kent.',
+    'Not now': 'Niet nu',
+    'Open on {server}': 'Openen op {server}',
     'Change photo': 'Foto wijzigen',
     'Add photo': 'Foto toevoegen',
     'Profile': 'Profiel',
@@ -160,11 +190,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Plakken',
     'Drive not synced yet. Try again.':
         'De drive is nog niet gesynchroniseerd. Probeer het opnieuw.',
-    'Not a node ID': 'Dit is geen node-ID',
     'Paste node ID': 'Node-ID plakken',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Dit is geen node-ID',
+    'Connect by address': 'Verbinden met een adres',
+    'Not an address': 'Dit is geen adres',
+    'Connecting to {server}…': 'Verbinden met {server}…',
+    'Couldn’t get your drive from {server}':
+        'Je drive kon niet worden opgehaald van {server}',
+    'This server does not have the drive of this account.':
+        'Op deze server staat de drive van dit account niet.',
+    'Check the address, and whether the server is on.':
+        'Controleer het adres, en of de server aanstaat.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren.',
+    'Connect': 'Verbinden',
     'Back': 'Terug',
     'Syncing your drive…': 'Je drive wordt gesynchroniseerd…',
     'Looking for your devices': 'Zoekt naar je apparaten',
@@ -176,6 +215,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pair with QR': 'Koppelen met QR',
     'Details': 'Details',
     'Copy': 'Kopiëren',
+    'Turn on notifications?': 'Meldingen aanzetten?',
+    'Hear about it when someone sends you a message or gives you a task.':
+        'Krijg een seintje als iemand je een bericht stuurt of een taak geeft.',
+    'Turn on': 'Inschakelen',
+    'Sync in the background': 'Synchroniseren op de achtergrond',
+    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
+        'Houdt dit apparaat bij als de app dicht is. Je telefoon bepaalt wanneer dat gebeurt.',
+    'Notifications': 'Meldingen',
+    'Your phone blocks notifications from this app. Tap to open its settings.':
+        'Je telefoon blokkeert meldingen van deze app. Tik om de instellingen te openen.',
+    'Only while the app is running, because syncing in the background is off.':
+        'Alleen terwijl de app draait, want synchroniseren op de achtergrond staat uit.',
+    'For messages, comments to you and tasks others give you.':
+        'Voor berichten, reacties aan jou en taken die anderen je geven.',
     'Pair a device': 'Een apparaat koppelen',
     'Pair': 'Koppelen',
     'Done': 'Klaar',
@@ -229,9 +282,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync problem': 'Synchronisatieprobleem',
     'Background activity': 'Activiteit op de achtergrond',
     'Error': 'Fout',
-    'Sync in the background': 'Synchroniseren op de achtergrond',
-    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
-        'Houdt dit apparaat bij als de app dicht is. Je telefoon bepaalt wanneer dat gebeurt.',
     'Could not open the browser': 'Kon de browser niet openen',
     'You': 'Jij',
     'Settings': 'Instellingen',
@@ -296,7 +346,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'All drives': 'Alle drives',
     'Untitled drive': 'Drive zonder naam',
     'AI chats': 'AI-chats',
-    'Messages': 'Berichten',
     'Show mine': 'Mijn wijzigingen tonen',
     'Show list': 'Lijst tonen',
     'Hide list': 'Lijst verbergen',
@@ -349,24 +398,70 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Nog niets gebruikt',
     'Could not load the usage: {why}':
         'Het verbruik kon niet worden geladen: {why}',
+    'Changed since, so not undone: {names}':
+        'Sindsdien gewijzigd, dus niet ongedaan gemaakt: {names}',
+    'Could not keep the changes. Try again.':
+        'De wijzigingen konden niet worden behouden. Probeer het opnieuw.',
+    'Could not undo the changes. Try again.':
+        'De wijzigingen konden niet ongedaan worden gemaakt. Probeer het opnieuw.',
+    'They are saved. Undo them now if you do not want them: that is no longer offered when you come back.':
+        'Ze zijn opgeslagen. Wil je ze niet, maak ze dan nu ongedaan: als je terugkomt, kan dat hier niet meer.',
+    'Stay': 'Blijven',
+    'Undo all': 'Alles ongedaan maken',
+    'Keep all': 'Alles behouden',
+    '1 change by AI': '1 wijziging door AI',
+    '{n} changes by AI': '{n} wijzigingen door AI',
+    'Using this device instead.': 'Nu wordt dit apparaat gebruikt.',
     'Leave the meeting call first, then start a voice call.':
         'Verlaat eerst de vergadering en bel dan de assistent.',
+    'Couldn\'t save the answer, retrying':
+        'Het antwoord kon niet worden opgeslagen, nieuwe poging',
+    'Couldn\'t save the user message': 'Je bericht kon niet worden opgeslagen',
+    'Couldn\'t save the assistant message':
+        'Het antwoord kon niet worden opgeslagen',
+    'Couldn\'t save the message': 'Het bericht kon niet worden opgeslagen',
+    'Couldn\'t rename the chat': 'De chat kon niet worden hernoemd',
+    'Copy message': 'Bericht kopiëren',
+    'Regenerate response': 'Antwoord opnieuw genereren',
+    'Hide message': 'Bericht verbergen',
+    'Only on this screen; the chat keeps it':
+        'Alleen op dit scherm; het blijft in de chat staan',
+    'Could not open {url}': '{url} kon niet worden geopend',
     'Voice chat': 'AI-gesprek',
     'New chat': 'Nieuwe chat',
     'Untitled chat': 'Naamloze chat',
+    'AI': 'AI',
     'AI assistant': 'AI-assistent',
+    'Undo': 'Ongedaan maken',
+    'Review': 'Bekijken',
+    'Attached file': 'Bijgevoegd bestand',
+    'Resource': 'Resource',
     'Add context?': 'Context toevoegen?',
     'Next: {message}': 'Hierna: {message}',
     'your attachment': 'je bijlage',
     'Edit before it is sent': 'Bewerken voordat het wordt verzonden',
+    'image': 'afbeelding',
+    'Couldn\'t attach': 'Bijvoegen is niet gelukt',
+    'AI chat needs an atomic.place account':
+        'Voor AI-chat heb je een atomic.place-account nodig',
+    'Sign in or create an account': 'Inloggen of account aanmaken',
+    'The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one.':
+        'De AI werkt via het account, en aan dit apparaat is er geen gekoppeld. Je drives, documenten en chatrooms werken ook zonder account.',
     'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
         'De inbegrepen AI is niet beschikbaar of je credits zijn op. Bekijk het tegoed van je account. Er worden nooit automatisch extra kosten in rekening gebracht.',
     'No answer from Included AI: {error}':
         'Geen antwoord van de inbegrepen AI: {error}',
+    'Included AI is not available.': 'De inbegrepen AI is niet beschikbaar.',
     'Turn on AI': 'AI aanzetten',
     'Attach': 'Bijvoegen',
     'Stop': 'Stoppen',
     'Stop and send': 'Stoppen en verzenden',
+    'Didn\'t hear anything. Check the language (long-press the mic) and try again.':
+        'Niets gehoord. Controleer de taal (houd de microfoon ingedrukt) en probeer het opnieuw.',
+    'Stop voice input': 'Spraakinvoer stoppen',
+    'Start voice input': 'Spraakinvoer starten',
+    'transcribing…': 'uitschrijven…',
+    'Keep': 'Behouden',
     'Jan': 'jan',
     'Feb': 'feb',
     'Mar': 'mrt',
@@ -388,6 +483,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Nog geen favorieten',
     'Syncing drives…': 'Drives synchroniseren…',
     'Loading drives…': 'Drives laden…',
+    'Couldn’t load drives': 'Kon de drives niet laden',
+    'New AI chat': 'Nieuwe AI-chat',
+    'Notification': 'Melding',
     'Mark done': 'Markeer als afgerond',
     'Reassign': 'Opnieuw toewijzen',
     'Subtasks': 'Subtaken',
@@ -397,10 +495,11 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 day later': '1 dag later',
     'Skipped': 'Overgeslagen',
     'Moved to {date}': 'Verplaatst naar {date}',
-    'Undo': 'Ongedaan maken',
     'Pause task timer': 'Taaktimer pauzeren',
     'Start task timer': 'Taaktimer starten',
     'Add subtask': 'Subtaak toevoegen',
+    '{name} created': '{name} heeft dit gemaakt',
+    '{name} deleted': '{name} heeft dit verwijderd',
     'No open tasks assigned to you':
         'Er zijn geen open taken aan jou toegewezen',
     'Could not load all tasks': 'Niet alle taken konden worden geladen',
@@ -411,8 +510,25 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.': 'Er is nog niets met je gedeeld.',
     'No ontologies yet': 'Nog geen ontologieën',
     'Discover apps': 'Apps ontdekken',
+    '{n} unread': '{n} ongelezen',
     'Expand {section}': '{section} uitklappen',
     'Collapse {section}': '{section} inklappen',
+    'Show all ({n})': 'Alles tonen ({n})',
+    'Nothing here yet': 'Nog niets hier',
+    'Could not read the activity': 'Kon de activiteit niet lezen',
+    'Nothing in this drive yet': 'Nog niets in deze drive',
+    'You\'re all caught up': 'Je bent helemaal bij',
+    'This week': 'Deze week',
+    'This month': 'Deze maand',
+    'Earlier': 'Eerder',
+    'just now': 'zojuist',
+    '{n}m ago': '{n} min geleden',
+    '{n}h ago': '{n} uur geleden',
+    '{n}d ago': '{n} d geleden',
+    '{n}w ago': '{n} wk geleden',
+    '{n} min ago': '{n} min geleden',
+    '{n} h ago': '{n} uur geleden',
+    '{n} d ago': '{n} d geleden',
     'Conversation': 'Gesprek',
     'Report or block': 'Melden of blokkeren',
     'Direct message': 'Direct bericht',
@@ -429,6 +545,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Uit de lijst halen',
     'Couldn’t remove “{name}” from the list.':
         'Kon “{name}” niet uit de lijst halen.',
+    'Couldn’t put “{name}” back on the list.':
+        'Kon “{name}” niet terugzetten in de lijst.',
+    'Removed from your list': 'Uit je lijst verwijderd',
+    'Put back': 'Terugzetten',
+    'Put back {name}': '{name} terugzetten',
     'Current drive, {name}': 'Huidige drive, {name}',
     'Switch to {name}': 'Wisselen naar {name}',
     'Removing drive': 'Drive weghalen',
@@ -442,7 +563,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Verplaatsen is niet gelukt',
     'Syncing…': 'Synchroniseren…',
     'Loading…': 'Laden…',
-    'Nothing here yet': 'Nog niets hier',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg.',
     'Thank you. Your feedback has been received.':
@@ -453,13 +573,29 @@ const Map<String, Map<String, String>> kTranslations = {
         'Je feedback kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw.',
     'Sending': 'Verzenden',
     'Feedback': 'Feedback',
-    'Notifications': 'Meldingen',
     'My tasks': 'Mijn taken',
     'Favorites': 'Favorieten',
     'Shared with me': 'Met mij gedeeld',
     'Ontologies': 'Ontologieën',
     'Apps': 'Apps',
     'Reset to default': 'Standaard herstellen',
+    'your account provider': 'je accountaanbieder',
+    'Web searches go to Exa.': 'Zoekopdrachten op het web gaan naar Exa.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.':
+        'Je berichten, de bestanden die je toevoegt en wat de assistent in je drives leest om te antwoorden, gaan met jouw sleutel naar OpenRouter en vandaar naar het bedrijf achter het model dat voor je wordt gekozen.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).':
+        'Je berichten, de bestanden die je toevoegt en wat de assistent in je drives leest om te antwoorden, gaan met jouw sleutel naar OpenRouter en vandaar naar het bedrijf achter het gekozen model (nu {company}).',
+    'Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.':
+        'Spraakopnamen gaan via OpenRouter naar Google; het geluid van een live gesprek en recente berichten uit die chat gaan via OpenRouter naar OpenAI.',
+    'OpenRouter bills your key.': 'OpenRouter rekent dit af via je sleutel.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.':
+        'Je berichten, de bestanden die je toevoegt en wat de assistent in je drives leest om te antwoorden, gaan naar {provider}, vandaar naar OpenRouter en dan naar het bedrijf achter het model dat voor je wordt gekozen.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).':
+        'Je berichten, de bestanden die je toevoegt en wat de assistent in je drives leest om te antwoorden, gaan naar {provider}, vandaar naar OpenRouter en dan naar het bedrijf achter het gekozen model (nu {company}).',
+    'Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.':
+        'Spraakopnamen gaan langs dezelfde weg naar OpenAI; het geluid van een live gesprek en recente berichten uit die chat gaan vandaar naar OpenAI, rechtstreeks of via OpenRouter.',
+    'This uses your account\'s credits.':
+        'Dit gebruikt de credits van je account.',
     'Dutch': 'Nederlands',
     'English': 'Engels',
     'German': 'Duits',
@@ -527,7 +663,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Microfoon aanzetten',
     'Turn microphone off': 'Microfoon uitzetten',
     'Live meeting': 'Live vergadering',
-    'Open': 'Openen',
     'Join': 'Deelnemen',
     'Following': 'Je volgt mee',
     'Following {name}': 'Je volgt {name}',
@@ -542,7 +677,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'New document': 'Nieuw document',
     'No drive to create it in.': 'Er is geen drive om het in te maken.',
     'Create': 'Maken',
-    'Copy message': 'Bericht kopiëren',
     'Report {name}': '{name} melden',
     'Report message': 'Bericht melden',
     'Unblock {name}': '{name} deblokkeren',
@@ -603,8 +737,22 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not open this': 'Dit openen is niet gelukt',
     'Scroll to newest': 'Naar het nieuwste bericht',
     '1 new message': '1 nieuw bericht',
-    '{n} new messages': '{n} nieuwe berichten',
     '{n} new': '{n} nieuw',
+    'Search AI chats': 'AI-chats zoeken',
+    'Search messages': 'Berichten zoeken',
+    'Recently opened': 'Onlangs geopend',
+    'Close search': 'Zoeken sluiten',
+    'Search everything': 'Overal zoeken',
+    'this drive': 'deze drive',
+    'In: {name}': 'In: {name}',
+    'Search all drives': 'Alle drives doorzoeken',
+    'Nothing found for “{query}” in {kind}':
+        'Niets gevonden voor “{query}” in {kind}',
+    'Nothing found for “{query}”': 'Niets gevonden voor “{query}”',
+    'Nothing found for “{query}” in this drive':
+        'Niets gevonden voor “{query}” in deze drive',
+    'Search in this drive': 'Zoeken in deze drive',
+    'Search in {name}': 'Zoeken in {name}',
     'Email for a reply (optional)': 'E-mailadres voor een antwoord (optioneel)',
     'Enter a valid email address': 'Vul een geldig e-mailadres in',
     'Report copied to clipboard.': 'Melding naar klembord gekopieerd.',
@@ -684,6 +832,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatisch, Whisper herkent de taal zelf',
     'Search language': 'Taal zoeken',
     'No languages available.': 'Geen talen beschikbaar.',
+    'Added': 'Toegevoegd',
+    'Removed': 'Verwijderd',
+    'Changed {names}': 'Gewijzigd: {names}',
     'Expand call': 'Gesprek vergroten',
     'Minimize call': 'Gesprek verkleinen',
     'Full screen': 'Volledig scherm',
@@ -696,9 +847,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er is geen drive om voor uit te nodigen.',
     'This device cannot be reached by others right now. {why}':
         'Andere apparaten kunnen dit apparaat nu niet bereiken. {why}',
-    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'It is still loading from the other device.':
         'Hij wordt nog geladen vanaf het andere apparaat.',
+    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
     'the drive': 'de drive',
     'You can now edit {what}, and it is open.':
         'Je kunt {what} nu bewerken en de drive is geopend.',
@@ -745,6 +896,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault is gepauzeerd voor dit account',
     'The backup failed': 'De back-up is mislukt',
     'Not backed up: {reason}': 'Geen back-up gemaakt: {reason}',
+    '{input} in, {output} out per 1M tokens':
+        '{input} in, {output} uit per 1M tokens',
     'This account is already being deleted. You do not have to do anything.':
         'Dit account wordt al verwijderd. Je hoeft niets te doen.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -804,10 +957,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show more': 'Meer tonen',
     '{count} resource': '{count} item',
     '{count} resources': '{count} items',
-    'just now': 'zojuist',
-    '{n}m ago': '{n} min geleden',
-    '{n}h ago': '{n} uur geleden',
-    '{n}d ago': '{n} d geleden',
     'another device': 'een ander apparaat',
     'trying again': 'probeert opnieuw',
     'last synced {when}': 'laatst gesynchroniseerd {when}',
@@ -816,6 +965,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 item ontvangen',
     '{n} items received': '{n} items ontvangen',
     'Up to date': 'Bijgewerkt',
+    'Connected to {name}': 'Verbonden met {name}',
     'Can\'t reach {name}': 'Kan {name} niet bereiken',
     'Syncing with {name} did not finish':
         'Synchroniseren met {name} is niet afgerond',
@@ -857,6 +1007,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'This account has no backup yet.': 'Dit account heeft nog geen back-up.',
     'This account has an older backup the app cannot open.':
         'Dit account heeft een oudere back-up die de app niet kan openen.',
+    'This account\'s backup was made with a key that is no longer in use.':
+        'De back-up van dit account is gemaakt met een sleutel die niet meer in gebruik is.',
+    'This account\'s backup can\'t be opened in the app yet.':
+        'De back-up van dit account kan nog niet in de app worden geopend.',
+    'Paste your Atomic secret, or open your identity once in the web app of your account and try again.':
+        'Plak je Atomic-secret, of open je account één keer in de webapp en probeer het opnieuw.',
     'Account backup belongs to another account':
         'De back-up van het account hoort bij een ander account',
     'Sign in again in the browser to unlock this device':
@@ -925,6 +1081,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Dit is geen koppelcode van Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Dat is geen uitnodigingslink. Plak de hele link die je hebt gekregen.',
+    'This is not a valid invite. Check the link and try again.':
+        'Dit is geen geldige uitnodiging. Controleer de link en probeer het opnieuw.',
+    'This invite has expired. Ask for a new one.':
+        'Deze uitnodiging is verlopen. Vraag om een nieuwe.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Het apparaat dat deze uitnodiging maakte is offline. Vraag de ander om de app te openen en probeer het dan opnieuw.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'De drive is niet aangekomen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Deze app kan deze uitnodiging niet openen. Open de link in een browser.',
     'This account is not kept on this device.':
         'Dit account is niet bewaard op dit apparaat.',
     'Sign in with an account, or with the secret key of a device.':
@@ -976,6 +1142,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er ging iets mis bij het synchroniseren. Probeer het zo opnieuw.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbinden is niet gelukt. Controleer je internetverbinding en probeer het opnieuw.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Je kunt deze drive nog steeds alleen lezen. Controleer of degene die je uitnodigde de app open heeft, of vraag om een nieuwe uitnodiging.',
+    'You can only read this, so nothing was changed.':
+        'Je kunt dit alleen lezen, dus er is niets gewijzigd.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Synchroniseren is na 25 seconden gestopt. Houd beide apparaten open op wifi en probeer het opnieuw.',
     'Link your atomic.place account to use this.':
@@ -992,6 +1162,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'The account could not transcribe that. Try again.':
         'Het account kon dat niet uitschrijven. Probeer het opnieuw.',
     'Voice input failed.': 'Spraakinvoer is mislukt.',
+    'The account is not available.': 'Het account is niet beschikbaar.',
+    'Voice input is not available. Allow the microphone in system settings.':
+        'Spraakinvoer is niet beschikbaar. Sta de microfoon toe in de systeeminstellingen.',
+    'No internet connection for speech recognition.':
+        'Geen internetverbinding voor spraakherkenning.',
+    'Microphone permission is needed.':
+        'Toestemming voor de microfoon is nodig.',
+    'Voice input is busy, try again.':
+        'Spraakinvoer is bezet, probeer het opnieuw.',
+    'OpenRouter failed': 'OpenRouter gaf een fout',
+    'OpenRouter rejected the key': 'OpenRouter weigerde de sleutel',
+    'OpenRouter returned no transcript.': 'OpenRouter gaf geen tekst terug.',
+    'Web tools and search are unavailable for this answer.':
+        'Webtools en zoeken zijn niet beschikbaar voor dit antwoord.',
+    'Some tools are unavailable for this answer.':
+        'Sommige tools zijn niet beschikbaar voor dit antwoord.',
+    'Something went wrong.': 'Er is iets misgegaan.',
+    'Stopped': 'Gestopt',
     'The welcome drive came back without a document to open':
         'De welkomstdrive kwam terug zonder document om te openen',
     'More options': 'Meer opties',
@@ -1045,14 +1233,12 @@ const Map<String, Map<String, String>> kTranslations = {
     '{what} copied': '{what} gekopieerd',
     'Copy ID': 'ID kopiëren',
     'Server for {drive}': 'Server voor {drive}',
-    'this drive': 'deze drive',
     'This drive has no server yet. Every drive has its own.':
         'Deze drive heeft nog geen server. Elke drive heeft zijn eigen server.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server.',
     'Switching copies this drive to the new server.':
         'Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd.',
-    'Connect by address': 'Verbinden met een adres',
     'Your devices': 'Jouw apparaten',
     'Paired with this device, for all your drives.':
         'Gekoppeld met dit apparaat, voor al je drives.',
@@ -1089,11 +1275,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
     'Self-hosted': 'Zelf gehost',
+    'Named in the public record of this drive, not in use':
+        'Staat in het openbare adresrecord van deze drive, niet in gebruik',
     'Not connected': 'Niet verbonden',
     'Sync drive here': 'Drive hierheen synchroniseren',
     'Switch to this': 'Hierop overschakelen',
     'Not reachable': 'Niet bereikbaar',
     'files {files} · edits {edits}': 'bestanden {files} · bewerkingen {edits}',
+    'Another device': 'Een ander apparaat',
     'Connected to you · not saved': 'Met jou verbonden · niet bewaard',
     'Server, address unknown': 'Server, adres onbekend',
     'Up to date, syncing live': 'Bijgewerkt, synchroniseert live',
@@ -1207,6 +1396,23 @@ const Map<String, Map<String, String>> kTranslations = {
     'Already in sync with {name}': 'Bereits mit {name} synchronisiert',
     'Nothing to sync with {name}':
         'Mit {name} gibt es nichts zu synchronisieren',
+    'You have a new task': 'Du hast eine neue Aufgabe',
+    '{name} gave you a task': '{name} hat dir eine Aufgabe gegeben',
+    'Someone mentioned you': 'Jemand hat dich erwähnt',
+    '{name} mentioned you': '{name} hat dich erwähnt',
+    'Someone replied to you': 'Jemand hat dir geantwortet',
+    '{name} replied to you': '{name} hat dir geantwortet',
+    'New comment': 'Neuer Kommentar',
+    '{name} commented': '{name} hat kommentiert',
+    'Someone shared something with you': 'Jemand hat etwas mit dir geteilt',
+    '{name} shared something with you': '{name} hat etwas mit dir geteilt',
+    'New message': 'Neue Nachricht',
+    '{n} new messages': '{n} neue Nachrichten',
+    'Tasks': 'Aufgaben',
+    'Messages': 'Nachrichten',
+    '{amount} this month': '{amount} diesen Monat',
+    '{amount} used': '{amount} verbraucht',
+    '{amount} left': '{amount} übrig',
     'On a device or browser that is signed in, open Settings and copy your secret, then paste it here.':
         'Öffne auf einem Gerät oder in einem Browser, wo du angemeldet bist, die Einstellungen, kopiere dein Geheimnis und füge es hier ein.',
     'Paste your secret': 'Füge dein Geheimnis ein',
@@ -1228,15 +1434,21 @@ const Map<String, Map<String, String>> kTranslations = {
         'In diesem Geheimnis steht nicht, zu welchem Konto es gehört.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Das Geheimnis ist beschädigt: Der private Schlüssel hat die falsche Länge. Kopiere das ganze Geheimnis noch einmal und füge es hier ein.',
+    'Cancel': 'Abbrechen',
     'Link this account?': 'Dieses Konto verknüpfen?',
     'Use {address} as the linked account on this device?':
         '{address} als verknüpftes Konto auf diesem Gerät verwenden?',
-    'Cancel': 'Abbrechen',
     'Link account': 'Konto verknüpfen',
+    'Open this invite?': 'Diese Einladung öffnen?',
+    'The drive goes on your list of drives and opens.':
+        'Das Drive kommt in deine Liste der Drives und wird geöffnet.',
+    'Open': 'Öffnen',
+    'Opening the invite…': 'Einladung wird geöffnet…',
     'Signed in': 'Angemeldet',
     'Could not sign in with the link': 'Anmeldung mit dem Link fehlgeschlagen',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchronisieren klappt gerade nicht. Wir versuchen es weiter.',
+    'Welcome to Atomic': 'Willkommen bei Atomic',
     'Could not switch account': 'Das Konto konnte nicht gewechselt werden',
     'OpenRouter API key': 'OpenRouter-API-Schlüssel',
     'Remove key': 'Schlüssel entfernen',
@@ -1291,6 +1503,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Schließe die App in der App-Übersicht, um den Vorgang abzuschließen. Beim nächsten Öffnen startet sie wie neu.',
     'Close the app': 'App schließen',
+    'Open this drive on {server}?': 'Dieses Laufwerk auf {server} öffnen?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Dieses Laufwerk wurde auf diesem Gerät nicht gefunden. Laut dem öffentlichen Eintrag liegt es auf {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Dieser Server erhält die Änderungen, die du an diesem Laufwerk vornimmst. Fahre nur fort, wenn du diesen Server kennst.',
+    'Not now': 'Nicht jetzt',
+    'Open on {server}': 'Auf {server} öffnen',
     'Change photo': 'Foto ändern',
     'Add photo': 'Foto hinzufügen',
     'Profile': 'Profil',
@@ -1337,11 +1556,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Einfügen',
     'Drive not synced yet. Try again.':
         'Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal.',
-    'Not a node ID': 'Keine Node-ID',
     'Paste node ID': 'Node-ID einfügen',
-    'Connect': 'Verbinden',
+    'Not a node ID': 'Keine Node-ID',
+    'Connect by address': 'Mit einer Adresse verbinden',
+    'Not an address': 'Keine Adresse',
+    'Connecting to {server}…': 'Verbindung mit {server} wird hergestellt…',
+    'Couldn’t get your drive from {server}':
+        'Dein Laufwerk konnte nicht von {server} geladen werden',
+    'This server does not have the drive of this account.':
+        'Dieser Server hat das Laufwerk dieses Kontos nicht.',
+    'Check the address, and whether the server is on.':
+        'Prüfe die Adresse und ob der Server läuft.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren.',
+    'Connect': 'Verbinden',
     'Back': 'Zurück',
     'Syncing your drive…': 'Dein Laufwerk wird synchronisiert …',
     'Looking for your devices': 'Sucht nach deinen Geräten',
@@ -1353,6 +1581,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pair with QR': 'Mit QR-Code koppeln',
     'Details': 'Details',
     'Copy': 'Kopieren',
+    'Turn on notifications?': 'Benachrichtigungen einschalten?',
+    'Hear about it when someone sends you a message or gives you a task.':
+        'Erfahre es, wenn dir jemand eine Nachricht schickt oder eine Aufgabe gibt.',
+    'Turn on': 'Einschalten',
+    'Sync in the background': 'Im Hintergrund synchronisieren',
+    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
+        'Hält dieses Gerät aktuell, wenn die App geschlossen ist. Dein Telefon entscheidet, wann das läuft.',
+    'Notifications': 'Benachrichtigungen',
+    'Your phone blocks notifications from this app. Tap to open its settings.':
+        'Dein Telefon blockiert Benachrichtigungen dieser App. Tippe, um die Einstellungen zu öffnen.',
+    'Only while the app is running, because syncing in the background is off.':
+        'Nur während die App läuft, weil die Synchronisierung im Hintergrund aus ist.',
+    'For messages, comments to you and tasks others give you.':
+        'Für Nachrichten, Kommentare an dich und Aufgaben, die andere dir geben.',
     'Pair a device': 'Gerät koppeln',
     'Pair': 'Koppeln',
     'Done': 'Fertig',
@@ -1408,9 +1650,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync problem': 'Synchronisierungsproblem',
     'Background activity': 'Hintergrundaktivität',
     'Error': 'Fehler',
-    'Sync in the background': 'Im Hintergrund synchronisieren',
-    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
-        'Hält dieses Gerät aktuell, wenn die App geschlossen ist. Dein Telefon entscheidet, wann das läuft.',
     'Could not open the browser': 'Der Browser konnte nicht geöffnet werden',
     'You': 'Du',
     'Settings': 'Einstellungen',
@@ -1475,7 +1714,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'All drives': 'Alle Laufwerke',
     'Untitled drive': 'Unbenanntes Laufwerk',
     'AI chats': 'KI-Chats',
-    'Messages': 'Nachrichten',
     'Show mine': 'Meine anzeigen',
     'Show list': 'Liste anzeigen',
     'Hide list': 'Liste ausblenden',
@@ -1528,24 +1766,72 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Noch nichts verbraucht',
     'Could not load the usage: {why}':
         'Der Verbrauch konnte nicht geladen werden: {why}',
+    'Changed since, so not undone: {names}':
+        'Seitdem geändert, daher nicht rückgängig gemacht: {names}',
+    'Could not keep the changes. Try again.':
+        'Die Änderungen konnten nicht behalten werden. Versuche es noch einmal.',
+    'Could not undo the changes. Try again.':
+        'Die Änderungen konnten nicht rückgängig gemacht werden. Versuche es noch einmal.',
+    'They are saved. Undo them now if you do not want them: that is no longer offered when you come back.':
+        'Sie sind gespeichert. Mach sie jetzt rückgängig, wenn du sie nicht willst: Wenn du zurückkommst, geht das hier nicht mehr.',
+    'Stay': 'Bleiben',
+    'Undo all': 'Alle rückgängig machen',
+    'Keep all': 'Alle behalten',
+    '1 change by AI': '1 Änderung durch KI',
+    '{n} changes by AI': '{n} Änderungen durch KI',
+    'Using this device instead.': 'Stattdessen wird dieses Gerät verwendet.',
     'Leave the meeting call first, then start a voice call.':
         'Verlasse zuerst die Besprechung und starte dann einen Sprachanruf.',
+    'Couldn\'t save the answer, retrying':
+        'Die Antwort konnte nicht gespeichert werden, neuer Versuch',
+    'Couldn\'t save the user message':
+        'Deine Nachricht konnte nicht gespeichert werden',
+    'Couldn\'t save the assistant message':
+        'Die Antwort konnte nicht gespeichert werden',
+    'Couldn\'t save the message':
+        'Die Nachricht konnte nicht gespeichert werden',
+    'Couldn\'t rename the chat': 'Der Chat konnte nicht umbenannt werden',
+    'Copy message': 'Nachricht kopieren',
+    'Regenerate response': 'Antwort neu generieren',
+    'Hide message': 'Nachricht ausblenden',
+    'Only on this screen; the chat keeps it':
+        'Nur auf diesem Bildschirm; im Chat bleibt sie erhalten',
+    'Could not open {url}': '{url} konnte nicht geöffnet werden',
     'Voice chat': 'KI-Gespräch',
     'New chat': 'Neuer Chat',
     'Untitled chat': 'Unbenannter Chat',
+    'AI': 'KI',
     'AI assistant': 'KI-Assistent',
+    'Undo': 'Rückgängig',
+    'Review': 'Prüfen',
+    'Attached file': 'Angehängte Datei',
+    'Resource': 'Ressource',
     'Add context?': 'Kontext hinzufügen?',
     'Next: {message}': 'Danach: {message}',
     'your attachment': 'dein Anhang',
     'Edit before it is sent': 'Vor dem Senden bearbeiten',
+    'image': 'Bild',
+    'Couldn\'t attach': 'Anhängen fehlgeschlagen',
+    'AI chat needs an atomic.place account':
+        'Für den KI-Chat brauchst du ein atomic.place-Konto',
+    'Sign in or create an account': 'Anmelden oder Konto erstellen',
+    'The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one.':
+        'Die KI läuft über das Konto, und mit diesem Gerät ist keines verknüpft. Deine Laufwerke, Dokumente und Chaträume funktionieren auch ohne Konto.',
     'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
         'Die enthaltene KI ist nicht verfügbar oder deine Credits sind aufgebraucht. Prüfe das Guthaben deines Kontos. Es entstehen keine automatischen Zusatzkosten.',
     'No answer from Included AI: {error}':
         'Keine Antwort von der enthaltenen KI: {error}',
+    'Included AI is not available.': 'Die enthaltene KI ist nicht verfügbar.',
     'Turn on AI': 'KI einschalten',
     'Attach': 'Anhängen',
     'Stop': 'Stoppen',
     'Stop and send': 'Stoppen und senden',
+    'Didn\'t hear anything. Check the language (long-press the mic) and try again.':
+        'Nichts gehört. Prüfe die Sprache (Mikrofon gedrückt halten) und versuche es noch einmal.',
+    'Stop voice input': 'Spracheingabe beenden',
+    'Start voice input': 'Spracheingabe starten',
+    'transcribing…': 'wird transkribiert …',
+    'Keep': 'Behalten',
     'Jan': 'Jan.',
     'Feb': 'Feb.',
     'Mar': 'März',
@@ -1568,6 +1854,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Noch keine Favoriten',
     'Syncing drives…': 'Laufwerke werden synchronisiert …',
     'Loading drives…': 'Laufwerke werden geladen …',
+    'Couldn’t load drives': 'Laufwerke konnten nicht geladen werden',
+    'New AI chat': 'Neuer KI-Chat',
+    'Notification': 'Benachrichtigung',
     'Mark done': 'Als erledigt markieren',
     'Reassign': 'Neu zuweisen',
     'Subtasks': 'Unteraufgaben',
@@ -1577,10 +1866,11 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 day later': '1 Tag später',
     'Skipped': 'Übersprungen',
     'Moved to {date}': 'Verschoben auf {date}',
-    'Undo': 'Rückgängig',
     'Pause task timer': 'Aufgaben-Timer pausieren',
     'Start task timer': 'Aufgaben-Timer starten',
     'Add subtask': 'Unteraufgabe hinzufügen',
+    '{name} created': '{name} hat das erstellt',
+    '{name} deleted': '{name} hat das gelöscht',
     'No open tasks assigned to you':
         'Dir sind keine offenen Aufgaben zugewiesen',
     'Could not load all tasks': 'Nicht alle Aufgaben konnten geladen werden',
@@ -1592,8 +1882,25 @@ const Map<String, Map<String, String>> kTranslations = {
         'Noch niemand hat etwas mit dir geteilt.',
     'No ontologies yet': 'Noch keine Ontologien',
     'Discover apps': 'Apps entdecken',
+    '{n} unread': '{n} ungelesen',
     'Expand {section}': '{section} ausklappen',
     'Collapse {section}': '{section} einklappen',
+    'Show all ({n})': 'Alle anzeigen ({n})',
+    'Nothing here yet': 'Hier ist noch nichts',
+    'Could not read the activity': 'Die Aktivität konnte nicht gelesen werden',
+    'Nothing in this drive yet': 'Noch nichts in diesem Laufwerk',
+    'You\'re all caught up': 'Du bist auf dem neuesten Stand',
+    'This week': 'Diese Woche',
+    'This month': 'Diesen Monat',
+    'Earlier': 'Früher',
+    'just now': 'gerade eben',
+    '{n}m ago': 'vor {n} Min.',
+    '{n}h ago': 'vor {n} Std.',
+    '{n}d ago': 'vor {n} T.',
+    '{n}w ago': 'vor {n} Wo.',
+    '{n} min ago': 'vor {n} Min.',
+    '{n} h ago': 'vor {n} Std.',
+    '{n} d ago': 'vor {n} T.',
     'Conversation': 'Unterhaltung',
     'Report or block': 'Melden oder blockieren',
     'Direct message': 'Direktnachricht',
@@ -1611,6 +1918,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Aus der Liste entfernen',
     'Couldn’t remove “{name}” from the list.':
         '„{name}“ konnte nicht aus der Liste entfernt werden.',
+    'Couldn’t put “{name}” back on the list.':
+        '„{name}“ konnte nicht in die Liste zurückgeholt werden.',
+    'Removed from your list': 'Aus deiner Liste entfernt',
+    'Put back': 'Zurückholen',
+    'Put back {name}': '{name} zurückholen',
     'Current drive, {name}': 'Aktuelles Laufwerk, {name}',
     'Switch to {name}': 'Zu {name} wechseln',
     'Removing drive': 'Laufwerk wird entfernt',
@@ -1624,7 +1936,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Verschieben fehlgeschlagen',
     'Syncing…': 'Wird synchronisiert …',
     'Loading…': 'Wird geladen …',
-    'Nothing here yet': 'Hier ist noch nichts',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen über Sentry an das Atomic-Team. Bitte lass private Inhalte weg.',
     'Thank you. Your feedback has been received.':
@@ -1635,13 +1946,30 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dein Feedback konnte nicht gesendet werden. Dein Text ist noch da; versuche es erneut.',
     'Sending': 'Wird gesendet',
     'Feedback': 'Feedback',
-    'Notifications': 'Benachrichtigungen',
     'My tasks': 'Meine Aufgaben',
     'Favorites': 'Favoriten',
     'Shared with me': 'Mit mir geteilt',
     'Ontologies': 'Ontologien',
     'Apps': 'Apps',
     'Reset to default': 'Standard wiederherstellen',
+    'your account provider': 'deinen Kontoanbieter',
+    'Web searches go to Exa.': 'Websuchen gehen an Exa.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.':
+        'Deine Nachrichten, die Dateien, die du hinzufügst, und was der Assistent zum Antworten in deinen Laufwerken liest, gehen mit deinem Schlüssel an OpenRouter und von dort an das Unternehmen, das das für dich ausgesuchte Modell betreibt.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).':
+        'Deine Nachrichten, die Dateien, die du hinzufügst, und was der Assistent zum Antworten in deinen Laufwerken liest, gehen mit deinem Schlüssel an OpenRouter und von dort an das Unternehmen, das das gewählte Modell betreibt (derzeit {company}).',
+    'Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.':
+        'Sprachaufnahmen gehen über OpenRouter an Google; der Ton eines Live-Sprachanrufs und aktuelle Nachrichten aus dessen Chat gehen über OpenRouter an OpenAI.',
+    'OpenRouter bills your key.':
+        'OpenRouter rechnet das über deinen Schlüssel ab.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.':
+        'Deine Nachrichten, die Dateien, die du hinzufügst, und was der Assistent zum Antworten in deinen Laufwerken liest, gehen an {provider}, von dort an OpenRouter und dann an das Unternehmen, das das für dich ausgesuchte Modell betreibt.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).':
+        'Deine Nachrichten, die Dateien, die du hinzufügst, und was der Assistent zum Antworten in deinen Laufwerken liest, gehen an {provider}, von dort an OpenRouter und dann an das Unternehmen, das das gewählte Modell betreibt (derzeit {company}).',
+    'Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.':
+        'Sprachaufnahmen gehen auf demselben Weg an OpenAI; der Ton eines Live-Sprachanrufs und aktuelle Nachrichten aus dessen Chat gehen von dort an OpenAI, direkt oder über OpenRouter.',
+    'This uses your account\'s credits.':
+        'Das verbraucht die Credits deines Kontos.',
     'Dutch': 'Niederländisch',
     'English': 'Englisch',
     'German': 'Deutsch',
@@ -1711,7 +2039,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Mikrofon einschalten',
     'Turn microphone off': 'Mikrofon ausschalten',
     'Live meeting': 'Live-Besprechung',
-    'Open': 'Öffnen',
     'Join': 'Teilnehmen',
     'Following': 'Du folgst',
     'Following {name}': 'Du folgst {name}',
@@ -1728,7 +2055,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No drive to create it in.':
         'Es gibt kein Laufwerk, in dem es erstellt werden kann.',
     'Create': 'Erstellen',
-    'Copy message': 'Nachricht kopieren',
     'Report {name}': '{name} melden',
     'Report message': 'Nachricht melden',
     'Unblock {name}': '{name} freigeben',
@@ -1789,8 +2115,22 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not open this': 'Das konnte nicht geöffnet werden',
     'Scroll to newest': 'Zur neuesten Nachricht',
     '1 new message': '1 neue Nachricht',
-    '{n} new messages': '{n} neue Nachrichten',
     '{n} new': '{n} neu',
+    'Search AI chats': 'KI-Chats durchsuchen',
+    'Search messages': 'Nachrichten suchen',
+    'Recently opened': 'Kürzlich geöffnet',
+    'Close search': 'Suche schließen',
+    'Search everything': 'Alles durchsuchen',
+    'this drive': 'dieses Laufwerk',
+    'In: {name}': 'In: {name}',
+    'Search all drives': 'Alle Laufwerke durchsuchen',
+    'Nothing found for “{query}” in {kind}':
+        'Nichts gefunden für „{query}“ in {kind}',
+    'Nothing found for “{query}”': 'Nichts gefunden für „{query}“',
+    'Nothing found for “{query}” in this drive':
+        'Nichts gefunden für „{query}“ in diesem Laufwerk',
+    'Search in this drive': 'In diesem Laufwerk suchen',
+    'Search in {name}': 'In {name} suchen',
     'Email for a reply (optional)': 'E-Mail für eine Antwort (optional)',
     'Enter a valid email address': 'Gib eine gültige E-Mail-Adresse ein',
     'Report copied to clipboard.': 'Bericht in die Zwischenablage kopiert.',
@@ -1873,6 +2213,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatisch, Whisper erkennt die Sprache selbst',
     'Search language': 'Sprache suchen',
     'No languages available.': 'Keine Sprachen verfügbar.',
+    'Added': 'Hinzugefügt',
+    'Removed': 'Entfernt',
+    'Changed {names}': 'Geändert: {names}',
     'Expand call': 'Anruf vergrößern',
     'Minimize call': 'Anruf verkleinern',
     'Full screen': 'Vollbild',
@@ -1885,9 +2228,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Es gibt kein Laufwerk, zu dem du einladen kannst.',
     'This device cannot be reached by others right now. {why}':
         'Dieses Gerät ist für andere gerade nicht erreichbar. {why}',
-    'Invitation accepted.': 'Einladung angenommen.',
     'It is still loading from the other device.':
         'Es wird noch vom anderen Gerät geladen.',
+    'Invitation accepted.': 'Einladung angenommen.',
     'the drive': 'das Laufwerk',
     'You can now edit {what}, and it is open.':
         'Du kannst {what} jetzt bearbeiten, und es ist geöffnet.',
@@ -1933,6 +2276,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault ist für dieses Konto pausiert',
     'The backup failed': 'Das Backup ist fehlgeschlagen',
     'Not backed up: {reason}': 'Nicht gesichert: {reason}',
+    '{input} in, {output} out per 1M tokens':
+        '{input} Eingabe, {output} Ausgabe pro 1 Mio. Tokens',
     'This account is already being deleted. You do not have to do anything.':
         'Dieses Konto wird bereits gelöscht. Du musst nichts tun.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -1993,10 +2338,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show more': 'Mehr anzeigen',
     '{count} resource': '{count} Element',
     '{count} resources': '{count} Elemente',
-    'just now': 'gerade eben',
-    '{n}m ago': 'vor {n} Min.',
-    '{n}h ago': 'vor {n} Std.',
-    '{n}d ago': 'vor {n} T.',
     'another device': 'ein anderes Gerät',
     'trying again': 'neuer Versuch läuft',
     'last synced {when}': 'zuletzt synchronisiert {when}',
@@ -2005,6 +2346,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 Element empfangen',
     '{n} items received': '{n} Elemente empfangen',
     'Up to date': 'Aktuell',
+    'Connected to {name}': 'Verbunden mit {name}',
     'Can\'t reach {name}': '{name} ist nicht erreichbar',
     'Syncing with {name} did not finish':
         'Synchronisierung mit {name} wurde nicht abgeschlossen',
@@ -2047,6 +2389,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'This account has no backup yet.': 'Dieses Konto hat noch keine Sicherung.',
     'This account has an older backup the app cannot open.':
         'Dieses Konto hat eine ältere Sicherung, die die App nicht öffnen kann.',
+    'This account\'s backup was made with a key that is no longer in use.':
+        'Die Sicherung dieses Kontos wurde mit einem Schlüssel erstellt, der nicht mehr verwendet wird.',
+    'This account\'s backup can\'t be opened in the app yet.':
+        'Die Sicherung dieses Kontos kann in der App noch nicht geöffnet werden.',
+    'Paste your Atomic secret, or open your identity once in the web app of your account and try again.':
+        'Füge dein Atomic-Geheimnis ein oder öffne deine Identität einmal in der Web-App deines Kontos und versuche es noch einmal.',
     'Account backup belongs to another account':
         'Die Kontosicherung gehört zu einem anderen Konto',
     'Sign in again in the browser to unlock this device':
@@ -2117,6 +2465,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Das ist kein Kopplungscode von Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Das ist kein Einladungslink. Füge den ganzen Link ein, den du bekommen hast.',
+    'This is not a valid invite. Check the link and try again.':
+        'Das ist keine gültige Einladung. Prüfe den Link und versuche es erneut.',
+    'This invite has expired. Ask for a new one.':
+        'Diese Einladung ist abgelaufen. Bitte um eine neue.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Das Gerät, das diese Einladung erstellt hat, ist offline. Bitte die Person, die App zu öffnen, und versuche es dann erneut.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Das Drive ist nicht angekommen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Diese App kann diese Einladung nicht öffnen. Öffne den Link in einem Browser.',
     'This account is not kept on this device.':
         'Dieses Konto ist nicht auf diesem Gerät gespeichert.',
     'Sign in with an account, or with the secret key of a device.':
@@ -2169,6 +2527,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Beim Synchronisieren ist etwas schiefgelaufen. Versuche es gleich noch einmal.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Verbindung fehlgeschlagen. Prüfe deine Internetverbindung und versuche es noch einmal.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Du kannst dieses Drive weiterhin nur lesen. Prüfe, ob die Person, die dich eingeladen hat, die App geöffnet hat, oder bitte um eine neue Einladung.',
+    'You can only read this, so nothing was changed.':
+        'Du kannst dies nur lesen, daher wurde nichts geändert.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Die Synchronisierung wurde nach 25 Sekunden abgebrochen. Lass beide Geräte im WLAN geöffnet und versuche es noch einmal.',
     'Link your atomic.place account to use this.':
@@ -2186,6 +2548,25 @@ const Map<String, Map<String, String>> kTranslations = {
     'The account could not transcribe that. Try again.':
         'Das Konto konnte das nicht transkribieren. Versuche es noch einmal.',
     'Voice input failed.': 'Die Spracheingabe ist fehlgeschlagen.',
+    'The account is not available.': 'Das Konto ist nicht verfügbar.',
+    'Voice input is not available. Allow the microphone in system settings.':
+        'Die Spracheingabe ist nicht verfügbar. Erlaube das Mikrofon in den Systemeinstellungen.',
+    'No internet connection for speech recognition.':
+        'Keine Internetverbindung für die Spracherkennung.',
+    'Microphone permission is needed.':
+        'Die Berechtigung für das Mikrofon wird benötigt.',
+    'Voice input is busy, try again.':
+        'Die Spracheingabe ist beschäftigt, versuche es noch einmal.',
+    'OpenRouter failed': 'OpenRouter meldet einen Fehler',
+    'OpenRouter rejected the key': 'OpenRouter hat den Schlüssel abgelehnt',
+    'OpenRouter returned no transcript.':
+        'OpenRouter hat keinen Text zurückgegeben.',
+    'Web tools and search are unavailable for this answer.':
+        'Webtools und Suche sind für diese Antwort nicht verfügbar.',
+    'Some tools are unavailable for this answer.':
+        'Einige Tools sind für diese Antwort nicht verfügbar.',
+    'Something went wrong.': 'Etwas ist schiefgelaufen.',
+    'Stopped': 'Gestoppt',
     'The welcome drive came back without a document to open':
         'Das Willkommenslaufwerk kam ohne ein Dokument zum Öffnen zurück',
     'More options': 'Weitere Optionen',
@@ -2241,14 +2622,12 @@ const Map<String, Map<String, String>> kTranslations = {
     '{what} copied': '{what} kopiert',
     'Copy ID': 'ID kopieren',
     'Server for {drive}': 'Server für {drive}',
-    'this drive': 'dieses Laufwerk',
     'This drive has no server yet. Every drive has its own.':
         'Dieses Laufwerk hat noch keinen Server. Jedes Laufwerk hat seinen eigenen.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen.',
     'Switching copies this drive to the new server.':
         'Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert.',
-    'Connect by address': 'Mit einer Adresse verbinden',
     'Your devices': 'Deine Geräte',
     'Paired with this device, for all your drives.':
         'Mit diesem Gerät gekoppelt, für alle deine Laufwerke.',
@@ -2285,11 +2664,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Erneut suchen',
     'In use': 'In Verwendung',
     'Self-hosted': 'Selbst gehostet',
+    'Named in the public record of this drive, not in use':
+        'Im öffentlichen Eintrag dieses Laufwerks genannt, nicht in Verwendung',
     'Not connected': 'Nicht verbunden',
     'Sync drive here': 'Laufwerk hierhin synchronisieren',
     'Switch to this': 'Hierzu wechseln',
     'Not reachable': 'Nicht erreichbar',
     'files {files} · edits {edits}': 'Dateien {files} · Änderungen {edits}',
+    'Another device': 'Ein anderes Gerät',
     'Connected to you · not saved': 'Mit dir verbunden · nicht gespeichert',
     'Server, address unknown': 'Server, Adresse unbekannt',
     'Up to date, syncing live': 'Aktuell, synchronisiert live',
@@ -2404,6 +2786,25 @@ const Map<String, Map<String, String>> kTranslations = {
         '{received} éléments reçus de {name}',
     'Already in sync with {name}': 'Déjà synchronisé avec {name}',
     'Nothing to sync with {name}': 'Rien à synchroniser avec {name}',
+    'You have a new task': 'Vous avez une nouvelle tâche',
+    '{name} gave you a task': '{name} vous a confié une tâche',
+    'Someone mentioned you': 'Quelqu’un vous a mentionné',
+    '{name} mentioned you': '{name} vous a mentionné',
+    'Someone replied to you': 'Quelqu’un vous a répondu',
+    '{name} replied to you': '{name} vous a répondu',
+    'New comment': 'Nouveau commentaire',
+    '{name} commented': '{name} a commenté',
+    'Someone shared something with you':
+        'Quelqu’un a partagé quelque chose avec vous',
+    '{name} shared something with you':
+        '{name} a partagé quelque chose avec vous',
+    'New message': 'Nouveau message',
+    '{n} new messages': '{n} nouveaux messages',
+    'Tasks': 'Tâches',
+    'Messages': 'Messages',
+    '{amount} this month': '{amount} ce mois-ci',
+    '{amount} used': '{amount} utilisés',
+    '{amount} left': '{amount} restants',
     'On a device or browser that is signed in, open Settings and copy your secret, then paste it here.':
         'Sur un appareil ou dans un navigateur où vous êtes connecté, ouvrez les Paramètres, copiez votre secret et collez-le ici.',
     'Paste your secret': 'Collez votre secret',
@@ -2425,16 +2826,22 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce secret n’indique pas à quel compte il appartient.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ce secret est endommagé : sa clé privée n’a pas la bonne longueur. Copiez à nouveau le secret en entier et collez-le ici.',
+    'Cancel': 'Annuler',
     'Link this account?': 'Lier ce compte ?',
     'Use {address} as the linked account on this device?':
         'Utiliser {address} comme compte lié sur cet appareil ?',
-    'Cancel': 'Annuler',
     'Link account': 'Lier le compte',
+    'Open this invite?': 'Ouvrir cette invitation ?',
+    'The drive goes on your list of drives and opens.':
+        'Le drive est ajouté à votre liste de drives et s’ouvre.',
+    'Open': 'Ouvrir',
+    'Opening the invite…': 'Ouverture de l’invitation…',
     'Signed in': 'Connecté',
     'Could not sign in with the link':
         'Impossible de se connecter avec le lien',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchronisation impossible pour l’instant. Nous continuons d’essayer.',
+    'Welcome to Atomic': 'Bienvenue dans Atomic',
     'Could not switch account': 'Impossible de changer de compte',
     'OpenRouter API key': 'Clé API OpenRouter',
     'Remove key': 'Supprimer la clé',
@@ -2490,6 +2897,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Fermez l’application dans le sélecteur d’applications pour terminer. À la prochaine ouverture, elle repartira de zéro.',
     'Close the app': 'Fermer l’application',
+    'Open this drive on {server}?': 'Ouvrir ce lecteur sur {server} ?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur.',
+    'Not now': 'Pas maintenant',
+    'Open on {server}': 'Ouvrir sur {server}',
     'Change photo': 'Changer la photo',
     'Add photo': 'Ajouter une photo',
     'Profile': 'Profil',
@@ -2536,11 +2950,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Coller',
     'Drive not synced yet. Try again.':
         'Le lecteur n’est pas encore synchronisé. Réessayez.',
-    'Not a node ID': 'Ce n’est pas un ID de nœud',
     'Paste node ID': 'Coller l’ID de nœud',
-    'Connect': 'Connecter',
+    'Not a node ID': 'Ce n’est pas un ID de nœud',
+    'Connect by address': 'Se connecter avec une adresse',
+    'Not an address': 'Ce n’est pas une adresse',
+    'Connecting to {server}…': 'Connexion à {server}…',
+    'Couldn’t get your drive from {server}':
+        'Impossible de récupérer votre lecteur depuis {server}',
+    'This server does not have the drive of this account.':
+        'Ce serveur n’a pas le lecteur de ce compte.',
+    'Check the address, and whether the server is on.':
+        'Vérifiez l’adresse et que le serveur est allumé.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret.',
+    'Connect': 'Connecter',
     'Back': 'Retour',
     'Syncing your drive…': 'Synchronisation de votre lecteur…',
     'Looking for your devices': 'Recherche de vos appareils',
@@ -2552,6 +2975,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pair with QR': 'Associer par QR code',
     'Details': 'Détails',
     'Copy': 'Copier',
+    'Turn on notifications?': 'Activer les notifications ?',
+    'Hear about it when someone sends you a message or gives you a task.':
+        'Soyez prévenu quand quelqu’un vous envoie un message ou vous confie une tâche.',
+    'Turn on': 'Activer',
+    'Sync in the background': 'Synchroniser en arrière-plan',
+    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
+        'Garde cet appareil à jour quand l’application est fermée. Votre téléphone décide du moment.',
+    'Notifications': 'Notifications',
+    'Your phone blocks notifications from this app. Tap to open its settings.':
+        'Votre téléphone bloque les notifications de cette app. Touchez pour ouvrir ses réglages.',
+    'Only while the app is running, because syncing in the background is off.':
+        'Seulement quand l’app est en cours d’exécution, car la synchronisation en arrière-plan est désactivée.',
+    'For messages, comments to you and tasks others give you.':
+        'Pour les messages, les commentaires qui vous sont adressés et les tâches qu’on vous confie.',
     'Pair a device': 'Associer un appareil',
     'Pair': 'Associer',
     'Done': 'Terminé',
@@ -2605,9 +3042,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync problem': 'Problème de synchronisation',
     'Background activity': 'Activité en arrière-plan',
     'Error': 'Erreur',
-    'Sync in the background': 'Synchroniser en arrière-plan',
-    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
-        'Garde cet appareil à jour quand l’application est fermée. Votre téléphone décide du moment.',
     'Could not open the browser': 'Impossible d’ouvrir le navigateur',
     'You': 'Vous',
     'Settings': 'Paramètres',
@@ -2672,7 +3106,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'All drives': 'Tous les lecteurs',
     'Untitled drive': 'Lecteur sans titre',
     'AI chats': 'Chats IA',
-    'Messages': 'Messages',
     'Show mine': 'Afficher les miennes',
     'Show list': 'Afficher la liste',
     'Hide list': 'Masquer la liste',
@@ -2726,24 +3159,70 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Rien utilisé pour le moment',
     'Could not load the usage: {why}':
         'L’utilisation n’a pas pu être chargée : {why}',
+    'Changed since, so not undone: {names}':
+        'Modifié depuis, donc non annulé : {names}',
+    'Could not keep the changes. Try again.':
+        'Impossible de conserver les modifications. Réessayez.',
+    'Could not undo the changes. Try again.':
+        'Impossible d’annuler les modifications. Réessayez.',
+    'They are saved. Undo them now if you do not want them: that is no longer offered when you come back.':
+        'Elles sont enregistrées. Annulez-les maintenant si vous n’en voulez pas : ce ne sera plus proposé à votre retour.',
+    'Stay': 'Rester',
+    'Undo all': 'Tout annuler',
+    'Keep all': 'Tout conserver',
+    '1 change by AI': '1 modification par l’IA',
+    '{n} changes by AI': '{n} modifications par l’IA',
+    'Using this device instead.': 'Cet appareil est utilisé à la place.',
     'Leave the meeting call first, then start a voice call.':
         'Quittez d’abord la réunion, puis lancez un appel vocal.',
+    'Couldn\'t save the answer, retrying':
+        'Impossible d’enregistrer la réponse, nouvelle tentative',
+    'Couldn\'t save the user message': 'Impossible d’enregistrer votre message',
+    'Couldn\'t save the assistant message':
+        'Impossible d’enregistrer la réponse',
+    'Couldn\'t save the message': 'Impossible d’enregistrer le message',
+    'Couldn\'t rename the chat': 'Impossible de renommer le chat',
+    'Copy message': 'Copier le message',
+    'Regenerate response': 'Régénérer la réponse',
+    'Hide message': 'Masquer le message',
+    'Only on this screen; the chat keeps it':
+        'Uniquement sur cet écran ; il reste dans le chat',
+    'Could not open {url}': 'Impossible d’ouvrir {url}',
     'Voice chat': 'Conversation IA',
     'New chat': 'Nouvelle discussion',
     'Untitled chat': 'Chat sans titre',
+    'AI': 'IA',
     'AI assistant': 'Assistant IA',
+    'Undo': 'Annuler',
+    'Review': 'Examiner',
+    'Attached file': 'Fichier joint',
+    'Resource': 'Ressource',
     'Add context?': 'Ajouter du contexte ?',
     'Next: {message}': 'Ensuite : {message}',
     'your attachment': 'votre pièce jointe',
     'Edit before it is sent': 'Modifier avant l’envoi',
+    'image': 'image',
+    'Couldn\'t attach': 'Impossible de joindre',
+    'AI chat needs an atomic.place account':
+        'Le chat IA nécessite un compte atomic.place',
+    'Sign in or create an account': 'Se connecter ou créer un compte',
+    'The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one.':
+        'L’IA fonctionne avec le compte, et aucun n’est lié à cet appareil. Vos lecteurs, documents et salons de discussion fonctionnent sans compte.',
     'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
         'L’IA incluse n’est pas disponible ou vos crédits sont épuisés. Vérifiez le solde de votre compte. Aucun supplément n’est facturé automatiquement.',
     'No answer from Included AI: {error}':
         'Pas de réponse de l’IA incluse : {error}',
+    'Included AI is not available.': 'L’IA incluse n’est pas disponible.',
     'Turn on AI': 'Activer l’IA',
     'Attach': 'Joindre',
     'Stop': 'Arrêter',
     'Stop and send': 'Arrêter et envoyer',
+    'Didn\'t hear anything. Check the language (long-press the mic) and try again.':
+        'Rien entendu. Vérifiez la langue (appui long sur le micro) et réessayez.',
+    'Stop voice input': 'Arrêter la saisie vocale',
+    'Start voice input': 'Démarrer la saisie vocale',
+    'transcribing…': 'transcription…',
+    'Keep': 'Conserver',
     'Jan': 'janv.',
     'Feb': 'févr.',
     'Mar': 'mars',
@@ -2766,6 +3245,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Aucun favori pour le moment',
     'Syncing drives…': 'Synchronisation des lecteurs…',
     'Loading drives…': 'Chargement des lecteurs…',
+    'Couldn’t load drives': 'Impossible de charger les lecteurs',
+    'New AI chat': 'Nouvelle discussion avec l’IA',
+    'Notification': 'Notification',
     'Mark done': 'Marquer comme terminé',
     'Reassign': 'Réattribuer',
     'Subtasks': 'Sous-tâches',
@@ -2775,10 +3257,11 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 day later': '1 jour plus tard',
     'Skipped': 'Ignorée',
     'Moved to {date}': 'Déplacé au {date}',
-    'Undo': 'Annuler',
     'Pause task timer': 'Mettre en pause le minuteur de la tâche',
     'Start task timer': 'Démarrer le minuteur de la tâche',
     'Add subtask': 'Ajouter une sous-tâche',
+    '{name} created': '{name} l’a créé',
+    '{name} deleted': '{name} l’a supprimé',
     'No open tasks assigned to you':
         'Aucune tâche ouverte ne vous est attribuée',
     'Could not load all tasks': 'Impossible de charger toutes les tâches',
@@ -2790,8 +3273,25 @@ const Map<String, Map<String, String>> kTranslations = {
         'Aucun élément n’a encore été partagé avec vous.',
     'No ontologies yet': 'Aucune ontologie pour le moment',
     'Discover apps': 'Découvrir des applications',
+    '{n} unread': 'non lus : {n}',
     'Expand {section}': 'Développer {section}',
     'Collapse {section}': 'Réduire {section}',
+    'Show all ({n})': 'Tout afficher ({n})',
+    'Nothing here yet': 'Rien ici pour l’instant',
+    'Could not read the activity': 'Impossible de lire l’activité',
+    'Nothing in this drive yet': 'Rien dans ce lecteur pour l’instant',
+    'You\'re all caught up': 'Vous êtes à jour',
+    'This week': 'Cette semaine',
+    'This month': 'Ce mois-ci',
+    'Earlier': 'Plus tôt',
+    'just now': 'à l’instant',
+    '{n}m ago': 'il y a {n} min',
+    '{n}h ago': 'il y a {n} h',
+    '{n}d ago': 'il y a {n} j',
+    '{n}w ago': 'il y a {n} sem.',
+    '{n} min ago': 'il y a {n} min',
+    '{n} h ago': 'il y a {n} h',
+    '{n} d ago': 'il y a {n} j',
     'Conversation': 'Conversation',
     'Report or block': 'Signaler ou bloquer',
     'Direct message': 'Message direct',
@@ -2808,6 +3308,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Retirer de la liste',
     'Couldn’t remove “{name}” from the list.':
         'Impossible de retirer « {name} » de la liste.',
+    'Couldn’t put “{name}” back on the list.':
+        'Impossible de remettre « {name} » dans la liste.',
+    'Removed from your list': 'Retirés de votre liste',
+    'Put back': 'Remettre',
+    'Put back {name}': 'Remettre {name}',
     'Current drive, {name}': 'Lecteur actuel, {name}',
     'Switch to {name}': 'Passer à {name}',
     'Removing drive': 'Retrait du lecteur',
@@ -2821,7 +3326,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Déplacement impossible',
     'Syncing…': 'Synchronisation…',
     'Loading…': 'Chargement…',
-    'Nothing here yet': 'Rien ici pour l’instant',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic via Sentry. N\'incluez pas de contenu privé.',
     'Thank you. Your feedback has been received.':
@@ -2832,13 +3336,29 @@ const Map<String, Map<String, String>> kTranslations = {
         'Vos commentaires n\'ont pas pu être envoyés. Votre texte est toujours là ; réessayez.',
     'Sending': 'Envoi',
     'Feedback': 'Commentaires',
-    'Notifications': 'Notifications',
     'My tasks': 'Mes tâches',
     'Favorites': 'Favoris',
     'Shared with me': 'Partagé avec moi',
     'Ontologies': 'Ontologies',
     'Apps': 'Applications',
     'Reset to default': 'Rétablir les valeurs par défaut',
+    'your account provider': 'votre fournisseur de compte',
+    'Web searches go to Exa.': 'Les recherches sur le web vont à Exa.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.':
+        'Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à OpenRouter avec votre clé, puis de là à l’entreprise qui exploite le modèle choisi pour vous.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).':
+        'Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à OpenRouter avec votre clé, puis de là à l’entreprise qui exploite le modèle sélectionné (actuellement {company}).',
+    'Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.':
+        'Les enregistrements vocaux passent par OpenRouter vers Google ; le son d’un appel vocal en direct et les messages récents de son chat passent par OpenRouter vers OpenAI.',
+    'OpenRouter bills your key.': 'OpenRouter facture votre clé.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.':
+        'Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à {provider}, de là à OpenRouter, puis à l’entreprise qui exploite le modèle choisi pour vous.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).':
+        'Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à {provider}, de là à OpenRouter, puis à l’entreprise qui exploite le modèle sélectionné (actuellement {company}).',
+    'Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.':
+        'Les enregistrements vocaux suivent le même chemin vers OpenAI ; le son d’un appel vocal en direct et les messages récents de son chat vont de là à OpenAI, directement ou par OpenRouter.',
+    'This uses your account\'s credits.':
+        'Cela utilise les crédits de votre compte.',
     'Dutch': 'Néerlandais',
     'English': 'Anglais',
     'German': 'Allemand',
@@ -2907,7 +3427,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activer le micro',
     'Turn microphone off': 'Couper le micro',
     'Live meeting': 'Réunion en direct',
-    'Open': 'Ouvrir',
     'Join': 'Rejoindre',
     'Following': 'Suivi en cours',
     'Following {name}': 'Vous suivez {name}',
@@ -2923,7 +3442,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'New document': 'Nouveau document',
     'No drive to create it in.': 'Aucun lecteur où le créer.',
     'Create': 'Créer',
-    'Copy message': 'Copier le message',
     'Report {name}': 'Signaler {name}',
     'Report message': 'Signaler le message',
     'Unblock {name}': 'Débloquer {name}',
@@ -2984,8 +3502,22 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not open this': 'Impossible d’ouvrir cet élément',
     'Scroll to newest': 'Aller au plus récent',
     '1 new message': '1 nouveau message',
-    '{n} new messages': '{n} nouveaux messages',
     '{n} new': '{n} nouveaux',
+    'Search AI chats': 'Rechercher des discussions IA',
+    'Search messages': 'Rechercher des messages',
+    'Recently opened': 'Ouverts récemment',
+    'Close search': 'Fermer la recherche',
+    'Search everything': 'Rechercher partout',
+    'this drive': 'ce lecteur',
+    'In: {name}': 'Dans : {name}',
+    'Search all drives': 'Rechercher dans tous les lecteurs',
+    'Nothing found for “{query}” in {kind}':
+        'Rien trouvé pour « {query} » dans {kind}',
+    'Nothing found for “{query}”': 'Rien trouvé pour « {query} »',
+    'Nothing found for “{query}” in this drive':
+        'Rien trouvé pour « {query} » dans ce lecteur',
+    'Search in this drive': 'Rechercher dans ce lecteur',
+    'Search in {name}': 'Rechercher dans {name}',
     'Email for a reply (optional)': 'E-mail pour une réponse (facultatif)',
     'Enter a valid email address': 'Saisissez une adresse e-mail valide',
     'Report copied to clipboard.': 'Rapport copié dans le presse-papiers.',
@@ -3068,6 +3600,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatique, Whisper reconnaît la langue tout seul',
     'Search language': 'Rechercher une langue',
     'No languages available.': 'Aucune langue disponible.',
+    'Added': 'Ajouté',
+    'Removed': 'Supprimé',
+    'Changed {names}': 'Modifié : {names}',
     'Expand call': 'Agrandir l’appel',
     'Minimize call': 'Réduire l’appel',
     'Full screen': 'Plein écran',
@@ -3080,9 +3615,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Il n’y a pas de lecteur auquel inviter.',
     'This device cannot be reached by others right now. {why}':
         'Cet appareil n’est pas joignable par les autres pour l’instant. {why}',
-    'Invitation accepted.': 'Invitation acceptée.',
     'It is still loading from the other device.':
         'Le chargement depuis l’autre appareil est encore en cours.',
+    'Invitation accepted.': 'Invitation acceptée.',
     'the drive': 'le lecteur',
     'You can now edit {what}, and it is open.':
         'Vous pouvez maintenant modifier {what}, et il est ouvert.',
@@ -3129,6 +3664,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault est en pause pour ce compte',
     'The backup failed': 'La sauvegarde a échoué',
     'Not backed up: {reason}': 'Non sauvegardé : {reason}',
+    '{input} in, {output} out per 1M tokens':
+        '{input} en entrée, {output} en sortie par million de tokens',
     'This account is already being deleted. You do not have to do anything.':
         'Ce compte est déjà en cours de suppression. Vous n’avez rien à faire.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -3188,10 +3725,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show more': 'Afficher plus',
     '{count} resource': '{count} élément',
     '{count} resources': '{count} éléments',
-    'just now': 'à l’instant',
-    '{n}m ago': 'il y a {n} min',
-    '{n}h ago': 'il y a {n} h',
-    '{n}d ago': 'il y a {n} j',
     'another device': 'un autre appareil',
     'trying again': 'nouvelle tentative',
     'last synced {when}': 'dernière synchronisation {when}',
@@ -3200,6 +3733,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 élément reçu',
     '{n} items received': '{n} éléments reçus',
     'Up to date': 'À jour',
+    'Connected to {name}': 'Connecté à {name}',
     'Can\'t reach {name}': 'Impossible de joindre {name}',
     'Syncing with {name} did not finish':
         'La synchronisation avec {name} ne s\'est pas terminée',
@@ -3242,6 +3776,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce compte n’a pas encore de sauvegarde.',
     'This account has an older backup the app cannot open.':
         'Ce compte a une ancienne sauvegarde que l’application ne peut pas ouvrir.',
+    'This account\'s backup was made with a key that is no longer in use.':
+        'La sauvegarde de ce compte a été faite avec une clé qui n’est plus utilisée.',
+    'This account\'s backup can\'t be opened in the app yet.':
+        'La sauvegarde de ce compte ne peut pas encore être ouverte dans l’app.',
+    'Paste your Atomic secret, or open your identity once in the web app of your account and try again.':
+        'Collez votre secret Atomic, ou ouvrez une fois votre identité dans l’application web de votre compte et réessayez.',
     'Account backup belongs to another account':
         'La sauvegarde appartient à un autre compte',
     'Sign in again in the browser to unlock this device':
@@ -3311,6 +3851,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce n’est pas un code d’association Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Ce n’est pas un lien d’invitation. Collez le lien entier que vous avez reçu.',
+    'This is not a valid invite. Check the link and try again.':
+        'Cette invitation n’est pas valide. Vérifiez le lien et réessayez.',
+    'This invite has expired. Ask for a new one.':
+        'Cette invitation a expiré. Demandez-en une nouvelle.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'L’appareil qui a créé cette invitation est hors ligne. Demandez à la personne d’ouvrir l’application, puis réessayez.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Le drive n’est pas arrivé. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Cette application ne peut pas ouvrir cette invitation. Ouvrez le lien dans un navigateur.',
     'This account is not kept on this device.':
         'Ce compte n’est pas conservé sur cet appareil.',
     'Sign in with an account, or with the secret key of a device.':
@@ -3364,6 +3914,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un problème est survenu pendant la synchronisation. Réessayez dans un instant.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Connexion impossible. Vérifiez votre connexion Internet et réessayez.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Vous pouvez toujours seulement lire ce drive. Vérifiez que la personne qui vous a invité a ouvert l’application, ou demandez-lui une nouvelle invitation.',
+    'You can only read this, so nothing was changed.':
+        'Vous pouvez seulement lire ceci, donc rien n’a été modifié.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La synchronisation a expiré après 25 s. Gardez les deux appareils ouverts en Wi-Fi et réessayez.',
     'Link your atomic.place account to use this.':
@@ -3381,6 +3935,25 @@ const Map<String, Map<String, String>> kTranslations = {
     'The account could not transcribe that. Try again.':
         'Le compte n’a pas pu transcrire cela. Réessayez.',
     'Voice input failed.': 'La saisie vocale a échoué.',
+    'The account is not available.': 'Le compte n’est pas disponible.',
+    'Voice input is not available. Allow the microphone in system settings.':
+        'La saisie vocale n’est pas disponible. Autorisez le micro dans les réglages du système.',
+    'No internet connection for speech recognition.':
+        'Pas de connexion Internet pour la reconnaissance vocale.',
+    'Microphone permission is needed.':
+        'L’autorisation d’utiliser le micro est nécessaire.',
+    'Voice input is busy, try again.':
+        'La saisie vocale est occupée, réessayez.',
+    'OpenRouter failed': 'OpenRouter a renvoyé une erreur',
+    'OpenRouter rejected the key': 'OpenRouter a refusé la clé',
+    'OpenRouter returned no transcript.':
+        'OpenRouter n’a renvoyé aucune transcription.',
+    'Web tools and search are unavailable for this answer.':
+        'Les outils web et la recherche ne sont pas disponibles pour cette réponse.',
+    'Some tools are unavailable for this answer.':
+        'Certains outils ne sont pas disponibles pour cette réponse.',
+    'Something went wrong.': 'Une erreur s’est produite.',
+    'Stopped': 'Arrêté',
     'The welcome drive came back without a document to open':
         'Le lecteur de bienvenue est revenu sans document à ouvrir',
     'More options': 'Plus d’options',
@@ -3434,14 +4007,12 @@ const Map<String, Map<String, String>> kTranslations = {
     '{what} copied': '{what} : copié',
     'Copy ID': 'Copier l’ID',
     'Server for {drive}': 'Serveur de {drive}',
-    'this drive': 'ce lecteur',
     'This drive has no server yet. Every drive has its own.':
         'Ce lecteur n\'a pas encore de serveur. Chaque lecteur a le sien.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien.',
     'Switching copies this drive to the new server.':
         'Lors du changement, ce lecteur est copié sur le nouveau serveur.',
-    'Connect by address': 'Se connecter avec une adresse',
     'Your devices': 'Vos appareils',
     'Paired with this device, for all your drives.':
         'Associés à cet appareil, pour tous vos lecteurs.',
@@ -3478,11 +4049,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Rechercher à nouveau',
     'In use': 'Utilisé',
     'Self-hosted': 'Auto-hébergé',
+    'Named in the public record of this drive, not in use':
+        'Indiqué dans l’enregistrement public de ce lecteur, non utilisé',
     'Not connected': 'Non connecté',
     'Sync drive here': 'Synchroniser le lecteur ici',
     'Switch to this': 'Passer à celui-ci',
     'Not reachable': 'Injoignable',
     'files {files} · edits {edits}': 'fichiers {files} · modifications {edits}',
+    'Another device': 'Un autre appareil',
     'Connected to you · not saved': 'Connecté à vous · non enregistré',
     'Server, address unknown': 'Serveur, adresse inconnue',
     'Up to date, syncing live': 'À jour, synchronisation en direct',
@@ -3595,6 +4169,23 @@ const Map<String, Map<String, String>> kTranslations = {
         '{received} elementos recibidos de {name}',
     'Already in sync with {name}': 'Ya está sincronizado con {name}',
     'Nothing to sync with {name}': 'Nada que sincronizar con {name}',
+    'You have a new task': 'Tienes una tarea nueva',
+    '{name} gave you a task': '{name} te ha asignado una tarea',
+    'Someone mentioned you': 'Alguien te ha mencionado',
+    '{name} mentioned you': '{name} te ha mencionado',
+    'Someone replied to you': 'Alguien te ha respondido',
+    '{name} replied to you': '{name} te ha respondido',
+    'New comment': 'Comentario nuevo',
+    '{name} commented': '{name} ha comentado',
+    'Someone shared something with you': 'Alguien ha compartido algo contigo',
+    '{name} shared something with you': '{name} ha compartido algo contigo',
+    'New message': 'Nuevo mensaje',
+    '{n} new messages': '{n} mensajes nuevos',
+    'Tasks': 'Tareas',
+    'Messages': 'Mensajes',
+    '{amount} this month': '{amount} este mes',
+    '{amount} used': '{amount} usados',
+    '{amount} left': '{amount} restantes',
     'On a device or browser that is signed in, open Settings and copy your secret, then paste it here.':
         'En un dispositivo o navegador con la sesión iniciada, abre Ajustes, copia tu secreto y pégalo aquí.',
     'Paste your secret': 'Pega tu secreto',
@@ -3616,16 +4207,22 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ese secreto no indica a qué cuenta pertenece.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí.',
+    'Cancel': 'Cancelar',
     'Link this account?': '¿Vincular esta cuenta?',
     'Use {address} as the linked account on this device?':
         '¿Usar {address} como cuenta vinculada en este dispositivo?',
-    'Cancel': 'Cancelar',
     'Link account': 'Vincular cuenta',
+    'Open this invite?': '¿Abrir esta invitación?',
+    'The drive goes on your list of drives and opens.':
+        'El drive se añade a tu lista de drives y se abre.',
+    'Open': 'Abrir',
+    'Opening the invite…': 'Abriendo la invitación…',
     'Signed in': 'Sesión iniciada',
     'Could not sign in with the link':
         'No se pudo iniciar sesión con el enlace',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Ahora no se puede sincronizar. Seguiremos intentándolo.',
+    'Welcome to Atomic': 'Te damos la bienvenida a Atomic',
     'Could not switch account': 'No se pudo cambiar de cuenta',
     'OpenRouter API key': 'Clave de API de OpenRouter',
     'Remove key': 'Quitar clave',
@@ -3681,6 +4278,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Cierra la aplicación en el selector de aplicaciones para terminar. Cuando la abras de nuevo, empezará desde cero.',
     'Close the app': 'Cerrar la aplicación',
+    'Open this drive on {server}?': '¿Abrir esta unidad en {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'No se encontró esta unidad en este dispositivo. Su registro público indica que está en {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor.',
+    'Not now': 'Ahora no',
+    'Open on {server}': 'Abrir en {server}',
     'Change photo': 'Cambiar foto',
     'Add photo': 'Añadir foto',
     'Profile': 'Perfil',
@@ -3727,11 +4331,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paste': 'Pegar',
     'Drive not synced yet. Try again.':
         'La unidad aún no está sincronizada. Inténtalo de nuevo.',
-    'Not a node ID': 'No es un ID de nodo',
     'Paste node ID': 'Pegar ID de nodo',
-    'Connect': 'Conectar',
+    'Not a node ID': 'No es un ID de nodo',
+    'Connect by address': 'Conectar con una dirección',
+    'Not an address': 'No es una dirección',
+    'Connecting to {server}…': 'Conectando con {server}…',
+    'Couldn’t get your drive from {server}':
+        'No se pudo obtener tu unidad de {server}',
+    'This server does not have the drive of this account.':
+        'Este servidor no tiene la unidad de esta cuenta.',
+    'Check the address, and whether the server is on.':
+        'Comprueba la dirección y que el servidor esté encendido.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto.',
+    'Connect': 'Conectar',
     'Back': 'Atrás',
     'Syncing your drive…': 'Sincronizando tu unidad…',
     'Looking for your devices': 'Buscando tus dispositivos',
@@ -3743,6 +4356,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pair with QR': 'Vincular con QR',
     'Details': 'Detalles',
     'Copy': 'Copiar',
+    'Turn on notifications?': '¿Activar las notificaciones?',
+    'Hear about it when someone sends you a message or gives you a task.':
+        'Entérate cuando alguien te envíe un mensaje o te asigne una tarea.',
+    'Turn on': 'Activar',
+    'Sync in the background': 'Sincronizar en segundo plano',
+    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
+        'Mantiene este dispositivo al día cuando la aplicación está cerrada. Tu teléfono decide cuándo se ejecuta.',
+    'Notifications': 'Notificaciones',
+    'Your phone blocks notifications from this app. Tap to open its settings.':
+        'Tu teléfono bloquea las notificaciones de esta app. Toca para abrir sus ajustes.',
+    'Only while the app is running, because syncing in the background is off.':
+        'Solo mientras la app está en marcha, porque la sincronización en segundo plano está desactivada.',
+    'For messages, comments to you and tasks others give you.':
+        'Para mensajes, comentarios dirigidos a ti y tareas que otros te asignan.',
     'Pair a device': 'Vincular un dispositivo',
     'Pair': 'Vincular',
     'Done': 'Hecho',
@@ -3796,9 +4423,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync problem': 'Problema de sincronización',
     'Background activity': 'Actividad en segundo plano',
     'Error': 'Error',
-    'Sync in the background': 'Sincronizar en segundo plano',
-    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
-        'Mantiene este dispositivo al día cuando la aplicación está cerrada. Tu teléfono decide cuándo se ejecuta.',
     'Could not open the browser': 'No se pudo abrir el navegador',
     'You': 'Tú',
     'Settings': 'Configuración',
@@ -3862,7 +4486,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'All drives': 'Todas las unidades',
     'Untitled drive': 'Unidad sin título',
     'AI chats': 'Chats de IA',
-    'Messages': 'Mensajes',
     'Show mine': 'Mostrar los míos',
     'Show list': 'Mostrar lista',
     'Hide list': 'Ocultar lista',
@@ -3914,24 +4537,69 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Unirse a la llamada',
     'Nothing used yet': 'Aún no se ha usado nada',
     'Could not load the usage: {why}': 'No se pudo cargar el uso: {why}',
+    'Changed since, so not undone: {names}':
+        'Modificado desde entonces, por lo que no se ha deshecho: {names}',
+    'Could not keep the changes. Try again.':
+        'No se pudieron conservar los cambios. Inténtalo de nuevo.',
+    'Could not undo the changes. Try again.':
+        'No se pudieron deshacer los cambios. Inténtalo de nuevo.',
+    'They are saved. Undo them now if you do not want them: that is no longer offered when you come back.':
+        'Están guardados. Deshazlos ahora si no los quieres: cuando vuelvas, ya no podrás hacerlo aquí.',
+    'Stay': 'Quedarme',
+    'Undo all': 'Deshacer todo',
+    'Keep all': 'Conservar todo',
+    '1 change by AI': '1 cambio de la IA',
+    '{n} changes by AI': '{n} cambios de la IA',
+    'Using this device instead.': 'Se usa este dispositivo en su lugar.',
     'Leave the meeting call first, then start a voice call.':
         'Sal primero de la reunión y luego inicia una llamada de voz.',
+    'Couldn\'t save the answer, retrying':
+        'No se pudo guardar la respuesta, reintentando',
+    'Couldn\'t save the user message': 'No se pudo guardar tu mensaje',
+    'Couldn\'t save the assistant message': 'No se pudo guardar la respuesta',
+    'Couldn\'t save the message': 'No se pudo guardar el mensaje',
+    'Couldn\'t rename the chat': 'No se pudo cambiar el nombre del chat',
+    'Copy message': 'Copiar mensaje',
+    'Regenerate response': 'Regenerar respuesta',
+    'Hide message': 'Ocultar mensaje',
+    'Only on this screen; the chat keeps it':
+        'Solo en esta pantalla; sigue en el chat',
+    'Could not open {url}': 'No se pudo abrir {url}',
     'Voice chat': 'Voz con IA',
     'New chat': 'Chat nuevo',
     'Untitled chat': 'Chat sin título',
+    'AI': 'IA',
     'AI assistant': 'Asistente de IA',
+    'Undo': 'Deshacer',
+    'Review': 'Revisar',
+    'Attached file': 'Archivo adjunto',
+    'Resource': 'Recurso',
     'Add context?': '¿Añadir contexto?',
     'Next: {message}': 'Después: {message}',
     'your attachment': 'tu archivo adjunto',
     'Edit before it is sent': 'Editar antes de enviar',
+    'image': 'imagen',
+    'Couldn\'t attach': 'No se pudo adjuntar',
+    'AI chat needs an atomic.place account':
+        'El chat de IA necesita una cuenta de atomic.place',
+    'Sign in or create an account': 'Iniciar sesión o crear una cuenta',
+    'The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one.':
+        'La IA funciona con la cuenta, y este dispositivo no tiene ninguna vinculada. Tus unidades, documentos y salas de chat funcionan sin cuenta.',
     'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
         'La IA incluida no está disponible o se agotaron tus créditos. Revisa el saldo de tu cuenta. No hay cargos adicionales automáticos.',
     'No answer from Included AI: {error}':
         'La IA incluida no respondió: {error}',
+    'Included AI is not available.': 'La IA incluida no está disponible.',
     'Turn on AI': 'Activar la IA',
     'Attach': 'Adjuntar',
     'Stop': 'Detener',
     'Stop and send': 'Detener y enviar',
+    'Didn\'t hear anything. Check the language (long-press the mic) and try again.':
+        'No se ha oído nada. Comprueba el idioma (mantén pulsado el micrófono) e inténtalo de nuevo.',
+    'Stop voice input': 'Detener la entrada de voz',
+    'Start voice input': 'Iniciar la entrada de voz',
+    'transcribing…': 'transcribiendo…',
+    'Keep': 'Conservar',
     'Jan': 'ene',
     'Feb': 'feb',
     'Mar': 'mar',
@@ -3954,6 +4622,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Aún no hay favoritos',
     'Syncing drives…': 'Sincronizando unidades…',
     'Loading drives…': 'Cargando unidades…',
+    'Couldn’t load drives': 'No se pudieron cargar las unidades',
+    'New AI chat': 'Nuevo chat de IA',
+    'Notification': 'Notificación',
     'Mark done': 'Marcar como hecho',
     'Reassign': 'Reasignar',
     'Subtasks': 'Subtareas',
@@ -3963,10 +4634,11 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 day later': '1 día después',
     'Skipped': 'Omitida',
     'Moved to {date}': 'Movido al {date}',
-    'Undo': 'Deshacer',
     'Pause task timer': 'Pausar el temporizador de la tarea',
     'Start task timer': 'Iniciar el temporizador de la tarea',
     'Add subtask': 'Añadir subtarea',
+    '{name} created': '{name} lo creó',
+    '{name} deleted': '{name} lo eliminó',
     'No open tasks assigned to you': 'No tienes tareas pendientes asignadas',
     'Could not load all tasks': 'No se pudieron cargar todas las tareas',
     'No drives yet': 'Aún no hay unidades',
@@ -3977,8 +4649,25 @@ const Map<String, Map<String, String>> kTranslations = {
         'Todavía no se ha compartido nada contigo.',
     'No ontologies yet': 'Aún no hay ontologías',
     'Discover apps': 'Descubrir aplicaciones',
+    '{n} unread': '{n} sin leer',
     'Expand {section}': 'Expandir {section}',
     'Collapse {section}': 'Contraer {section}',
+    'Show all ({n})': 'Mostrar todo ({n})',
+    'Nothing here yet': 'Aún no hay nada aquí',
+    'Could not read the activity': 'No se pudo leer la actividad',
+    'Nothing in this drive yet': 'Aún no hay nada en esta unidad',
+    'You\'re all caught up': 'Estás al día',
+    'This week': 'Esta semana',
+    'This month': 'Este mes',
+    'Earlier': 'Antes',
+    'just now': 'ahora mismo',
+    '{n}m ago': 'hace {n} min',
+    '{n}h ago': 'hace {n} h',
+    '{n}d ago': 'hace {n} d',
+    '{n}w ago': 'hace {n} sem.',
+    '{n} min ago': 'hace {n} min',
+    '{n} h ago': 'hace {n} h',
+    '{n} d ago': 'hace {n} d',
     'Conversation': 'Conversación',
     'Report or block': 'Denunciar o bloquear',
     'Direct message': 'Mensaje directo',
@@ -3995,6 +4684,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Quitar de la lista',
     'Couldn’t remove “{name}” from the list.':
         'No se pudo quitar «{name}» de la lista.',
+    'Couldn’t put “{name}” back on the list.':
+        'No se pudo volver a añadir «{name}» a la lista.',
+    'Removed from your list': 'Quitadas de tu lista',
+    'Put back': 'Volver a añadir',
+    'Put back {name}': 'Volver a añadir {name}',
     'Current drive, {name}': 'Unidad actual, {name}',
     'Switch to {name}': 'Cambiar a {name}',
     'Removing drive': 'Quitando la unidad',
@@ -4008,7 +4702,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'No se pudo mover',
     'Syncing…': 'Sincronizando…',
     'Loading…': 'Cargando…',
-    'Nothing here yet': 'Aún no hay nada aquí',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic a través de Sentry. No incluyas contenido privado.',
     'Thank you. Your feedback has been received.':
@@ -4019,13 +4712,28 @@ const Map<String, Map<String, String>> kTranslations = {
         'No se pudieron enviar tus comentarios. Tu texto sigue aquí; inténtalo de nuevo.',
     'Sending': 'Enviando',
     'Feedback': 'Comentarios',
-    'Notifications': 'Notificaciones',
     'My tasks': 'Mis tareas',
     'Favorites': 'Favoritos',
     'Shared with me': 'Compartido conmigo',
     'Ontologies': 'Ontologías',
     'Apps': 'Aplicaciones',
     'Reset to default': 'Restablecer',
+    'your account provider': 'tu proveedor de cuenta',
+    'Web searches go to Exa.': 'Las búsquedas web van a Exa.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.':
+        'Tus mensajes, los archivos que añades y lo que el asistente lee en tus unidades para responder se envían a OpenRouter con tu clave, y de ahí a la empresa que opera el modelo elegido para ti.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).':
+        'Tus mensajes, los archivos que añades y lo que el asistente lee en tus unidades para responder se envían a OpenRouter con tu clave, y de ahí a la empresa que opera el modelo seleccionado (ahora {company}).',
+    'Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.':
+        'Las grabaciones de voz van a Google a través de OpenRouter; el sonido de una llamada de voz en vivo y los mensajes recientes de su chat van a OpenAI a través de OpenRouter.',
+    'OpenRouter bills your key.': 'OpenRouter lo cobra a tu clave.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.':
+        'Tus mensajes, los archivos que añades y lo que el asistente lee en tus unidades para responder se envían a {provider}, de ahí a OpenRouter y luego a la empresa que opera el modelo elegido para ti.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).':
+        'Tus mensajes, los archivos que añades y lo que el asistente lee en tus unidades para responder se envían a {provider}, de ahí a OpenRouter y luego a la empresa que opera el modelo seleccionado (ahora {company}).',
+    'Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.':
+        'Las grabaciones de voz siguen el mismo camino hasta OpenAI; el sonido de una llamada de voz en vivo y los mensajes recientes de su chat van de ahí a OpenAI, directamente o a través de OpenRouter.',
+    'This uses your account\'s credits.': 'Esto usa los créditos de tu cuenta.',
     'Dutch': 'Neerlandés',
     'English': 'Inglés',
     'German': 'Alemán',
@@ -4094,7 +4802,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Activar el micrófono',
     'Turn microphone off': 'Desactivar el micrófono',
     'Live meeting': 'Reunión en directo',
-    'Open': 'Abrir',
     'Join': 'Unirse',
     'Following': 'Siguiendo',
     'Following {name}': 'Siguiendo a {name}',
@@ -4110,7 +4817,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'New document': 'Nuevo documento',
     'No drive to create it in.': 'No hay ninguna unidad donde crearlo.',
     'Create': 'Crear',
-    'Copy message': 'Copiar mensaje',
     'Report {name}': 'Denunciar a {name}',
     'Report message': 'Denunciar mensaje',
     'Unblock {name}': 'Desbloquear a {name}',
@@ -4171,8 +4877,22 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not open this': 'No se pudo abrir esto',
     'Scroll to newest': 'Ir a lo más reciente',
     '1 new message': '1 mensaje nuevo',
-    '{n} new messages': '{n} mensajes nuevos',
     '{n} new': '{n} nuevos',
+    'Search AI chats': 'Buscar chats de IA',
+    'Search messages': 'Buscar mensajes',
+    'Recently opened': 'Abiertos recientemente',
+    'Close search': 'Cerrar búsqueda',
+    'Search everything': 'Buscar en todo',
+    'this drive': 'esta unidad',
+    'In: {name}': 'En: {name}',
+    'Search all drives': 'Buscar en todas las unidades',
+    'Nothing found for “{query}” in {kind}':
+        'No se encontró nada para «{query}» en {kind}',
+    'Nothing found for “{query}”': 'No se encontró nada para «{query}»',
+    'Nothing found for “{query}” in this drive':
+        'No se encontró nada para «{query}» en esta unidad',
+    'Search in this drive': 'Buscar en esta unidad',
+    'Search in {name}': 'Buscar en {name}',
     'Email for a reply (optional)': 'Correo para recibir respuesta (opcional)',
     'Enter a valid email address': 'Introduce un correo electrónico válido',
     'Report copied to clipboard.': 'Informe copiado al portapapeles.',
@@ -4254,6 +4974,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automático, Whisper reconoce el idioma por sí solo',
     'Search language': 'Buscar idioma',
     'No languages available.': 'No hay idiomas disponibles.',
+    'Added': 'Añadido',
+    'Removed': 'Eliminado',
+    'Changed {names}': 'Modificado: {names}',
     'Expand call': 'Ampliar la llamada',
     'Minimize call': 'Minimizar la llamada',
     'Full screen': 'Pantalla completa',
@@ -4266,9 +4989,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'No hay ninguna unidad a la que invitar.',
     'This device cannot be reached by others right now. {why}':
         'Ahora mismo otros no pueden acceder a este dispositivo. {why}',
-    'Invitation accepted.': 'Invitación aceptada.',
     'It is still loading from the other device.':
         'Todavía se está cargando desde el otro dispositivo.',
+    'Invitation accepted.': 'Invitación aceptada.',
     'the drive': 'la unidad',
     'You can now edit {what}, and it is open.':
         'Ahora puedes editar {what}, y ya está abierta.',
@@ -4315,6 +5038,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault está en pausa para esta cuenta',
     'The backup failed': 'La copia de seguridad ha fallado',
     'Not backed up: {reason}': 'Sin copia de seguridad: {reason}',
+    '{input} in, {output} out per 1M tokens':
+        '{input} de entrada, {output} de salida por 1 M de tokens',
     'This account is already being deleted. You do not have to do anything.':
         'Esta cuenta ya se está eliminando. No tienes que hacer nada.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -4375,10 +5100,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show more': 'Mostrar más',
     '{count} resource': '{count} elemento',
     '{count} resources': '{count} elementos',
-    'just now': 'ahora mismo',
-    '{n}m ago': 'hace {n} min',
-    '{n}h ago': 'hace {n} h',
-    '{n}d ago': 'hace {n} d',
     'another device': 'otro dispositivo',
     'trying again': 'se reintenta',
     'last synced {when}': 'última sincronización {when}',
@@ -4387,6 +5108,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 elemento recibido',
     '{n} items received': '{n} elementos recibidos',
     'Up to date': 'Actualizado',
+    'Connected to {name}': 'Conectado a {name}',
     'Can\'t reach {name}': 'No se puede contactar con {name}',
     'Syncing with {name} did not finish':
         'La sincronización con {name} no terminó',
@@ -4429,6 +5151,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Esta cuenta aún no tiene copia de seguridad.',
     'This account has an older backup the app cannot open.':
         'Esta cuenta tiene una copia antigua que la aplicación no puede abrir.',
+    'This account\'s backup was made with a key that is no longer in use.':
+        'La copia de seguridad de esta cuenta se hizo con una clave que ya no se usa.',
+    'This account\'s backup can\'t be opened in the app yet.':
+        'La copia de seguridad de esta cuenta aún no se puede abrir en la aplicación.',
+    'Paste your Atomic secret, or open your identity once in the web app of your account and try again.':
+        'Pega tu secreto de Atomic, o abre tu identidad una vez en la aplicación web de tu cuenta e inténtalo de nuevo.',
     'Account backup belongs to another account':
         'La copia de seguridad pertenece a otra cuenta',
     'Sign in again in the browser to unlock this device':
@@ -4496,6 +5224,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Esto no es un código de vinculación de Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Eso no es un enlace de invitación. Pega el enlace completo que te enviaron.',
+    'This is not a valid invite. Check the link and try again.':
+        'Esta invitación no es válida. Comprueba el enlace e inténtalo de nuevo.',
+    'This invite has expired. Ask for a new one.':
+        'Esta invitación ha caducado. Pide una nueva.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'El dispositivo que creó esta invitación está sin conexión. Pide a esa persona que abra la app y vuelve a intentarlo.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'El drive no ha llegado. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Esta app no puede abrir esta invitación. Abre el enlace en un navegador.',
     'This account is not kept on this device.':
         'Esta cuenta no está guardada en este dispositivo.',
     'Sign in with an account, or with the secret key of a device.':
@@ -4550,6 +5288,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Algo salió mal al sincronizar. Inténtalo de nuevo en un momento.',
     'Couldn’t connect. Check your internet connection and try again.':
         'No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Todavía solo puedes leer este drive. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación.',
+    'You can only read this, so nothing was changed.':
+        'Solo puedes leer esto, así que no se ha cambiado nada.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'La sincronización se agotó tras 25 s. Mantén los dos dispositivos abiertos con wifi e inténtalo de nuevo.',
     'Link your atomic.place account to use this.':
@@ -4567,6 +5309,25 @@ const Map<String, Map<String, String>> kTranslations = {
     'The account could not transcribe that. Try again.':
         'La cuenta no pudo transcribirlo. Inténtalo de nuevo.',
     'Voice input failed.': 'Falló la entrada de voz.',
+    'The account is not available.': 'La cuenta no está disponible.',
+    'Voice input is not available. Allow the microphone in system settings.':
+        'La entrada de voz no está disponible. Permite el micrófono en los ajustes del sistema.',
+    'No internet connection for speech recognition.':
+        'Sin conexión a internet para el reconocimiento de voz.',
+    'Microphone permission is needed.':
+        'Se necesita permiso para usar el micrófono.',
+    'Voice input is busy, try again.':
+        'La entrada de voz está ocupada, inténtalo de nuevo.',
+    'OpenRouter failed': 'OpenRouter dio un error',
+    'OpenRouter rejected the key': 'OpenRouter rechazó la clave',
+    'OpenRouter returned no transcript.':
+        'OpenRouter no devolvió ninguna transcripción.',
+    'Web tools and search are unavailable for this answer.':
+        'Las herramientas web y la búsqueda no están disponibles para esta respuesta.',
+    'Some tools are unavailable for this answer.':
+        'Algunas herramientas no están disponibles para esta respuesta.',
+    'Something went wrong.': 'Algo ha salido mal.',
+    'Stopped': 'Detenido',
     'The welcome drive came back without a document to open':
         'La unidad de bienvenida llegó sin un documento que abrir',
     'More options': 'Más opciones',
@@ -4621,14 +5382,12 @@ const Map<String, Map<String, String>> kTranslations = {
     '{what} copied': 'Copiado: {what}',
     'Copy ID': 'Copiar ID',
     'Server for {drive}': 'Servidor de {drive}',
-    'this drive': 'esta unidad',
     'This drive has no server yet. Every drive has its own.':
         'Esta unidad todavía no tiene servidor. Cada unidad tiene el suyo.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Los cambios de esta unidad van al servidor en uso. Cada unidad tiene el suyo.',
     'Switching copies this drive to the new server.':
         'Al cambiar, esta unidad se copia al nuevo servidor.',
-    'Connect by address': 'Conectar con una dirección',
     'Your devices': 'Tus dispositivos',
     'Paired with this device, for all your drives.':
         'Vinculados con este dispositivo, para todas tus unidades.',
@@ -4665,11 +5424,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Buscar de nuevo',
     'In use': 'En uso',
     'Self-hosted': 'Autoalojado',
+    'Named in the public record of this drive, not in use':
+        'Figura en el registro público de esta unidad, no está en uso',
     'Not connected': 'Sin conexión',
     'Sync drive here': 'Sincronizar la unidad aquí',
     'Switch to this': 'Cambiar a este',
     'Not reachable': 'No accesible',
     'files {files} · edits {edits}': 'archivos {files} · cambios {edits}',
+    'Another device': 'Otro dispositivo',
     'Connected to you · not saved': 'Conectado contigo · sin guardar',
     'Server, address unknown': 'Servidor, dirección desconocida',
     'Up to date, syncing live': 'Al día, sincronizando en directo',
@@ -4785,6 +5547,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Already in sync with {name}': 'Sudah sinkron dengan {name}',
     'Nothing to sync with {name}':
         'Tidak ada yang perlu disinkronkan dengan {name}',
+    'You have a new task': 'Kamu punya tugas baru',
+    '{name} gave you a task': '{name} memberimu tugas',
+    'Someone mentioned you': 'Seseorang menyebutmu',
+    '{name} mentioned you': '{name} menyebutmu',
+    'Someone replied to you': 'Seseorang membalasmu',
+    '{name} replied to you': '{name} membalasmu',
+    'New comment': 'Komentar baru',
+    '{name} commented': '{name} berkomentar',
+    'Someone shared something with you':
+        'Seseorang membagikan sesuatu kepada Anda',
+    '{name} shared something with you': '{name} membagikan sesuatu kepada Anda',
+    'New message': 'Pesan baru',
+    '{n} new messages': '{n} pesan baru',
+    'Tasks': 'Tugas',
+    'Messages': 'Pesan',
+    '{amount} this month': '{amount} bulan ini',
+    '{amount} used': '{amount} terpakai',
+    '{amount} left': '{amount} tersisa',
     'On a device or browser that is signed in, open Settings and copy your secret, then paste it here.':
         'Di perangkat atau browser yang sudah masuk, buka Pengaturan, salin kunci rahasiamu, lalu tempel di sini.',
     'Paste your secret': 'Tempel kunci rahasiamu',
@@ -4806,15 +5586,21 @@ const Map<String, Map<String, String>> kTranslations = {
         'Kunci rahasia itu tidak menyebutkan milik akun mana.',
     'That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.':
         'Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini.',
+    'Cancel': 'Batal',
     'Link this account?': 'Tautkan akun ini?',
     'Use {address} as the linked account on this device?':
         'Gunakan {address} sebagai akun tertaut di perangkat ini?',
-    'Cancel': 'Batal',
     'Link account': 'Tautkan akun',
+    'Open this invite?': 'Buka undangan ini?',
+    'The drive goes on your list of drives and opens.':
+        'Drive masuk ke daftar drive Anda dan dibuka.',
+    'Open': 'Buka',
+    'Opening the invite…': 'Membuka undangan…',
     'Signed in': 'Sudah masuk',
     'Could not sign in with the link': 'Tidak dapat masuk dengan tautan itu',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Saat ini tidak dapat menyinkronkan. Kami akan terus mencoba.',
+    'Welcome to Atomic': 'Selamat datang di Atomic',
     'Could not switch account': 'Tidak dapat mengganti akun',
     'OpenRouter API key': 'Kunci API OpenRouter',
     'Remove key': 'Hapus kunci',
@@ -4869,6 +5655,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal.',
     'Close the app': 'Tutup aplikasi',
+    'Open this drive on {server}?': 'Buka drive ini di {server}?',
+    'This drive was not found on this device. Its public record says it is on {server}.':
+        'Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di {server}.',
+    'That server will receive the changes you make to this drive. Only continue if you know this server.':
+        'Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini.',
+    'Not now': 'Jangan sekarang',
+    'Open on {server}': 'Buka di {server}',
     'Change photo': 'Ganti foto',
     'Add photo': 'Tambah foto',
     'Profile': 'Profil',
@@ -4913,11 +5706,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Hide': 'Sembunyikan',
     'Paste': 'Tempel',
     'Drive not synced yet. Try again.': 'Drive belum disinkronkan. Coba lagi.',
-    'Not a node ID': 'Bukan ID node',
     'Paste node ID': 'Tempel ID node',
-    'Connect': 'Hubungkan',
+    'Not a node ID': 'Bukan ID node',
+    'Connect by address': 'Hubungkan lewat alamat',
+    'Not an address': 'Bukan alamat',
+    'Connecting to {server}…': 'Menghubungkan ke {server}…',
+    'Couldn’t get your drive from {server}':
+        'Tidak dapat mengambil drive-mu dari {server}',
+    'This server does not have the drive of this account.':
+        'Server ini tidak memiliki drive akun ini.',
+    'Check the address, and whether the server is on.':
+        'Periksa alamatnya, dan apakah server menyala.',
     'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
         'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia.',
+    'Connect': 'Hubungkan',
     'Back': 'Kembali',
     'Syncing your drive…': 'Menyinkronkan drive-mu…',
     'Looking for your devices': 'Mencari perangkat Anda',
@@ -4928,6 +5730,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pair with QR': 'Pasangkan dengan QR',
     'Details': 'Detail',
     'Copy': 'Salin',
+    'Turn on notifications?': 'Aktifkan notifikasi?',
+    'Hear about it when someone sends you a message or gives you a task.':
+        'Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas.',
+    'Turn on': 'Aktifkan',
+    'Sync in the background': 'Sinkronkan di latar belakang',
+    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
+        'Menjaga perangkat ini tetap terbaru saat aplikasi ditutup. Ponselmu yang menentukan kapan berjalan.',
+    'Notifications': 'Notifikasi',
+    'Your phone blocks notifications from this app. Tap to open its settings.':
+        'Ponselmu memblokir notifikasi dari aplikasi ini. Ketuk untuk membuka pengaturannya.',
+    'Only while the app is running, because syncing in the background is off.':
+        'Hanya saat aplikasi berjalan, karena sinkronisasi di latar belakang mati.',
+    'For messages, comments to you and tasks others give you.':
+        'Untuk pesan, komentar untukmu, dan tugas yang diberikan orang lain.',
     'Pair a device': 'Pasangkan perangkat',
     'Pair': 'Pasangkan',
     'Done': 'Selesai',
@@ -4982,9 +5798,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync problem': 'Masalah sinkronisasi',
     'Background activity': 'Aktivitas latar belakang',
     'Error': 'Kesalahan',
-    'Sync in the background': 'Sinkronkan di latar belakang',
-    'Keeps this device up to date when the app is closed. Your phone decides when it runs.':
-        'Menjaga perangkat ini tetap terbaru saat aplikasi ditutup. Ponselmu yang menentukan kapan berjalan.',
     'Could not open the browser': 'Tidak dapat membuka browser',
     'You': 'Anda',
     'Settings': 'Pengaturan',
@@ -5049,7 +5862,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'All drives': 'Semua drive',
     'Untitled drive': 'Drive tanpa judul',
     'AI chats': 'Obrolan AI',
-    'Messages': 'Pesan',
     'Show mine': 'Tampilkan milikku',
     'Show list': 'Tampilkan daftar',
     'Hide list': 'Sembunyikan daftar',
@@ -5101,24 +5913,69 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Gabung panggilan',
     'Nothing used yet': 'Belum ada yang dipakai',
     'Could not load the usage: {why}': 'Pemakaian tidak dapat dimuat: {why}',
+    'Changed since, so not undone: {names}':
+        'Sudah diubah sejak itu, jadi tidak diurungkan: {names}',
+    'Could not keep the changes. Try again.':
+        'Tidak dapat mempertahankan perubahan. Coba lagi.',
+    'Could not undo the changes. Try again.':
+        'Tidak dapat mengurungkan perubahan. Coba lagi.',
+    'They are saved. Undo them now if you do not want them: that is no longer offered when you come back.':
+        'Perubahan sudah disimpan. Urungkan sekarang jika kamu tidak menginginkannya: pilihan ini tidak ada lagi saat kamu kembali.',
+    'Stay': 'Tetap di sini',
+    'Undo all': 'Urungkan semua',
+    'Keep all': 'Pertahankan semua',
+    '1 change by AI': '1 perubahan oleh AI',
+    '{n} changes by AI': '{n} perubahan oleh AI',
+    'Using this device instead.': 'Perangkat ini dipakai sebagai gantinya.',
     'Leave the meeting call first, then start a voice call.':
         'Tinggalkan dulu panggilan rapat, lalu mulai panggilan suara.',
+    'Couldn\'t save the answer, retrying':
+        'Tidak dapat menyimpan jawaban, mencoba lagi',
+    'Couldn\'t save the user message': 'Tidak dapat menyimpan pesanmu',
+    'Couldn\'t save the assistant message': 'Tidak dapat menyimpan jawaban',
+    'Couldn\'t save the message': 'Tidak dapat menyimpan pesan',
+    'Couldn\'t rename the chat': 'Tidak dapat mengganti nama obrolan',
+    'Copy message': 'Salin pesan',
+    'Regenerate response': 'Buat ulang respons',
+    'Hide message': 'Sembunyikan pesan',
+    'Only on this screen; the chat keeps it':
+        'Hanya di layar ini; pesan tetap ada di obrolan',
+    'Could not open {url}': 'Tidak dapat membuka {url}',
     'Voice chat': 'Suara AI',
     'New chat': 'Obrolan baru',
     'Untitled chat': 'Obrolan tanpa judul',
+    'AI': 'AI',
     'AI assistant': 'Asisten AI',
+    'Undo': 'Urungkan',
+    'Review': 'Tinjau',
+    'Attached file': 'File terlampir',
+    'Resource': 'Sumber daya',
     'Add context?': 'Tambahkan konteks?',
     'Next: {message}': 'Berikutnya: {message}',
     'your attachment': 'lampiran Anda',
     'Edit before it is sent': 'Edit sebelum dikirim',
+    'image': 'gambar',
+    'Couldn\'t attach': 'Tidak dapat melampirkan',
+    'AI chat needs an atomic.place account':
+        'Obrolan AI memerlukan akun atomic.place',
+    'Sign in or create an account': 'Masuk atau buat akun',
+    'The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one.':
+        'AI berjalan lewat akun, dan perangkat ini belum ditautkan ke akun. Drive, dokumen, dan ruang obrolanmu tetap berfungsi tanpa akun.',
     'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
         'AI bawaan tidak tersedia atau kredit Anda sudah habis. Periksa jatah akun Anda. Tidak ada biaya tambahan otomatis.',
     'No answer from Included AI: {error}':
         'Tidak ada jawaban dari AI bawaan: {error}',
+    'Included AI is not available.': 'AI bawaan tidak tersedia.',
     'Turn on AI': 'Aktifkan AI',
     'Attach': 'Lampirkan',
     'Stop': 'Hentikan',
     'Stop and send': 'Berhenti dan kirim',
+    'Didn\'t hear anything. Check the language (long-press the mic) and try again.':
+        'Tidak terdengar apa-apa. Periksa bahasanya (tekan lama mikrofon) lalu coba lagi.',
+    'Stop voice input': 'Hentikan input suara',
+    'Start voice input': 'Mulai input suara',
+    'transcribing…': 'mentranskripsi…',
+    'Keep': 'Pertahankan',
     'Jan': 'Jan',
     'Feb': 'Feb',
     'Mar': 'Mar',
@@ -5140,6 +5997,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Belum ada favorit',
     'Syncing drives…': 'Menyinkronkan drive…',
     'Loading drives…': 'Memuat drive…',
+    'Couldn’t load drives': 'Tidak dapat memuat drive',
+    'New AI chat': 'Obrolan AI baru',
+    'Notification': 'Notifikasi',
     'Mark done': 'Tandai selesai',
     'Reassign': 'Alihkan',
     'Subtasks': 'Subtugas',
@@ -5149,10 +6009,11 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 day later': '1 hari kemudian',
     'Skipped': 'Dilewati',
     'Moved to {date}': 'Dipindahkan ke {date}',
-    'Undo': 'Urungkan',
     'Pause task timer': 'Jeda pengatur waktu tugas',
     'Start task timer': 'Mulai pengatur waktu tugas',
     'Add subtask': 'Tambah subtugas',
+    '{name} created': 'Dibuat oleh {name}',
+    '{name} deleted': 'Dihapus oleh {name}',
     'No open tasks assigned to you':
         'Tidak ada tugas terbuka yang diberikan kepada Anda',
     'Could not load all tasks': 'Tidak dapat memuat semua tugas',
@@ -5164,8 +6025,25 @@ const Map<String, Map<String, String>> kTranslations = {
         'Belum ada yang dibagikan dengan Anda.',
     'No ontologies yet': 'Belum ada ontologi',
     'Discover apps': 'Temukan aplikasi',
+    '{n} unread': '{n} belum dibaca',
     'Expand {section}': 'Buka {section}',
     'Collapse {section}': 'Ciutkan {section}',
+    'Show all ({n})': 'Tampilkan semua ({n})',
+    'Nothing here yet': 'Belum ada apa-apa di sini',
+    'Could not read the activity': 'Tidak dapat membaca aktivitas',
+    'Nothing in this drive yet': 'Belum ada apa-apa di drive ini',
+    'You\'re all caught up': 'Kamu sudah melihat semuanya',
+    'This week': 'Minggu ini',
+    'This month': 'Bulan ini',
+    'Earlier': 'Sebelumnya',
+    'just now': 'baru saja',
+    '{n}m ago': '{n} mnt lalu',
+    '{n}h ago': '{n} jam lalu',
+    '{n}d ago': '{n} hari lalu',
+    '{n}w ago': '{n} mgg lalu',
+    '{n} min ago': '{n} mnt lalu',
+    '{n} h ago': '{n} jam lalu',
+    '{n} d ago': '{n} hari lalu',
     'Conversation': 'Percakapan',
     'Report or block': 'Laporkan atau blokir',
     'Direct message': 'Pesan langsung',
@@ -5182,6 +6060,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove from list': 'Hapus dari daftar',
     'Couldn’t remove “{name}” from the list.':
         'Tidak dapat menghapus “{name}” dari daftar.',
+    'Couldn’t put “{name}” back on the list.':
+        'Tidak dapat mengembalikan “{name}” ke daftar.',
+    'Removed from your list': 'Dihapus dari daftar Anda',
+    'Put back': 'Kembalikan',
+    'Put back {name}': 'Kembalikan {name}',
     'Current drive, {name}': 'Drive saat ini, {name}',
     'Switch to {name}': 'Beralih ke {name}',
     'Removing drive': 'Menghapus drive',
@@ -5195,7 +6078,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Tidak dapat memindahkan',
     'Syncing…': 'Menyinkronkan…',
     'Loading…': 'Memuat…',
-    'Nothing here yet': 'Belum ada apa-apa di sini',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic melalui Sentry. Jangan sertakan isi pribadi.',
     'Thank you. Your feedback has been received.':
@@ -5206,13 +6088,28 @@ const Map<String, Map<String, String>> kTranslations = {
         'Umpan balik Anda tidak dapat dikirim. Teks Anda masih ada; coba lagi.',
     'Sending': 'Mengirim',
     'Feedback': 'Masukan',
-    'Notifications': 'Notifikasi',
     'My tasks': 'Tugas saya',
     'Favorites': 'Favorit',
     'Shared with me': 'Dibagikan kepada saya',
     'Ontologies': 'Ontologi',
     'Apps': 'Aplikasi',
     'Reset to default': 'Kembalikan ke bawaan',
+    'your account provider': 'penyedia akunmu',
+    'Web searches go to Exa.': 'Pencarian web dikirim ke Exa.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.':
+        'Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke OpenRouter dengan kuncimu, lalu dari sana ke perusahaan yang menjalankan model yang dipilihkan untukmu.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).':
+        'Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke OpenRouter dengan kuncimu, lalu dari sana ke perusahaan yang menjalankan model yang kamu pilih (sekarang {company}).',
+    'Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.':
+        'Rekaman suara dikirim ke Google melalui OpenRouter; suara dari panggilan suara langsung dan pesan terbaru di obrolannya dikirim ke OpenAI melalui OpenRouter.',
+    'OpenRouter bills your key.': 'OpenRouter menagihnya ke kuncimu.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.':
+        'Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke {provider}, dari sana ke OpenRouter, lalu ke perusahaan yang menjalankan model yang dipilihkan untukmu.',
+    'Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).':
+        'Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke {provider}, dari sana ke OpenRouter, lalu ke perusahaan yang menjalankan model yang kamu pilih (sekarang {company}).',
+    'Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.':
+        'Rekaman suara dikirim ke OpenAI lewat jalur yang sama; suara dari panggilan suara langsung dan pesan terbaru di obrolannya dikirim dari sana ke OpenAI, langsung atau melalui OpenRouter.',
+    'This uses your account\'s credits.': 'Ini memakai kredit akunmu.',
     'Dutch': 'Belanda',
     'English': 'Inggris',
     'German': 'Jerman',
@@ -5280,7 +6177,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn microphone on': 'Nyalakan mikrofon',
     'Turn microphone off': 'Matikan mikrofon',
     'Live meeting': 'Rapat langsung',
-    'Open': 'Buka',
     'Join': 'Gabung',
     'Following': 'Mengikuti',
     'Following {name}': 'Mengikuti {name}',
@@ -5295,7 +6191,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'New document': 'Dokumen baru',
     'No drive to create it in.': 'Tidak ada drive untuk membuatnya.',
     'Create': 'Buat',
-    'Copy message': 'Salin pesan',
     'Report {name}': 'Laporkan {name}',
     'Report message': 'Laporkan pesan',
     'Unblock {name}': 'Buka blokir {name}',
@@ -5356,8 +6251,22 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not open this': 'Tidak dapat membuka ini',
     'Scroll to newest': 'Gulir ke yang terbaru',
     '1 new message': '1 pesan baru',
-    '{n} new messages': '{n} pesan baru',
     '{n} new': '{n} baru',
+    'Search AI chats': 'Cari obrolan AI',
+    'Search messages': 'Cari pesan',
+    'Recently opened': 'Baru dibuka',
+    'Close search': 'Tutup pencarian',
+    'Search everything': 'Cari di semuanya',
+    'this drive': 'drive ini',
+    'In: {name}': 'Di: {name}',
+    'Search all drives': 'Cari di semua drive',
+    'Nothing found for “{query}” in {kind}':
+        'Tidak ada hasil untuk “{query}” di {kind}',
+    'Nothing found for “{query}”': 'Tidak ada hasil untuk “{query}”',
+    'Nothing found for “{query}” in this drive':
+        'Tidak ada hasil untuk “{query}” di drive ini',
+    'Search in this drive': 'Cari di drive ini',
+    'Search in {name}': 'Cari di {name}',
     'Email for a reply (optional)': 'Email untuk balasan (opsional)',
     'Enter a valid email address': 'Masukkan alamat email yang valid',
     'Report copied to clipboard.': 'Laporan disalin ke papan klip.',
@@ -5439,6 +6348,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Otomatis, Whisper mengenali bahasanya sendiri',
     'Search language': 'Cari bahasa',
     'No languages available.': 'Tidak ada bahasa yang tersedia.',
+    'Added': 'Ditambahkan',
+    'Removed': 'Dihapus',
+    'Changed {names}': 'Diubah: {names}',
     'Expand call': 'Perbesar panggilan',
     'Minimize call': 'Perkecil panggilan',
     'Full screen': 'Layar penuh',
@@ -5451,9 +6363,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tidak ada drive untuk dibagikan lewat undangan.',
     'This device cannot be reached by others right now. {why}':
         'Perangkat ini sedang tidak dapat dijangkau orang lain. {why}',
-    'Invitation accepted.': 'Undangan diterima.',
     'It is still loading from the other device.':
         'Masih dimuat dari perangkat lain.',
+    'Invitation accepted.': 'Undangan diterima.',
     'the drive': 'drive itu',
     'You can now edit {what}, and it is open.':
         'Sekarang kamu dapat mengedit {what}, dan sudah terbuka.',
@@ -5499,6 +6411,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault dijeda untuk akun ini',
     'The backup failed': 'Pencadangan gagal',
     'Not backed up: {reason}': 'Belum dicadangkan: {reason}',
+    '{input} in, {output} out per 1M tokens':
+        '{input} masuk, {output} keluar per 1 juta token',
     'This account is already being deleted. You do not have to do anything.':
         'Akun ini sudah dalam proses penghapusan. Kamu tidak perlu melakukan apa pun.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -5558,10 +6472,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show more': 'Tampilkan lainnya',
     '{count} resource': '{count} item',
     '{count} resources': '{count} item',
-    'just now': 'baru saja',
-    '{n}m ago': '{n} mnt lalu',
-    '{n}h ago': '{n} jam lalu',
-    '{n}d ago': '{n} hari lalu',
     'another device': 'perangkat lain',
     'trying again': 'mencoba lagi',
     'last synced {when}': 'terakhir disinkronkan {when}',
@@ -5570,6 +6480,7 @@ const Map<String, Map<String, String>> kTranslations = {
     '1 item received': '1 item diterima',
     '{n} items received': '{n} item diterima',
     'Up to date': 'Terbaru',
+    'Connected to {name}': 'Terhubung ke {name}',
     'Can\'t reach {name}': 'Tidak dapat menjangkau {name}',
     'Syncing with {name} did not finish':
         'Sinkronisasi dengan {name} belum selesai',
@@ -5611,6 +6522,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'This account has no backup yet.': 'Akun ini belum punya cadangan.',
     'This account has an older backup the app cannot open.':
         'Akun ini punya cadangan lama yang tidak dapat dibuka aplikasi.',
+    'This account\'s backup was made with a key that is no longer in use.':
+        'Cadangan akun ini dibuat dengan kunci yang sudah tidak dipakai lagi.',
+    'This account\'s backup can\'t be opened in the app yet.':
+        'Cadangan akun ini belum dapat dibuka di aplikasi.',
+    'Paste your Atomic secret, or open your identity once in the web app of your account and try again.':
+        'Tempel kunci rahasia Atomic-mu, atau buka identitasmu sekali di aplikasi web akunmu lalu coba lagi.',
     'Account backup belongs to another account':
         'Cadangan akun ini milik akun lain',
     'Sign in again in the browser to unlock this device':
@@ -5673,6 +6590,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is not an Atomic pairing code': 'Ini bukan kode pemasangan Atomic',
     'That is not an invite link. Paste the whole link you were sent.':
         'Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima.',
+    'This is not a valid invite. Check the link and try again.':
+        'Undangan ini tidak valid. Periksa tautannya dan coba lagi.',
+    'This invite has expired. Ask for a new one.':
+        'Undangan ini sudah kedaluwarsa. Minta yang baru.',
+    'The device that made this invite is offline. Ask them to open the app, then try again.':
+        'Perangkat yang membuat undangan ini sedang offline. Minta orangnya membuka aplikasi, lalu coba lagi.',
+    'The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Drive tidak sampai. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'This app cannot open this invite. Open the link in a browser.':
+        'Aplikasi ini tidak dapat membuka undangan ini. Buka tautannya di browser.',
     'This account is not kept on this device.':
         'Akun ini tidak disimpan di perangkat ini.',
     'Sign in with an account, or with the secret key of a device.':
@@ -5722,6 +6649,10 @@ const Map<String, Map<String, String>> kTranslations = {
         'Terjadi masalah saat menyinkronkan. Coba lagi sebentar lagi.',
     'Couldn’t connect. Check your internet connection and try again.':
         'Tidak dapat terhubung. Periksa koneksi internetmu dan coba lagi.',
+    'You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite.':
+        'Anda masih hanya dapat membaca drive ini. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru.',
+    'You can only read this, so nothing was changed.':
+        'Anda hanya dapat membaca ini, jadi tidak ada yang diubah.',
     'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.':
         'Waktu sinkronisasi habis setelah 25 detik. Biarkan kedua perangkat terbuka di Wi-Fi dan coba lagi.',
     'Link your atomic.place account to use this.':
@@ -5737,6 +6668,23 @@ const Map<String, Map<String, String>> kTranslations = {
     'The account could not transcribe that. Try again.':
         'Akun tidak dapat mentranskripsikan itu. Coba lagi.',
     'Voice input failed.': 'Input suara gagal.',
+    'The account is not available.': 'Akun tidak tersedia.',
+    'Voice input is not available. Allow the microphone in system settings.':
+        'Input suara tidak tersedia. Izinkan mikrofon di pengaturan sistem.',
+    'No internet connection for speech recognition.':
+        'Tidak ada koneksi internet untuk pengenalan suara.',
+    'Microphone permission is needed.': 'Izin mikrofon diperlukan.',
+    'Voice input is busy, try again.': 'Input suara sedang sibuk, coba lagi.',
+    'OpenRouter failed': 'OpenRouter gagal',
+    'OpenRouter rejected the key': 'OpenRouter menolak kuncinya',
+    'OpenRouter returned no transcript.':
+        'OpenRouter tidak mengembalikan transkrip.',
+    'Web tools and search are unavailable for this answer.':
+        'Alat web dan pencarian tidak tersedia untuk jawaban ini.',
+    'Some tools are unavailable for this answer.':
+        'Beberapa alat tidak tersedia untuk jawaban ini.',
+    'Something went wrong.': 'Terjadi kesalahan.',
+    'Stopped': 'Dihentikan',
     'The welcome drive came back without a document to open':
         'Drive selamat datang kembali tanpa dokumen untuk dibuka',
     'More options': 'Opsi lainnya',
@@ -5789,14 +6737,12 @@ const Map<String, Map<String, String>> kTranslations = {
     '{what} copied': '{what} disalin',
     'Copy ID': 'Salin ID',
     'Server for {drive}': 'Server untuk {drive}',
-    'this drive': 'drive ini',
     'This drive has no server yet. Every drive has its own.':
         'Drive ini belum punya server. Setiap drive punya servernya sendiri.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri.',
     'Switching copies this drive to the new server.':
         'Saat beralih, drive ini disalin ke server baru.',
-    'Connect by address': 'Hubungkan lewat alamat',
     'Your devices': 'Perangkat Anda',
     'Paired with this device, for all your drives.':
         'Dipasangkan dengan perangkat ini, untuk semua drive Anda.',
@@ -5832,11 +6778,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Cari lagi',
     'In use': 'Sedang dipakai',
     'Self-hosted': 'Dihosting sendiri',
+    'Named in the public record of this drive, not in use':
+        'Tercantum di catatan publik drive ini, tidak sedang dipakai',
     'Not connected': 'Tidak terhubung',
     'Sync drive here': 'Sinkronkan drive ke sini',
     'Switch to this': 'Beralih ke ini',
     'Not reachable': 'Tidak dapat dijangkau',
     'files {files} · edits {edits}': 'file {files} · perubahan {edits}',
+    'Another device': 'Perangkat lain',
     'Connected to you · not saved': 'Terhubung denganmu · tidak disimpan',
     'Server, address unknown': 'Server, alamat tidak diketahui',
     'Up to date, syncing live': 'Terbaru, disinkronkan langsung',

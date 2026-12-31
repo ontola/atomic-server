@@ -14,6 +14,7 @@ import {
   Flags,
   encodeBlobResponse,
   encodeSyncPush,
+  decodeSyncPush,
 } from './ws-v2.js';
 import {
   decodeHelloCaps,
@@ -31,6 +32,8 @@ import type { Commit } from './commit.js';
 import type { ClientDbWorker } from './client-db.js';
 import type { DriveSyncSession } from './store.js';
 import { serializeDeterministically } from './commit.js';
+import { blake3 } from '@noble/hashes/blake3.js';
+import { bytesToHex } from './value.js';
 
 /**
  * Frame-level tests for the client side of the COMMIT round trip and the
@@ -2355,6 +2358,51 @@ describe('WSClient SYNC_DIFF and the outbox', () => {
     expect(framesWithTag(socket, Tag.SYNC_PUSH)).toHaveLength(1);
     client.close();
   });
+
+  it("leaves out another agent's profile the server does not have", async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const own = store.getAgent()!.subject!;
+    const [lacking, behind, unsaid] = ['A', 'B', 'C'].map(
+      letter => `atomic:agent:${letter.repeat(42)}A`,
+    );
+    const pull = [own, lacking, behind, unsaid, 'atomic:doc'];
+    vi.spyOn(store.resources, 'get').mockReturnValue({
+      getLoroDoc: () => ({}),
+    } as unknown as Resource);
+    vi.spyOn(Resource, 'exportLoroBytesForSync').mockReturnValue(
+      new Uint8Array([1]),
+    );
+
+    await (
+      client as unknown as {
+        handleSyncDiff: (d: unknown, sync: DriveSyncSession) => Promise<void>;
+      }
+    ).handleSyncDiff(
+      {
+        drive: 'atomic:drive',
+        pull,
+        push: [],
+        // An older server does not say what it has.
+        pullFrom: {
+          [own]: {},
+          [lacking]: {},
+          [behind]: { '1': 2 },
+          'atomic:doc': {},
+        },
+      },
+      store.startDriveSync('atomic:drive'),
+    );
+
+    const [frame] = framesWithTag(socket, Tag.SYNC_PUSH);
+    const sent = decodeSyncPush(frame.subarray(1))!.entries;
+    const same = (subject: string) => store.normalizeSubject(subject);
+    expect(sent.map(e => same(e.subject))).toEqual(
+      pull.filter(subject => subject !== lacking).map(same),
+    );
+    client.close();
+  });
 });
 
 describe('WSClient.fetchMany', () => {
@@ -2707,12 +2755,126 @@ describe('WSClient.fetchBlobs', () => {
     await vi.waitFor(() => expect(putBlob).toHaveBeenCalledOnce());
   });
 
+  it('fetches the chunks of a File it receives, and looks once', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const parts = [1, 2].map(n => new Uint8Array([n]));
+    const hashes = parts.map(part => blake3(part));
+    const stored = new Map<string, Uint8Array>();
+    const getBlob = vi.fn(
+      async (hash: Uint8Array) => stored.get(bytesToHex(hash)) ?? null,
+    );
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      getBlob,
+      blake3Hash: async (bytes: Uint8Array) => blake3(bytes),
+      putBlob: async (hash: Uint8Array, bytes: Uint8Array) => {
+        stored.set(bytesToHex(hash), bytes);
+      },
+    } as unknown as ClientDbWorker);
+    const values: Record<string, unknown> = {
+      'https://atomicdata.dev/properties/blob': `atomic:blob:${'0a'.repeat(32)}`,
+      'https://atomicdata.dev/properties/chunks': hashes.map(
+        hash => `atomic:blob:${bytesToHex(hash)}`,
+      ),
+    };
+    const file = { get: (property: string) => values[property] };
+    const check = () =>
+      (
+        client as unknown as {
+          checkForMissingBlobs(file: unknown): Promise<void>;
+        }
+      ).checkForMissingBlobs(file);
+
+    const done = check();
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(2),
+    );
+    hashes.forEach((hash, i) =>
+      socket.receive(encodeBlobResponse(hash, parts[i])),
+    );
+    await done;
+    expect([...stored.keys()]).toEqual(hashes.map(bytesToHex));
+
+    getBlob.mockClear();
+    await check();
+    expect(getBlob).not.toHaveBeenCalled();
+  });
+
   it('gives up on a blob the server does not send', async ({ expect }) => {
     const { client, socket } = await connectedClient();
 
     await client.fetchBlobs([new Uint8Array(32).fill(4)], 10);
 
     expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(1);
+  });
+
+  // ATOMIC-BROWSER-48: one missing attachment showed an error and failed every
+  // read and write that was waiting on the same socket.
+  it('keeps a missing blob away from other requests and from the person', async ({
+    expect,
+  }) => {
+    await LoroLoader.initializeLoro();
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const toast = vi.spyOn(store, 'notifyError').mockImplementation(() => {});
+
+    const blobs = client.fetchBlobs([new Uint8Array(32).fill(4)], 10);
+    const read = client.fetch('did:ad:page');
+    const write = client.postCommit(signedCommit());
+    await vi.waitFor(() => {
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1);
+      expect(framesWithTag(socket, Tag.COMMIT)).toHaveLength(1);
+    });
+
+    socket.receive(encodeError(0, ErrorCode.UNKNOWN, 'Blob not found'));
+
+    expect(warn).toHaveBeenCalledWith('[WS]', 'Blob not found');
+    expect(toast).not.toHaveBeenCalled();
+
+    const name = 'https://atomicdata.dev/properties/name';
+    const doc = new LoroLoader.Loro.LoroDoc();
+    doc.getMap('properties').set(name, 'Page');
+    doc.commit();
+    socket.receive(
+      updateFrame(
+        requestIdOf(framesWithTag(socket, Tag.GET)[0]),
+        'did:ad:page',
+        doc.export({ mode: 'snapshot' }),
+      ),
+    );
+    socket.receive(
+      encodeCommitOkSlim(
+        requestIdOf(framesWithTag(socket, Tag.COMMIT)[0]),
+        'did:ad:commit:sig-abc',
+      ),
+    );
+    expect((await read).get(name)).toBe('Page');
+    await expect(write).resolves.toBeDefined();
+    await blobs;
+    client.close();
+  });
+
+  it('still fails what is pending on another uncorrelated error', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    const toast = vi.spyOn(store, 'notifyError').mockImplementation(() => {});
+
+    const read = client.fetch('did:ad:page');
+    const refused = expect(read).rejects.toThrow('Unsolicited blob response');
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    socket.receive(
+      encodeError(0, ErrorCode.UNKNOWN, 'Unsolicited blob response'),
+    );
+
+    await refused;
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Unsolicited blob response');
+    client.close();
   });
 });
 

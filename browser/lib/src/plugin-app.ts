@@ -2,8 +2,12 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import { issueAccessAgent } from './issue-access-agent.js';
+import {
+  issueAccessAgent,
+  type IssuedAccessAgent,
+} from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
+import { standardSlots } from './standard-slots.js';
 import type { SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import {
@@ -102,6 +106,14 @@ export interface CreatedApp {
   secret: string;
 }
 
+/**
+ * Gets the new key of an app before the app names it, to store it: a page that
+ * closes after the grant and before the key is returned would lose it.
+ */
+export type BeforeAppGrant = (
+  key: IssuedAccessAgent & { app: string },
+) => Promise<void>;
+
 export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 
 /**
@@ -118,6 +130,7 @@ export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 export async function createApp(
   store: SchemaStore,
   options: CreateAppOptions,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedApp> {
   const rows = await rowSource(store, options);
   const base = await createBase(store, options);
@@ -130,6 +143,7 @@ export async function createApp(
     base,
     saveParts(parts),
     parts.values,
+    beforeGrant,
   );
 
   return {
@@ -152,7 +166,9 @@ export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
    * when it is never called, the app opens and reads but has no identity to
    * write as; {@link reissueAppKey} gives it one later.
    */
-  deliver(): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
+  deliver(
+    beforeGrant?: BeforeAppGrant,
+  ): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
 }
 
 /**
@@ -196,7 +212,7 @@ export async function createLocalFirstApp(
 
   return {
     ...made,
-    deliver: async () => {
+    deliver: async beforeGrant => {
       // An ordinary save of what is still queued ends when the server has it,
       // or throws its refusal. The first one sends all of them.
       for (const subject of [
@@ -215,6 +231,7 @@ export async function createLocalFirstApp(
         options,
         app.subject,
         await folder,
+        beforeGrant,
       );
 
       return { agent: subject, secret };
@@ -378,6 +395,7 @@ export async function createAppShell(
     CreateAppOptions,
     'drive' | 'name' | 'source' | 'description' | 'emoji'
   >,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedAppShell> {
   const base = await createBase(store, options);
   const { schema, app } = base;
@@ -391,6 +409,7 @@ export async function createAppShell(
       [server.properties.defaultOntology]: ontology.subject,
       [schema.properties.entrypoint]: entrypoint.subject,
     },
+    beforeGrant,
   );
 
   return {
@@ -458,7 +477,7 @@ export async function addAppTable(
   const tables = { ...stored?.tables };
 
   if (only && Object.keys(tables).length === 0)
-    tables[slug(asString(only.get(core.properties.name)) ?? 'main')] = {
+    tables[appTableKey(asString(only.get(core.properties.name)))] = {
       table: only.subject,
       rowClass: asString(only.get(core.properties.classtype)) ?? '',
     };
@@ -563,7 +582,7 @@ async function issueAppKey(
   app: string,
   /** Where the identity is kept, see {@link appIdentitiesFolder}. */
   folder: string,
-  beforeGrant?: () => Promise<void>,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // The app's own identity, and the only thing that decides what it may
   // write. An Agent already is a token: the DID is the principal, `read` and
@@ -584,7 +603,7 @@ async function issueAppKey(
     // resource kept there would be a public key the app could replace.
     // A folder beside the apps instead — see appIdentitiesFolder.
     parent: folder,
-    beforeGrant,
+    beforeGrant: beforeGrant && (key => beforeGrant({ ...key, app })),
   });
 }
 
@@ -606,6 +625,7 @@ export interface ReissuedAppKey {
 export async function reissueAppKey(
   store: SchemaStore,
   { drive, app }: { drive: string; app: string },
+  beforeGrant?: BeforeAppGrant,
 ): Promise<ReissuedAppKey | undefined> {
   const found = await readSchema(store, drive);
   const resource = await store.getResource(app);
@@ -627,6 +647,7 @@ export async function reissueAppKey(
     { name: asString(resource.get(core.properties.name)) || 'App' },
     app,
     folder,
+    beforeGrant,
   );
 
   return { agent: subject, secret, previous };
@@ -659,6 +680,28 @@ async function identitiesOf(
   }
 
   return found;
+}
+
+/**
+ * The agent an app was given when it was made, from the drive alone: for a
+ * drive no server hosts, where no server can be asked. Nobody has its key
+ * there, but its place in a resource's `write` still says what the person let
+ * the app change.
+ */
+export async function appIdentityOf(
+  store: SchemaStore,
+  { drive, app }: { drive: string; app: string },
+): Promise<string | undefined> {
+  const folder = await schemaValue(
+    store,
+    await readSchema(store, drive),
+    await store.getResource(drive),
+    'app-identities',
+  );
+
+  return typeof folder === 'string'
+    ? (await identitiesOf(store, await store.getResource(app), folder)).at(-1)
+    : undefined;
 }
 
 type NewAppOptions = Pick<
@@ -768,6 +811,7 @@ async function finishApp(
   { app, folder }: AppBase,
   parts: Promise<unknown>,
   values: Record<string, JSONValue>,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // Reported where it is awaited, below.
   parts.catch(() => undefined);
@@ -792,7 +836,10 @@ async function finishApp(
       options,
       app.subject,
       await folder,
-      async () => void (await point()),
+      async key => {
+        await beforeGrant?.(key);
+        await point();
+      },
     );
   } catch (error) {
     // An app without a key still opens, and can be given one later. One that
@@ -827,8 +874,8 @@ function appIdentitiesFolder(
     store as unknown as Store,
     drive,
     schema.properties['app-identities'],
-    { isA: dataBrowser.classes.folder, name: 'App identities' },
-    save,
+    standardSlots.appIdentities,
+    { save },
   );
 }
 
@@ -1048,6 +1095,10 @@ export async function addAppColumns(
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
+
+/** The key of a table of an app in `(await store.getData()).tables`. */
+export const appTableKey = (name: string | undefined): string =>
+  slug(name ?? 'main');
 
 /** A shortname an ontology will accept: lowercase, letters, digits, dashes. */
 function slug(name: string): string {

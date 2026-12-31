@@ -15,7 +15,7 @@ wit_bindgen::generate!({
 });
 
 use crate::atomic::plugin_runtime::host;
-use rquickjs::{Context, Function, Module, Runtime};
+use rquickjs::{promise::PromiseState, qjs, Context, Function, Module, Runtime};
 
 struct Component;
 
@@ -317,7 +317,7 @@ fn of_input(ctx: &rquickjs::Ctx<'_>, name: &str) -> Result<String, String> {
 
 /// Opens an app and returns the verdict as JSON.
 fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
-    if let Some(verdict) = open(ctx, source)? {
+    if let Some(verdict) = open(ctx, source, || ())? {
         return Ok(verdict);
     }
     let page: rquickjs::Object = ctx.globals().get("__check").map_err(|e| e.to_string())?;
@@ -325,7 +325,7 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
     // What the view started without waiting for it: its pending jobs, and the
     // timers of its first moments (a first drawing in an animation frame).
     for _ in 0..100 {
-        while ctx.execute_pending_job() {}
+        while run_job(ctx) {}
         match ctx.eval::<bool, _>("__check.fire(200)") {
             Ok(true) => {}
             Ok(false) => break,
@@ -368,8 +368,13 @@ fn said<'js>(
 ///
 /// `input.check` brings the two modules the browser owns: the store client an
 /// app gets (`client`) and the answers it gets while it is checked
-/// (`answers`), so neither exists twice.
-fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, String> {
+/// (`answers`), so neither exists twice. `starts` is called when the page is
+/// there and the app's own code is next.
+fn open(
+    ctx: &rquickjs::Ctx<'_>,
+    source: String,
+    starts: impl FnOnce(),
+) -> Result<Option<String>, String> {
     let ours = |e: rquickjs::Error| describe(ctx, e, "the check");
     let globals = ctx.globals();
     globals
@@ -383,6 +388,8 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
     let answers = module(ctx, "answers", of_input(ctx, "answers")?)?;
     let host: Function = answers.get("checkHost").map_err(ours)?;
     let no_data: String = answers.get("CHECK_NO_DATA_MESSAGE").map_err(ours)?;
+    let about_example: Function = answers.get("isAboutExample").map_err(ours)?;
+    let unknown_column: Function = answers.get("isUnknownColumn").map_err(ours)?;
     globals.set("__checkHost", host).map_err(ours)?;
     let store: rquickjs::Value = module(ctx, "store", of_input(ctx, "client")?)?
         .get("store")
@@ -391,7 +398,7 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
     let page: rquickjs::Object = globals.get("__check").map_err(ours)?;
     let begin: Function = page.get("begin").map_err(ours)?;
     begin
-        .call::<_, ()>((source.as_str(), no_data))
+        .call::<_, ()>((source.as_str(), no_data, about_example, unknown_column))
         .map_err(ours)?;
 
     let judged = |error, phase: &str| judged(ctx, &page, error, phase);
@@ -399,7 +406,7 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
     // To the end of a promise of the app's; `Some` when that is the verdict.
     let finish = |promise: &rquickjs::Promise<'_>, phase: &str| -> Result<Option<String>, String> {
         loop {
-            match promise.finish::<rquickjs::Value>() {
+            match finish_jobs::<rquickjs::Value>(promise) {
                 Ok(_) => return Ok(None),
                 Err(rquickjs::Error::WouldBlock) => {
                     match ctx.eval::<bool, _>("__atomicNextTimer()") {
@@ -413,6 +420,7 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
         }
     };
 
+    starts();
     let declared = match Module::declare(ctx.clone(), "plugin", source) {
         Ok(declared) => declared,
         Err(e) => return judged(e, "parse").map(Some),
@@ -440,10 +448,23 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
 }
 
 /// How long the app may work at one thing, and all of a try together when the
-/// caller does not say (`input.check.most`), in milliseconds. An endless loop
-/// burns the fuel of a run in little over a second, and the report with it.
+/// caller does not say (`input.check.most`), in milliseconds. One server does
+/// one try at a time, so an endless loop has to make place for others.
+///
+/// Time alone says little: a busy server may leave the app standing for longer
+/// than this, and a large app has much to do. So it also has to have done
+/// [`WORK`]: calls and turns of a loop, which are as many on every machine.
+/// Atomic Education takes six million to make a course of 41 rows, and an
+/// empty loop does more than a hundred million in this time.
 const BUSY: u128 = 700;
+const WORK: u64 = 10_000_000;
 const MOST: u128 = 6000;
+/// QuickJS asks whether to go on once in so many calls and turns of a loop
+/// (`JS_INTERRUPT_COUNTER_INIT`).
+const ASKED_EVERY: u64 = 10_000;
+/// What a waiting job counts for at least: an endless chain of `await` makes
+/// few calls.
+const JOB: u64 = 400;
 const STILL_BUSY: &str = "the app did not stop working on this, as with an endless loop";
 
 /// Ends work of the app that does not end by itself.
@@ -453,18 +474,29 @@ struct Watch {
     most: std::rc::Rc<std::cell::Cell<u128>>,
     /// When the work that is going on began.
     since: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+    /// How much was done of it.
+    work: std::rc::Rc<std::cell::Cell<u64>>,
     stopped: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether what runs now is the runtime's own, which ends by itself.
+    ours: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Watch {
     fn over(&self) -> bool {
         self.started.elapsed().as_millis() > self.most.get()
     }
+    fn begin(&self) {
+        self.since.set(std::time::Instant::now());
+        self.work.set(0);
+    }
+    fn did(&self, work: u64) {
+        self.work.set(self.work.get() + work);
+    }
     fn over_since(&self, most: u128) -> bool {
         self.since.get().elapsed().as_millis() > most || self.over()
     }
     fn busy(&self) -> bool {
-        self.over_since(BUSY)
+        self.over() || (self.work.get() >= WORK && self.over_since(BUSY))
     }
 }
 
@@ -481,6 +513,8 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
             (&answers, "checkHost", "__checkHost"),
             (&answers, "CHECK_NO_DATA_MESSAGE", "__checkNoData"),
             (&taker, "TrySteps", "TrySteps"),
+            (&taker, "neverSeen", "neverSeen"),
+            (&taker, "notSeenNote", "notSeenNote"),
         ] {
             from.get::<_, rquickjs::Value>(name)
                 .and_then(|value| globals.set(global, value))
@@ -496,11 +530,14 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
         started: now,
         most: std::rc::Rc::new(std::cell::Cell::new(most.map_or(MOST, |most| most as u128))),
         since: std::rc::Rc::new(std::cell::Cell::new(now)),
+        work: Default::default(),
         stopped: Default::default(),
+        ours: Default::default(),
     };
     let watching = watch.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || {
-        let busy = watching.busy();
+        watching.did(ASKED_EVERY);
+        let busy = !watching.ours.get() && watching.busy();
         if busy {
             watching.stopped.set(true);
         }
@@ -509,7 +546,7 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
     // Tells the desk that the app goes no further.
     let tell = |what: &str| {
         watch.stopped.set(false);
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         desk.with(|ctx| ctx.eval::<(), _>(what).map_err(|e| ours(&ctx, e)))
     };
 
@@ -518,12 +555,17 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
     let mut late = false;
     let mut silent = false;
     loop {
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         let turn = desk.with(|ctx| {
             // Only the report is left after a silence, and an app that never
             // ends would keep it waiting.
-            let most = if silent { 20 } else { BUSY };
-            while !watch.over_since(most) && ctx.execute_pending_job() {}
+            let enough = || match silent {
+                true => watch.over_since(20),
+                false => watch.busy(),
+            };
+            while !enough() && run_job(&ctx) {
+                watch.did(JOB);
+            }
             match ctx.eval::<String, _>("__try.turn()") {
                 // The app was stopped in the middle of a timer.
                 Err(_) if watch.stopped.get() => {
@@ -573,6 +615,8 @@ fn open_page(
             .map(|page| rquickjs::Persistent::save(&ctx, page))
             .map_err(|e| describe(&ctx, e, "the try"))
     })?;
+    // Until the app's own code runs. Stopping halfway leaves no page to go on in.
+    watch.ours.set(true);
     let context = Context::full(runtime).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let ours = |e| describe(&ctx, e, "the try");
@@ -581,7 +625,11 @@ fn open_page(
         prepare(&ctx, &input.replacen('{', &format!("{{\"seed\":{nth},"), 1))?;
         let hears = hears.restore(&ctx).map_err(ours)?;
         ctx.globals().set("__desk", hears.clone()).map_err(ours)?;
-        let verdict = match open(&ctx, source.to_string()) {
+        let starts = || {
+            watch.ours.set(false);
+            watch.begin();
+        };
+        let verdict = match open(&ctx, source.to_string(), starts) {
             _ if watch.stopped.get() => Some(format!(
                 "{{\"verdict\":\"could not tell\",\"message\":\"{STILL_BUSY}\"}}"
             )),
@@ -589,7 +637,7 @@ fn open_page(
         };
         let page: rquickjs::Object = ctx.globals().get("__check").map_err(ours)?;
         watch.stopped.set(false);
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         hears
             .get::<_, Function>("opened")
             .and_then(|opened| opened.call::<_, ()>((page, verdict)))
@@ -598,9 +646,56 @@ fn open_page(
     Ok(context)
 }
 
+/// Runs one waiting job of any context of the runtime. False when none waits.
+///
+/// One at a time, so that a [`Watch`] can stop an endless chain of `await`
+/// between two jobs; `Ctx::drain_jobs` only stops when nothing is left. A job
+/// that throws (a callback of `queueMicrotask`, or one that was interrupted)
+/// counts as run, and what it threw is dropped.
+fn run_job(ctx: &rquickjs::Ctx<'_>) -> bool {
+    let mut ran_in = std::ptr::null_mut();
+    // SAFETY: a `Ctx` only exists while its runtime is alive and locked, and
+    // `ran_in` is written before the call returns.
+    let ran = unsafe {
+        let runtime = qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+        qjs::JS_ExecutePendingJob(runtime, &mut ran_in)
+    };
+    if ran < 0 {
+        ctx.catch();
+    }
+    ran != 0
+}
+
+/// Runs waiting jobs until the promise settles, or `Error::WouldBlock` when no
+/// job is left.
+///
+/// Not `Promise::finish`: that gives up at the first job that throws, whoever's
+/// it is, and marks a rejection as handled, so that a try would no longer hear
+/// of what an app rejected while it opened.
+fn finish_jobs<'js, T: rquickjs::FromJs<'js>>(
+    promise: &rquickjs::Promise<'js>,
+) -> rquickjs::Result<T> {
+    let ctx = promise.ctx();
+    while promise.state() == PromiseState::Pending {
+        if !run_job(ctx) {
+            return Err(rquickjs::Error::WouldBlock);
+        }
+    }
+    if promise.state() == PromiseState::Rejected {
+        // SAFETY: both pointers belong to the live context of the promise, and
+        // `JS_PromiseResult` returns a reference that `from_raw` takes over.
+        let reason = unsafe {
+            let reason = qjs::JS_PromiseResult(ctx.as_raw().as_ptr(), promise.as_raw());
+            rquickjs::Value::from_raw(ctx.clone(), reason)
+        };
+        return Err(ctx.throw(reason));
+    }
+    promise.result().unwrap_or(Err(rquickjs::Error::WouldBlock))
+}
+
 /// Drives a promise to its end: `run` may be async.
 ///
-/// `finish` runs the pending promise jobs. When none are left and the promise
+/// `finish_jobs` runs the pending promise jobs. When none are left and the promise
 /// has not settled, the next timer fires (`setTimeout`, `sleep`; waiting for
 /// it happens in the host). With no timer either, nothing can ever settle the
 /// promise, and that is reported instead of waiting forever.
@@ -610,7 +705,7 @@ fn settle<'js, T: rquickjs::FromJs<'js>>(
     during: &str,
 ) -> Result<T, String> {
     loop {
-        match promise.finish::<T>() {
+        match finish_jobs::<T>(promise) {
             Ok(value) => return Ok(value),
             Err(rquickjs::Error::WouldBlock) => {
                 let fired = ctx

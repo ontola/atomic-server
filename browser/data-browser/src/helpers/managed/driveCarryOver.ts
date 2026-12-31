@@ -1,7 +1,7 @@
 // @wc-ignore-file
 // (Wuchale: storage keys and log strings only, nothing user-facing.)
 import { del, get, set } from 'idb-keyval';
-import { blobHashHex, isBlobSubject } from '@tomic/react';
+import { BLOB, CHUNKS, chunkHashes, hexToBytes } from '@tomic/react';
 import { warnOutOfScope, type VaultCapableDb } from './vault';
 import { sameAgent } from './recovery';
 import { randomBytes } from '@tomic/resource-ui/helpers/bytes';
@@ -41,7 +41,6 @@ export const CARRY_OVER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** The vault lane the import records; a checkpoint records none. */
 const LANE = 'handover';
 const KEY_EPOCH = 1;
-const BLOB_PROPERTY = 'https://atomicdata.dev/properties/blob';
 
 export type CarryOverDb = Partial<
   Pick<VaultCapableDb, 'vaultExport' | 'vaultImport'>
@@ -99,7 +98,8 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** The drive's attachments that this database holds the bytes of. */
+/** The drive's attachments that this database holds the bytes of, with the
+ *  chunks of a file that is stored in those. */
 async function blobsOf(db: CarryOverDb, drive: string): Promise<StagedBlob[]> {
   const subjects = Object.keys(await db.getVersionVectorsForDrive(drive));
   const rows = await db.getResourcesWithSnapshots(subjects);
@@ -108,23 +108,19 @@ async function blobsOf(db: CarryOverDb, drive: string): Promise<StagedBlob[]> {
   for (const { jsonAd } of rows) {
     if (!jsonAd) continue;
 
-    const blob: unknown = JSON.parse(jsonAd)[BLOB_PROPERTY];
-    const hashHex =
-      typeof blob === 'string' && isBlobSubject(blob)
-        ? blobHashHex(blob)
-        : undefined;
+    const file = JSON.parse(jsonAd);
+    const whole = chunkHashes([file[BLOB]]) ?? [];
 
-    if (!hashHex || !/^[0-9a-f]{64}$/i.test(hashHex) || blobs.has(hashHex))
-      continue;
+    for (const hashHex of [...whole, ...(chunkHashes(file[CHUNKS]) ?? [])]) {
+      if (blobs.has(hashHex)) continue;
 
-    const hash = Uint8Array.from(hashHex.match(/../g)!, part =>
-      parseInt(part, 16),
-    );
-    const data = await db.getBlob(hash);
+      const hash = hexToBytes(hashHex);
+      const data = await db.getBlob(hash);
 
-    // Never downloaded here, so not this database's to carry: it is fetched
-    // from wherever it came from, as it would have been before.
-    if (data) blobs.set(hashHex, { hash, data });
+      // Never downloaded here, so not this database's to carry: it is fetched
+      // from wherever it came from, as it would have been before.
+      if (data) blobs.set(hashHex, { hash, data });
+    }
   }
 
   return [...blobs.values()];

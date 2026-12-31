@@ -148,14 +148,23 @@ pub(crate) async fn resolve_record(
     bypass: bool,
 ) -> Result<DriveRecord, String> {
     let subject = drive.to_string();
-    RECORDS
+    let record = RECORDS
         .get(drive, ttl, bypass, move || async move {
             note_request();
             atomic_lib::discovery::resolve_drive_record(&subject)
                 .await
                 .map_err(|e| e.to_string())
         })
-        .await
+        .await?;
+    // Before anybody dials the devices it names.
+    if let Ok(store) = super::db() {
+        let named = &record.http_origins;
+        // Without an account there is nobody who declined a server.
+        if let Err(e) = atomic_lib::sync::first_transfer::named_by_record(store, drive, named) {
+            tracing::debug!("[home] {drive}: cannot note its servers: {e}");
+        }
+    }
+    Ok(record)
 }
 
 /// The other devices the record names (never `exclude`, this device).

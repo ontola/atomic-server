@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `activity_rows`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `activity_rows`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `list_shared`, `local_clock`, `msg`, `news_sources`, `record_shares`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>
@@ -25,6 +25,20 @@ Future<String> listNotifications({required int limit}) =>
 Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
+
+/// [`AtomicStore::open_notification`] on the default store.
+Future<void> openNotification({required String subject}) =>
+    RustLib.instance.api.crateApiAssistantOpenNotification(subject: subject);
+
+/// [`AtomicStore::list_news`] on the default store.
+Future<String> listNews() => RustLib.instance.api.crateApiAssistantListNews();
+
+/// [`AtomicStore::acknowledge_news`] on the default store.
+Future<void> acknowledgeNews({required int token}) =>
+    RustLib.instance.api.crateApiAssistantAcknowledgeNews(token: token);
+
+/// [`AtomicStore::skip_news`] on the default store.
+Future<void> skipNews() => RustLib.instance.api.crateApiAssistantSkipNews();
 
 /// [`AtomicStore::list_my_tasks`] on the default store.
 Future<String> listMyTasks() =>
@@ -287,13 +301,7 @@ Future<String> importAiChat(
     RustLib.instance.api
         .crateApiAssistantImportAiChat(name: name, entriesJson: entriesJson);
 
-/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
-/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
-/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
-/// `write` every change is refused. Answers `{text, exitCode, changed}`:
-/// `text` is what the model reads. It runs on a thread of its own, within
-/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
-/// is queued and pushed like any other local write.
+/// [`AtomicStore::run_shell`] on the default store.
 Future<String> runShell(
         {required String script,
         String? drive,

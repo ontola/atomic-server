@@ -18,8 +18,17 @@ import {
   reportableErrorForToast,
 } from '../handlers/reportableErrors';
 import { isErrorReportingEnabled } from '../helpers/sentry';
+import { useTopModal } from '../hooks/useTopModal';
 
-import { lazy, Suspense, useRef, useState, type JSX } from 'react';
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  type JSX,
+  type PropsWithChildren,
+} from 'react';
+import { createPortal } from 'react-dom';
 
 const ReportDialog = lazy(() =>
   import('./SideBar/FeedbackButton').then(module => ({
@@ -39,50 +48,52 @@ export function Toaster(): JSX.Element {
 
   return (
     <>
-      <ReactHotToast
-        position='bottom-right'
-        // Toasts stack up from the bottom right, which is where the navbar is
-        // when it sits at the bottom: they covered the search button and the
-        // context menu. Lift the whole container by the navbar's height so a
-        // toast never blocks a button you need to reach.
-        containerStyle={
-          navbarTop
-            ? undefined
-            : { bottom: `calc(${theme.heights.breadCrumbBar} + 1rem)` }
-        }
-        toastOptions={{
-          style: {
-            zIndex: zIndex.toast,
-            background: theme.colors.bg,
-            color: theme.colors.text,
-            wordBreak: 'break-word',
-          },
-          error: { duration: ERROR_TOAST_DURATION },
-        }}
-      >
-        {t => (
-          <ToastBar
-            toast={t}
-            style={{
-              ...t.style,
-              border: `solid 1px ${theme.colors.bg2}`,
-              position: 'relative',
-              animation: t.visible
-                ? 'toast-enter .2s ease-out'
-                : 'toast-exit 1s ease-in',
-            }}
-          >
-            {({ icon, message }) => (
-              <ToastMessage
-                icon={icon}
-                message={message}
-                t={t}
-                onReport={setReportError}
-              />
-            )}
-          </ToastBar>
-        )}
-      </ReactHotToast>
+      <AboveDialogs>
+        <ReactHotToast
+          position='bottom-right'
+          // Toasts stack up from the bottom right, which is where the navbar is
+          // when it sits at the bottom: they covered the search button and the
+          // context menu. Lift the whole container by the navbar's height so a
+          // toast never blocks a button you need to reach.
+          containerStyle={
+            navbarTop
+              ? undefined
+              : { bottom: `calc(${theme.heights.breadCrumbBar} + 1rem)` }
+          }
+          toastOptions={{
+            style: {
+              zIndex: zIndex.toast,
+              background: theme.colors.bg,
+              color: theme.colors.text,
+              wordBreak: 'break-word',
+            },
+            error: { duration: ERROR_TOAST_DURATION },
+          }}
+        >
+          {t => (
+            <ToastBar
+              toast={t}
+              style={{
+                ...t.style,
+                border: `solid 1px ${theme.colors.bg2}`,
+                position: 'relative',
+                animation: t.visible
+                  ? 'toast-enter .2s ease-out'
+                  : 'toast-exit 1s ease-in',
+              }}
+            >
+              {({ icon, message }) => (
+                <ToastMessage
+                  icon={icon}
+                  message={message}
+                  t={t}
+                  onReport={setReportError}
+                />
+              )}
+            </ToastBar>
+          )}
+        </ReactHotToast>
+      </AboveDialogs>
       {reportError && (
         <Suspense fallback={null}>
           <ReportDialog
@@ -94,6 +105,45 @@ export function Toaster(): JSX.Element {
     </>
   );
 }
+
+/** A modal dialog covers the whole page, so while one is open the toasts are
+ * shown inside it, as a popover on top of its blurred backdrop. */
+function AboveDialogs({ children }: PropsWithChildren): React.ReactNode {
+  const topModal = useTopModal();
+
+  if (!topModal) return children;
+
+  return createPortal(
+    <Layer
+      popover='manual'
+      ref={showLayer}
+      // Or the dialog takes this for a click outside it, and closes.
+      onMouseDown={event => event.stopPropagation()}
+      onClick={event => event.stopPropagation()}
+    >
+      {children}
+    </Layer>,
+    topModal,
+  );
+}
+
+function showLayer(element: HTMLDivElement | null) {
+  if (element && !element.matches(':popover-open')) element.showPopover();
+}
+
+const Layer = styled.div`
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: visible;
+  background: none;
+  color: inherit;
+  pointer-events: none;
+`;
 
 interface ToastMessageProps {
   icon: React.ReactNode;

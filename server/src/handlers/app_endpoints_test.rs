@@ -15,7 +15,7 @@ use actix_web::{
 use atomic_lib::{agents::Agent, db::app_agent::AppAgentKey, urls, Storelike, Value};
 
 use crate::appstate::AppState;
-use crate::plugins::test_fixture::{fixture, genesis, Fixture};
+use crate::plugins::test_fixture::{fixture, genesis, issue_app_identity, Fixture};
 
 /// An interrupted browser install must be repeatable without changing identity,
 /// overwriting a replacement, or undoing revocation.
@@ -66,6 +66,7 @@ async fn app_key_handover_initializes_once_and_never_revives_a_key() {
     let probe: serde_json::Value = serde_json::from_str(&body_of(probe)).unwrap();
     assert_eq!(probe["handover"], "initialize-only-v1");
     assert_eq!(probe["state"], "missing");
+    assert!(probe.get("knownAgent").is_none());
 
     let body = payload(&agent);
     let first = test::call_service(&service, post(&body)).await;
@@ -112,6 +113,57 @@ async fn app_key_handover_initializes_once_and_never_revives_a_key() {
     .await;
     let probe: serde_json::Value = serde_json::from_str(&body_of(probe)).unwrap();
     assert_eq!(probe["state"], "revoked");
+}
+
+/// The key of an agent this node knows may be on another node. The answer says
+/// so, with the refusal the app's writes get, so nobody gives it another one.
+#[actix_rt::test]
+async fn a_missing_key_names_the_agent_this_node_knows() {
+    use actix_web::http::Method;
+    let fixture = fixture("app_key_known_agent").await;
+    let app_agent = issue_app_identity(&fixture).await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let query = format!(
+        "/app-agent?drive={}&app={}&handover=true",
+        urlencoding::encode(&fixture.drive),
+        urlencoding::encode(&fixture.plugin)
+    );
+    let probe = || async {
+        let request = signed_v2(&query, &fixture.appstate, Method::GET, "", "").to_request();
+        let answer = body_of(test::call_service(&service, request).await);
+        serde_json::from_str::<serde_json::Value>(&answer).unwrap()
+    };
+
+    let missing = probe().await;
+    assert_eq!(missing["state"], "missing");
+    assert_eq!(missing["knownAgent"], app_agent.subject.to_string());
+    let refused = crate::plugins::installation::resolve(
+        &fixture.appstate.store,
+        &fixture.drive,
+        &fixture.plugin,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(missing["refusal"], refused);
+
+    let secret = app_agent.build_secret().unwrap();
+    fixture
+        .appstate
+        .store
+        .set_app_agent(
+            &AppAgentKey::new(&fixture.drive, &fixture.plugin),
+            &atomic_lib::db::app_agent::AppAgent::new(app_agent.subject.to_string(), secret, 1),
+        )
+        .unwrap();
+    let active = probe().await;
+    assert_eq!(active["state"], "active");
+    assert!(active.get("knownAgent").is_none());
 }
 
 /// Signs as the store's default agent, the way every other server test does.
@@ -858,6 +910,190 @@ async fn a_grant_does_not_reach_rights_or_parent() {
     assert!(table_now.get(urls::READ).is_err(), "rights unchanged");
 }
 
+/// An app writes its own resource, but its read and write lists, its place and
+/// where it was installed from are changed only by the person. The shared host
+/// decides, so `/app-write`, a background run and a verdict all follow it.
+#[actix_rt::test]
+async fn an_apps_own_rights_and_origin_are_the_persons() {
+    use crate::plugins::{apply::ApplyHost, store_host::StoreApplyHost};
+    use serde_json::json;
+    use std::collections::HashMap;
+    let (fixture, app) = app_fixture("app_write_itself").await;
+    let db = &fixture.appstate.store;
+    let origin = genesis(
+        db,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::PROPERTY.into()]),
+            ),
+            (urls::SHORTNAME, Value::Slug("app-catalog-id".into())),
+            (urls::DATATYPE_PROP, Value::AtomicUrl(urls::STRING.into())),
+            (urls::DESCRIPTION, Value::Markdown("The entry".into())),
+        ],
+    )
+    .await;
+    let mut resource = db.get_resource(&app.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(origin.clone(), Value::String("pets".into()))
+        .unwrap();
+    resource.save(db).await.unwrap();
+    let before = resource.get(urls::WRITE).unwrap().to_string();
+
+    let person = db.get_default_agent().unwrap().subject;
+    let mut host = StoreApplyHost::for_installation(
+        db,
+        &fixture.drive,
+        &app,
+        atomic_lib::agents::ForAgent::AgentSubject(person.clone()),
+    )
+    .await
+    .unwrap();
+    let person = person.to_string();
+    // Another way to write the same subject is the same app.
+    for subject in [app.clone(), format!("{app}?from=x")] {
+        for (property, value) in [
+            (urls::WRITE, json!([person])),
+            (urls::READ, json!([person])),
+            (urls::PARENT, json!(fixture.plugin)),
+            (origin.as_str(), json!("other")),
+        ] {
+            host.set(&subject, HashMap::from([(property.to_string(), value)]))
+                .await
+                .unwrap_err();
+            host.remove(&subject, vec![property.to_string()])
+                .await
+                .unwrap_err();
+        }
+    }
+    host.set(
+        &app,
+        HashMap::from([
+            (urls::NAME.to_string(), json!("Renamed")),
+            // Sent back as it is.
+            (urls::PARENT.to_string(), json!(fixture.drive)),
+        ]),
+    )
+    .await
+    .unwrap();
+
+    let now = db.get_resource(&app.as_str().into()).await.unwrap();
+    assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
+    assert_eq!(now.get(urls::WRITE).unwrap().to_string(), before);
+    assert_eq!(now.get(&origin).unwrap().to_string(), "pets");
+
+    // All of it sent back as it is: nothing to write.
+    let same = [
+        (urls::NAME.to_string(), json!("Renamed")),
+        (origin.clone(), json!("pets")),
+    ];
+    host.set(&app, HashMap::from(same)).await.unwrap();
+    let after = db.get_resource(&app.as_str().into()).await.unwrap();
+    assert_eq!(
+        after.get(urls::LAST_COMMIT).unwrap().to_string(),
+        now.get(urls::LAST_COMMIT).unwrap().to_string()
+    );
+}
+
+/// What a person allows when an app asks to change their table: its rows, not
+/// the table itself or its views. And nothing any more once it is taken back.
+#[actix_rt::test]
+async fn a_grant_on_a_table_is_for_its_rows() {
+    let (fixture, app) = app_fixture("app_write_granted_rows").await;
+    let store = &fixture.appstate.store;
+    let table = granted_table(&fixture, &app).await;
+    let typed = |class: &str| Value::ResourceArray(vec![class.to_string().into()]);
+    let mut resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(urls::IS_A.into(), typed(urls::TABLE))
+        .unwrap();
+    resource
+        .set_unsafe(
+            urls::CLASSTYPE_PROP.into(),
+            Value::AtomicUrl(urls::CLASS.into()),
+        )
+        .unwrap();
+    resource.save(store).await.unwrap();
+    let view = genesis(
+        store,
+        vec![
+            (urls::PARENT, Value::AtomicUrl(table.as_str().into())),
+            (urls::IS_A, typed("https://atomicdata.dev/classes/View")),
+            (urls::NAME, Value::String("Board".into())),
+            (
+                "https://atomicdata.dev/properties/view-kind",
+                Value::String("board".into()),
+            ),
+        ],
+    )
+    .await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let write = |request: serde_json::Value| {
+        let service = &service;
+        let fixture = &fixture;
+        let mut body = request;
+        body["drive"] = fixture.drive.as_str().into();
+        body["app"] = app.as_str().into();
+        async move {
+            let response = test::call_service(
+                service,
+                signed("/app-write", &fixture.appstate)
+                    .method(actix_web::http::Method::POST)
+                    .insert_header(("Content-Type", "application/json"))
+                    .set_payload(body.to_string())
+                    .to_request(),
+            )
+            .await;
+            let status = response.status().as_u16();
+            (status, body_of(response))
+        }
+    };
+    let rename = |subject: &str| {
+        serde_json::json!({
+            "op": "save", "subject": subject, "propVals": { urls::NAME: "Renamed" },
+        })
+    };
+
+    let (status, made) =
+        write(serde_json::json!({ "op": "create", "parent": table, "propVals": {} })).await;
+    assert_eq!(status, 200, "{made}");
+    let made: serde_json::Value = serde_json::from_str(&made).unwrap();
+    let row = made["subject"].as_str().unwrap().to_string();
+    let (status, body) = write(rename(&row)).await;
+    assert_eq!(status, 200, "{body}");
+
+    for request in [
+        rename(&table),
+        serde_json::json!({ "op": "remove", "subject": table, "properties": [urls::NAME] }),
+        serde_json::json!({ "op": "destroy", "subject": table }),
+        serde_json::json!({ "op": "setMarkdown", "subject": table, "markdown": "Gone" }),
+        rename(&view),
+        serde_json::json!({ "op": "destroy", "subject": view }),
+    ] {
+        let (status, body) = write(request.clone()).await;
+        assert_eq!(status, 400, "{request}: {body}");
+        assert!(body.contains("not the table itself"), "{body}");
+    }
+
+    let mut resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    resource.remove_propval(urls::WRITE).unwrap();
+    resource.save(store).await.unwrap();
+    let new_row = serde_json::json!({ "op": "create", "parent": table, "propVals": {} });
+    for request in [new_row, rename(&table)] {
+        let (status, body) = write(request.clone()).await;
+        assert_ne!(status, 200, "{request}: {body}");
+    }
+}
+
 #[actix_rt::test]
 async fn a_deleted_app_cannot_use_its_grant() {
     let (fixture, app) = app_fixture("app_write_granted_deleted").await;
@@ -1356,6 +1592,30 @@ async fn plugin_routes_bind_the_body_with_v2() {
     )
     .await;
     assert_eq!(garbled.status(), 400);
+}
+
+/// The page asked the person before it sent this, so the server takes it: only
+/// a run with nobody there is held to a list (`app_background_test.rs`).
+#[actix_rt::test]
+async fn an_app_a_person_uses_saves_what_is_on_another_server() {
+    let (fixture, app) = app_fixture("app_write_elsewhere").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let there = "https://other.example/a.png";
+    let body = serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "create",
+        "propVals": {
+            urls::NAME: "A row",
+            "https://atomicdata.dev/properties/icon": there,
+            urls::DESCRIPTION: format!("![a]({there})"),
+        },
+    });
+    let response = post_json(&service, &fixture, "/app-write", body).await;
+    assert_eq!(response.status(), 200, "{}", body_of(response));
 }
 
 /// The server answers 404 for a named app or plugin that it does not hold.

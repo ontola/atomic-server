@@ -10,7 +10,9 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         AppScrollPhysics,
         Perf,
         SectionHeaderStyle,
+        Translate,
         atomicCheckboxTheme,
+        tEn,
         tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_sidebar_icons.dart';
 import 'app_top_bar.dart';
+import 'home_panels.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
 import 'my_tasks.dart';
@@ -70,6 +73,20 @@ String activityVerb(String kind) => switch (kind) {
       _ => kind,
     };
 
+/// A page the app is asked to open from outside: a resource, for a [task] when
+/// it is one or at a [comment] on it, with the Notification ([inbox]) that
+/// opening it reads. With a [list] it is that section's full list instead.
+typedef LinkedPage = ({
+  String drive,
+  String subject,
+  String title,
+  String classUrl,
+  String? task,
+  String? comment,
+  String? inbox,
+  HomeSection? list,
+});
+
 /// Home screen: one scrollable page of small sections (Drives, Activity,
 /// AI Chats), each with its newest few items. A section's heading folds it on
 /// a tap and arranges the sections on a hold. Below the first few items a
@@ -94,6 +111,10 @@ class ChatsScreen extends StatefulWidget {
   /// null again.
   final ValueNotifier<String?>? openTask;
 
+  /// A page to open once the home is there: what a tapped notification is
+  /// about. Back to null when it was taken.
+  final ValueNotifier<LinkedPage?>? openPage;
+
   const ChatsScreen({
     super.key,
     required this.drive,
@@ -101,6 +122,7 @@ class ChatsScreen extends StatefulWidget {
     this.onSignOut,
     this.profile,
     this.openTask,
+    this.openPage,
   });
 
   @override
@@ -353,8 +375,36 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Future<List<NotificationItem>> _loadNotifications() async =>
-      widget.api.notifications();
+  Future<List<NotificationItem>> _loadNotifications() async {
+    final list = await widget.api.notifications();
+    if (mounted) _notificationList.value = list;
+    return list;
+  }
+
+  void _readNotifications() {
+    if (!mounted) return;
+    setState(() {
+      _notifications = _loadNotifications();
+    });
+  }
+
+  /// What [_loadNotifications] read last: the full list shows it while it is
+  /// open.
+  final _notificationList = ValueNotifier(const <NotificationItem>[]);
+
+  /// Whether the full list is what is looked at, on a phone.
+  bool get _notificationsOnTop =>
+      _shell?.topKind == ShellPage.listOf(HomeSection.notifications.name);
+
+  void _openNotifications() => _openPage(
+      HomeSection.notifications,
+      (_) => ValueListenableBuilder(
+          valueListenable: _notificationList,
+          builder: (context, list, _) => _ListPage(
+              title: HomeSection.notifications.label(tOf(context)),
+              count: list.length,
+              item: (i) => _notificationRow(list[i]),
+              empty: tOf(context)('No notifications'))));
 
   /// How long a home list took, in debug and profile builds (`[perf] home
   /// LIST` in logcat).
@@ -371,8 +421,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The most recent drive: the one the home opened on, else the first.
   String _drive = '';
 
-  /// Which sections show, in which order, and which are folded (per device).
+  /// Which sections show, in which order, and which are folded.
   HomeLayout _layout = HomeLayout.fresh;
+
+  /// Keeps which sections show on the private drive.
+  late final HomePanels _panels = HomePanels(widget.api, onChanged: () {
+    if (!mounted) return;
+    setState(() => _layout = _panels.apply(_layout));
+    _publishSections();
+  });
 
   /// The drive the person picked in the switcher (the store's active drive
   /// once set); [ChatsScreen.drive] until then.
@@ -382,6 +439,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The drives as last listed, for the header.
   List<DriveInfo> _driveList = const [];
+
+  /// The drives that were taken off the list, for the switcher.
+  List<DriveInfo> _removed = const [];
 
   /// The order panels were opened in (the last is the newest), to keep only
   /// the newest open when the window gets compact.
@@ -399,8 +459,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       widget.api.warmSearch().catchError((Object _) {});
       _checkPractice();
       _openLinkedTask();
+      _openLinkedPage();
     });
-    HomeLayout.load().then((layout) {
+    _panels.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
       _publishSections();
     });
@@ -408,6 +469,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     widget.api.storeChanges?.addListener(_storeChanged);
     BackgroundActivity.instance.addListener(_syncChanged);
     widget.openTask?.addListener(_openLinkedTask);
+    widget.openPage?.addListener(_openLinkedPage);
   }
 
   void _syncChanged() {
@@ -445,17 +507,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The store may have new conversations, messages or favorites (another
   /// device's, synced in): read those lists again (only while the home is
-  /// what is looked at).
+  /// what is looked at; under the full list of notifications only those).
   void _storeChanged() {
     if (!mounted) return;
     // Store updates may also arrive after the host finished requesting
     // drives. Coalesce bursts while still showing partial results.
     _driveRefresh ??= Timer(const Duration(milliseconds: 250),
         () => _refreshDrives(background: true));
-    if (_covered || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_covered || ModalRoute.of(context)?.isCurrent == false) {
+      if (_notificationsOnTop) _readNotifications();
+      return;
+    }
     setState(() {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
+      _notifications = _loadNotifications();
       // Assigned, unassigned or timed here or on another device.
       _tasks = _loadTasks();
       _readShared();
@@ -532,8 +598,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _setLayout(HomeLayout layout) {
+    _panels.changed(_layout, layout);
     setState(() => _layout = layout);
-    layout.save();
     _publishSections();
   }
 
@@ -616,9 +682,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         case HomeSection.drives:
           _openDrives();
         case HomeSection.notifications:
-          final list = await _notifications;
-          _openAll(id, list.length, (i) => _notificationRow(list[i]),
-              empty: t('No notifications'));
+          await _notifications;
+          _openNotifications();
         case HomeSection.tasks:
           _openWebPage(id, 'my-tasks');
         case HomeSection.sharedWithMe:
@@ -738,8 +803,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       }
       return;
     }
+    final moved = !identical(shell.top, _lastTop);
     _lastTop = shell.top;
     if (!shell.atHome) {
+      // Back on the full list: it was not read under the page on top of it.
+      if (_covered && moved && _notificationsOnTop) _readNotifications();
       _covered = true;
     } else if (_covered) {
       _covered = false;
@@ -761,9 +829,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   void dispose() {
+    _panels.dispose();
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
     widget.openTask?.removeListener(_openLinkedTask);
+    widget.openPage?.removeListener(_openLinkedPage);
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
@@ -774,6 +844,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _shell?.activity.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
+    _notificationList.dispose();
     _ownSwitcher.dispose();
     super.dispose();
   }
@@ -788,7 +859,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
     final sorted = await sortDrivesByRecent(widget.api, drives)
         .timeout(const Duration(seconds: 5), onTimeout: () => drives);
+    final removed =
+        await widget.api.removedDrives().catchError((Object _) => _removed);
     if (!mounted || read != _readNumber) return sorted;
+    _removed = removed;
     final want = _selected ?? widget.drive;
     final before = _drive;
     _drive = drives.any((d) => driveKey(d.subject) == driveKey(want))
@@ -928,7 +1002,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// resources open), a page of its own on a phone. Opened once. The rows are
   /// built when they scroll into view, from [item].
   void _openAll(HomeSection id, int count, Widget Function(int) item,
-          {String empty = 'Nothing here yet'}) =>
+          {String? empty}) =>
       _openPage(
           id,
           (_) => _ListPage(
@@ -968,8 +1042,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.center,
       children: [
-        const Text('Couldn’t load drives'),
-        TextButton(onPressed: _refreshDrives, child: const Text('Retry')),
+        Text(tOf(context)('Couldn’t load drives')),
+        TextButton(
+            onPressed: _refreshDrives, child: Text(tOf(context)('Retry'))),
       ],
     );
   }
@@ -1083,13 +1158,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         key: const Key('chats-empty-new'),
         icon: Icons.add,
         shape: RowShape.circle,
-        title: 'New AI chat',
+        title: tOf(context)('New AI chat'),
         onTap: () => _openChat(null),
       );
 
   /// Favorites and conversations are not tied to one drive: they open in the
   /// current one.
-  Widget _homeRow(RecentResource r) => _resourceRow(r, _openResource, _drive);
+  Widget _homeRow(RecentResource r) => _resourceRow(
+      tOf(context), r, _openResource, _drive);
 
   /// A notification: its title and excerpt, when it happened and an unread
   /// dot. A tap opens what it is about and marks it read.
@@ -1104,11 +1180,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? 'Notification' : n.title,
+      title: n.title.isEmpty ? tOf(context)('Notification') : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
-          Text(timeAgo(n.occurredAt),
+          Text(timeAgo(n.occurredAt, t: tOf(context)),
               style: TextStyle(color: c.textSecondary, fontSize: 12)),
         if (!n.read) ...[
           const SizedBox(width: 8),
@@ -1125,18 +1201,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _openNotification(NotificationItem n) {
-    if (!n.read) {
-      widget.api.markNotificationRead(n.subject).then((_) {
-        if (!mounted) return;
-        setState(() {
-          _notifications = _loadNotifications();
-        });
-      }, onError: (Object _) {});
+    // Opening one about a share also lists what was shared, whether or not it
+    // was marked read before.
+    if (!n.read || n.kind == 'access-granted') {
+      widget.api
+          .openNotification(n.subject)
+          .then((_) => _readNotifications(), onError: (Object _) {});
     }
     if (n.about.isEmpty) return;
     _visit(
         openResourceView(
-            api: widget.api, drive: _drive, subject: n.about, title: ''),
+            api: widget.api,
+            drive: _drive,
+            subject: n.about,
+            comment: n.comment),
         drive: _drive,
         subject: n.about);
   }
@@ -1330,13 +1408,56 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final subject = widget.openTask?.value;
     if (subject == null) return;
     widget.openTask!.value = null;
+    await _openMyTask(subject);
+  }
+
+  /// Opens [subject] as its row in My tasks does; false when it is not (any
+  /// more) an open task of this person.
+  Future<bool> _openMyTask(String subject) async {
     try {
       final tasks = await widget.api.myTasks();
       final task = tasks.where((t) => t.subject == subject).firstOrNull;
-      if (task != null && mounted) await _openTaskRow(task);
+      if (task == null || !mounted) return false;
+      await _openTaskRow(task);
+      return true;
     } catch (e) {
       debugPrint('Linked task not opened: $e');
+      return false;
     }
+  }
+
+  Future<void> _openLinkedPage() async {
+    final page = widget.openPage?.value;
+    if (page == null) return;
+    widget.openPage!.value = null;
+    if (page.list case final list?) {
+      // What it was tapped for may be newer than what the home has read.
+      setState(() {
+        _notifications = _loadNotifications();
+        _conversations = widget.api.conversations();
+      });
+      return _openSectionPage(list);
+    }
+    if (page.inbox case final notification?) {
+      widget.api
+          .openNotification(notification)
+          .then((_) => _readNotifications(), onError: (Object _) {});
+    }
+    final task = page.task;
+    if (task != null && await _openMyTask(task)) return;
+    if (!mounted) return;
+    final drive = page.drive.isEmpty ? _drive : page.drive;
+    _visit(
+        openResourceView(
+            api: widget.api,
+            drive: drive,
+            subject: page.subject,
+            title: page.title,
+            classUrl: page.classUrl,
+            task: task,
+            comment: page.comment),
+        drive: drive,
+        subject: page.subject);
   }
 
   String _postponeLabel(TaskItem task) {
@@ -1609,10 +1730,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? 'Untitled' : r.title,
+      title: r.title.isEmpty ? tOf(context)('Untitled') : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
-          ? Text(timeAgo(r.openedAt),
+          ? Text(timeAgo(r.openedAt, t: tOf(context)),
               style: TextStyle(
                   color: context.appColors.textSecondary, fontSize: 12))
           : null,
@@ -1628,13 +1749,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final showDrive = ActivityDriveFilter.of(context) == null;
         final wide = MediaQuery.sizeOf(context).width >= 600;
         final c = context.appColors;
-        final verb = switch (a.kind) {
-          'created' => ' created',
-          'deleted' => ' deleted',
-          _ => '',
+        final t = tOf(context);
+        final who = a.actor ?? t('Unknown member');
+        final did = switch (a.kind) {
+          'created' => t('{name} created', {'name': who}),
+          'deleted' => t('{name} deleted', {'name': who}),
+          _ => who,
         };
-        final who = a.actor ?? 'Unknown member';
-        final when = shortTimeAgo(a.at.toInt());
+        final when = shortTimeAgo(a.at.toInt(), t: t);
         final lead = leadingOf(a.picture, _icons[a.subject], a.className);
         final style = TextStyle(color: c.textSecondary, fontSize: 12);
         final driveName = a.driveName ?? '';
@@ -1671,7 +1793,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? 'Untitled' : a.name,
+          title: a.name.isEmpty ? t('Untitled') : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1684,7 +1806,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
             const SizedBox(width: 6),
             Flexible(
-                child: Text('$who$verb',
+                child: Text(did,
                     maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1745,8 +1867,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           empty: tOf(context)('No notifications'),
           badge: (list) => list.where((n) => !n.read).length,
           rows: (list) => [for (final n in list) _notificationRow(n)],
-          onShowAll: (list) =>
-              _openAll(id, list.length, (i) => _notificationRow(list[i])),
+          onShowAll: (_) => _openNotifications(),
         );
       case HomeSection.tasks:
         return _Section<TaskItem>(
@@ -2025,6 +2146,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _refreshDrives(background: true);
   }
 
+  Future<void> _putBackDrive(DriveInfo drive) async {
+    await widget.api.putBackDrive(drive.subject);
+    if (!mounted) return;
+    _shell?.searchCache = null;
+    _refreshDrives(background: true);
+  }
+
   Widget _switcherBody(Widget? status) {
     final shell = _shell;
     return PopScope(
@@ -2038,7 +2166,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         searchFocus: _driveSearch,
         status: status,
         privateDrive: widget.api.privateDriveSubject,
+        removed: _removed,
         onRemove: _forgetDrive,
+        onPutBack: _putBackDrive,
         onClose: _closeDrives,
         onOpen: (d) {
           _closeDrives();
@@ -2201,7 +2331,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
-ResourceRow _resourceRow(RecentResource r,
+ResourceRow _resourceRow(Translate t, RecentResource r,
     void Function(String drive, RecentResource) onOpen, String drive,
     {String? driveName}) {
   final lead = leadingOf(r.picture, r.emoji, r.className);
@@ -2213,11 +2343,11 @@ ResourceRow _resourceRow(RecentResource r,
     showInitial: lead.initial,
     label: r.picture?.name,
     taskDone: r.picture?.task?.done,
-    title: r.title.isEmpty ? 'Untitled' : r.title,
+    title: r.title.isEmpty ? t('Untitled') : r.title,
     detail: [
       if (driveName != null) driveName,
-      if (r.openedAt > 0) timeAgo(r.openedAt)
-    ].where((t) => t.isNotEmpty).join(' · '),
+      if (r.openedAt > 0) timeAgo(r.openedAt, t: t)
+    ].where((s) => s.isNotEmpty).join(' · '),
     onTap: () => onOpen(drive, r),
   );
 }
@@ -2431,7 +2561,9 @@ class _SectionState<T> extends State<_Section<T>>
     final unread = _list == null ? 0 : (widget.badge?.call(_list!) ?? 0);
     final c = context.appColors;
     final fold = widget.fold;
-    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}';
+    final label = unread > 0
+        ? '${widget.title}, ${tOf(context)('{n} unread', {'n': unread})}'
+        : widget.title;
     final m = SidebarMetrics.of(context);
     final compact = m.compact;
     final icon = homeSectionIcon(fold.section);
@@ -2655,7 +2787,7 @@ class _ShowAllRow extends StatelessWidget {
     final m = SidebarMetrics.of(context);
     final c = context.appColors;
     return SidebarRow(
-      title: 'Show all ($count)',
+      title: tOf(context)('Show all ({n})', {'n': count}),
       slot: SidebarIconsScope.of(context),
       titleStyle: SidebarRow.text(c.main, m.textSize, weight: FontWeight.w600),
       onTap: onTap,
@@ -2670,14 +2802,14 @@ class _ListPage extends StatelessWidget {
   final int count;
   final Widget Function(int index) item;
 
-  /// What an empty list says.
-  final String empty;
+  /// What an empty list says; "Nothing here yet" when null.
+  final String? empty;
 
   const _ListPage(
       {required this.title,
       required this.count,
       required this.item,
-      this.empty = 'Nothing here yet'});
+      this.empty});
 
   @override
   Widget build(BuildContext context) {
@@ -2691,7 +2823,8 @@ class _ListPage extends StatelessWidget {
           child: count == 0
               ? Align(
                   alignment: Alignment.topLeft,
-                  child: _Empty(empty, c, key: const Key('list-empty')))
+                  child: _Empty(empty ?? tOf(context)('Nothing here yet'), c,
+                      key: const Key('list-empty')))
               : ListView.builder(
                   itemCount: count, itemBuilder: (_, i) => item(i))),
     );
@@ -2812,6 +2945,7 @@ class _ActivityPageState extends State<_ActivityPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     final entries = _entries;
     final empty = entries.isEmpty && _done;
     return Scaffold(
@@ -2831,10 +2965,10 @@ class _ActivityPageState extends State<_ActivityPage> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text(
                     _failed
-                        ? 'Could not read the activity'
+                        ? t('Could not read the activity')
                         : widget.mine()
-                            ? 'Nothing changed yet'
-                            : 'No activity from others yet',
+                            ? t('Nothing changed yet')
+                            : t('No activity from others yet'),
                     style: TextStyle(color: c.textSecondary)),
               )
             : ActivityDriveFilter(
@@ -2873,8 +3007,8 @@ class _ActivityPageState extends State<_ActivityPage> {
                                   child: Center(
                                       child: Text(
                                           entries.isEmpty
-                                              ? 'Nothing in this drive yet'
-                                              : "You're all caught up",
+                                              ? t('Nothing in this drive yet')
+                                              : t("You're all caught up"),
                                           style: TextStyle(
                                               color: c.textSecondary))),
                                 );
@@ -2894,9 +3028,12 @@ class _ActivityPageState extends State<_ActivityPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           children: [
             for (final (key, label) in [
-              (null, 'All drives'),
+              (null, tOf(context)('All drives')),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
+                (
+                  driveKey(d.subject),
+                  d.name.isEmpty ? tOf(context)('Untitled drive') : d.name
+                ),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -3059,7 +3196,7 @@ class _ChatsPageState extends State<_ChatsPage> {
             key: const Key('chats-new'),
             onPressed: widget.onNew,
             icon: const Icon(Icons.add),
-            label: const Text('New'),
+            label: Text(tOf(context)('New')),
           ),
         ),
       ]),
@@ -3073,7 +3210,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                     key: const Key('list-empty'),
                     icon: Icons.add,
                     shape: RowShape.circle,
-                    title: 'New AI chat',
+                    title: tOf(context)('New AI chat'),
                     onTap: widget.onNew))
             : ListView.builder(
                 key: const Key('chats-all-list'),
@@ -3105,7 +3242,8 @@ class _ChatsPageState extends State<_ChatsPage> {
                         child: widget.row(chat)),
                     final String label => KeyedSubtree(
                         key: ValueKey('heading-$label'),
-                        child: _Heading(label, widget.colors)),
+                        child: _Heading(
+                            _ageLabel(tOf(context), label), widget.colors)),
                     _ => const SizedBox.shrink(),
                   };
                 },
@@ -3203,26 +3341,35 @@ List<(String, List<ChatSummary>)> groupChatsByAge(List<ChatSummary> chats,
   ];
 }
 
+/// A heading of [groupChatsByAge], in the language of [t].
+String _ageLabel(Translate t, String label) => switch (label) {
+      'Today' => t('Today'),
+      'Yesterday' => t('Yesterday'),
+      'This week' => t('This week'),
+      'This month' => t('This month'),
+      _ => t('Earlier'),
+    };
+
 /// The web's short relative time: "just now", "5m ago", "16h ago", "1d ago",
 /// "3w ago", then the date after eight weeks.
-String shortTimeAgo(int ms, {DateTime? now}) {
+String shortTimeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-  if (diff.inDays < 1) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  if (diff.inDays < 56) return '${diff.inDays ~/ 7}w ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n}m ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n}h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n}d ago', {'n': diff.inDays});
+  if (diff.inDays < 56) return t('{n}w ago', {'n': diff.inDays ~/ 7});
   return then.toIso8601String().substring(0, 10);
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago", then the date.
-String timeAgo(int ms, {DateTime? now}) {
+String timeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-  if (diff.inDays < 1) return '${diff.inHours} h ago';
-  if (diff.inDays < 7) return '${diff.inDays} d ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n} min ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n} h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n} d ago', {'n': diff.inDays});
   return then.toIso8601String().substring(0, 10);
 }

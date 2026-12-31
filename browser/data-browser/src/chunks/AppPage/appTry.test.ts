@@ -113,7 +113,11 @@ describe('AppTry', () => {
         Partijen: { rows: 1, values: [{ name: 'Oma' }] },
         Zetten: 'no rows',
       },
-      note: expect.stringContaining('the user does not see it'),
+      seen: [
+        { table: 'Partijen', did: ['add'] },
+        { table: 'Zetten', did: [] },
+      ],
+      note: expect.stringContaining('there is nothing to clean up'),
     });
     expect(frames).toHaveLength(2);
   });
@@ -368,6 +372,18 @@ describe('AppTry', () => {
     });
   });
 
+  it('says what it answered to a question of the app', async () => {
+    const { run } = trying([{ press: 'Wis' }], (_, say) => {
+      say({ __atomic: true, id: 1, op: 'confirm', title: 'Alles wissen?' });
+
+      return {};
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await run).steps).toContain(
+      '   the app asked "Alles wissen?" with store.ui.confirm, and this check answered yes. A person sees that question',
+    );
+  });
+
   it('does not hold against the app what the check cannot do or see', async () => {
     const drawn = trying([{ see: 'Score' }], () => ({ canvas: true }));
     await vi.advanceTimersByTimeAsync(5000);
@@ -464,11 +480,49 @@ describe('AppTry', () => {
     expect(frames.map(each => each.opening)).toEqual([1, 2]);
   });
 
-  it('explains a step that says nothing', async () => {
-    expect(await trying([{}], () => ({})).run).toMatchObject({
+  it('names a step that does not say what to do, before it takes any', async () => {
+    const wrong = [{ press: 'Save' }, { into: 'Name' }] as const;
+    expect(await trying([...wrong], () => ({})).run).toMatchObject({
       tried: 'unknown',
-      error: expect.stringContaining('Step 1 says nothing to do'),
+      steps: [],
+      error: expect.stringContaining(
+        'Step 2, {"into":"Name"}, does not say what to do: that is `press`',
+      ),
     });
+    expect(await trying([{}], () => ({})).run).toMatchObject({
+      error: expect.stringContaining('There are no steps'),
+    });
+  });
+
+  it('takes other names for a step, and skips one with nothing in it', async () => {
+    const asked: object[] = [];
+    const steps = [
+      { click: 'New' },
+      { select: 'Soup', into: 'Kind' },
+      { type: 'text', text: 'Oma' },
+      { reopen: false },
+      { reload: true },
+      { text: 'Oma' },
+    ] as TryStep[];
+    const report = await trying(steps, step => {
+      asked.push(step);
+
+      return { text: 'Oma' };
+    }).run;
+
+    expect(report.tried).toBe('ok');
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        { press: 'New' },
+        { type: 'Soup', into: 'Kind' },
+        { type: 'Oma' },
+      ]),
+    );
+    expect(report.steps.slice(3)).toEqual([
+      '4. nothing: it says nothing to do, so it was skipped',
+      '5. reopen: done',
+      '6. see "Oma": there',
+    ]);
   });
 });
 
@@ -500,5 +554,88 @@ it('shows the last rows by the names of columns, options and other rows', () => 
       'last 4': [2, 3, 4, 'Finale'].map(uitslag => ({ uitslag })),
     },
     'not in one of its tables': '1 resources',
+  });
+});
+
+it('shows which rows of a table that was there the app wrote', () => {
+  const outside = [
+    { table: 'atomic:games', rowClass: 'atomic:game', writable: false },
+  ];
+  const row = { [`${P}parent`]: 'atomic:games', [`${P}name`]: 'Finale' };
+
+  expect(
+    savedIn({ app: 'atomic:app', resources: known.resources, outside }, {}),
+  ).toEqual({});
+  expect(
+    savedIn(
+      { app: 'atomic:app', resources: known.resources, outside },
+      { 'atomic:row': row },
+    ),
+  ).toEqual({ Partijen: { rows: 1, values: [{ name: 'Finale' }] } });
+});
+
+describe('an app that saves nothing', () => {
+  const played = [{ press: 'Klaar' }, { reopen: true }, { see: '8/10' }];
+
+  /** Looks for its table as it opens, as an app that keeps something does. */
+  const usesTable = (say: (data: object) => void) => {
+    say({ __atomic: true, id: 1, op: 'data' });
+    say({ type: '__atomic_plugin_rendered', children: 1 });
+  };
+
+  const report = async (
+    steps: TryStep[],
+    onPress: object | undefined,
+    open: Parameters<typeof trying>[2] = usesTable,
+  ) => {
+    const { run } = trying(
+      steps,
+      (step, say) => {
+        if (step.press && onPress) say(onPress);
+
+        return { text: 'Geschiedenis (0)' };
+      },
+      open,
+    );
+    await vi.runAllTimersAsync();
+
+    return run;
+  };
+
+  it('hears so when a text is missing', async () => {
+    const { tried, savedNothing } = await report(played, undefined);
+    expect(tried).toBe('failed');
+    expect(savedNothing).toMatch(
+      /^The app saved nothing during this test: no create, set or delete was called\./,
+    );
+  });
+
+  it('hears nothing of it when it did, or when it need not', async () => {
+    const saves = {
+      __atomic: true,
+      id: 2,
+      op: 'create',
+      isA: [],
+      propVals: {},
+    };
+    expect(await report(played, saves)).not.toHaveProperty('savedNothing');
+    // It has no table to keep anything in.
+    expect(
+      await report(played, undefined, say =>
+        say({ type: '__atomic_plugin_rendered', children: 1 }),
+      ),
+    ).not.toHaveProperty('savedNothing');
+    // Nothing was done yet: it may look for what it did in an earlier try.
+    expect(await report([{ see: '8/10' }], undefined)).toMatchObject({
+      startsEmpty: expect.stringContaining('what an earlier one saved is gone'),
+    });
+    expect(await report(played, saves)).not.toHaveProperty('startsEmpty');
+    // Nothing was done yet, and then: all is there.
+    expect(await report([{ see: '8/10' }], undefined)).not.toHaveProperty(
+      'savedNothing',
+    );
+    expect(
+      await report([{ press: 'Klaar' }, { see: '(0)' }], undefined),
+    ).not.toHaveProperty('savedNothing');
   });
 });

@@ -78,6 +78,7 @@ import { ContentLanguageSelect } from './ContentLanguageSelect';
 import { ResourcePresenceRow } from './Presence/ResourcePresenceRow';
 import { FollowStatus } from './Presence/FollowStatus';
 import { MeetingBanner } from './Presence/MeetingBanner';
+import { PageActionsSlot, useHasPageActions } from './PageActions';
 
 export type NavBarProps = {
   resource?: Resource;
@@ -247,6 +248,8 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
     acceptChanges(resource);
   };
 
+  // They leave less room, and Comments and Share are in the More menu as well.
+  const hasPageActions = useHasPageActions();
   const { back, forward } = useBackForward();
   const [title] = useTitle(resource);
 
@@ -314,6 +317,8 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
 
     const observer = new ResizeObserver(() => measureNav());
     observer.observe(nav);
+    // The buttons of a page come and go without the bar changing its size.
+    if (actionAreaRef.current) observer.observe(actionAreaRef.current);
     measureNav();
 
     return () => observer.disconnect();
@@ -414,7 +419,10 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
                 <SmallButton onClick={handleAcceptChanges}>Keep</SmallButton>
               </Row>
             )}
-            <CommentsButton subject={contextResource.subject} />
+            {!hasPageActions && (
+              <CommentsButton subject={contextResource.subject} />
+            )}
+            <PageActionsSlot />
             {enableAI && (
               <LabelButton
                 $active={aiOpen}
@@ -427,15 +435,17 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
               </LabelButton>
             )}
             <TagSelectPopoverWrapper resource={contextResource} />
-            <ShareDialog
-              subject={contextResource.subject}
-              trigger={
-                <LabelButton as='button' title='Share'>
-                  <FaShare />
-                  <span>Share</span>
-                </LabelButton>
-              }
-            />
+            {!hasPageActions && (
+              <ShareDialog
+                subject={contextResource.subject}
+                trigger={
+                  <LabelButton as='button' title='Share'>
+                    <FaShare />
+                    <span>Share</span>
+                  </LabelButton>
+                }
+              />
+            )}
           </>
         )}
         {/* Pages that are not a resource (settings, notifications) still get

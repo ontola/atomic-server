@@ -4,6 +4,7 @@ import type { ClientDbWorker } from './client-db.js';
 import { pageDatabaseOf } from './client-db.native.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
+import { canonicalizeScheme } from './subject.js';
 import { isLoopbackHost } from './urls.js';
 import {
   hasLocalNetworkConsent,
@@ -28,8 +29,13 @@ export interface BrowserPeerOptions {
   expectedPeer?: string;
   /** Signed bearer invite; sent only after authenticating expectedPeer. */
   invitation?: string;
+  /** Use the invitation, once, for a drive that is here but that the agent may
+   * only read. For when the person opens the invite, not for a link that is
+   * resumed: the owner may have taken the right back since. */
+  asksToEdit?: boolean;
   iceServers?: RTCIceServer[];
-  onStatus?: (status: string) => void;
+  /** `connected`: how many devices are connected now, browsers and apps. */
+  onStatus?: (status: string, connected: number) => void;
 }
 
 export function randomPeerToken(): string {
@@ -95,6 +101,8 @@ export class BrowserPeerSync {
   private reconnect?: ReturnType<typeof setTimeout>;
   private unsubLocalNetwork?: () => void;
   private stopped = false;
+  /** The invitation was shown to who made it. */
+  private asked = false;
   private lastError = '';
   private iceServers: RTCIceServer[] = [];
   private peerId = randomPeerToken();
@@ -138,27 +146,37 @@ export class BrowserPeerSync {
     // Closing during the handshake emits a browser network warning. The open
     // handler closes a stopped socket before it can join the discovery room.
     if (this.socket?.readyState !== WebSocket.CONNECTING) this.socket?.close();
-    this.options.onStatus?.('Disconnected');
+    this.report('Disconnected');
   }
 
-  private status(): void {
+  /** Connected devices, and whether each is only reached through a relay. */
+  private devices(): Map<string, boolean> {
     // Several tabs of one remote browser share an id prefix and each has its
-    // own connection; count the browsers, not the connections.
-    const browsers = new Map<string, boolean>();
+    // own connection; count the devices, not the connections.
+    const devices = new Map<string, boolean>();
 
     for (const [id, connection] of this.connections) {
       if (!connection.ready) continue;
       const prefix = id.slice(0, BROWSER_PREFIX_LENGTH);
-      browsers.set(
+      devices.set(
         prefix,
-        (browsers.get(prefix) ?? true) && connection.path === 'relayed',
+        (devices.get(prefix) ?? true) && connection.path === 'relayed',
       );
     }
 
-    const relayed = [...browsers.values()].filter(Boolean).length;
-    this.options.onStatus?.(
-      browsers.size
-        ? `Connected to ${browsers.size} ${browsers.size === 1 ? 'browser' : 'browsers'}${relayed ? ` (${relayed} relayed)` : ''}`
+    return devices;
+  }
+
+  private report(status: string): void {
+    this.options.onStatus?.(status, this.devices().size);
+  }
+
+  private status(): void {
+    const devices = this.devices();
+    const relayed = [...devices.values()].filter(Boolean).length;
+    this.report(
+      devices.size
+        ? `Connected to ${devices.size} ${devices.size === 1 ? 'device' : 'devices'}${relayed ? ` (${relayed} relayed)` : ''}`
         : this.lastError
           ? `Waiting for a peer (last attempt failed: ${this.lastError.slice(0, 120)})`
           : 'Waiting for a peer',
@@ -190,9 +208,7 @@ export class BrowserPeerSync {
         this.store.getServerUrl?.(),
       )
     ) {
-      this.options.onStatus?.(
-        'Waiting for permission to reach the local network',
-      );
+      this.report('Waiting for permission to reach the local network');
       this.unsubLocalNetwork ??= onLocalNetworkChange(() => {
         if (!hasLocalNetworkConsent(this.options.signalingUrl)) return;
         this.unsubLocalNetwork?.();
@@ -220,7 +236,7 @@ export class BrowserPeerSync {
           this.peerId = id;
           this.send({ type: 'join', room: this.options.room, peer: id });
         })
-        .catch(error => this.options.onStatus?.(String(error)));
+        .catch(error => this.report(String(error)));
     });
     socket.addEventListener('message', event => {
       if (this.socket !== socket || this.stopped) return;
@@ -274,7 +290,7 @@ export class BrowserPeerSync {
               .catch(error => this.failed(message.from, connection, error));
         }
       } catch (error) {
-        this.options.onStatus?.(String(error));
+        this.report(String(error));
         socket.close();
       }
     });
@@ -283,7 +299,7 @@ export class BrowserPeerSync {
         this.reconnect = setTimeout(() => this.connect(), 3000);
     });
     socket.addEventListener('error', () =>
-      this.options.onStatus?.('Discovery unavailable; retrying'),
+      this.report('Discovery unavailable; retrying'),
     );
   }
 
@@ -340,13 +356,24 @@ export class BrowserPeerSync {
       this.store,
       this.agent,
       this.db,
-      { ...this.options, onStatus: undefined, iceServers: this.iceServers },
+      {
+        ...this.options,
+        asksToEdit: this.options.asksToEdit && !this.asked,
+        onStatus: undefined,
+        iceServers: this.iceServers,
+      },
       () => {
         this.readyAt.set(id, Date.now());
         this.lastError = '';
         this.status();
       },
       error => this.failed(id, connection, error),
+      () => {
+        const first = !this.asked;
+        this.asked = true;
+
+        return first;
+      },
     );
     this.connections.set(id, connection);
 
@@ -378,7 +405,7 @@ export class BrowserPeerSync {
     // Kept so the next status() does not wipe it with a bare "Waiting".
     this.lastError = message;
     this.remove(id, connection);
-    this.options.onStatus?.(message);
+    this.report(message);
 
     if (this.members.has(id) && id > this.peerId && !this.retries.has(id)) {
       const delay = this.retryDelays.get(id) ?? 3000;
@@ -431,6 +458,8 @@ class BrowserPeerConnection {
     private readonly options: BrowserPeerOptions,
     private readonly changed: () => void,
     private readonly failure: (error: unknown) => void,
+    /** The invite is about to be shown. `false`: another connection did. */
+    private readonly invited: () => boolean,
   ) {
     this.peer = new WebRtcPeer({ iceServers: options.iceServers });
     void this.peer.transport
@@ -464,11 +493,16 @@ class BrowserPeerConnection {
     const hasSnapshot = !!(
       await this.db.getResourceWithSnapshot(this.options.drive)
     ).snapshot;
-    const invitation = hasSnapshot ? undefined : this.options.invitation;
+    const invitation =
+      hasSnapshot && !(await this.lacksEditRight())
+        ? undefined
+        : this.options.invitation;
+    // Once the drive is here its own rights say who may join, not the invite.
     const session = await this.db!.createPeerSession(
       this.options.drive,
-      hasSnapshot && !invitation ? undefined : this.options.expectedPeer,
+      hasSnapshot ? undefined : this.options.expectedPeer,
       challenge,
+      this.agent!.subject,
     );
 
     if (!current()) {
@@ -504,6 +538,9 @@ class BrowserPeerConnection {
           const remoteChallenge = new TextDecoder().decode(frame.subarray(1));
           if (!new RegExp(`^${binding}:[a-f0-9]{64}$`).test(remoteChallenge))
             throw new Error('WebRTC channel binding mismatch');
+          // The peer has to bring its own.
+          if (remoteChallenge === challenge)
+            throw new Error('Invalid peer challenge');
           challenged = true;
           const auth = await createAuthentication(
             `${this.options.drive}#${remoteChallenge}`,
@@ -516,7 +553,7 @@ class BrowserPeerConnection {
           if (invitation) {
             if (!this.options.expectedPeer)
               throw new Error('Invite issuer is required');
-            pendingAuth = { ...auth, browserInvite: invitation };
+            pendingAuth = { ...auth };
           } else {
             await pipe.send(encodeAuth(JSON.stringify(auth)));
           }
@@ -525,6 +562,8 @@ class BrowserPeerConnection {
             throw new Error('Unexpected authentication acknowledgement');
           accepted = true;
           sendSchema = decodeAuthOk(frame.subarray(1)).includes('drive-schema');
+          // What else the peer accepts is up to the session.
+          await this.db!.handlePeerFrame(session, frame);
         } else {
           if (frame[0] === Tag.AUTH && !authenticated) {
             if (frame.length > 8192)
@@ -550,10 +589,25 @@ class BrowserPeerConnection {
 
           if (frame[0] === Tag.AUTH) {
             authenticated = true;
+            pipe.peerAuthenticated();
 
-            // Rust verified the issuer against the link's pinned identity. Only
-            // now may this connection receive the bearer invitation.
+            // Rust verified who this is. Only the issuer may receive the bearer
+            // invitation; anyone else in the room gets a plain proof.
             if (pendingAuth) {
+              const remote = JSON.parse(
+                new TextDecoder().decode(frame.subarray(1)),
+              )['https://atomicdata.dev/properties/auth/agent'];
+
+              if (
+                typeof remote === 'string' &&
+                canonicalizeScheme(remote) ===
+                  canonicalizeScheme(this.options.expectedPeer!) &&
+                // The first copy may take more than one try.
+                (this.invited() || !hasSnapshot)
+              ) {
+                pendingAuth.browserInvite = invitation;
+              }
+
               await pipe.send(encodeAuth(JSON.stringify(pendingAuth)));
               pendingAuth = undefined;
             }
@@ -588,8 +642,10 @@ class BrowserPeerConnection {
               await pipe.send(schema);
           }
 
-          clearTimeout(timeout);
           const path = await peer.connectionPath();
+          // Closed while this was being set up: nothing may start any more.
+          if (!current()) break;
+          clearTimeout(timeout);
           this.onReady(path);
           let syncing = false;
 
@@ -598,6 +654,9 @@ class BrowserPeerConnection {
             syncing = true;
 
             try {
+              // The database may be another tab's, of an older version.
+              if (!(await this.db.peerReconcileDue(session).catch(() => true)))
+                return;
               const state = await this.store.computeDriveSyncState(
                 this.options.drive,
               );
@@ -606,11 +665,15 @@ class BrowserPeerConnection {
                 !(await this.db.canSendPeerFrame(session, this.options.drive))
               )
                 throw new Error('Peer access removed');
+              // No drive hash, so the peer always compares the vectors. The
+              // hash lists counters by position, without saying whose they
+              // are: two devices that each made one edit apart can hash the
+              // same, and would be told they are level for good.
               if (current())
                 await pipe.send(
                   encodeSync(
                     this.options.drive,
-                    state.driveHash,
+                    '',
                     JSON.stringify({
                       peers: state.peers,
                       resources: state.resources,
@@ -665,6 +728,7 @@ class BrowserPeerConnection {
                   .catch(error => this.fail(error));
             },
           );
+          // Often, but nothing is sent while both sides are level.
           this.reconcileTimer = setInterval(() => {
             void reconcile().catch(error => this.fail(error));
           }, 2000);
@@ -677,6 +741,14 @@ class BrowserPeerConnection {
     }
 
     if (current()) this.fail(new Error('Peer disconnected; reconnecting'));
+  }
+
+  /** Whether the person opened an invite to edit and may only read the drive. */
+  private async lacksEditRight(): Promise<boolean> {
+    if (!this.options.asksToEdit || !this.options.invitation) return false;
+    const drive = await this.store.getResource(this.options.drive);
+
+    return !(await drive.canWrite(this.agent.subject))[0];
   }
 
   private fail(error: unknown): void {

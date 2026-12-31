@@ -24,17 +24,45 @@ pub fn has_failed(report: &str) -> bool {
 const CLIENT: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/view-client.js"));
 #[cfg(feature = "wasm-plugins")]
 const ANSWERS: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-answers.js"));
+/// The form of the host, for a page without a host around it.
+#[cfg(feature = "wasm-plugins")]
+const FORM: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-form.js"));
 
 /// Opens `source`. `page` has the app's subject and what is known of its
 /// table; `left` is what remains of the script's time, in milliseconds.
 #[cfg(feature = "wasm-plugins")]
 pub async fn check(source: String, mut page: Value, left: i64) -> Value {
-    page["client"] = json!(CLIENT);
-    let mut verdict = match run(source, page, left).await {
+    /// For a second run, in milliseconds: the script may have more to do.
+    const ENOUGH: i64 = 4000;
+
+    // Nobody is there to fill in a form: an example of each field is saved.
+    page["client"] = json!(format!(
+        "{CLIENT}\nisCheck = true;\n{FORM}\ndrawForm = checkForm({{ send, fillsIn: true }});"
+    ));
+    let verdict_of = |ran: Result<String, String>| match ran {
         Ok(verdict) => serde_json::from_str(&verdict)
             .unwrap_or_else(|e| could_not_tell(&format!("The check gave no verdict: {e}"))),
         Err(why) => could_not_tell(&why),
     };
+    let began = std::time::Instant::now();
+    let mut verdict: Value = verdict_of(run(source.clone(), page.clone(), left).await);
+    // Once more with rows, as `checkEmptyAndFilled` in the browser: an app that
+    // only fails with rows opens today and not tomorrow.
+    let left = left - i64::try_from(began.elapsed().as_millis()).unwrap_or(i64::MAX);
+    if verdict["verdict"] == "ok" && page["data"].is_object() && left > ENOUGH {
+        page["filled"] = json!(true);
+        let filled = verdict_of(run(source, page, left).await);
+        let message = filled["message"].as_str().unwrap_or_default();
+        if filled["unknownColumn"] == true {
+            // Which columns there are is not made up.
+            verdict = filled;
+        } else if filled["verdict"] == "broken" && filled["aboutExample"] != true {
+            let at = filled["line"]
+                .as_u64()
+                .map_or_else(String::new, |line| format!(" (line {line})"));
+            verdict["withRows"] = json!(format!("With rows in its tables the app does NOT work: {message}{at}. The rows are made up from the columns (\"Example 1\", 1, a date). Fix this, unless the app itself always writes something else in that column."));
+        }
+    }
     verdict["note"] = json!(NOT_A_BROWSER);
     verdict
 }
@@ -48,7 +76,12 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     const DRIVER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-driver.js"));
     const TAKER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-try-steps.js"));
     /// As `checkClient` in `appCheck.ts`, with the clock of the page.
-    const DRIVE: &str = "driveCheck({
+    const DRIVE: &str = "isCheck = true;
+drawForm = checkForm({ send, fillsIn: false });
+onListed = list => post({ type: '__atomic_check_listed', ...list });
+onRefused = (call, message) =>
+  post({ type: '__atomic_check_refused', call, message });
+driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
   isWaiting: () => pending.size > 0,
@@ -63,13 +96,13 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     if most < 1000 {
         return no_try(NO_TIME);
     }
-    page["client"] = json!(format!("{CLIENT}\n{DRIVER}\n{DRIVE}"));
+    page["client"] = json!(format!("{CLIENT}\n{DRIVER}\n{FORM}\n{DRIVE}"));
     page["taker"] = json!(TAKER);
     page["steps"] = steps;
     page["most"] = json!(most);
     page["words"] = json!({
         "tooLate": format!("the try was stopped, as it may take {} seconds at most", most / 1000),
-        "note": "What is in `saved` was only in this try and is not in the drive. The app ran on the server, in a small stand-in for a web page: this says what the app does, not how it looks.",
+        "note": "The rows in `saved` were only in this try and are gone: nothing went into the drive, so there is nothing to clean up. The app ran on the server, in a small stand-in for a web page: this says what the app does, not how it looks.",
         "limit": "This is a limit of the check, not a fault in the app. Open the app (app open APP), or ask the person to, and look there.",
         "next": "Do not say it works yet. Is the app wrong? Fix it with app update and try again. Is only the label or text in your step wrong? Change the step. If you stop here, tell the user what does not work.",
     });
@@ -181,20 +214,25 @@ pub fn steps_of(text: &str) -> Result<Value, String> {
         let wrong = |what: String| wrong(format!("step {}: {what}", at + 1));
         let step = step
             .as_object()
-            .filter(|step| !step.is_empty())
             .ok_or_else(|| wrong("it is not an object that says what to do.".into()))?;
         let mut taken = serde_json::Map::new();
         for (key, value) in step {
             let value = match (key.as_str(), value) {
-                ("press" | "type" | "text" | "into" | "key" | "drag" | "to" | "see", value) => {
-                    match value {
-                        Value::String(_) => value.clone(),
-                        Value::Number(_) | Value::Bool(_) => json!(value.to_string()),
-                        _ => return Err(wrong(format!("\"{key}\" takes text, not {value}."))),
-                    }
+                ("press" | "type" | "text" | "into" | "key" | "drag" | "to" | "see", value)
+                // The other names `appTrySteps.js` knows them by.
+                | (
+                    "click" | "tap" | "fill" | "enter" | "select" | "choose" | "value" | "expect"
+                    | "assert",
+                    value,
+                ) => match value {
+                    Value::String(_) => value.clone(),
+                    Value::Number(_) | Value::Bool(_) => json!(value.to_string()),
+                    _ => return Err(wrong(format!("\"{key}\" takes text, not {value}."))),
+                },
+                ("reopen" | "reload", Value::Bool(_)) => value.clone(),
+                ("reopen" | "reload", _) => {
+                    return Err(wrong(format!("\"{key}\" takes true.")))
                 }
-                ("reopen", Value::Bool(_)) => value.clone(),
-                ("reopen", _) => return Err(wrong("\"reopen\" takes true.".into())),
                 ("wait", value) => value
                     .as_f64()
                     .or_else(|| value.as_str()?.parse().ok())

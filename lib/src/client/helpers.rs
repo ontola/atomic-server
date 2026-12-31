@@ -791,6 +791,53 @@ pub async fn fetch_bytes(
 /// must not be able to make the server buffer an arbitrarily large response.
 pub const UNTRUSTED_BODY_MAX_BYTES: usize = 10 * 1024 * 1024;
 
+/// The bytes of a file on the server at `origin`, by their BLAKE3 hash. An
+/// error when they do not hash to it. Through the address guard: which server
+/// hosts a drive is what others say about it.
+#[cfg(feature = "ws")]
+pub async fn fetch_file(origin: &str, hash: &blake3::Hash) -> AtomicResult<Vec<u8>> {
+    /// Silence, not duration: a large file on a slow line takes long.
+    const SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
+    const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+    let url = format!(
+        "{}/download/files/{}",
+        origin.trim_end_matches('/'),
+        hash.to_hex()
+    );
+    let parsed = url::Url::parse(&url).map_err(|e| format!("Not a server ({origin}): {e}"))?;
+    ssrf_guard::check_url(&parsed)?;
+    let client = untrusted_http_client_builder(Redirects::SameHost)
+        .timeout(std::time::Duration::from_secs(60 * 60))
+        .connect_timeout(SILENCE)
+        .read_timeout(SILENCE)
+        .build()
+        .map_err(|e| format!("Could not build HTTP client: {e}"))?;
+    let mut response = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| format!("Error when fetching {url}: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("Could not fetch {url}: status {}", response.status()).into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("Error when fetching {url}: {e}"))?
+    {
+        if bytes.len() as u64 + chunk.len() as u64 > MAX_BYTES {
+            return Err(format!("{url} is larger than a file can be").into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if blake3::hash(&bytes) != *hash {
+        return Err(format!("{url} answered with other bytes").into());
+    }
+    Ok(bytes)
+}
+
 /// Fetches a URL that was supplied by an unauthenticated, external caller
 /// (currently: the `/import` endpoint's `url` parameter).
 /// Guards against SSRF — see the `ssrf_guard` module docs above — and refuses
@@ -950,14 +997,25 @@ pub struct PublicFile {
 /// HTTPS only, the default port, no credentials in the URL. Every address the
 /// host resolves to must be public (no loopback, private, link-local or
 /// metadata address), and the same holds for each of at most four redirects.
+/// A redirect stays on the URL's own host or goes to one of `hosts`.
 /// No proxy, so nothing resolves the name a second time. `ATOMIC_ALLOW_PRIVATE_FETCH`
 /// does not lift this guard. The whole transfer has 45 seconds, less than a
 /// view waits for its host.
 #[cfg(not(target_arch = "wasm32"))]
 #[tracing::instrument(skip_all)]
-pub async fn fetch_public_file(url: &str, max_bytes: usize) -> AtomicResult<PublicFile> {
+pub async fn fetch_public_file(
+    url: &str,
+    max_bytes: usize,
+    hosts: &[String],
+) -> AtomicResult<PublicFile> {
     let url = url::Url::parse(url).map_err(|_| "Invalid file URL")?;
     check_public_file_url(&url)?;
+    let allowed: Vec<String> = url
+        .host_str()
+        .map(str::to_string)
+        .into_iter()
+        .chain(hosts.iter().cloned())
+        .collect();
     #[allow(clippy::disallowed_methods)]
     // Guarded builder: no proxy, public-only DNS and validated redirect destinations.
     let client = http_client_builder()
@@ -966,22 +1024,28 @@ pub async fn fetch_public_file(url: &str, max_bytes: usize) -> AtomicResult<Publ
         .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
             allow_private: false,
         }))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 4 {
                 return attempt.error("too many redirects");
             }
-            match check_public_file_url(attempt.url()) {
+            if let Err(error) = check_public_file_url(attempt.url()) {
+                return attempt.error(error.to_string());
+            }
+            match check_file_redirect(attempt.url(), &allowed) {
                 Ok(()) => attempt.follow(),
-                Err(error) => attempt.error(error.to_string()),
+                Err(refused) => attempt.error(refused),
             }
         }))
         .build()
         .map_err(|_| "Could not initialize the file import")?;
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| "Could not fetch a file at this URL")?;
+    let response = client.get(url).send().await.map_err(|error| {
+        std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<OtherHost>())
+            .map_or_else(
+                || "Could not fetch a file at this URL".to_string(),
+                ToString::to_string,
+            )
+    })?;
     if !response.status().is_success() {
         return Err(format!(
             "The URL did not return a file (HTTP {})",
@@ -1005,6 +1069,37 @@ pub async fn fetch_public_file(url: &str, max_bytes: usize) -> AtomicResult<Publ
         content_type,
         url: final_url,
     })
+}
+
+/// A redirect to a host that was not allowed for this download.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, PartialEq)]
+struct OtherHost(String);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Display for OtherHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let host = &self.0;
+        write!(
+            f,
+            "This URL redirects to {host}, which was not allowed. Import the file from its address on {host} instead"
+        )
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::error::Error for OtherHost {}
+
+/// The person is asked before an app contacts another server, so a redirect
+/// goes only to a host that was allowed.
+#[cfg(not(target_arch = "wasm32"))]
+fn check_file_redirect(to: &url::Url, allowed: &[String]) -> Result<(), OtherHost> {
+    let host = to.host_str().unwrap_or_default();
+    if allowed.iter().any(|h| h == host) {
+        Ok(())
+    } else {
+        Err(OtherHost(host.to_string()))
+    }
 }
 
 /// The URL rule of [`fetch_public_file`], for the first request and for each
@@ -1064,12 +1159,29 @@ fn public_file_fetch_rejects_nonpublic_insecure_and_credentialed_urls() {
 async fn public_file_fetch_rejects_names_that_resolve_to_this_machine() {
     // The name passes the URL check; the resolver refuses its addresses.
     assert!(check_public_file_url(&url::Url::parse("https://localhost/").unwrap()).is_ok());
-    assert!(fetch_public_file("https://localhost/x.png", 1024)
+    assert!(fetch_public_file("https://localhost/x.png", 1024, &[])
         .await
         .is_err());
-    assert!(fetch_public_file("http://example.com/x.png", 1024)
+    assert!(fetch_public_file("http://example.com/x.png", 1024, &[])
         .await
         .is_err());
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn a_file_redirect_goes_only_to_an_allowed_host() {
+    let allowed = ["files.example.com".to_string(), "cdn.example.net".into()];
+    let check = |to: &str| check_file_redirect(&url::Url::parse(to).unwrap(), &allowed);
+
+    assert_eq!(check("https://files.example.com/b/2.png"), Ok(()));
+    assert_eq!(check("https://CDN.example.net/2.png"), Ok(()));
+    // Neither a parent domain nor a subdomain is the same host.
+    for host in ["example.com", "a.files.example.com", "other.example"] {
+        let refused = check(&format!("https://{host}/2.png")).unwrap_err();
+        assert!(refused
+            .to_string()
+            .starts_with(&format!("This URL redirects to {host}, ")));
+    }
 }
 
 /// Runs the pre-flight part of the SSRF guard on `url` and returns a client
@@ -1261,6 +1373,16 @@ pub async fn post_commit(commit: &crate::Commit, store: &impl Storelike) -> Atom
     };
     // Default Commit endpoint is `https://example.com/commit`
     let endpoint = format!("{}commit", server_url);
+    post_commit_custom_endpoint(&endpoint, commit, store).await
+}
+
+/// Posts a Commit to the server `origin`, whatever its subject says.
+pub async fn post_commit_to(
+    origin: &str,
+    commit: &crate::Commit,
+    store: &impl Storelike,
+) -> AtomicResult<()> {
+    let endpoint = format!("{}/commit", origin.trim_end_matches('/'));
     post_commit_custom_endpoint(&endpoint, commit, store).await
 }
 

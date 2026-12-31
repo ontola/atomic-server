@@ -326,7 +326,7 @@ fn classes_of(r: &Resource) -> Vec<String> {
     subjects(r, urls::IS_A)
 }
 
-fn strings(r: &Resource, prop: &str) -> Vec<String> {
+pub(crate) fn strings(r: &Resource, prop: &str) -> Vec<String> {
     match r.get(prop) {
         Ok(Value::Json(serde_json::Value::Array(items))) => items
             .iter()
@@ -419,8 +419,10 @@ fn mention_spans(text: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
     out
 }
 
-/// The message as a person reads it: each mention as `@label`.
-fn plain_text(text: &str) -> String {
+/// The message as a person reads it: each mention as `@label`, and one space
+/// after it. The composer puts one behind a picked name (`insertMention`) and
+/// many people type another; HTML shows those as one too.
+pub(crate) fn plain_text(text: &str) -> String {
     let mut out = String::new();
     let mut last = 0;
     for (range, _, label) in mention_spans(text) {
@@ -428,6 +430,12 @@ fn plain_text(text: &str) -> String {
         out.push('@');
         out.push_str(&label);
         last = range.end;
+        let rest = &text[last..];
+        let next = rest.trim_start_matches(' ');
+        let spaces = rest.len() - next.len();
+        if spaces > 1 && !next.is_empty() && !next.starts_with(['\r', '\n']) {
+            last += spaces - 1;
+        }
     }
     out.push_str(&text[last..]);
     out
@@ -2072,18 +2080,21 @@ impl Notifier {
 
 /// The Inbox of the private drive `drive`, created when missing (as the web
 /// app's `getOrCreateInbox` does), for tests and for clients that call in.
+///
+/// An Inbox that the drive names counts, also when it is not here: a device that
+/// was offline sends the drive before what is in it.
 pub async fn ensure_inbox(store: &Db, drive: &str) -> AtomicResult<String> {
-    let mut d = store
-        .get_resource(&Subject::from(drive.to_string()))
-        .await?;
-    if let Some(inbox) = subjects(&d, INBOX).into_iter().next() {
+    let named = store.get_resource(&Subject::from(drive)).await?;
+    if let Some(inbox) = subjects(&named, INBOX).into_iter().next() {
         return Ok(inbox);
     }
-    let inbox = store
-        .create_resource(INBOX_CLASS, drive, "Inbox", None)
-        .await?;
-    d.set_unsafe(INBOX.into(), Value::AtomicUrl(inbox.clone().into()))?;
-    d.save_locally(store).await?;
+    let (inbox, _) = crate::standard_slots::get_or_create_location(
+        store,
+        drive,
+        INBOX,
+        &crate::standard_slots::INBOX,
+    )
+    .await?;
     Ok(inbox)
 }
 

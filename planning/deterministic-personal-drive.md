@@ -19,6 +19,43 @@
 > not stay authoritative. A best-effort list union is enough; do not design
 > around preserving those drives.
 
+## Made twice (2026-12-29)
+
+A device that needs the drive before it has received it makes it again. The
+subject is the same, so the documents merge, but values written the ordinary way
+compete: two lists under one property are two Loro containers and one hides the
+other, picked by a random peer ID. Measured: the old `drives` list was gone in
+10 of 24 merges, `read` and `write` likewise.
+
+So what such a device writes is a *seed* (`browser/lib/src/home-seed.ts`, twin
+`lib/src/home_seed.rs`): each property is a first operation of its own, Lamport
+time 0, under a 32-bit peer ID that is a hash of its content.
+
+- Anything a person ever wrote wins from it, so nobody has to ask a server first
+  whether the drive exists. Offline and on a slow connection it is made at once.
+- Two devices that write the same seed get the same operations, so `drives`,
+  `sharedWithMe` and `favorites` are one list there. In the web app they are
+  always seeded, also for a new identity.
+- When a real list hides the seeded one, `takeHiddenHomeEntries` finds the seeded
+  list by its known container ID and moves what was put on it. The document is
+  the waiting list, so it survives a reload. An entry that was moved once, or that
+  the writer of the visible list had in view, stays off.
+- Only for a key that was made just now are the name, description and rights
+  written the ordinary way: versions up to 0.42 write a competing drive, and would
+  always win from a seed.
+
+The hash and the operations are permanent. Mergeable containers
+(`ensureMergeableList`) were no option: they refuse a key that already holds an
+ordinary list, which every existing drive has.
+
+The signed first commit of a seeded drive has several roots, so to a peer with
+`envelope-refs` it travels whole instead of as a reference.
+
+In Rust the lists are not seeded: a drive waits in the store
+(`Db::holds_private_drive`). Rust still replaces a whole list on every edit
+(`AtomicLoroDoc::set_property`), so a phone and a browser that change `drives` at
+the same moment can still lose one of the two edits.
+
 ## Thesis
 
 The personal drive is currently identified by a `personalDrive` pointer on the

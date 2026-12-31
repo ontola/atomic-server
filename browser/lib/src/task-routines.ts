@@ -368,6 +368,22 @@ export function currentRoutine(
   };
 }
 
+/** When a task is due. The schedule of a repeating task decides that, so a
+ * `due-date` it still has from before says nothing. */
+export function taskDue(resource: Resource, day: string, agent?: string) {
+  return (
+    currentRoutine(resource, day, agent)?.due ?? resource.get(props.dueDate)
+  );
+}
+
+/** Where a new deadline for a task is stored: for one that repeats, the day in
+ * its period. Undefined when the deadline only follows from the interval. */
+export function dueProperty(plan: RoutinePlan | undefined): string | undefined {
+  if (!plan) return props.dueDate;
+
+  return plan.rule === 'daily' || plan.from ? undefined : props.repeatOn;
+}
+
 export function taskIsDone(resource: Resource, day: string, agent?: string) {
   return (
     currentRoutine(resource, day, agent)?.done ??

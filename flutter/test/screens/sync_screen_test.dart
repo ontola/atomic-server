@@ -75,6 +75,9 @@ class _Backend extends shared.AtomicSettingsBackend {
 
   /// Whether the profile can be edited natively (the app's backend can).
   final bool editable;
+
+  /// Whether it can open an invite, to `did:ad:b`.
+  final bool opening;
   String name = 'Joep';
   String description = '';
   String? emoji;
@@ -86,7 +89,10 @@ class _Backend extends shared.AtomicSettingsBackend {
   List<Map<String, String>> peers = [];
   List<Map<String, String>> unsaved = [];
 
-  _Backend({shared.AtomicServerBackend? servers, this.editable = false})
+  _Backend(
+      {shared.AtomicServerBackend? servers,
+      this.editable = false,
+      this.opening = false})
       : _servers = servers;
 
   @override
@@ -136,6 +142,13 @@ class _Backend extends shared.AtomicSettingsBackend {
   Future<String> exportSecret() async => 'secret';
   @override
   Future<List<String>> listDrives() async => ['did:ad:a', 'did:ad:b'];
+  @override
+  Future<String> Function(String linkOrToken)? get openInvite => opening
+      ? (_) async {
+          active = 'did:ad:b';
+          return 'It is open.';
+        }
+      : null;
   @override
   String? getActiveDrive() => active;
   @override
@@ -212,6 +225,8 @@ void main() {
         ..unsaved = [
           {'node_id': 'abcdef0123456789abcdef', 'name': 'Visitor phone'},
           {'node_id': '0011223344556677889900', 'name': ''},
+          // Connected by browser sync, which knows neither.
+          {'node_id': '', 'name': ''},
         ],
       loadAccount: (_) async => null,
     )));
@@ -221,8 +236,9 @@ void main() {
     expect(find.text('Visitor phone'), findsOneWidget);
     // Nameless: the short node id is the title.
     expect(find.text('001122334455…'), findsOneWidget);
+    expect(find.text('Another device'), findsOneWidget);
     expect(
-        find.textContaining('Connected to you · not saved'), findsNWidgets(2));
+        find.textContaining('Connected to you · not saved'), findsNWidgets(3));
     expect(find.byTooltip('Remove'), findsNothing);
   });
 
@@ -660,6 +676,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Link your account'), findsNothing);
     expect(find.text('Account'), findsNothing);
+  });
+
+  testWidgets('the home follows to the drive of an invite opened here',
+      (tester) async {
+    final backend = _Backend(opening: true);
+    final shell = ShellController(drive: backend.active)
+      ..layout = ShellLayout.split;
+    addTearDown(shell.dispose);
+    await tester.pumpWidget(_app(ShellScope(
+      controller: shell,
+      layout: shell.layout,
+      child: SyncScreen(backend: backend, loadAccount: (_) async => null),
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open an invite'));
+    await tester.tap(find.text('Open an invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'https://a.example/i');
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(shell.drive.value, 'did:ad:b');
+    expect(find.text('It is open.'), findsOneWidget);
   });
 
   testWidgets('the profile opens Drives and follows a switch in the sidebar',

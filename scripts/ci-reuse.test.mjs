@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { receipt, verifiedBatch } from './ci-reuse.mjs';
 
 const repo = 'ontola/atomic-server';
@@ -81,4 +82,11 @@ test('the receipt binds the runner, engine, platform and resolved image digests'
   assert.notEqual(key(), key({ refs: ['node@sha256:' + 'e'.repeat(64)] }));
   assert.throws(() => key({ refs: ['node:22'] }));
   assert.throws(() => receipt('', 'mac-linux'));
+});
+
+test('pins the host Node, so every runner writes the same receipt', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/main-ci.yml', import.meta.url), 'utf8');
+  const versions = [...workflow.matchAll(/node-version: *(.+)/g)].map(match => match[1]);
+  assert.ok(versions.length > 0);
+  for (const version of versions) assert.match(version, /^\d+\.\d+\.\d+$/);
 });

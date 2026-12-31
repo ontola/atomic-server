@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { core, type Store, type Resource } from '@tomic/lib';
 import {
-  starterWebsite,
-  websiteConfigSchema,
   assertPrivateWebsiteParent,
   saveWebsiteResource,
 } from './websiteModel';
-import { renderDocument, renderRows, renderWebsitePage } from './renderWebsite';
-import { artifactDigest } from './websiteExport';
+import { renderDocument } from './renderWebsite';
+import { artifactDigest } from './buildWebsite';
 
 describe('website publication output', () => {
   it('renders semantic rich text and escapes source text', () => {
@@ -52,63 +50,6 @@ describe('website publication output', () => {
         marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
       }),
     ).toThrow('Unsupported document link');
-  });
-  it('rejects unsafe or colliding routes and CSS network/markup escapes', () => {
-    const config = starterWebsite();
-
-    for (const path of ['/../', '/About/', '//', '/%2e%2e/']) {
-      expect(
-        websiteConfigSchema.safeParse({
-          ...config,
-          pages: [{ ...config.pages[0], path }],
-        }).success,
-      ).toBe(false);
-    }
-
-    expect(
-      websiteConfigSchema.safeParse({
-        ...config,
-        pages: [config.pages[0], config.pages[0]],
-      }).success,
-    ).toBe(false);
-
-    for (const css of [
-      '</style><script>x</script>',
-      '@import "https://x";',
-      'a{background:url(https://x)}',
-      '@im\\port "https://x";',
-    ]) {
-      expect(websiteConfigSchema.safeParse({ ...config, css }).success).toBe(
-        false,
-      );
-    }
-  });
-  it('creates portable navigation and an offline page without Atomic runtime', () => {
-    const config = starterWebsite('A & B');
-    const about = { ...config.pages[0], path: '/about/', title: 'About' };
-    config.pages.push(about);
-    const html = renderWebsitePage(config, about, '<p>Published content</p>');
-    expect(html).toContain('<base href="../">');
-    expect(html).toContain('href="about/index.html" aria-current="page"');
-    expect(html).toContain('About · A &amp; B');
-    expect(html).toContain('Published content');
-    expect(html).not.toContain('<script');
-    expect(html).toContain("default-src 'none'");
-  });
-  it('renders selected fields in a grid without executing their contents', () => {
-    const html = renderRows(
-      {
-        table: 'table',
-        title: 'People',
-        layout: 'grid',
-        rows: ['one'],
-        columns: [{ property: 'name', label: 'Name' }],
-      },
-      [['<img onerror=alert(1)>']],
-    );
-    expect(html).toContain('class="cards"');
-    expect(html).toContain('&lt;img');
-    expect(html).not.toContain('<img');
   });
   it('hashes file contents independent of insertion order; changed content is a new release', async () => {
     expect(await artifactDigest({ 'a.html': 'a', 'b.html': 'b' })).toBe(
@@ -161,27 +102,4 @@ describe('private website authoring', () => {
       );
     },
   );
-});
-
-it('rejects layout references outside the explicit selection and duplicate sections', () => {
-  const config = starterWebsite();
-  const section = {
-    kind: 'table',
-    index: 0,
-    span: 'half',
-    className: 'feature',
-  };
-  expect(
-    websiteConfigSchema.safeParse({
-      ...config,
-      pages: [{ ...config.pages[0], sections: [section] }],
-    }).success,
-  ).toBe(false);
-  const intro = { ...section, kind: 'intro' };
-  expect(
-    websiteConfigSchema.safeParse({
-      ...config,
-      pages: [{ ...config.pages[0], sections: [intro, intro] }],
-    }).success,
-  ).toBe(false);
 });

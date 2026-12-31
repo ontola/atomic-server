@@ -20,6 +20,7 @@ import {
   core,
   dataBrowser,
   useStore,
+  aiChatsParent,
   type Ai,
   type Resource,
 } from '@tomic/react';
@@ -132,16 +133,19 @@ const AISidebar: React.FC = () => {
       const aboutSubject = withoutContextRef.current
         ? undefined
         : (autoContextSubjectRef.current ?? currentSubjectRef.current);
-      draftChatPromiseRef.current = store.newResource<Ai.AiChat>({
-        parent: privateDrive,
-        isA: ai.classes.aiChat,
-        propVals: {
-          [core.properties.name]: DEFAULT_AICHAT_NAME,
-          ...(aboutSubject && {
-            [dataBrowser.properties.about]: aboutSubject,
+      draftChatPromiseRef.current = aiChatsParent(store, privateDrive).then(
+        parent =>
+          store.newResource<Ai.AiChat>({
+            parent,
+            isA: ai.classes.aiChat,
+            propVals: {
+              [core.properties.name]: DEFAULT_AICHAT_NAME,
+              ...(aboutSubject && {
+                [dataBrowser.properties.about]: aboutSubject,
+              }),
+            },
           }),
-        },
-      });
+      );
     }
 
     const draftChatPromise = draftChatPromiseRef.current;
@@ -540,6 +544,11 @@ const AISidebar: React.FC = () => {
   useEffect(() => {
     // Avoid re-adding the same subject after the user removes or changes the
     // auto-inserted context item.
+    const isAttached = contextItems.some(
+      item =>
+        item.type === 'atomic-resource' && item.subject === currentSubject,
+    );
+
     // When the user opens the AI sidebar and the chat is completely empty, we add the current subject to the context.
     if (
       !pendingAsk &&
@@ -547,11 +556,26 @@ const AISidebar: React.FC = () => {
       isOpen &&
       currentSubject &&
       messages.length === 0 &&
-      contextItems.length < 2 &&
+      (contextItems.length < 2 || isAttached) &&
       autoContextSubjectRef.current !== currentSubject
     ) {
+      const previous = autoContextSubjectRef.current;
       autoContextSubjectRef.current = currentSubject;
-      setContextItems([
+
+      // "Ask AI…" in a document attaches it itself, with a quote.
+      if (isAttached) {
+        setContextItems(items =>
+          items.filter(
+            item =>
+              item.type !== 'atomic-resource' || item.subject !== previous,
+          ),
+        );
+
+        return;
+      }
+
+      setContextItems(items => [
+        ...items.filter(item => item.type === 'quote'),
         newContextItem<AIAtomicResourceMessageContext>({
           type: 'atomic-resource',
           subject: currentSubject,
@@ -562,7 +586,7 @@ const AISidebar: React.FC = () => {
     isOpen,
     currentSubject,
     messages.length,
-    contextItems.length,
+    contextItems,
     pendingAsk,
     setContextItems,
   ]);

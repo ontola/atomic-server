@@ -10,9 +10,9 @@ import {
   canonicalDriveHashV2,
 } from './canonical-drive-hash.js';
 import { createAuthentication } from './authentication.js';
+import { commits } from './ontologies/commits.js';
 import {
   isAgentSubject,
-  isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
 } from './subject.js';
@@ -70,15 +70,16 @@ import {
   decodeSyncPush,
   decodeBlobRequest,
   decodeBlobResponse,
-  decodeSubject,
+  decodeDestroy,
   encodeBlobResponse,
   encodeBlobRequest,
   encodeSyncPushChunks,
   debugFrameInfo,
 } from './ws-v2.js';
-import { BLOB } from './urls.js';
+import { BLOB, CHUNKS } from './urls.js';
 import { withDeadline } from './withDeadline.js';
-import { bytesToHex, hexToBytes } from './value.js';
+import { bytesToHex } from './value.js';
+import { chunkHashes, fetchFileBlobs } from './file-bytes.js';
 import {
   livenessAction,
   LIVENESS_CHECK_MS,
@@ -347,6 +348,17 @@ function shortPropName(url: string): string {
   return lastSlash >= 0 ? url.slice(lastSlash + 1) : url;
 }
 
+/** `createdAt` of a destroy commit in JSON-AD. */
+function parseDestroyedAt(envelope: string): number | undefined {
+  try {
+    const at = JSON.parse(envelope)[commits.properties.createdAt];
+
+    return typeof at === 'number' ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A WebSocket client using the v2 binary protocol.
  * All messages are binary frames — no JSON-AD parsing on the hot path.
@@ -418,6 +430,8 @@ export class WSClient {
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
   private blobWaiters = new Map<string, Set<(bytes: Uint8Array) => void>>();
+  /** Files in chunks that are complete in a database, by their `blob`. */
+  private filesChecked = new WeakMap<object, Set<string>>();
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -1589,6 +1603,14 @@ export class WSClient {
           )
             this.subscribeToDrive();
           console.warn('[WS] refused:', msg.message);
+        } else if (
+          msg.code === ErrorCode.UNKNOWN &&
+          msg.message === 'Blob not found'
+        ) {
+          // Answers one BLOB_REQUEST. It names no hash, so `fetchBlobs`
+          // ends by timeout and its caller sees what is missing. Everything
+          // else pending on the socket is unaffected.
+          console.warn('[WS]', msg.message);
         } else {
           this.rejectAllPending(msg.message);
           this.store.notifyError(msg.message);
@@ -1752,10 +1774,10 @@ export class WSClient {
       }
 
       case Tag.DESTROY: {
-        const subject = decodeSubject(payload.subarray(2));
+        const { subject, destroyedAt } = decodeDestroy(payload);
 
         if (subject) {
-          this.store.removeResource(subject);
+          this.store.removeResource(subject, true, destroyedAt);
         }
 
         break;
@@ -2881,7 +2903,9 @@ export class WSClient {
       }
 
       if (!current()) return;
-      this.store.removeResource(subject);
+      const destroyedAt = envelope ? parseDestroyedAt(envelope) : undefined;
+
+      this.store.removeResource(subject, true, destroyedAt);
     }
 
     const entries: Array<{ subject: string; loroBytes: Uint8Array }> = [];
@@ -2903,6 +2927,15 @@ export class WSClient {
 
       let loroBytes: Uint8Array | undefined;
       const serverVv = diff.pullFrom?.[remoteSubject];
+      // The first state of an agent's profile is taken from that agent alone,
+      // as a signed commit. A server without it skips it here every time.
+      if (
+        serverVv &&
+        Object.keys(serverVv).length === 0 &&
+        this.store.isOtherAgent(subject, this.store.getAgent())
+      )
+        continue;
+
       const memDoc = this.store.resources.get(subject)?.getLoroDoc?.();
 
       if (memDoc) {
@@ -2988,25 +3021,29 @@ export class WSClient {
   }
 
   private async checkForMissingBlobs(resource: Resource) {
-    const blobDid = resource.get(BLOB) as string | undefined;
-
-    if (!blobDid) return;
-
-    // Extract the hash from atomic:blob:{hash} / did:ad:blob:{hash}
-    const hashStr = isBlobSubject(blobDid)
-      ? blobDid.replace(/^(atomic:blob:|did:ad:blob:)/, '')
-      : blobDid;
-
+    const blob = resource.get(BLOB);
+    const chunks = resource.get(CHUNKS);
     const clientDb = this.store.getClientDb();
 
-    if (clientDb) {
-      const hash = hexToBytes(hashStr);
-      const exists = await clientDb.getBlob(hash);
+    if (typeof blob !== 'string' || !clientDb) return;
 
-      if (!exists && clientDb === this.store.getClientDb()) {
-        await this.fetchBlobs([hash]);
-      }
-    }
+    let known = this.filesChecked.get(clientDb);
+    if (!known) this.filesChecked.set(clientDb, (known = new Set()));
+    // Looking for every chunk reads them all, and each change of the File
+    // comes here.
+    if (chunkHashes(chunks) && known.has(blob)) return;
+    known.add(blob);
+
+    const complete = await fetchFileBlobs(
+      clientDb,
+      blob,
+      chunks,
+      async hashes => {
+        if (clientDb === this.store.getClientDb())
+          await this.fetchBlobs(hashes);
+      },
+    ).catch(() => false);
+    if (!complete) known.delete(blob);
   }
 
   private tagListeners = new Map<number, () => void>();

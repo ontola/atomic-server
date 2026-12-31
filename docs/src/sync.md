@@ -2,7 +2,7 @@
 # Atomic Sync
 
 Atomic Sync is how two copies of a Drive end up holding the same data.
-It is one protocol with one set of rules, spoken over whichever transport connects the two devices: a WebSocket to an always-on device, an Iroh QUIC stream between two phones, or a WebRTC data channel between two browser tabs.
+It is one protocol with one set of rules, spoken over whichever transport connects the two devices: a WebSocket to an always-on device, an Iroh QUIC stream between two phones, or a WebRTC data channel between a browser tab and another browser or a native app.
 The transport changes; what crosses it, and who is allowed to send it, does not.
 
 This page walks through the model; the [overview](atomic-sync/overview.md) lists its main points. The [wire protocol reference](websockets.md) has every frame and byte; [browser peer sync](browser-peer-sync.md) covers the WebRTC path and its operator settings.

@@ -1,15 +1,24 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
-import { AtomicError, ErrorType, notifications, type Store } from '@tomic/lib';
+import {
+  AtomicError,
+  ErrorType,
+  notifications,
+  standardSlots,
+  type Store,
+} from '@tomic/lib';
 import { getOrCreateDriveLocation } from './standardLocations';
+
+// The browser build loads its WASM over HTTP.
+vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
 /**
  * The Inbox is found through a pointer on the private drive. A second device
  * starts with a partial local copy: the drive may predate the pointer, and the
  * Inbox itself may not have arrived. Neither is a reason to make a new Inbox.
  */
-const DRIVE = 'did:ad:private';
-const INBOX = 'did:ad:inbox';
+const DRIVE = 'atomic:private';
+const INBOX = 'atomic:inbox';
 const POINTER = notifications.properties.inbox;
 const missing = () => new AtomicError('Missing', ErrorType.NotFound);
 
@@ -27,13 +36,18 @@ function device(opts: {
     get: (p: string) => props[p],
   });
   const created = vi.fn(async () => ({
-    subject: 'did:ad:new-inbox',
+    subject: 'atomic:new-inbox',
     save: vi.fn(async () => {}),
   }));
   const driveSet = vi.fn();
   const store = {
     serverConnected: opts.connected ?? true,
     isUnhostedSubject: () => false,
+    isDestroyed: () => false,
+    getLocalResource: vi.fn(async () => {
+      throw missing();
+    }),
+    getAgent: () => undefined,
     getResource: vi.fn(async (subject: string) => {
       if (subject === DRIVE) {
         return {
@@ -68,10 +82,7 @@ function device(opts: {
 }
 
 const locate = (store: Store) =>
-  getOrCreateDriveLocation(store, DRIVE, POINTER, {
-    isA: notifications.classes.inbox,
-    name: 'Inbox',
-  });
+  getOrCreateDriveLocation(store, DRIVE, POINTER, standardSlots.inbox);
 
 describe('getOrCreateDriveLocation on a device with a partial local copy', () => {
   it('uses the pointer another device set after this one loaded the drive', async () => {
@@ -111,7 +122,7 @@ describe('getOrCreateDriveLocation on a device with a partial local copy', () =>
   it('still makes an Inbox when the server confirms there is none', async () => {
     const { store, created } = device({ localDrive: {}, serverDrive: {} });
 
-    expect(await locate(store)).toBe('did:ad:new-inbox');
+    expect(await locate(store)).toBe('atomic:new-inbox');
     expect(created).toHaveBeenCalledOnce();
   });
 
@@ -121,7 +132,7 @@ describe('getOrCreateDriveLocation on a device with a partial local copy', () =>
       serverDrive: { [POINTER]: INBOX },
     });
 
-    expect(await locate(store)).toBe('did:ad:new-inbox');
+    expect(await locate(store)).toBe('atomic:new-inbox');
     expect(created).toHaveBeenCalledOnce();
   });
 });

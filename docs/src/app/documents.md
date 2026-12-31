@@ -15,6 +15,15 @@ Press *+* in the sidebar (or on a folder) and choose *Document*.
 Type a title, then start writing.
 Headings, lists, code blocks, images and links are in the toolbar or available with the usual markdown shortcuts.
 
+Right-click in the text for a menu.
+Next to cut, copy and paste, it does three things with the text you selected, or with the line you clicked:
+
+- **Ask AI…** adds the text to the AI chat, where you type your question.
+- **Comment** opens the comments panel with the text as a quote.
+- **Create task** turns the line into a checklist item assigned to you, which shows in *My tasks*. Select several lines to make a task of each.
+
+Hold *Shift* while you right-click for the menu of your browser, with its spelling suggestions.
+
 To discuss a part of a document, use the comments panel next to it.
 Everything also shows up in the *Inbox* of the people involved.
 

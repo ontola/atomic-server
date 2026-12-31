@@ -850,6 +850,11 @@ class VaultBackup with WidgetsBindingObserver {
     final client = run.client;
     if (known == null) {
       if (!await client.canEnroll(drive.subject)) {
+        // Switched off, or taken off the list before it had a backup. That is
+        // no failure, unless the person asked for one here.
+        if (!(await _requested).contains(_name(drive.subject))) {
+          throw const _SwitchedOff();
+        }
         throw const AtomicVaultException(
           AtomicVaultFailure.refused,
           'This account cannot back this drive up',
@@ -1322,6 +1327,11 @@ class VaultBackup with WidgetsBindingObserver {
             } finally {
               await open.vault.discardDownloaded();
             }
+          }
+          // A part that two large files share can complete both at once, and
+          // only one of them is told.
+          if (wanted.isNotEmpty) {
+            wanted = await _native(open.vault.missingFiles);
           }
         }
         return VaultRestored(

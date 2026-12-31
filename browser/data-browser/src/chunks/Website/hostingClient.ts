@@ -6,7 +6,13 @@ export interface WebsitePackage {
   version: 1;
   files: Record<string, string>;
   assets?: Record<string, string>;
-  metadata?: { renderer: string; project: string; config: unknown };
+  metadata?: {
+    renderer: string;
+    project: string;
+    config: unknown;
+    /** What it shows of the drive (`publishedItems`). */
+    shown?: unknown;
+  };
 }
 export interface HostingStatus {
   url: string;

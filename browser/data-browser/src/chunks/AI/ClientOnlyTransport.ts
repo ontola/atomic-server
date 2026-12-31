@@ -13,7 +13,10 @@ import {
   withoutEarlierThinking,
 } from './toolHistory';
 import { batchDeltas } from './batchDeltas';
+import { withCurrentTime } from './currentTime';
 import { usageMetadata } from './usageMetadata';
+import { leanSchemas } from './briefSchema';
+import { refuseShortened } from './shortenedHistory';
 import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
@@ -58,12 +61,15 @@ export interface ClientOnlyTransportOptions {
  */
 export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   private trimmed: Trimmed = new Map();
+  private tools: ToolSet;
 
   public constructor(
     private options: ClientOnlyTransportOptions,
     private idGenerator: () => string,
     private _prepareSystemPrompt: (systemPrompt: string) => Promise<string>,
-  ) {}
+  ) {
+    this.tools = toolsFor(options);
+  }
 
   public set prepareSystemPrompt(
     func: (systemPrompt: string) => Promise<string>,
@@ -72,6 +78,11 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   }
 
   public setOptions(options: ClientOnlyTransportOptions) {
+    if (
+      options.tools !== this.options.tools ||
+      options.model.provider !== this.options.model.provider
+    )
+      this.tools = toolsFor(options);
     this.options = options;
   }
 
@@ -90,9 +101,9 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
         this.options.model.provider === AIProvider.Ollama
           ? this.getModel(this.options.model)
           : hostedVoiceModel(),
-      messages: await modelMessagesWithToolRecovery(prepared),
+      messages: await this.modelMessages(prepared),
       system,
-      tools: this.options.tools,
+      tools: this.tools,
       prepareStep: await this.keepWithinContext(system),
       abortSignal,
       maxRetries: 0,
@@ -122,7 +133,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const system = await this._prepareSystemPrompt(agent.systemPrompt);
     const trim = await this.keepWithinContext(system);
 
-    const messages = await modelMessagesWithToolRecovery(transformedMessages);
+    const messages = await this.modelMessages(transformedMessages);
 
     const result = streamText({
       messages:
@@ -131,7 +142,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
           : messages,
       model: this.getModel(this.options.model, { think: true }),
       system,
-      tools: this.options.tools,
+      tools: this.tools,
       abortSignal,
       stopWhen: stepCountIs(maxSteps),
       // Included AI stops after a few steps. A run that spent them all on tool
@@ -166,17 +177,26 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     return null;
   }
 
+  /** The history for the model, with the time unless the prompt gives it. */
+  private async modelMessages(messages: AtomicUIMessage[]) {
+    const history = await modelMessagesWithToolRecovery(messages);
+
+    return this.options.selectedAgent.systemPrompt.includes('{{timestamp}}')
+      ? history
+      : withCurrentTime(history);
+  }
+
   private async keepWithinContext(
     system: string,
   ): Promise<PrepareStepFunction | undefined> {
-    const { contextLength, model, ollamaURL, tools } = this.options;
+    const { contextLength, model, ollamaURL } = this.options;
     const limits =
       model.provider === AIProvider.Ollama && ollamaURL
         ? await ollamaLimits(ollamaURL, model.id)
         : contextLength && { context: contextLength };
 
     return limits
-      ? trimToContext(limits, { system, tools }, this.trimmed)
+      ? trimToContext(limits, { system, tools: this.tools }, this.trimmed)
       : undefined;
   }
 
@@ -243,6 +263,13 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
 
     throw new Error('Invalid model provider');
   }
+}
+
+/** The tools as the model gets them. */
+function toolsFor({ tools, model }: ClientOnlyTransportOptions): ToolSet {
+  const safe = refuseShortened(tools);
+
+  return model.provider === AIProvider.Ollama ? leanSchemas(safe) : safe;
 }
 
 /** Returns messages starting from the last summary message (inclusive), or all messages if none. */

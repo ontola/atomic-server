@@ -31,10 +31,10 @@ use crate::vault::{
     secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     store::{MemoryVaultStore, VaultObjectStore},
     sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, export_vault_segment_split,
-        import_vault_batch_into, plan_pull, read_lane_state, read_verified_blob,
-        restore_blob_group, seal_blob_chunk, BlobGroupOutcome, CheckpointPolicy, PullPlan,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        blob_chunks, blob_id_hex, blobs_to_back_up, commit_lane_state, drive_file_chunks,
+        export_vault_segment_split, import_vault_batch_into, plan_pull, read_lane_state,
+        read_verified_blob, restore_blob_group, seal_blob_chunk, BlobGroupOutcome,
+        CheckpointPolicy, MissingFiles, PullPlan, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
 };
 use crate::{
@@ -75,9 +75,9 @@ pub struct OwnDrive {
 }
 
 /// The drives of `store` that are its agent's own: the private drive, and the
-/// drives listed on it that this agent made (first in `write`). The web app's
-/// rule (`ownDrives` in `vaultAutoBackup.ts`). Only drives this store holds:
-/// one that is merely listed has nothing to back up. A drive with a web address
+/// drives listed on it, or taken off that list, that this agent made (first in
+/// `write`). The web app's rule (`ownDrives` in `vaultAutoBackup.ts`). Only
+/// drives this store holds: one that is merely listed has nothing to back up. A drive with a web address
 /// lives on that server, and Cloud Vault refuses it. Whether a server hosts any
 /// other drive is for the host to leave out.
 pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
@@ -89,24 +89,24 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
         return Ok(Vec::new());
     };
     found.push(home.clone());
-    if let Ok(Value::ResourceArray(listed)) = home_resource.get(urls::DRIVES) {
-        for subject in listed.iter().map(|s| s.to_string()) {
-            if !Subject::from(subject.as_str()).is_did()
-                || found.iter().any(|f| same_drive(f, &subject))
-            {
-                continue;
-            }
-            let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
-                continue;
-            };
-            let mine = matches!(
-                drive.get(urls::WRITE),
-                Ok(Value::ResourceArray(writers))
-                    if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
-            );
-            if mine && drive.has_class(urls::DRIVE) {
-                found.push(subject);
-            }
+    let mut candidates = home_resource.get_subjects(urls::DRIVES);
+    candidates.extend(store.held_removed_drives());
+    for subject in candidates {
+        if !Subject::from(subject.as_str()).is_did()
+            || found.iter().any(|f| same_drive(f, &subject))
+        {
+            continue;
+        }
+        let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
+            continue;
+        };
+        let mine = matches!(
+            drive.get(urls::WRITE),
+            Ok(Value::ResourceArray(writers))
+                if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
+        );
+        if mine && drive.has_class(urls::DRIVE) {
+            found.push(subject);
         }
     }
 
@@ -305,6 +305,8 @@ pub struct DriveVault {
     /// Files already hashed: what each is in this vault, so a pass does not
     /// read every file again.
     files: Mutex<HashMap<String, FilePlan>>,
+    /// What [`DriveVault::missing_files`] found, less what came in since.
+    missing: Mutex<MissingFiles>,
 }
 
 impl DriveVault {
@@ -349,6 +351,7 @@ impl DriveVault {
             downloaded: Mutex::new(MemoryVaultStore::read_once()),
             file: Mutex::new(None),
             files: Mutex::new(HashMap::new()),
+            missing: Mutex::new(MissingFiles::default()),
         })
     }
 
@@ -544,21 +547,23 @@ impl DriveVault {
 
     // ── Files ──
 
-    /// Hashes of the files the drive's File resources name.
+    /// Hashes of what to back up of the drive's files. A large file can be
+    /// stored in chunks, and then these are its chunks, which count as files of
+    /// their own in the vault. One that is not completely on this device is
+    /// listed by its own hash, and [`FilePlan::Missing`].
     pub async fn file_hashes(&self) -> AtomicResult<Vec<String>> {
         self.check()?;
-        Ok(drive_file_hashes(&self.store, &self.drive).await)
+        blobs_to_back_up(&self.store, &self.drive).await
     }
 
-    /// The files of the drive whose bytes are not on this device.
+    /// The files of the drive whose bytes are not all on this device, by the
+    /// hash of the whole.
     pub async fn missing_files(&self) -> AtomicResult<Vec<String>> {
-        let mut missing = Vec::new();
-        for hash_hex in self.file_hashes().await? {
-            let hash = blake3::Hash::from_hex(&hash_hex).map_err(|e| e.to_string())?;
-            if !self.store.has_blob(hash.as_bytes()).await? {
-                missing.push(hash_hex);
-            }
-        }
+        self.check()?;
+        let files = drive_file_chunks(&self.store, &self.drive).await;
+        let found = MissingFiles::among(&self.store, files).await?;
+        let missing = found.files().cloned().collect();
+        *lock(&self.missing) = found;
         Ok(missing)
     }
 
@@ -622,8 +627,11 @@ impl DriveVault {
 
     /// Open one stored file from its downloaded chunks (see
     /// [`add_downloaded`](Self::add_downloaded)) and keep it if it is one of
-    /// `wanted`. The vault's id of a file does not say which file it is, so
-    /// that is only known after opening it. Returns the hash when it was kept.
+    /// `wanted` (from [`missing_files`](Self::missing_files)), or a chunk of
+    /// one. The vault's id of a file does not say which file it is, so that is
+    /// only known after opening it. Returns the hash of the wanted file that is
+    /// complete with it; a chunk can complete more than one, so ask
+    /// `missing_files` again at the end.
     pub async fn import_file(&self, wanted: &[String]) -> AtomicResult<Option<String>> {
         let vault = std::mem::replace(&mut *lock(&self.downloaded), MemoryVaultStore::read_once());
         self.check()?;
@@ -644,8 +652,13 @@ impl DriveVault {
         let id = id.ok_or("No file was downloaded.")?;
         let chunks: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
         let wanted: HashSet<String> = wanted.iter().map(|h| h.to_ascii_lowercase()).collect();
-        match restore_blob_group(&self.store, &self.key, &id, &chunks, &wanted).await? {
-            BlobGroupOutcome::Restored(hash) => Ok(Some(hash)),
+        let blobs = lock(&self.missing).blobs_of(&wanted);
+        match restore_blob_group(&self.store, &self.key, &id, &chunks, &blobs).await? {
+            BlobGroupOutcome::Restored(hash) => Ok(lock(&self.missing)
+                .arrived(&hash)
+                .into_iter()
+                .find(|file| wanted.contains(file))
+                .or_else(|| wanted.get(&hash).cloned())),
             BlobGroupOutcome::Unreferenced(_) => Ok(None),
             BlobGroupOutcome::Unreadable => Err("A file in the backup could not be opened.".into()),
         }

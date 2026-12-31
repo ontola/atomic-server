@@ -53,7 +53,7 @@ lib/
 ├── main.dart                    # App entry, MaterialApp, theme
 ├── theme.dart                   # Re-exports AppColors (packages/atomic_sync_ui)
 ├── assistant/
-│   └── atomic_assistant_api.dart  # AssistantApi over the bridge (the screens are in packages/atomic_chat)
+│   └── atomic_assistant_api.dart  # The app's own part of AssistantApi (the rest: packages/atomic_chat_store; the screens: packages/atomic_chat)
 ├── atomic/
 │   ├── atomic_client.dart       # FFI wrapper (conditional import)
 │   ├── session.dart             # Auth persistence (SharedPreferences)

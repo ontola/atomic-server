@@ -21,6 +21,20 @@ export const NEVER_EDITABLE_PROPS: readonly string[] = [GENESIS];
 export const isNeverEditableProp = (prop: string): boolean =>
   NEVER_EDITABLE_PROPS.includes(prop);
 
+/** Not very useful in most forms: only under Advanced, and not in the form of a
+ *  row. An app cannot begin a form with these (`formMistake`). */
+export const NON_ESSENTIAL_PROPS: readonly string[] = [
+  core.properties.isA,
+  core.properties.parent,
+  core.properties.write,
+  core.properties.read,
+  // Set by the app (drive membership, import identity), not by the user.
+  'https://atomicdata.dev/properties/drive',
+  core.properties.localId,
+  commits.properties.lastCommit,
+  dataBrowser.properties.subResources,
+];
+
 /**
  * Properties a resource's page and its dialog show elsewhere than in the
  * property list: the title, the class line, the share menu, the page

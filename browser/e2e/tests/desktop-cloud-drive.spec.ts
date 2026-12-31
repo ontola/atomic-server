@@ -254,6 +254,24 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         await expect(
           main.getByText('No open tasks assigned to you', { exact: true }),
         ).toBeVisible();
+        // The first task looks for the standard task table before it makes one.
+        // Over a socket the answer that there is none logs nothing.
+        browserDiagnostics.expect(
+          'error',
+          /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+          'The node on this device is asked for the task table.',
+          1,
+          /^http:\/\/localhost:9883\/resource\?subject=atomic%3Aslot%3A[0-9a-f]{64}$/,
+          { optional: true },
+        );
+        browserDiagnostics.expect(
+          'error',
+          /^atomic:slot:[0-9a-f]{64} .*?not found/,
+          'The SDK reports that 404 once.',
+          1,
+          undefined,
+          { optional: true },
+        );
         const input = await openTaskInput(main);
         await input.fill(title);
         await input.press('Enter');
@@ -647,7 +665,10 @@ test('desktop My tasks reads a drive from its own server and names one it cannot
     await expect
       .poll(() => new Set(commitsTo.map(String)))
       .toEqual(new Set([[cloudTask, cloud].join()]));
-    expect(await page.evaluate(() => window.store.outbox.size)).toBe(0);
+    // The request event fires before the server acknowledges the edit.
+    await expect
+      .poll(() => page.evaluate(() => window.store.outbox.size))
+      .toBe(0);
   });
 
   await test.step('while connected to the Cloud Server, reads and edits a drive on this device', async () => {

@@ -521,6 +521,7 @@ pub async fn invoke_from_plugin_run(
     let target = StoreHost {
         plugin: r.connection,
         manifest: None,
+        contacts: None,
         ..caller.clone()
     };
     let bound = binding(&target).await?;
@@ -1345,6 +1346,7 @@ pub async fn waits_ready(
                 .into(),
             for_agent: atomic_lib::agents::ForAgent::AgentSubject(actor.into()),
             manifest: None,
+            contacts: None,
         };
         let bound = binding(&host).await?;
         let p = owned(&host, w["id"].as_str().ok_or("invalid action wait")?)?;
@@ -1413,6 +1415,7 @@ mod tests {
             drive: f.drive,
             plugin: f.plugin,
             manifest: None,
+            contacts: None,
         }
     }
     fn call(id: &str) -> Call {

@@ -11,12 +11,16 @@ import 'package:url_launcher/url_launcher.dart';
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/accounts.dart';
+import '../atomic/agree_to_drive_server.dart';
 import '../atomic/atomic_client.dart';
+import '../atomic/drive_server.dart' show lacksDrive, oneSessionAtATime;
 import '../atomic/get_started.dart';
+import '../atomic/peer_sync_host.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
 import '../theme.dart';
 import 'account_list.dart';
+import 'drive_server_question.dart';
 import 'needs_sync_view.dart';
 import 'pair_screen.dart';
 import 'startup_screen.dart';
@@ -66,6 +70,10 @@ class LoginScreen extends StatefulWidget {
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
 
+  /// Test seam: the drive in use, once it is on this device.
+  @visibleForTesting
+  final Future<String?> Function()? driveHere;
+
   /// Test seam: where the signed-in account's Cloud Server hosts a drive
   /// (by default [AccountStore.hostedServer]).
   @visibleForTesting
@@ -84,6 +92,7 @@ class LoginScreen extends StatefulWidget {
       this.addAccount = false,
       this.accounts,
       this.activate,
+      this.driveHere,
       this.hostedServer});
 
   @override
@@ -141,6 +150,10 @@ class LoginScreenState extends State<LoginScreen> {
 
   bool _peerSyncAttempted = false;
 
+  /// Signed in here just now, not with the saved session: a server that was
+  /// "Not now" before is asked about again.
+  bool _justSignedIn = false;
+
   /// What the sync step is doing right now, while it is busy.
   String? _status;
 
@@ -182,36 +195,61 @@ class LoginScreenState extends State<LoginScreen> {
   /// The account added here whose drive is not on this device yet.
   AccountSwitch? _added;
 
+  /// The last search for the drive. An earlier one was left or replaced, and
+  /// may not act any more: another account can be signed in by then.
+  int _search = 0;
+
+  /// Counts the times that a search kept a drive to the person's own devices.
+  /// Shared: a closed screen can still be searching while a new one is open.
+  static int _onlyOwnSet = 0;
+
+  /// Why the address that was typed in did not give the drive.
+  SyncFailure? _addressFailure;
+  bool _leaving = false;
+
   /// Back from waiting for the drive. An account that was being added is
   /// taken off again, and the one before goes on.
   Future<void> _leaveNeedsSync() async {
+    if (_leaving) return;
+    _search++;
+    _stopWaiting();
     final added = _added;
     if (added?.previous != null) {
+      _leaving = true;
       setState(() => _busy = true);
       try {
         await _accounts.undoAdd(added!);
       } catch (e) {
         if (mounted) {
+          _waitForDrive();
           setState(() {
             _busy = false;
+            _status = null;
             _error = signInError(e, t);
           });
         }
         return;
+      } finally {
+        _leaving = false;
       }
       _added = null;
-      _busy = false;
       if (!mounted) return;
+    } else {
+      unawaited(PeerSyncHost.instance.stop());
     }
     setState(() {
       _step = _home;
+      _busy = false;
+      _status = null;
       _error = null;
+      _addressFailure = null;
     });
   }
 
   @override
   void dispose() {
     if (adding == this) adding = null;
+    _stopWaiting();
     _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
@@ -223,16 +261,82 @@ class LoginScreenState extends State<LoginScreen> {
   /// server settings use. Empty stays empty: no hub is a valid choice.
   String get _serverOrigin => normalizeServerUrl(_serverController.text);
 
-  /// True when the active drive exists in the local DB (name property readable).
-  Future<bool> _driveReady() async {
-    final drive = AtomicClient.getActiveDrive();
+  /// Waiting for the drive ([_Step.needsSync]). It is looked for in several
+  /// ways at once, and whatever brings it ends the wait.
+  Timer? _waiting;
+
+  /// The question about a server that is on screen. Completed when the wait
+  /// for the drive ends, which takes the question away.
+  Completer<void>? _question;
+
+  void _endQuestion() {
+    final question = _question;
+    if (question != null && !question.isCompleted) question.complete();
+  }
+
+  void _waitForDrive() {
+    _waiting?.cancel();
+    _waiting =
+        Timer.periodic(const Duration(seconds: 1), (_) => _finishIfHere());
+  }
+
+  void _stopWaiting() {
+    _waiting?.cancel();
+    _waiting = null;
+    _endQuestion();
+  }
+
+  /// Opens the app when the drive is here. True when there is nothing left to
+  /// wait for, also because the person went back.
+  Future<bool> _finishIfHere() async {
+    final waiting = _waiting;
+    final drive = await (widget.driveHere ?? _driveHere)();
+    if (waiting == null || waiting != _waiting || !mounted) return true;
     if (drive == null) return false;
+    _stopWaiting();
+    await AtomicSession.saveDrive(drive);
+    if (mounted && !_leaving && _step == _Step.needsSync) _done();
+    return true;
+  }
+
+  /// Opens a session for the drive that is waited for with [open], and then
+  /// [keep]s its server. In turn with a change of account, so that server is
+  /// never kept for another one. The drive can arrive and end the wait before
+  /// [open] returns: its server is kept all the same.
+  Future<void> _connect(
+      {required int search,
+      required Object account,
+      required String? drive,
+      required Future<void> Function() open,
+      required Future<void> Function() keep}) {
+    void check() {
+      if ((mounted && search != _search) ||
+          !identical(account, AtomicClient.account) ||
+          drive != AtomicClient.getActiveDrive()) {
+        throw StateError('No longer waiting for this drive.');
+      }
+    }
+
+    return oneSessionAtATime(() async {
+      check();
+      await open();
+      check();
+      await keep();
+    });
+  }
+
+  Future<bool> _driveReady() async => await _driveHere() != null;
+
+  /// The active drive, when it exists in the local DB (name property readable).
+  Future<String?> _driveHere() async {
     try {
+      final drive = AtomicClient.getActiveDrive();
+      if (drive == null) return null;
       final name = await AtomicClient.getProperty(
           drive, 'https://atomicdata.dev/properties/name');
-      return name.isNotEmpty;
+      return name.isEmpty ? null : drive;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -273,10 +377,7 @@ class LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      setState(() {
-        _step = _Step.needsSync;
-        _peerSyncAttempted = false;
-      });
+      _signedIn(false, savedSession: true);
       return;
     } catch (e) {
       debugPrint('Auto-login failed: $e');
@@ -290,65 +391,102 @@ class LoginScreenState extends State<LoginScreen> {
   /// to block on. It runs here instead, on a screen built to wait: Iroh
   /// discovery (pkarr + known peers) that can take tens of seconds, or land the
   /// moment a paired device answers.
-  Future<void> _retryPeerSync() async {
+  ///
+  /// [askAgain]: also about a server the person said "Not now" to.
+  Future<void> _retryPeerSync({required bool askAgain}) async {
+    final search = ++_search;
+    bool left() => !mounted || search != _search;
+    final account = AtomicClient.account;
+    // Next to the rest: the drive may be in a browser only.
+    unawaited(PeerSyncHost.instance.start());
     setState(() {
       _busy = true;
       _error = null;
+      _addressFailure = null;
     });
     try {
       // A drive that is not here yet may live on a server that announced it in
       // pkarr: one HTTPS round trip, so it goes before the device search.
       final wanted = AtomicClient.getActiveDrive();
       if (wanted != null && !await _driveReady()) {
+        if (left()) return;
         setState(
             () => _status = t('Looking for the server your drive lives on…'));
-        // The account knows where it hosts the drives; pkarr only names
-        // servers that announced this one drive, so it is asked second.
-        String? found;
+        // Until it is clear whether the person wants the server of the record.
+        AtomicClient.onlyFromOwnDevices(wanted, true);
+        final onlyOwnSet = ++_onlyOwnSet;
+        var unanswered = false;
         try {
-          found = await AtomicClient.adoptAccountServer(wanted);
-        } catch (e) {
-          debugPrint('Account server lookup failed: $e');
+          // The account knows where it hosts the drives; pkarr only names
+          // servers that announced this one drive, so it is asked second.
+          try {
+            await AtomicClient.adoptAccountServer(wanted);
+          } catch (e) {
+            debugPrint('Account server lookup failed: $e');
+          }
+          if (left() || await _finishIfHere()) return;
+          bool stillHere() =>
+              !left() &&
+              identical(account, AtomicClient.account) &&
+              AtomicClient.getActiveDrive() == wanted;
+          try {
+            await AtomicClient.discoverHomeServer(
+              wanted,
+              agree: (server) => agreeToDriveServer(
+                drive: wanted,
+                server: server,
+                askAgain: askAgain,
+                hostedServer: widget.hostedServer,
+                stillHere: stillHere,
+                ask: () async {
+                  unanswered = true;
+                  await tellDeclinedServers(asking: server);
+                  final answer = await _askDriveServer(server);
+                  unanswered = answer == DriveServerAnswer.gone || !stillHere();
+                  return answer;
+                },
+              ),
+              connect: (origin) => _connect(
+                search: search,
+                account: account,
+                drive: wanted,
+                open: () => AtomicClient.connectFound(origin),
+                // Remember where it lives, so the next start reconnects there.
+                // Found, not chosen: the account's answer replaces it on a later
+                // start. A server the person picked before stays a pick.
+                keep: () => AtomicSession.useDriveServer(origin),
+              ),
+            );
+          } catch (e) {
+            debugPrint('Home server lookup failed: $e');
+          }
+        } finally {
+          // Also when the screen was left. A question without an answer keeps
+          // it, and so does a newer search or another person.
+          bool mine() =>
+              _onlyOwnSet == onlyOwnSet &&
+              identical(account, AtomicClient.account);
+          if (!unanswered && mine()) {
+            final only = await declinedServerFor(wanted);
+            if (mine()) {
+              AtomicClient.onlyFromOwnDevices(wanted, only);
+              await tellDeclinedServers();
+            }
+          }
         }
-        if (found != null && await _driveReady()) {
-          await AtomicSession.saveDrive(wanted);
-          _done();
-          return;
-        }
-        found = null;
-        try {
-          found = await AtomicClient.discoverHomeServer(wanted);
-        } catch (e) {
-          debugPrint('Home server lookup failed: $e');
-        }
+        // Left, or somebody else signed in: nothing to look for anymore.
+        if (left() || !identical(account, AtomicClient.account)) return;
         // Said on screen if the devices fail to help either: it is the answer
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');
-        if (found != null) {
-          // Remember where it lives, so the next start reconnects there. Found,
-          // not chosen: the account's answer replaces it on a later start. A
-          // server the person picked before stays a pick.
-          await AtomicSession.useDriveServer(found);
-          await AtomicSession.saveDrive(wanted);
-          if (await _driveReady()) {
-            _done();
-            return;
-          }
-        }
+        if (await _finishIfHere()) return;
       }
-      if (mounted) setState(() => _status = t('Looking for your devices…'));
+      if (left()) return;
+      setState(() => _status = t('Looking for your devices…'));
       final report = await AtomicClient.syncConnectivityNow();
+      if (left()) return;
 
-      final drive = AtomicClient.getActiveDrive();
-      if (drive != null) {
-        await AtomicSession.saveDrive(drive);
-      }
-
-      if (drive != null && await _driveReady()) {
-        _done();
-
-        return;
-      }
+      if (await _finishIfHere()) return;
 
       setState(() => _error = [
             if (_lookup.isNotEmpty) _lookup,
@@ -357,14 +495,27 @@ class LoginScreenState extends State<LoginScreen> {
                 : report.message,
           ].join('\n'));
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (!left() && _waiting != null) setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (!left()) {
         setState(() {
           _busy = false;
           _status = null;
         });
       }
+    }
+  }
+
+  /// Asks for as long as this screen waits for the drive of this account. Not
+  /// inside [oneSessionAtATime]: that would hold up signing out meanwhile.
+  Future<DriveServerAnswer> _askDriveServer(String server) async {
+    if (_waiting == null) return DriveServerAnswer.gone;
+    final question = _question = Completer<void>();
+    final changes = _accounts.changes.listen((_) => _endQuestion());
+    try {
+      return await askDriveServer(context, server, ended: question.future);
+    } finally {
+      unawaited(changes.cancel());
     }
   }
 
@@ -592,8 +743,8 @@ class LoginScreenState extends State<LoginScreen> {
     // connects there at once instead of leaving the server to pkarr's guess.
     // Bounded, and no answer just means signing in without a server.
     final hosted = await (widget.hostedServer ??
-        (drive) => AccountStore.hostedServer(drive,
-            store: session))(identity.drive);
+        (drive) =>
+            AccountStore.hostedServer(drive, store: session))(identity.drive);
     await _signInWithSecret(identity.secret,
         drive: identity.drive, hostedServer: hosted);
   }
@@ -700,12 +851,15 @@ class LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _signedIn(bool ready) {
+  void _signedIn(bool ready, {bool savedSession = false}) {
+    if (mounted) _secretController.clear();
     if (ready || !mounted) return _done();
+    _waitForDrive();
     setState(() {
       _busy = false;
       _step = _Step.needsSync;
       _peerSyncAttempted = false;
+      _justSignedIn = !savedSession;
     });
   }
 
@@ -727,11 +881,13 @@ class LoginScreenState extends State<LoginScreen> {
       canPop: !_backToWelcome.contains(_step) ||
           (widget.addAccount && _step == _Step.signInOptions && !_busy),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _busy) return;
+        if (didPop) return;
+        // Also while it searches, as its own arrow does.
         if (_step == _Step.needsSync) {
           unawaited(_leaveNeedsSync());
           return;
         }
+        if (_busy) return;
         setState(() {
           // The secret field goes back to the ways to sign in.
           _step = _step == _Step.signIn ? _Step.signInOptions : _home;
@@ -827,8 +983,7 @@ class LoginScreenState extends State<LoginScreen> {
         // Signed out, and kept here to come back to.
         if (!_busy)
           AccountList(
-              accounts: _accounts,
-              padding: const EdgeInsets.only(top: 24)),
+              accounts: _accounts, padding: const EdgeInsets.only(top: 24)),
       ],
     );
   }
@@ -1060,15 +1215,20 @@ class LoginScreenState extends State<LoginScreen> {
   Widget _buildNeedsSync(AppColors c) {
     if (!_peerSyncAttempted && !_busy) {
       _peerSyncAttempted = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _retryPeerSync());
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _retryPeerSync(askAgain: _justSignedIn));
     }
     return NeedsSyncView(
       searching: _busy,
       status: _status,
-      failure: _error == null ? null : SyncFailure.parse(_error!),
-      onRetry: _retryPeerSync,
+      failure: _addressFailure ??
+          (_error == null ? null : SyncFailure.parse(_error!)),
+      // Looking again is asking again: from here there is no other way back to
+      // a server that was "Not now".
+      onRetry: () => _retryPeerSync(askAgain: true),
       onPair: () => _pairThenCheck(null),
       onPaste: _pasteNodeId,
+      onAddress: _connectByAddress,
       onBack: _leaveNeedsSync,
     );
   }
@@ -1079,18 +1239,9 @@ class LoginScreenState extends State<LoginScreen> {
   /// [entered]: the person typed or pasted [nodeId] here and pressed
   /// "Connect", so the pairing screen does not ask a second time.
   Future<void> _pairThenCheck(String? nodeId, {bool entered = false}) async {
+    final search = _search;
     await PairScreen.show(context, nodeId: nodeId, nodeIdEntered: entered);
-    final drive = AtomicClient.getActiveDrive();
-    if (drive != null) {
-      try {
-        final name = await AtomicClient.getProperty(
-            drive, 'https://atomicdata.dev/properties/name');
-        if (name.isNotEmpty) {
-          _done();
-          return;
-        }
-      } catch (_) {}
-    }
+    if (search != _search || await _finishIfHere()) return;
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(t('Drive not synced yet. Try again.'))),
@@ -1103,51 +1254,90 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _pasteNodeId() async {
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (!mounted) return;
-    final controller = TextEditingController(
-        text: PairScreen.parsePeerInfo(clip) != null ? clip.trim() : '');
-    final nodeId = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        String? error;
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            void submit() {
-              final info = PairScreen.parsePeerInfo(controller.text);
-              if (info == null) {
-                setDialogState(() => error = t('Not a node ID'));
-                return;
-              }
-              Navigator.of(context).pop(info.nodeId);
-            }
-
-            return AlertDialog(
-              title: Text(t('Paste node ID')),
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'did:ad:node:…',
-                  errorText: error,
-                ),
-                onSubmitted: (_) => submit(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(t('Cancel')),
-                ),
-                TextButton(onPressed: submit, child: Text(t('Connect'))),
-              ],
-            );
-          },
-        );
-      },
+    final nodeId = await _ask(
+      title: t('Paste node ID'),
+      hint: 'did:ad:node:…',
+      initial: PairScreen.parsePeerInfo(clip) != null ? clip.trim() : '',
+      read: (text) => PairScreen.parsePeerInfo(text)?.nodeId,
+      wrong: t('Not a node ID'),
     );
-    controller.dispose();
     if (nodeId != null && mounted) {
       await _pairThenCheck(nodeId, entered: true);
     }
   }
+
+  /// For a drive on a server that the account and pkarr do not name: the
+  /// person types its address. Takes the place of a search that still runs.
+  Future<void> _connectByAddress() async {
+    final before = _search;
+    final url = await _ask(
+      title: t('Connect by address'),
+      hint: 'localhost:9883',
+      read: (text) {
+        final url = normalizeServerUrl(text);
+        return (Uri.tryParse(url)?.host ?? '').isEmpty ? null : url;
+      },
+      wrong: t('Not an address'),
+      keyboard: TextInputType.url,
+    );
+    if (url == null || !mounted || before != _search) return;
+    final search = ++_search;
+    bool left() => !mounted || search != _search;
+    final server = {'server': shared.serverLabel(url)};
+    setState(() {
+      _busy = true;
+      _error = null;
+      _addressFailure = null;
+      _status = t('Connecting to {server}…', server);
+    });
+    Object? failure;
+    try {
+      await _connect(
+        search: search,
+        account: AtomicClient.account,
+        drive: AtomicClient.getActiveDrive(),
+        open: () => AtomicClient.openWsSync(url, chosen: true),
+        keep: () async {
+          await AtomicSession.setActiveServer(url, chosen: true);
+          await tellDeclinedServers();
+        },
+      );
+    } catch (e) {
+      failure = e;
+    }
+    if (left() || (failure == null && await _finishIfHere())) return;
+    if (left()) return;
+    setState(() {
+      _busy = false;
+      _status = null;
+      _addressFailure = SyncFailure(
+        title: t('Couldn’t get your drive from {server}', server),
+        summary: failure == null || '$failure'.contains(lacksDrive)
+            ? t('This server does not have the drive of this account.')
+            : t('Check the address, and whether the server is on.'),
+        details: [if (failure != null) '$failure'],
+      );
+    });
+  }
+
+  Future<String?> _ask({
+    required String title,
+    required String hint,
+    required String? Function(String text) read,
+    required String wrong,
+    String initial = '',
+    TextInputType? keyboard,
+  }) =>
+      showDialog<String>(
+        context: context,
+        builder: (_) => _AskDialog(
+            title: title,
+            hint: hint,
+            read: read,
+            wrong: wrong,
+            initial: initial,
+            keyboard: keyboard),
+      );
 
   Widget _errorWidget() {
     if (_error == null) return const SizedBox.shrink();
@@ -1187,4 +1377,69 @@ String signInError(Object error, [shared.Translate t = shared.tEn]) {
         'Copy secret key gives it.');
   }
   return shared.shownError(t, text);
+}
+
+/// Asks for one line of text; [read] gives null when it is not right.
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.title,
+    required this.hint,
+    required this.read,
+    required this.wrong,
+    required this.initial,
+    this.keyboard,
+  });
+
+  final String title;
+  final String hint;
+  final String? Function(String text) read;
+  final String wrong;
+  final String initial;
+  final TextInputType? keyboard;
+
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> {
+  late final _text = TextEditingController(text: widget.initial);
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final answer = widget.read(_text.text);
+    if (answer == null) {
+      setState(() => _error = widget.wrong);
+      return;
+    }
+    Navigator.of(context).pop(answer);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        autocorrect: false,
+        keyboardType: widget.keyboard,
+        decoration: InputDecoration(hintText: widget.hint, errorText: _error),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(t('Cancel')),
+        ),
+        TextButton(onPressed: _submit, child: Text(t('Connect'))),
+      ],
+    );
+  }
 }

@@ -4,6 +4,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
+import { Store, StoreContext } from '@tomic/react';
 import { buildTheme } from '../styling';
 import {
   embedAppearanceOptions,
@@ -99,11 +100,17 @@ vi.mock('@components/Settings/IntegrationSettings', () => ({
 vi.mock('@components/Settings/NotificationSettings', () => ({
   NotificationSettings: () => <p>notification settings</p>,
 }));
+vi.mock('@components/Settings/FolderBackupSettings', () => ({
+  FolderBackupSettings: () => null,
+}));
 vi.mock('@components/Settings/VirtualDriveSettings', () => ({
   VirtualDriveSettings: () => null,
 }));
 vi.mock('@components/AI/AISettings', () => ({
   default: () => <section aria-label='AI' />,
+}));
+vi.mock('../helpers/folderBackup', () => ({
+  isFolderBackupAvailable: () => false,
 }));
 vi.mock('../helpers/virtualDrive', () => ({
   isVirtualDriveAvailable: () => false,
@@ -117,7 +124,9 @@ const renderPage = () => {
 
   return render(
     <ThemeProvider theme={buildTheme(false, '#4C6FA5')}>
-      <Page />
+      <StoreContext value={new Store({ inMemory: true })}>
+        <Page />
+      </StoreContext>
     </ThemeProvider>,
   );
 };
@@ -136,6 +145,7 @@ it('shows every section outside the embed', () => {
     'appearance',
     'accessibility',
     'notifications',
+    'folderBackup',
     'virtualDrive',
     'ai',
     'apps',
@@ -156,6 +166,7 @@ it('shows only the allow-listed sections and options in the embed', () => {
     'sync',
     'accessibility',
     'notifications',
+    'folderBackup',
     'virtualDrive',
     'ai',
     'apps',

@@ -12,76 +12,28 @@
 use super::{
     blocked::BlockList,
     chats::{append_to_log, count_page_decode, Log},
-    own_commit_opts,
+    location,
     profiles::same_agent,
     LocalWritePusher,
 };
 use crate::{
-    chat_log::Entry,
-    commit::CommitBuilder,
-    errors::{AtomicErrorType, AtomicResult},
-    loro::AtomicLoroDoc,
-    runtime::AtomicNode,
-    storelike::Query,
-    urls, Commit, Db, Storelike, Subject, Value,
+    chat_log::Entry, errors::AtomicResult, loro::AtomicLoroDoc, runtime::AtomicNode,
+    standard_slots::COMMENTS, storelike::Query, urls, Db, Storelike, Subject,
 };
 use serde_json::{json, Value as Json};
-
-/// Name of the folder a drive keeps its comment pages in, as the web app
-/// names it.
-pub const COMMENTS_FOLDER_NAME: &str = "Comments";
 
 /// Entry field holding where in `about` a comment is placed (a W3C Web
 /// Annotation `FragmentSelector` value, see [`post_comment`]).
 pub const FIELD_ANCHOR: &str = "sel";
 
 /// The `Comments` folder of `drive`, created (and pointed to from the drive)
-/// on first use, as the web app's `getOrCreateCommentsFolder` does. A pointer
-/// to a folder that no longer exists is stale and replaced; any other read
-/// failure is returned, so a real folder is never orphaned.
+/// on first use, as the web app's `getOrCreateCommentsFolder` does.
 pub async fn comments_folder(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     drive: &str,
 ) -> AtomicResult<String> {
-    let store = node.db();
-    let mut drive_resource = store.get_resource(&Subject::from(drive)).await?;
-    if let Some(existing) = drive_resource
-        .get(urls::COMMENTS_FOLDER)
-        .ok()
-        .map(|v| v.to_string())
-        .filter(|s| !s.is_empty())
-    {
-        match store.get_resource(&Subject::from(existing.as_str())).await {
-            Ok(_) => return Ok(existing),
-            Err(e) if e.error_type == AtomicErrorType::NotFoundError => {}
-            Err(e) => return Err(e),
-        }
-    }
-
-    let agent = store.get_default_agent()?;
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![urls::FOLDER.into()]),
-    );
-    builder.set(
-        urls::NAME.into(),
-        Value::String(COMMENTS_FOLDER_NAME.into()),
-    );
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(drive.into()));
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let folder = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
-
-    drive_resource.set_unsafe(
-        urls::COMMENTS_FOLDER.into(),
-        Value::AtomicUrl(folder.as_str().into()),
-    )?;
-    let response = node.save_locally(&mut drive_resource).await?;
-    pusher.push(&response).await;
-    Ok(folder)
+    location(node, pusher, drive, urls::COMMENTS_FOLDER, &COMMENTS).await
 }
 
 /// The drives to look in: `drive`, or every drive this device holds (the
@@ -152,7 +104,7 @@ async fn all_comment_pages(store: &Db, drive: Option<&str>) -> AtomicResult<Vec<
         .collect())
 }
 
-fn page_doc(store: &Db, page: &str) -> Option<AtomicLoroDoc> {
+pub(super) fn page_doc(store: &Db, page: &str) -> Option<AtomicLoroDoc> {
     count_page_decode();
     let subject = Subject::from(page);
     match store.get_loro_snapshot(&subject) {
@@ -193,7 +145,8 @@ pub fn mentions(text: &str) -> Vec<String> {
 /// about, author, mine, text, c, reply_to?, edited?, mentions}]`: `id` is
 /// `<page>#<key>`, `drive` the drive the page lives in (its audience),
 /// `reply_to` the `id` answered, `edited` the time of the last edit (ms) and
-/// `mentions` the subjects mentioned in the text, and `anchor` where in `about`
+/// `mentions` the subjects mentioned in the text (which then also comes as
+/// `shown`, with each as `@Name`), and `anchor` where in `about`
 /// the comment is placed, when it is (see [`post_comment`]). `blocked` is true
 /// for a comment by someone this person blocked. Read from the local store.
 pub async fn read_comments(
@@ -244,6 +197,9 @@ pub async fn read_comments(
                 "c": entry.created_at,
                 "mentions": mentions(&entry.text),
             });
+            if let Some(shown) = super::chat_rooms::with_names(&entry.text) {
+                comment["shown"] = json!(shown);
+            }
             if let Some(r) = &entry.reply_to {
                 comment["reply_to"] = json!(r);
             }

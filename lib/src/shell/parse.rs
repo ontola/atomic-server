@@ -187,6 +187,12 @@ pub struct Parser {
     depth: usize,
     /// Characters the parser may still read a second time: see `rescan`.
     rescans: usize,
+    /// The line of the script this text starts on. `None` where its lines and
+    /// columns are not those of the script: errors then name no position.
+    first_line: Option<usize>,
+    /// Where here-documents were cut out of `src`, in order, and the line of
+    /// the script that follows each.
+    cuts: Vec<(usize, usize)>,
 }
 
 type PResult<T> = Result<T, String>;
@@ -194,7 +200,7 @@ type PResult<T> = Result<T, String>;
 /// Parses the expansions in a piece of text (`$x`, `${x}`, `$(...)`), as
 /// inside double quotes. Used for arithmetic, where quotes are ordinary text.
 pub fn parse_expansions(text: &str) -> PResult<Vec<Part>> {
-    let mut parser = Parser::new(text.chars().collect(), 0);
+    let mut parser = Parser::inside(text.chars().collect(), 0, None);
     parser.dq_parts(false)
 }
 
@@ -235,6 +241,16 @@ impl Parser {
             pos: 0,
             depth,
             rescans,
+            first_line: Some(1),
+            cuts: Vec::new(),
+        }
+    }
+
+    /// Text from within a script, with the line it starts on if that is known.
+    fn inside(src: Vec<char>, depth: usize, first_line: Option<usize>) -> Self {
+        Self {
+            first_line,
+            ..Self::new(src, depth)
         }
     }
 
@@ -278,10 +294,39 @@ impl Parser {
     fn unexpected(&self) -> String {
         let rest: String = self.src[self.pos..].iter().take(20).collect();
         if rest.is_empty() {
-            "syntax error: unexpected end of script".into()
+            format!(
+                "syntax error: unexpected end of script{}",
+                self.at(self.pos)
+            )
         } else {
-            format!("syntax error near `{}`", rest.trim_end())
+            format!(
+                "syntax error near `{}`{}",
+                rest.trim_end(),
+                self.at(self.pos)
+            )
         }
+    }
+
+    /// " (line L, column C)" of a character position, appended to a syntax
+    /// error so a script of any size says where parsing failed. Columns
+    /// count characters, as the parser does. Empty where the position in the
+    /// script is not known.
+    fn at(&self, pos: usize) -> String {
+        let Some(line) = self.line_of(pos) else {
+            return String::new();
+        };
+        let before = &self.src[..pos.min(self.src.len())];
+        let column = before.iter().rev().take_while(|c| **c != '\n').count() + 1;
+        format!(" (line {line}, column {column})")
+    }
+
+    /// The line of the script a position is on. Counts from the last
+    /// here-document before it, so many of those do not make it slow.
+    fn line_of(&self, pos: usize) -> Option<usize> {
+        let cut = self.cuts.iter().rev().find(|(place, _)| *place <= pos);
+        let (from, line) = cut.copied().or(self.first_line.map(|line| (0, line)))?;
+        let between = &self.src[from..pos.min(self.src.len())];
+        Some(line + between.iter().filter(|c| **c == '\n').count())
     }
 
     /// Spaces, tabs, line continuations and a comment.
@@ -897,6 +942,8 @@ impl Parser {
     /// goes on with the rest of the line.
     fn heredoc(&mut self, strip_tabs: bool) -> PResult<Word> {
         self.skip_space();
+        // The delimiter starts here; every error of this function points at it.
+        let open = self.pos;
         let mut delimiter = String::new();
         let mut quoted = false;
         while let Some(c) = self.peek() {
@@ -917,15 +964,21 @@ impl Parser {
             self.pos += 1;
         }
         if delimiter.is_empty() {
-            return Err("syntax error: `<<` needs a delimiter, like <<EOF".into());
+            return Err(format!(
+                "syntax error: `<<` needs a delimiter, like <<EOF{}",
+                self.at(open)
+            ));
         }
         let Some(line_end) = (self.pos..self.src.len()).find(|&i| self.src[i] == '\n') else {
             return Err(format!(
-                "syntax error: here-document `{delimiter}` has no body"
+                "syntax error: here-document `{delimiter}` has no body{}",
+                self.at(open)
             ));
         };
         let mut at = line_end + 1;
+        let body_line = self.line_of(at);
         let mut body = String::new();
+        let mut lines = 0;
         let mut closed = false;
         while at < self.src.len() {
             let end = (at..self.src.len())
@@ -936,6 +989,7 @@ impl Parser {
                 line = line.trim_start_matches('\t').to_string();
             }
             at = (end + 1).min(self.src.len());
+            lines += 1;
             if line == delimiter {
                 closed = true;
                 break;
@@ -945,16 +999,22 @@ impl Parser {
         }
         if !closed {
             return Err(format!(
-                "syntax error: here-document `{delimiter}` is not closed: end it with a line that holds only {delimiter}"
+                "syntax error: here-document `{delimiter}` is not closed: end it with a line that holds only {delimiter}{}",
+                self.at(open)
             ));
         }
         // Keep the newline that ends the command line.
         self.rescan(self.src.len().saturating_sub(self.pos))?;
         self.src.drain(line_end + 1..at);
+        if let Some(line) = body_line {
+            self.cuts.push((line_end + 1, line + lines));
+        }
         if quoted {
             return Ok(Word(vec![Part::Quoted(body)]));
         }
-        let mut inner = Parser::new(body.chars().collect(), self.depth);
+        // Without its tabs the columns are not those of the script.
+        let first_line = body_line.filter(|_| !strip_tabs);
+        let mut inner = Parser::inside(body.chars().collect(), self.depth, first_line);
         Ok(Word(vec![Part::Dq(inner.dq_parts(false)?)]))
     }
 
@@ -1002,7 +1062,10 @@ impl Parser {
                     let body = self.list()?;
                     self.skip_blank_lines();
                     if !self.eat(")") {
-                        return Err("syntax error: `<(` without `)`".into());
+                        return Err(format!(
+                            "syntax error: `<(` without `)`{}",
+                            self.at(self.pos)
+                        ));
                     }
                     parts.push(Part::ProcSub(Rc::new(body)));
                     continue;
@@ -1024,12 +1087,16 @@ impl Parser {
                 }
                 '\'' => {
                     self.pos += 1;
+                    let open = self.pos - 1;
                     let start = self.pos;
                     while self.peek().is_some_and(|c| c != '\'') {
                         self.pos += 1;
                     }
                     if self.peek().is_none() {
-                        return Err("syntax error: a single quote (') is not closed".into());
+                        return Err(format!(
+                            "syntax error: a single quote (') is not closed{}",
+                            self.at(open)
+                        ));
                     }
                     flush!();
                     parts.push(Part::Quoted(self.src[start..self.pos].iter().collect()));
@@ -1073,12 +1140,18 @@ impl Parser {
     /// The parts inside double quotes (or a here-document body, where a
     /// double quote is ordinary text and nothing closes it).
     fn dq_parts(&mut self, until_quote: bool) -> PResult<Vec<Part>> {
+        // With `until_quote` the source is positioned just past the opening
+        // double quote, so `open` names it.
+        let open = self.pos.saturating_sub(1);
         let mut parts = Vec::new();
         let mut text = String::new();
         loop {
             let Some(c) = self.peek() else {
                 if until_quote {
-                    return Err("syntax error: a double quote (\") is not closed".into());
+                    return Err(format!(
+                        "syntax error: a double quote (\") is not closed{}",
+                        self.at(open)
+                    ));
                 }
                 break;
             };
@@ -1132,10 +1205,17 @@ impl Parser {
 
     /// `` `command` ``: the text up to the closing backtick, parsed on its own.
     fn backticks(&mut self) -> PResult<Part> {
+        // Positioned just past the opening backtick.
+        let open = self.pos.saturating_sub(1);
         let mut text = String::new();
         loop {
             match self.peek() {
-                None => return Err("syntax error: a backtick (`) is not closed".into()),
+                None => {
+                    return Err(format!(
+                        "syntax error: a backtick (`) is not closed{}",
+                        self.at(open)
+                    ))
+                }
                 Some('`') => {
                     self.pos += 1;
                     break;
@@ -1150,7 +1230,7 @@ impl Parser {
                 }
             }
         }
-        let mut inner = Parser::new(text.chars().collect(), self.depth);
+        let mut inner = Parser::inside(text.chars().collect(), self.depth, None);
         let node = inner.list()?;
         inner.skip_blank_lines();
         if inner.pos < inner.src.len() {
@@ -1161,10 +1241,17 @@ impl Parser {
 
     /// `$'...'` with its backslash escapes.
     fn ansi_c(&mut self) -> PResult<String> {
+        // Positioned just past the opening `$'`.
+        let open = self.pos.saturating_sub(2);
         let mut raw = String::new();
         loop {
             match self.peek() {
-                None => return Err("syntax error: $'...' is not closed".into()),
+                None => {
+                    return Err(format!(
+                        "syntax error: $'...' is not closed{}",
+                        self.at(open)
+                    ))
+                }
                 Some('\'') => {
                     self.pos += 1;
                     break;
@@ -1256,7 +1343,10 @@ impl Parser {
             self.pos += 1;
         }
         if self.peek() != Some('}') {
-            return Err("syntax error: `${` without `}`".into());
+            return Err(format!(
+                "syntax error: `${{` without `}}`{}",
+                self.at(start.saturating_sub(2))
+            ));
         }
         let inner: Vec<char> = self.src[start..self.pos].to_vec();
         self.pos += 1;
@@ -1290,7 +1380,7 @@ impl Parser {
         // The operand is parsed by a parser of its own, one level deeper:
         // `${a:-${a:-...}}` nests like commands do.
         let sub = |s: &str, depth: usize| -> PResult<Word> {
-            let mut parser = Parser::new(s.chars().collect(), depth);
+            let mut parser = Parser::inside(s.chars().collect(), depth, None);
             parser.enter()?;
             parser.word_with(WordMode::Free)
         };

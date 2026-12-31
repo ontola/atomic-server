@@ -2,9 +2,10 @@ import { resourceTheme } from '../theme.js';
 import {
   Resource,
   StoreEvents,
-  useCanWrite,
+  useCurrentAgent,
   useStore,
   useTitle,
+  useWriteAccess,
 } from '@tomic/react';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { FaPencil } from 'react-icons/fa6';
@@ -83,15 +84,20 @@ export function EditableTitle({
   const store = useStore();
 
   const [text, setText] = useTitle(resource, Infinity, opts);
-  const [isEditing, setIsEditing] = useState(false);
+  const [editRequested, setIsEditing] = useState(false);
   // Lives here, outside the title, which swaps between two trees (viewing and
   // editing) and would take the picker's state with it. Mounted on first use.
   const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const ref = parentRef || innerRef;
 
-  const canWrite = useCanWrite(resource);
-  const canEdit = canWrite && !lockedReason;
+  const [agent] = useCurrentAgent();
+  const access = useWriteAccess(resource);
+  const canEdit = access === 'write' && !lockedReason;
+  // Rights that are not known (yet) do not keep the title shut.
+  const locked =
+    !!lockedReason || !agent || access === 'read' || access === 'append';
+  const isEditing = editRequested && !locked;
   const inlineAffordances = useInlineTitleAffordances();
 
   // Where the caret goes once the editor mounts. A click lands it on the
@@ -129,9 +135,8 @@ export function EditableTitle({
   }, [hint, nudge, pointedAt, canEdit]);
 
   function handleClick(e: React.MouseEvent<HTMLElement>) {
-    // The tooltip says why this title is locked; opening an editor anyway
-    // would contradict it.
-    if (lockedReason) {
+    // An editor would only take a title that cannot be saved.
+    if (locked) {
       return;
     }
 

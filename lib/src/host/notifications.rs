@@ -7,19 +7,30 @@
 //! Notification is a child of that Inbox. Two devices can record the same
 //! event, so a list shows one item per `notificationSource` (read when any
 //! copy is), as the web app's list does.
+//!
+//! This device records too, what it finds itself: [`record`].
 
 use super::{
     blocked::BlockList,
+    create,
     rows::{agent_picture, row_resource},
+    shares::ACCESS_GRANTED,
     LocalWritePusher,
 };
 use crate::{
-    errors::AtomicResult, identifiers::identifier_body, notify::NOTIFY_LANGUAGE,
-    runtime::AtomicNode, storelike::Query, urls, Db, Storelike, Subject, Value,
+    errors::AtomicResult,
+    identifiers::{canonicalize_scheme, identifier_body},
+    notify::{plain_text, strings, MUTED_KINDS, NOTIFY_LANGUAGE},
+    runtime::AtomicNode,
+    storelike::Query,
+    urls, Db, Storelike, Subject, Value,
 };
 use regex::{Captures, Regex};
 use serde_json::{json, Value as Json};
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
 /// `notifications:inbox`: on the private drive, the Inbox.
 pub const INBOX: &str = "https://atomicdata.dev/properties/inbox";
@@ -27,7 +38,7 @@ pub const INBOX: &str = "https://atomicdata.dev/properties/inbox";
 pub const NOTIFICATION: &str = "https://atomicdata.dev/classes/Notification";
 /// The resource that caused the Notification (a Message).
 pub const NOTIFICATION_SOURCE: &str = "https://atomicdata.dev/properties/notificationSource";
-/// `chat`, `comment` or `reply`.
+/// `chat`, `comment`, `reply`, [`ACCESS_GRANTED`] or one of [`crate::notify`].
 pub const NOTIFICATION_KIND: &str = "https://atomicdata.dev/properties/notificationKind";
 /// The agent who did the thing.
 pub const ACTOR: &str = "https://atomicdata.dev/properties/actor";
@@ -101,12 +112,49 @@ pub(crate) fn without_ids(
 }
 
 /// The notifications of the person's Inbox, newest first, one per source, as
-/// `[{subject, title, body, about, kind, actor, source, occurred_at, read}]`
-/// (`title` is the Notification's `name`, `body` its `description`, `about`
-/// what to open, "" when absent). A bare id in a stored title or body is shown
-/// as a name. What someone this person blocked did is left
+/// `[{subject, title, body, about, kind, actor, source, occurred_at, read,
+/// comment?}]` (`title` is the Notification's `name`, `body` its
+/// `description`, `about` what to open, "" when absent, `comment` the comment
+/// on it to show, see [`comment_on`]). A bare id in a stored title or body, and
+/// a mention, is shown as a name. What someone this person blocked did is left
 /// out. Empty when there is no Inbox on this device.
 pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
+    let mut list = inbox_items(store).await?;
+    list.truncate(limit);
+    for n in &mut list {
+        let field = |name: &str| n[name].as_str().unwrap_or_default();
+        if let Some(comment) = comment_on(store, field("about"), field("source")).await {
+            n["comment"] = json!(comment);
+        }
+        // Its body is the name of the thing, which the title has too.
+        if n["kind"] == ACCESS_GRANTED {
+            n["body"] = json!("");
+        }
+    }
+    Ok(list)
+}
+
+/// `source` when it is a comment on `about` (an entry of a `ChatLog` page about
+/// it), and not a line of the chat `about` or the thing itself. In the spelling
+/// the web page finds it by. The web app's `opensComments` decides the same.
+pub(super) async fn comment_on(store: &Db, about: &str, source: &str) -> Option<String> {
+    let (page, _) = source.split_once('#')?;
+    let page = row_resource(store, &Subject::from(page)).await?;
+    let on = text(&page, urls::ABOUT);
+    (!on.is_empty() && source_id(&on) == source_id(about)).then(|| source_id(source))
+}
+
+/// `<page>#<key>` or a subject, in one spelling.
+pub(super) fn source_id(source: &str) -> String {
+    let id = |subject: &str| canonicalize_scheme(&Subject::from(subject).pure_id());
+    match source.split_once('#') {
+        Some((page, key)) => format!("{}#{key}", id(page)),
+        None => id(source),
+    }
+}
+
+/// All of [`list_notifications`], without `comment`.
+pub(super) async fn inbox_items(store: &Db) -> AtomicResult<Vec<Json>> {
     let Some(inbox) = super::lists::private_drive_list_one(store, INBOX).await? else {
         return Ok(Vec::new());
     };
@@ -166,7 +214,8 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
         let mut json = json!({
             "subject": subject,
             "title": without_ids(&text(&n, urls::NAME), named, someone, Some(item)),
-            "body": without_ids(&text(&n, urls::DESCRIPTION), named, someone, None),
+            "body": without_ids(
+                &plain_text(&text(&n, urls::DESCRIPTION)), named, someone, None),
             "about": text(&n, urls::ABOUT),
             "kind": text(&n, NOTIFICATION_KIND),
             "actor": actor,
@@ -184,6 +233,7 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
             occurred_at,
         };
         // A read copy wins over an unread one; otherwise the newest.
+        let source = source_id(&source);
         match by_source.get(&source) {
             Some(seen) if (seen.read, seen.occurred_at) >= (item.read, item.occurred_at) => {}
             _ => {
@@ -198,7 +248,140 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
             .cmp(&a.occurred_at)
             .then_with(|| a.subject.cmp(&b.subject))
     });
-    Ok(items.into_iter().take(limit).map(|i| i.json).collect())
+    Ok(items.into_iter().map(|i| i.json).collect())
+}
+
+/// How many characters of a message a Notification keeps, as the web app does.
+const BODY_MAX: usize = 140;
+
+/// Something addressed to the person that this device found.
+pub(super) struct Found {
+    /// The comment or chat line (`<page>#<key>`).
+    pub source: String,
+    /// What it is a comment on, or the chat it is in.
+    pub about: String,
+    /// The name of `about`, "" when it has none.
+    pub place: String,
+    /// `mention`, `reply`, `comment` or [`ACCESS_GRANTED`].
+    pub kind: &'static str,
+    pub actor: String,
+    /// "" when unknown.
+    pub actor_name: String,
+    pub text: String,
+    pub at: i64,
+}
+
+/// Put what this device found in the person's Inbox, as the web app does while
+/// it is open (`recordNotification` in `inbox.ts`): the same properties and,
+/// above all, the same source. One that has a Notification already, by this
+/// device or another, is left alone, and two devices that did not know of each
+/// other are one item in every list (see the module docs). A kind the person
+/// muted is left out. The Inbox is made when the private drive has none.
+///
+/// Gives the Notification of each source it wrote. Nothing is written while the
+/// private drive, or the Inbox it names, is not on this device.
+pub(super) async fn record(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    found: Vec<Found>,
+) -> AtomicResult<HashMap<String, String>> {
+    let mut written = HashMap::new();
+    let store = node.db();
+    let home = store.private_drive_subject()?;
+    if found.is_empty() || !store.has_stored_resource(&Subject::from(home.as_str())) {
+        return Ok(written);
+    }
+    let inbox = match super::lists::private_drive_list_one(store, INBOX).await? {
+        Some(inbox) => inbox,
+        None => {
+            let slot = &crate::standard_slots::INBOX;
+            super::location(node, pusher, &home, INBOX, slot).await?
+        }
+    };
+    let Some(settings) = row_resource(store, &Subject::from(inbox.as_str())).await else {
+        return Ok(written);
+    };
+    let muted = strings(&settings, MUTED_KINDS);
+    let language = text(&settings, NOTIFY_LANGUAGE);
+    let (someone, item) = unnamed(&language);
+    let or = |name: &str, fallback: &str| match name.trim() {
+        "" => fallback.to_string(),
+        name => name.to_string(),
+    };
+
+    let mut there: HashSet<String> = sources(store, &inbox).await?;
+    let agent = store.get_default_agent()?;
+    for n in found {
+        if muted.iter().any(|kind| kind == n.kind) || !there.insert(source_id(&n.source)) {
+            continue;
+        }
+        let (who, place) = (or(&n.actor_name, someone), or(&n.place, item));
+        let title = headline(n.kind, &who, &place, &language);
+        let mut body = plain_text(&n.text);
+        if body.chars().count() > BODY_MAX {
+            body = body.chars().take(BODY_MAX).chain(['…']).collect();
+        }
+        let mut builder = create::child_builder(&inbox, NOTIFICATION);
+        for (property, value) in [
+            (urls::NAME, Value::String(title)),
+            (urls::DESCRIPTION, Value::String(body)),
+            (urls::ABOUT, Value::AtomicUrl(n.about.into())),
+            (
+                NOTIFICATION_SOURCE,
+                Value::AtomicUrl(n.source.as_str().into()),
+            ),
+            (NOTIFICATION_KIND, Value::String(n.kind.into())),
+            (ACTOR, Value::AtomicUrl(n.actor.into())),
+            (OCCURRED_AT, Value::Timestamp(n.at)),
+        ] {
+            builder.set(property.into(), value);
+        }
+        // One that fails does not keep the others from being written and linked.
+        match create::create_and_push(node, pusher, &agent, builder).await {
+            Ok(subject) => {
+                written.insert(n.source, subject);
+            }
+            Err(e) => tracing::warn!("[notifications] not recorded: {e}"),
+        }
+    }
+    Ok(written)
+}
+
+/// The web app's `notificationHeadline`. Its list writes its own from the
+/// properties; this is what other clients show.
+fn headline(kind: &str, who: &str, place: &str, language: &str) -> String {
+    let nl = language.starts_with("nl");
+    match kind {
+        "mention" if nl => format!("{who} heeft je genoemd in {place}"),
+        "mention" => format!("{who} mentioned you in {place}"),
+        "reply" if nl => format!("{who} heeft op je gereageerd in {place}"),
+        "reply" => format!("{who} replied to you in {place}"),
+        ACCESS_GRANTED if nl => format!("{who} heeft {place} met je gedeeld"),
+        ACCESS_GRANTED => format!("{who} shared {place} with you"),
+        _ if nl => format!("{who} heeft een opmerking geplaatst bij {place}"),
+        _ => format!("{who} commented on {place}"),
+    }
+}
+
+/// What the Notifications in `inbox` are about, each as [`source_id`].
+async fn sources(store: &Db, inbox: &str) -> AtomicResult<HashSet<String>> {
+    let members = store
+        .query(&Query::new_prop_val(urls::PARENT, inbox))
+        .await?;
+    let mut out = HashSet::new();
+    for subject in &members.subjects {
+        if let Some(n) = row_resource(store, subject).await {
+            out.insert(source_id(&text(&n, NOTIFICATION_SOURCE)));
+        }
+    }
+    Ok(out)
+}
+
+/// What the Notification `subject` says was shared with the person; `None` for
+/// one about something else.
+pub async fn shared_by(store: &Db, subject: &str) -> Option<String> {
+    let n = row_resource(store, &Subject::from(subject)).await?;
+    (text(&n, NOTIFICATION_KIND) == ACCESS_GRANTED).then(|| text(&n, urls::ABOUT))
 }
 
 /// Mark the Notification `subject` read (`readAt` = now), and every other
@@ -247,7 +430,7 @@ async fn list_copies(store: &Db, source: &str) -> AtomicResult<Vec<String>> {
     let mut out = Vec::new();
     for subject in &members.subjects {
         if let Some(n) = row_resource(store, &Subject::from(subject.as_str())).await {
-            if text(&n, NOTIFICATION_SOURCE) == source {
+            if source_id(&text(&n, NOTIFICATION_SOURCE)) == source_id(source) {
                 out.push(subject.to_string());
             }
         }
@@ -256,11 +439,11 @@ async fn list_copies(store: &Db, source: &str) -> AtomicResult<Vec<String>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::{test_support::Device, NoPush};
 
-    async fn inbox(d: &Device) -> String {
+    pub async fn inbox(d: &Device) -> String {
         let inbox = d
             .store
             .create_resource(
@@ -281,6 +464,34 @@ mod tests {
             .unwrap();
         d.node.save_locally(&mut drive).await.unwrap();
         inbox
+    }
+
+    /// A Notification of `kind` about `about`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record(
+        d: &Device,
+        inbox: &str,
+        kind: &str,
+        source: &str,
+        about: &str,
+        actor: &str,
+        at: i64,
+        read: bool,
+    ) -> String {
+        let mut props = vec![
+            (urls::ABOUT, Value::AtomicUrl(about.into())),
+            (NOTIFICATION_SOURCE, Value::AtomicUrl(source.into())),
+            (NOTIFICATION_KIND, Value::String(kind.into())),
+            (ACTOR, Value::AtomicUrl(actor.into())),
+            (OCCURRED_AT, Value::Timestamp(at)),
+        ];
+        if read {
+            props.push((READ_AT, Value::Timestamp(at + 1)));
+        }
+        d.store
+            .create_resource(NOTIFICATION, inbox, "Title", Some(props))
+            .await
+            .unwrap()
     }
 
     async fn notify(

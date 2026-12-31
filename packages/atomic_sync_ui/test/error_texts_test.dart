@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The Dart sources of the packages and the app, with adjacent string literals
-/// joined, so that a sentence split over lines is found.
+/// The Dart sources of the packages and the app and the Rust ones that open an
+/// invite, with adjacent string literals joined, so that a sentence split over
+/// lines is found.
 String _sources() {
   final root = Directory.current.parent.parent.path;
   final dirs = [
@@ -21,6 +22,16 @@ String _sources() {
               !f.path.endsWith('error_texts.dart') &&
               !f.path.endsWith('translations.g.dart'))
             f.readAsStringSync(),
+    for (final file in [
+      'lib/src/runtime/node.rs',
+      'lib/src/sync/invite.rs',
+      'lib/src/sync/invite_grant.rs',
+      'packages/atomic_sync_flutter/rust/src/api/browser_sync.rs',
+      'packages/atomic_sync_flutter/rust/src/api/node.rs',
+    ])
+      File('$root/$file')
+          .readAsStringSync()
+          .replaceAll(RegExp(r'\\\n\s*'), ''),
   ]
       .join('\n')
       .replaceAll(RegExp(r'''(['"])\s*\n\s*\1'''), '')
@@ -45,5 +56,15 @@ void main() {
     expect(shownError(nl, 'Disk quota: 12'), 'Disk quota: 12');
     expect(shownError(tEn, 'The backup failed (503)'),
         'The backup failed (503)');
+  });
+
+  test('an account without assisted recovery: the reason and what to do', () {
+    final nl = tFor('nl');
+    const error = AtomicNoAssistedRecovery('This account has no backup yet.');
+    expect(
+        shownError(nl, error),
+        '${nl('This account has no backup yet.')} '
+        '${nl(AtomicNoAssistedRecovery.advice)}');
+    expect(shownError(tEn, error), '$error');
   });
 }

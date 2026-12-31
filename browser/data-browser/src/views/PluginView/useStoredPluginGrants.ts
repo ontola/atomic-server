@@ -11,29 +11,24 @@ export interface PermissionScope {
 export interface PluginPermissions {
   read: PermissionScope;
   write: PermissionScope;
+  /** Servers it may make Atomic contact, as origins. Older answers lack it. */
+  contact?: PermissionScope;
 }
 
-const defaultValue = {
-  read: {
-    allowAll: false,
-    allowed: [],
-  },
-  write: {
-    allowAll: false,
-    allowed: [],
-  },
-};
+const NOTHING: PermissionScope = { allowAll: false, allowed: [] };
+
+const defaultValue: PluginPermissions = { read: NOTHING, write: NOTHING };
 
 /** `inDrive` is the drive the plugin belongs to, if that is not the open one. */
 export function useStoredPluginGrants(
   plugin: string,
-  type: 'read' | 'write',
+  type: keyof PluginPermissions,
   inDrive?: string,
 ) {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const { drive } = useSettings();
-  const [grants, setGrantsStorage] = useLocalStorage<PluginPermissions>(
+  const [stored, setGrantsStorage] = useLocalStorage<PluginPermissions>(
     grantIdentity(
       store.getServerUrl(),
       inDrive ?? drive,
@@ -43,26 +38,23 @@ export function useStoredPluginGrants(
     defaultValue,
   );
 
+  const grants = stored[type] ?? NOTHING;
+
   const setGrants = (value: PermissionScope) => {
-    setGrantsStorage({
-      ...grants,
-      [type]: value,
-    });
+    // Another kind can have been answered since this render.
+    setGrantsStorage(all => ({ ...all, [type]: value }));
   };
 
   const addGrant = (subject: string) => {
-    if (grants[type].allowAll) return;
+    if (grants.allowAll) return;
 
-    if (grants[type].allowed.includes(subject)) return;
+    if (grants.allowed.includes(subject)) return;
 
-    setGrants({
-      ...grants[type],
-      allowed: [...grants[type].allowed, subject],
-    });
+    setGrants({ ...grants, allowed: [...grants.allowed, subject] });
   };
 
   return {
-    grants: grants[type],
+    grants,
     setGrants,
     addGrant,
   };

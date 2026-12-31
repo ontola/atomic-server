@@ -18,8 +18,8 @@ interface PlacedTable {
 /**
  * Makes a table with `build`, under the parent it belongs to.
  *
- * Without a parent that is the app this chat is making. An app may only write
- * under itself, so a table of its own next to it would be one it can't use.
+ * Without a parent that is the app this chat is making. An app writes
+ * freely only under itself: for a table next to it the person is asked first.
  *
  * A table of the same name under the same parent is returned instead of made a
  * second time: a model that lost the start of a long chat, or that saw an
@@ -101,16 +101,42 @@ async function isApp(store: Store, drive: string, subject: string) {
   );
 }
 
-/** A table's columns by name, with the subjects a model needs to use them. */
-export function columnsForModel({
-  columns,
-  tags,
-}: Pick<BuildTableResult, 'columns' | 'tags'>) {
-  return Object.fromEntries([
-    ['name', { property: core.properties.name }],
-    ...Object.entries(columns).map(([name, property]) => [
-      name,
-      { property, ...(tags[name] ? { tags: tags[name] } : {}) },
-    ]),
-  ]) as Record<string, { property: string; tags?: Record<string, string> }>;
+interface AskedColumn {
+  name: string;
+  type?: string;
+}
+
+/** Whether a column is the name that every row has already, also in Dutch,
+ *  French, Spanish or Indonesian. A second one leaves all rows without a title. */
+export const isRowName = ({ name, type = 'text' }: AskedColumn): boolean =>
+  /^name$/i.test(name.trim()) ||
+  (type === 'text' && /^(naam|nom|nombre|nama)$/i.test(name.trim()));
+
+/**
+ * A table's columns by name, as its app gets them from `store.getData()`: a
+ * model writes code after what it read here. `options` has those of a select.
+ */
+export function columnsForModel(
+  { columns, tags }: Pick<BuildTableResult, 'columns' | 'tags'>,
+  /** What it asked for, to say where its name of a row went. */
+  asked: AskedColumn[] = [],
+): {
+  columns: Record<string, string>;
+  options?: Record<string, { title: string; subject: string }[]>;
+} {
+  const options = Object.entries(tags).map(([column, byTitle]) => [
+    column,
+    Object.entries(byTitle).map(([title, subject]) => ({ title, subject })),
+  ]);
+
+  return {
+    columns: {
+      name: core.properties.name,
+      ...Object.fromEntries(
+        asked.filter(isRowName).map(({ name }) => [name, core.properties.name]),
+      ),
+      ...columns,
+    },
+    ...(options.length > 0 ? { options: Object.fromEntries(options) } : {}),
+  };
 }

@@ -8,12 +8,16 @@ import {
   renderHook,
   screen,
 } from '@testing-library/react';
-import { useHostUI } from './hostUI';
+import { PRESENCE_ACTIVITY_EVENT } from '@tomic/react';
+import { forwardViewKey, useHostUI } from './hostUI';
 import { FrameBridge } from '../../helpers/extensions/FrameBridge';
 import { viewSession } from '../../helpers/extensions/viewSession';
 
 const effects = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
-vi.mock('@tomic/react', () => ({ useStore: () => ({}) }));
+vi.mock('@tomic/react', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tomic/react')>()),
+  useStore: () => ({}),
+}));
 vi.mock('@components/LocaleContext', () => ({
   useLocale: () => ({ locale: 'en' }),
 }));
@@ -84,6 +88,7 @@ describe('frame-scoped import and export consent', () => {
           app: 'atomic:app',
           appTitle: 'Example app',
           mayWriteUnder: async () => true,
+          requireRead: async () => undefined,
           frame: frameRef,
         }),
       );
@@ -133,4 +138,14 @@ describe('frame-scoped import and export consent', () => {
       }
     },
   );
+});
+
+it('hears from a frame that somebody is using it, which keeps them present', () => {
+  const heard = vi.fn();
+  window.addEventListener(PRESENCE_ACTIVITY_EVENT, heard, { once: true });
+
+  expect(forwardViewKey(null, { type: 'atomic.view.active', version: 1 })).toBe(
+    true,
+  );
+  expect(heard).toHaveBeenCalledOnce();
 });

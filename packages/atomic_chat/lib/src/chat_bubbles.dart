@@ -282,6 +282,7 @@ class ChatHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.appColors;
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         icon != null
             ? Container(
@@ -295,7 +296,7 @@ class ChatHeader extends StatelessWidget {
             : personAvatar(title, avatarSize,
                 key: const Key('chat-header-avatar')),
         const SizedBox(width: 10),
-        Expanded(
+        Flexible(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,

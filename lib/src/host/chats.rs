@@ -4,8 +4,15 @@
 
 use super::{create, rows::AI_CHAT, LocalWritePusher};
 use crate::{
-    chat_log::Entry, commit::CommitBuilder, errors::AtomicResult, loro::AtomicLoroDoc,
-    runtime::AtomicNode, storelike::Query, urls, Db, Storelike, Value,
+    chat_log::Entry,
+    commit::CommitBuilder,
+    errors::AtomicResult,
+    loro::AtomicLoroDoc,
+    runtime::AtomicNode,
+    slot,
+    standard_slots::{AI_CHATS, AI_CHATS_FOLDER},
+    storelike::Query,
+    urls, Db, Storelike, Value,
 };
 use serde_json::{json, Value as Json};
 
@@ -500,8 +507,13 @@ pub async fn create_ai_chat(
     let store = node.db();
     let agent = store.get_default_agent()?;
     let home = store.ensure_private_drive_for(&agent).await?;
+    // Older chats stay right under the drive: lists of chats go by class.
+    let parent = match slot::minting_enabled() {
+        true => super::location(node, pusher, &home, AI_CHATS_FOLDER, &AI_CHATS).await?,
+        false => home,
+    };
 
-    let mut builder = create::child_builder(&home, AI_CHAT);
+    let mut builder = create::child_builder(&parent, AI_CHAT);
     builder.set(urls::NAME.into(), Value::String(name.to_string()));
     create::create_and_push(node, pusher, &agent, builder).await
 }

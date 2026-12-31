@@ -26,10 +26,13 @@ use atomic_lib::{
         ensure_ontology_with, ontology_from_json_schema_str, CommitSink, EnsureTarget,
         ImportOptions, OntologyPlan,
     },
-    shell::{Clock, Host, Output, Stdin},
+    shell::{Clock, Files, Host, Output, Stdin},
+    slot::{is_slot_origin, minting_enabled},
+    standard_slots::{Location, APP_IDENTITIES},
+    sync::tombstones::destroyed_at,
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
-    Resource, Storelike, Subject, Value,
+    Commit, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -79,7 +82,7 @@ app check [APP] [< view.js]
 app try APP STEPS   or: app try [APP] STEPS < view.js, for a source that is not saved
   Uses the app as a person does, and says what came of each step, what the app shows and what it saved. Exits with 1 when it failed. Example:
   app try APP '[{\"type\":\"Oma\",\"into\":\"Name\"},{\"press\":\"Save\"},{\"see\":\"Oma\"},{\"reopen\":true},{\"see\":\"Oma\"}]'
-  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone).
+  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone). Every try starts without rows, also without those of an earlier one.
 app update APP [--name NAME] [--emoji EMOJI] [< view.js]
   Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
 app source APP
@@ -117,6 +120,7 @@ const COLUMN: &[&str] = &[
     urls::DATATYPE_PROP,
     urls::CLASSTYPE_PROP,
     urls::ALLOWS_ONLY,
+    urls::IS_DYNAMIC,
 ];
 const OPTION: &[&str] = &[
     urls::SHORTNAME,
@@ -125,6 +129,23 @@ const OPTION: &[&str] = &[
     urls::COLOR,
     urls::EMOJI,
 ];
+
+/// The key of a table in `getData().tables`, as `appTableKey` in
+/// `plugin-app.ts` makes it.
+fn table_key(name: &str) -> String {
+    let parts: Vec<String> = name
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(String::from)
+        .collect();
+    let key = parts.join("-");
+    match key.chars().next() {
+        Some(first) if first.is_ascii_alphabetic() => key,
+        Some(_) => format!("app-{key}"),
+        None => "app-unnamed".into(),
+    }
+}
 
 fn text(resource: &Resource, property: &str) -> Option<String> {
     resource.get(property).ok().map(|value| value.to_string())
@@ -142,7 +163,7 @@ pub struct AppHost<'a> {
 #[async_trait::async_trait(?Send)]
 impl Host for AppHost<'_> {
     fn has(&self, name: &str) -> bool {
-        name == "app" || self.verbs.has(name)
+        name == "app" || name == "website" || self.verbs.has(name)
     }
 
     async fn run(
@@ -180,19 +201,45 @@ impl Host for AppHost<'_> {
         }
     }
 
+    async fn run_with_files(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        files: &Files,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        match name {
+            "website" => self.run_website(args, stdin, files, out, clock).await,
+            _ => self.run(name, args, stdin, out, clock).await,
+        }
+    }
+
     fn overview(&self) -> String {
-        format!("{}\n{OVERVIEW}", self.verbs.overview())
+        let website = super::website::OVERVIEW;
+        format!("{}\n{OVERVIEW}\n{website}", self.verbs.overview())
     }
 }
 
 /// `--name value` and `--name=value`, and what is left.
-struct Args {
+pub(super) struct Args {
     options: BTreeMap<String, String>,
-    rest: Vec<String>,
+    pub(super) rest: Vec<String>,
 }
 
 impl Args {
     fn new(verb: &str, args: &[String], known: &[&str]) -> Result<Self, String> {
+        Self::of("app", verb, args, known)
+    }
+
+    /// The arguments of `command verb`.
+    pub(super) fn of(
+        command: &str,
+        verb: &str,
+        args: &[String],
+        known: &[&str],
+    ) -> Result<Self, String> {
         let mut options = BTreeMap::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -207,7 +254,7 @@ impl Args {
             };
             if !known.contains(&name) {
                 return Err(format!(
-                    "app {verb} has no option --{name}. See: app --help"
+                    "{command} {verb} has no option --{name}. See: {command} --help"
                 ));
             }
             let value = match value {
@@ -227,7 +274,7 @@ impl Args {
             .ok_or_else(|| format!("app create needs --{name}: {why}"))
     }
 
-    fn option(&self, name: &str) -> Option<String> {
+    pub(super) fn option(&self, name: &str) -> Option<String> {
         self.options
             .get(name)
             .map(|value| value.trim().to_string())
@@ -422,7 +469,7 @@ impl AppHost<'_> {
 
     /// Only what this server holds: the store would fetch any other subject
     /// from its host, and a script chooses the subject.
-    async fn read(&self, subject: &str) -> Result<Resource, String> {
+    pub(super) async fn read(&self, subject: &str) -> Result<Resource, String> {
         let subject = Subject::from(subject);
         if !self.appstate.store.has_stored_resource(&subject) {
             return Err(format!("{subject} was not found on this server."));
@@ -486,7 +533,7 @@ impl AppHost<'_> {
             .to_string())
     }
 
-    fn address(&self, app: &str) -> String {
+    pub(super) fn address(&self, app: &str) -> String {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("subject", app)
             .finish();
@@ -545,7 +592,8 @@ impl AppHost<'_> {
         let store = &self.appstate.store;
         let subject = app.subject();
         let main = app.part("app-data")?;
-        let row_class = text(&self.read(&main).await.ok()?, urls::CLASSTYPE_PROP);
+        let table = self.read(&main).await.ok()?;
+        let row_class = text(&table, urls::CLASSTYPE_PROP);
         let mut data = json!({ "table": main, "rowClass": row_class });
         // By name, as `setAppTables` in `plugin-app.ts` stores them.
         let named: Json = app
@@ -559,6 +607,10 @@ impl AppHost<'_> {
             .collect();
         if tables.contains(&main) {
             data["tables"] = Json::Object(named);
+        } else {
+            // One table is found by name too, as the browser does (`hostStore.ts`).
+            let key = table_key(&text(&table, urls::NAME).unwrap_or_else(|| "main".into()));
+            data["tables"] = json!({ key: { "table": main, "rowClass": row_class } });
         }
         tables.insert(main);
 
@@ -934,7 +986,7 @@ impl AppHost<'_> {
         }))
     }
 
-    fn edits(&self) -> Result<Edits<'_>, String> {
+    pub(super) fn edits(&self) -> Result<Edits<'_>, String> {
         Ok(Edits {
             writer: self.writer()?,
         })
@@ -942,7 +994,7 @@ impl AppHost<'_> {
 }
 
 /// Commits of the connection.
-struct Edits<'a> {
+pub(super) struct Edits<'a> {
     writer: Writer<'a>,
 }
 
@@ -980,7 +1032,7 @@ impl Edits<'_> {
         .map_err(|e| e.to_string())
     }
 
-    async fn create(
+    pub(super) async fn create(
         &self,
         class: &str,
         parent: &str,
@@ -993,7 +1045,7 @@ impl Edits<'_> {
     }
 
     /// Sets properties. `false` when they had these values.
-    async fn set(
+    pub(super) async fn set(
         &self,
         resource: &mut Resource,
         values: Vec<(&str, Json)>,
@@ -1124,16 +1176,40 @@ impl Edits<'_> {
                 return Ok(folder);
             }
         }
-        let folder = self
-            .create(
-                urls::FOLDER,
-                drive,
-                vec![(urls::NAME, Value::String("App identities".into()))],
-            )
-            .await?;
+        let folder = match self.make_slot(drive, &APP_IDENTITIES).await? {
+            Some(slot) => slot,
+            None => {
+                self.create(
+                    APP_IDENTITIES.class,
+                    drive,
+                    vec![(urls::NAME, Value::String(APP_IDENTITIES.name.into()))],
+                )
+                .await?
+            }
+        };
         self.set(&mut resource, vec![(pointer, json!(folder))])
             .await?;
         Ok(folder)
+    }
+
+    /// Makes a standard location, unless it is there. `None` while slots are not
+    /// made yet, and in a drive with an address instead of an Atomic ID.
+    async fn make_slot(&self, drive: &str, slot: &Location) -> Result<Option<String>, String> {
+        if !minting_enabled() || !is_slot_origin(drive) {
+            return Ok(None);
+        }
+        let store = self.store();
+        let seed = slot.seed(drive).map_err(|e| e.to_string())?;
+        let id = seed.id().map_err(|e| e.to_string())?;
+        if store.get_resource(&id.as_str().into()).await.is_err() {
+            let after_deletion = destroyed_at(store, &id).map_or(0, |gone| gone + 1);
+            let at = atomic_lib::utils::now().max(after_deletion);
+            let commit = Commit::create_slot(&seed, drive, &self.writer.agent, at, store)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.submit(commit).await?;
+        }
+        Ok(Some(id))
     }
 
     /// Gives the row class its fields, after `name`, which every row has.

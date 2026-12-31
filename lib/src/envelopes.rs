@@ -575,6 +575,15 @@ fn genesis_envelope_from_row(store: &Db, subject: &str) -> Option<StoredEnvelope
     envelope_from_commit_row(store, subject, &genesis_signature(subject)?)
 }
 
+/// Who signed the genesis commit that names `subject`, going by the commit row
+/// of it that is kept here. Only applying a commit writes such a row.
+pub(crate) fn genesis_signer(store: &Db, subject: &str) -> Option<String> {
+    let commit = crate::identifiers::commit_subject(&genesis_signature(subject)?);
+    let row = store.get_propvals(&commit).ok()?;
+    row.get(crate::urls::SIGNER)
+        .map(|signer| signer.to_string())
+}
+
 /// Whether the commit row queued in `transaction` for `signature` gives back
 /// exactly `json` when read, so a tag row can stand in for the envelope.
 fn commit_row_rebuilds(transaction: &Transaction, signature: &str, json: &str) -> bool {

@@ -39,6 +39,7 @@ class FakePortal {
 
   /// When set, taken checkpoint numbers answer 409 this many times.
   int checkpointRaces = 0;
+  bool canEnroll = true;
 
   Map<String, dynamic> enroll(String drive, {String status = 'active'}) =>
       enrollments[drive] = {
@@ -97,7 +98,7 @@ class FakePortal {
             {...e, 'last_backup_at': stored.isEmpty ? null : 1700000000},
         ]);
       case 'cloud-vault/eligibility':
-        return _json({'can_enroll': true});
+        return _json({'can_enroll': canEnroll});
       case 'cloud-vault/enroll':
         return _json({'enrollment': enroll(body!['drive_subject'] as String)});
       case 'p/key' when request.method == 'GET':
@@ -319,7 +320,12 @@ class FakeVault implements AtomicVault {
     if (id == 'damaged') {
       throw const AtomicError(kind: ErrorKind.other, message: 'damaged');
     }
-    return wanted.contains(id) ? id : null;
+    if (!wanted.contains(id)) return null;
+    node.filesElsewhere = [
+      for (final file in node.filesElsewhere)
+        if (file != id) file,
+    ];
+    return id;
   }
 
   @override
@@ -768,6 +774,13 @@ void main() {
     expect(backup.status.state, VaultBackupState.backedUp);
     await backup.setEnabled(home, false);
     expect(backup.status.state, VaultBackupState.off);
+  });
+
+  test('a drive the account does not back up by itself is off, not failed',
+      () async {
+    portal.canEnroll = false;
+    expect((await service().backUpNow()).state, VaultBackupState.off);
+    expect(portal.stored, isEmpty);
   });
 
   test('files are stored once, and the ones elsewhere are counted', () async {

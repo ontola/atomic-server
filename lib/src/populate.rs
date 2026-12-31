@@ -99,6 +99,22 @@ fn base_models() -> (Vec<Property>, Vec<Class>) {
             allows_only: None,
         },
         Property {
+            class_type: None,
+            data_type: DataType::AtomicUrl,
+            shortname: "slot-origin".into(),
+            description: "The resource a slot was first made in: a drive or another slot. Part of the slot's content-addressed identity, so it never changes, also not when the slot is moved.".into(),
+            subject: urls::SLOT_ORIGIN.into(),
+            allows_only: None,
+        },
+        Property {
+            class_type: None,
+            data_type: DataType::String,
+            shortname: "slot-key".into(),
+            description: "What a slot is for within its `slotOrigin`, like `trash` or `view/board`. Part of the slot's content-addressed identity, so it never changes. Not a display name.".into(),
+            subject: urls::SLOT_KEY.into(),
+            allows_only: None,
+        },
+        Property {
             class_type: Some(urls::PROPERTY.into()),
             data_type: DataType::ResourceArray,
             shortname: "requires".into(),

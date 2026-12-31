@@ -1,3 +1,4 @@
+import 'change_recorder.dart';
 import 'exceptions.dart';
 import 'lists.dart';
 import 'store.dart';
@@ -152,7 +153,9 @@ class Resource {
       final values = _merged();
       if (values.isEmpty) {
         throw const StoreException(
-            StoreErrorKind.invalid, 'A new resource needs properties');
+          StoreErrorKind.invalid,
+          'A new resource needs properties',
+        );
       }
       final created = await backend.createResource(values);
       _subject = created;
@@ -162,13 +165,32 @@ class Resource {
       _removed.clear();
       _store.remember(this);
       await reload();
+      ChangeRecorder.of(_store)?.added(subject, _saved);
       return;
     }
     if (!isDirty) return;
-    await backend.saveChanges(subject, Map.of(_changes), _removed.toList());
-    _changes.clear();
-    _removed.clear();
+    await _recorded({..._changes.keys, ..._removed}, () async {
+      await backend.saveChanges(subject, Map.of(_changes), _removed.toList());
+      _changes.clear();
+      _removed.clear();
+    });
+  }
+
+  /// Runs [write], which changes [properties], and reads the result; a
+  /// [ChangeRecorder] around it hears what they were and are.
+  Future<void> _recorded(
+    Iterable<String> properties,
+    Future<void> Function() write,
+  ) async {
+    final recorder = ChangeRecorder.of(_store);
+    if (recorder == null) {
+      await write();
+      return reload();
+    }
+    final before = (await _store.backend.getResource(subject)).props;
+    await write();
     await reload();
+    recorder.changed(subject, properties, before, _saved);
   }
 
   /// `true` once [destroy] has deleted this resource.
@@ -185,8 +207,11 @@ class Resource {
   Future<void> destroy() async {
     if (_destroyed) return;
     if (!_isNew) {
+      final recorder = ChangeRecorder.of(_store);
+      final tree = await recorder?.snapshot(subject);
       await _store.backend.destroyResource(subject);
       _store.forget(subject);
+      if (tree != null) recorder!.removed(tree);
     }
     _destroyed = true;
   }
@@ -196,13 +221,23 @@ class Resource {
   /// [delete] by index, then [push] at the end. Unlike [setJson] and [save],
   /// edits from other devices to other items are kept. Throws
   /// [StoreException] (`invalid` when the backend has no list edits).
-  Future<void> editList(String property,
-      {Map<int, Object?> replace = const {},
-      List<int> delete = const [],
-      List<Object?> push = const []}) async {
-    await _lists.editList(subject, property,
-        replace: replace, delete: delete, push: push);
-    await reload();
+  Future<void> editList(
+    String property, {
+    Map<int, Object?> replace = const {},
+    List<int> delete = const [],
+    List<Object?> push = const [],
+  }) async {
+    final lists = _lists;
+    await _recorded(
+      [property],
+      () => lists.editList(
+        subject,
+        property,
+        replace: replace,
+        delete: delete,
+        push: push,
+      ),
+    );
   }
 
   /// Take back the last [editList] on this resource made here. `false` when
@@ -223,7 +258,9 @@ class Resource {
   ListsBackend get _lists =>
       _store.lists ??
       (throw const StoreException(
-          StoreErrorKind.invalid, 'This store cannot edit lists'));
+        StoreErrorKind.invalid,
+        'This store cannot edit lists',
+      ));
 
   /// Read the resource again from the store, keeping unsaved changes.
   Future<void> reload() async {

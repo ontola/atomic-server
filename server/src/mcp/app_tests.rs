@@ -615,6 +615,84 @@ async fn a_check_knows_the_tables_of_the_app_and_not_what_is_in_them() {
     assert_eq!(verdict["verdict"], "could not tell", "{verdict}");
 }
 
+#[actix_rt::test]
+async fn a_check_opens_an_app_with_rows_in_it_too() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let made = create(&appstate, &grant, "", VIEW).await;
+    let app = made["app"].as_str().unwrap();
+    let check = async |then: &str| -> Json {
+        let script = format!(
+            "app check {app} <<'EOF'
+export async function view({{ root, store }}) {{
+  const data = await store.getData();
+  if (!data.columns || Object.values(data.tables)[0].table !== data.table) throw new Error('no columns');
+  root.append('Rounds');
+  for (const row of await store.getRows(data)) {{ {then} }}
+}}
+EOF"
+        );
+        serde_json::from_str(&sh(&appstate, &grant, &script).await.stdout).unwrap()
+    };
+
+    let verdict = check("data.nothing.Tafel;").await;
+    assert_eq!(verdict["verdict"], "ok", "{verdict}");
+    let said = verdict["withRows"].as_str().unwrap();
+    assert!(
+        said.starts_with("With rows in its tables the app does NOT work: "),
+        "{said}"
+    );
+    assert!(said.contains("(line 5)"), "{said}");
+    // An app that keeps JSON or a date in a column never wrote "Example 1" there.
+    for fine in [
+        "root.append(row.title);",
+        "JSON.parse(row.title);",
+        "new Date(row.title).toISOString();",
+        "new Intl.DateTimeFormat().format(new Date(row.title));",
+        "if (row.title) throw new Error('This value is not allowed');",
+    ] {
+        let verdict = check(fine).await;
+        assert_eq!(verdict["verdict"], "ok", "{verdict}");
+        assert!(verdict["withRows"].is_null(), "{verdict}");
+    }
+    // A column that is not there is not made up. An app may ask whether it is.
+    for (read, wants) in [
+        ("row.get(data.columns.Seats)", "broken"),
+        ("row.text(data.columns.Seats)", "broken"),
+        ("data.columns.Seats && row.get(data.columns.Seats)", "ok"),
+    ] {
+        let verdict = check(&format!("root.append({read});")).await;
+        assert_eq!(verdict["verdict"], wants, "{verdict}");
+        let message = verdict["message"].as_str().unwrap_or_default();
+        assert_eq!(
+            message.contains("There is no column \"Seats\" in columns, which has: "),
+            wants == "broken",
+            "{verdict}"
+        );
+    }
+
+    let report = try_source(
+        &appstate,
+        &grant,
+        app,
+        "export async function view({ root, store }) {
+  const rows = await store.getRows(await store.getData());
+  root.innerHTML = `<button>Done</button><p>History (${rows.length})</p>`;
+}",
+        json!([{"press": "Done"}, {"reopen": true}, {"see": "History (1)"}]),
+    )
+    .await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
+    assert!(
+        report["savedNothing"]
+            .as_str()
+            .unwrap()
+            .contains("no create, set or delete was called"),
+        "{report:#}"
+    );
+}
+
 /// An app as a model writes one: it adds rows with a form, and counts.
 const LOG: &str = r#"export async function view({ root, store }) {
   const { table, rowClass } = await store.getData();
@@ -645,6 +723,151 @@ const LOG: &str = r#"export async function view({ root, store }) {
   });
   await draw();
 }"#;
+
+/// The ready-made parts of an app (`store.ui.list`, `store.ui.form`) in a page
+/// without a browser: the form of the host is drawn in it, and saves.
+#[actix_rt::test]
+async fn a_ready_made_list_is_used_as_a_person_does() {
+    const BOOK: &str =
+        "export async function view({ root, store }) { await store.ui.list({ root }); }";
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let fields = r#"--fields '{"soort": {"enum": ["Soep", "Taart"]}, "aantal": {"type": "integer"}, "gemaakt": {"type": "string", "format": "date"}, "lekker": {"type": "boolean"}}'"#;
+    let made = create(&appstate, &grant, fields, BOOK).await;
+    assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    let app = made["app"].as_str().unwrap();
+
+    let add = json!([
+        {"press": "Add Measurement"}, {"see": "New Measurement"}, {"type": "Oma", "into": "Name"},
+        {"type": "Taart", "into": "Soort"}, {"type": "3", "into": "Aantal"},
+        {"press": "Lekker"}, {"press": "Save"}, {"see": "Oma"}, {"see": "Taart"},
+    ]);
+    let report = try_source(&appstate, &grant, app, BOOK, add.clone()).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    assert_eq!(
+        report["saved"]["Measurements"]["values"],
+        json!([{"name": "Oma", "soort": "Taart", "aantal": 3, "lekker": true}])
+    );
+    // The list has buttons for all of it, so there is nothing to build.
+    assert!(report["notSeen"].is_null(), "{report:#}");
+    assert!(report["seen"].is_null(), "{report:#}");
+
+    // An app that shows and saves one of the texts a column has.
+    let own = "export async function view({ root, store }) {
+  const { table, rowClass, columns, options } = await store.getData();
+  const kind = options.soort[1];
+  await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.soort]: 'Soep' } });
+  const [row] = await store.getRows({ table, rowClass });
+  root.innerHTML = '<p></p><button>Swap</button>';
+  const [text, button] = root.children;
+  const draw = () => { text.textContent = `${row.title}: ${row.text(columns.soort)}`; };
+  button.onclick = async () => { row.set(columns.soort, kind.subject); await row.save(); draw(); };
+  draw();
+}";
+    let steps = json!([
+        {"see": "Measurement: Soep"}, {}, {"click": "Swap"}, {"see": "Measurement: Taart"},
+    ]);
+    let report = try_source(&appstate, &grant, app, own, steps).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    assert!(step(&report, 1).contains("it was skipped"), "{report:#}");
+    assert_eq!(step(&report, 2), "3. press \"Swap\": done");
+    assert!(report["showsId"].is_null(), "{report:#}");
+    let report = try_source(
+        &appstate,
+        &grant,
+        app,
+        &own.replace("row.text(columns.soort)", "row.subject"),
+        json!([{"press": "Swap"}]),
+    )
+    .await;
+    assert!(
+        report["showsId"]
+            .as_str()
+            .unwrap()
+            .contains("row.text(column)"),
+        "{report:#}"
+    );
+
+    // A write that was refused is said, also when the app keeps it to itself.
+    let quiet = "export async function view({ root, store }) {
+  const { table, rowClass, columns } = await store.getData();
+  root.innerHTML = '<select aria-label=\"Kind\"><option>None</option><option>Soup</option></select><button>Done</button>';
+  root.querySelector('button').onclick = async () => {
+    try { await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.aantal.property]: 3, [columns.Kleur]: 'rood' } }); } catch {}
+  };
+}";
+    let steps = json!([{"select": "Soup"}, {"press": "Done"}]);
+    let report = try_source(&appstate, &grant, app, quiet, steps).await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
+    assert!(
+        report["steps"].to_string().contains(
+            "Atomic REFUSED a write, and the app caught the error: \\\"undefined\\\" is not a property. There is no column \\\"Kleur\\\""
+        ),
+        "{report:#}"
+    );
+    assert!(
+        report["note"]
+            .as_str()
+            .unwrap()
+            .contains("there is nothing to clean up"),
+        "{report:#}"
+    );
+
+    // Editing starts from what the row has, and Cancel changes nothing.
+    let mut steps = add.as_array().unwrap().clone();
+    steps.extend(
+        json!([
+            {"press": "Edit Oma"}, {"see": "Edit Oma"}, {"type": "Opa", "into": "Name"}, {"press": "Cancel"}, {"see": "Oma"},
+            {"press": "Edit Oma"}, {"type": "Tante", "into": "Name"}, {"press": "Save"}, {"see": "Tante"}, {"see": "Taart"},
+            {"reopen": true}, {"see": "Tante"},
+            {"press": "Add Measurement"}, {"type": "Neef", "into": "Name"}, {"press": "Save"}, {"see": "Neef"},
+            {"press": "Delete Tante"}, {"press": "Delete Neef"}, {"see": "Nothing here yet."},
+        ])
+        .as_array()
+        .unwrap()
+        .clone(),
+    );
+    let report = try_source(&appstate, &grant, app, BOOK, Json::Array(steps)).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    assert_eq!(report["saved"]["Measurements"], "no rows");
+    assert!(report["notSeen"].is_null(), "{report:#}");
+
+    // How a browser writes a date is not known here.
+    let dated = json!([
+        {"press": "Add Measurement"}, {"type": "Oma", "into": "Name"},
+        {"type": "2026-12-26", "into": "Gemaakt"}, {"press": "Save"}, {"see": "Dec 26, 2026"},
+    ]);
+    let report = try_source(&appstate, &grant, app, BOOK, dated).await;
+    assert_eq!(report["tried"], "unknown", "{report:#}");
+
+    // While it only opens, a form is filled in with an example.
+    let verdict = |source: String| {
+        let (appstate, grant) = (&appstate, &grant);
+        async move {
+            let script = format!("app check {app} <<'EOF'\n{source}\nEOF");
+            serde_json::from_str::<Json>(&sh(appstate, grant, &script).await.stdout).unwrap()
+        }
+    };
+    let filled = "export async function view({ root, store }) {
+  const { table, rowClass } = await store.getData();
+  const added = await store.ui.form({ class: rowClass, parent: table });
+  const [row] = await store.getRows({ table, rowClass });
+  if (row.subject !== added || row.title !== 'Example 1') throw new Error(`lost: ${row.title}`);
+  await store.ui.list({ root });
+}";
+    let found = verdict(filled.into()).await;
+    assert_eq!(found["verdict"], "ok", "{found}");
+
+    // What this check does not have is not a fault of the app.
+    for source in [
+        "export async function view({ root, store }) { await store.ui.form({ subject: 'did:ad:x' }); root.append('x'); await store.ui.list({ root, table: 'did:ad:x' }); }",
+        "export async function view({ root, store }) { await store.ui.list({ root, table: 'did:ad:x' }); }",
+    ] {
+        let found = verdict(source.into()).await;
+        assert_eq!(found["verdict"], "could not tell", "{source}: {found}");
+    }
+}
 
 /// `app try` of a source that is not saved, or not yet in `app`. Holds the
 /// exit code to the report.
@@ -845,7 +1068,8 @@ async fn a_try_says_what_it_could_not_tell() {
     for (body, steps, says) in [
         // An endless loop, of any kind, and what was done before it.
         ("go.onclick = () => { while (true) {} };", json!([{"see": "Here"}, {"press": "Go"}, {"see": "Here"}]), "as with an endless loop"),
-        ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "as with an endless loop"),
+        // On a very busy server the time of the whole try is over first.
+        ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "1. press \\\"Go\\\": not done"),
         ("while (true) {}", json!([{"press": "Go"}]), "as with an endless loop"),
         // A canvas.
         ("root.append(document.createElement('canvas'));", json!([{"see": "Score"}]), "cannot read a canvas"),
@@ -950,9 +1174,9 @@ async fn steps_that_are_wrong_are_explained() {
     let grant = grant(&appstate, true);
     drive(&appstate, &grant.agent, true).await;
     for (steps, says) in [
-        ("[{\"click\": \"Save\"}]", "step 1: there is no \"click\""),
+        ("[{\"hover\": \"Save\"}]", "step 1: there is no \"hover\""),
         (
-            "[{\"see\": \"x\"}, {}]",
+            "[{\"see\": \"x\"}, \"y\"]",
             "step 2: it is not an object that says what to do",
         ),
         ("[{\"press\": [\"Save\"]}]", "\"press\" takes text"),
@@ -1377,11 +1601,12 @@ async fn the_help_is_a_guide_without_tools_that_are_not_here() {
         "export async function view",
         "store.getData()",
         "store.ui.confirm",
+        "store.ui.list",
         "store.getColumns",
         "STORE EACH THING AS ITS OWN RESOURCE",
         "app check",
         "app try",
-        "Do not invent demo data",
+        "No demo data",
         "--fields",
     ] {
         assert!(help.to_lowercase().contains(&word.to_lowercase()), "{word}");

@@ -1,4 +1,11 @@
-import { contacts } from '@tomic/lib';
+import {
+  ai,
+  canonicalizeScheme,
+  contacts,
+  isSlotOrigin,
+  slotId,
+  standardSlots,
+} from '@tomic/lib';
 import { HIDDEN_CLASS_LABELS } from './hiddenFromChildLists';
 
 /**
@@ -101,10 +108,14 @@ function nameOf(row: ResourceUsage): string {
  * Arrange rows into the drive's folder tree, with sizes rolled up. A row whose
  * parent is not in the set (the drive itself, or something moved out) becomes a
  * root; the drive row is returned as the tree's root when present.
+ *
+ * `aiChatsFolder` is what the drive's pointer names. That folder, or the slot
+ * for it, and the chats outside it are one "AI chats" node.
  */
 export function buildStorageTree(
   rows: ResourceUsage[],
   driveSubject: string,
+  aiChatsFolder?: string,
 ): StorageNode {
   const nodes = new Map<string, StorageNode>();
   const classOf = new Map<string, string>();
@@ -145,6 +156,27 @@ export function buildStorageTree(
     (parent && parent !== node ? parent : root).children.push(node);
   }
 
+  const chatFolders = [
+    aiChatsFolder && canonicalizeScheme(aiChatsFolder),
+    isSlotOrigin(driveSubject)
+      ? slotId(driveSubject, standardSlots.aiChats.key)
+      : undefined,
+  ];
+  const isChat = (node: StorageNode) =>
+    classOf.get(node.subject) === ai.classes.aiChat;
+  const [chats, ...otherChats] = root.children.filter(n =>
+    chatFolders.includes(canonicalizeScheme(n.subject)),
+  );
+
+  if (chats) {
+    chats.children.push(
+      ...otherChats.flatMap(n => n.children.splice(0)),
+      ...root.children.filter(isChat),
+    );
+    root.children = root.children.filter(n => !isChat(n));
+    chats.name = `${HIDDEN_CLASS_LABELS[ai.classes.aiChat]} (${chats.children.filter(isChat).length})`;
+  }
+
   // Guard against a parent cycle: only follow each node once.
   const seen = new Set<string>();
 
@@ -160,7 +192,9 @@ export function buildStorageTree(
       node.totalFileBytes += child.totalFileBytes;
     }
 
-    node.children = bundleHidden(node.children, classOf, node === root);
+    // The folder of the AI chats is itself their bundle.
+    if (node !== chats)
+      node.children = bundleHidden(node.children, classOf, node === root);
     node.children.sort((a, b) => b.totalBytes - a.totalBytes);
   };
 

@@ -430,9 +430,10 @@ fn due_of(resource: &Resource, progress: Option<&routines::Progress>, clock: Clo
 }
 
 /// A one-line title for something assigned that has no name, such as a
-/// message: the start of its text without Markdown marks (`textSnippet`).
+/// message: the start of its text without Markdown marks, a mention as
+/// `@Name` (`textSnippet`).
 pub(super) fn text_snippet(text: &str, max: usize) -> String {
-    let stripped: String = text
+    let stripped: String = crate::notify::plain_text(text)
         .chars()
         .filter(|c| !matches!(c, '#' | '*' | '_' | '`' | '>' | '~' | '[' | ']'))
         .collect();
@@ -515,7 +516,7 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
 /// `agent`, in every drive: one indexed property/value lookup per spelling,
 /// as the web asks its local database. Trashed ones are left out. Done ones are
 /// among them and the order says nothing, so any limit could hide an open task.
-async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
+pub(super) async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for value in agent_spellings(agent) {
@@ -2971,6 +2972,8 @@ mod tests {
     fn a_message_without_a_name_gets_the_start_of_its_text() {
         assert_eq!(text_snippet("  **Fix** the\n `door` ", 80), "Fix the door");
         assert_eq!(text_snippet("abcdefghij", 5), "abcd…");
+        let mention = r#"[@ id="atomic:agent:x" label="Rik Test"] look"#;
+        assert_eq!(text_snippet(mention, 80), "@Rik Test look");
     }
 
     #[test]

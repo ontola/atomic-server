@@ -83,6 +83,8 @@ pub const CONSTRAINTS: &str = "https://atomicdata.dev/properties/constraints";
 pub const LENS_FROM: &str = "https://atomicdata.dev/properties/lensFrom";
 pub const LENS_TO: &str = "https://atomicdata.dev/properties/lensTo";
 pub const LENS_TRANSFORM: &str = "https://atomicdata.dev/properties/lensTransform";
+pub const SLOT_ORIGIN: &str = "https://atomicdata.dev/properties/slotOrigin";
+pub const SLOT_KEY: &str = "https://atomicdata.dev/properties/slotKey";
 pub const RECOMMENDS: &str = "https://atomicdata.dev/properties/recommends";
 // ... for Drives
 pub const DEFAULT_ONTOLOGY: &str =
@@ -212,6 +214,8 @@ pub const PARENT: &str = "https://atomicdata.dev/properties/parent";
 pub const READ: &str = "https://atomicdata.dev/properties/read";
 pub const WRITE: &str = "https://atomicdata.dev/properties/write";
 pub const APPEND: &str = "https://atomicdata.dev/properties/append";
+/// The signalling service the members of a drive meet through (`sync::webrtc`).
+pub const SIGNALING_URL: &str = "https://atomicdata.dev/properties/signaling-url";
 pub const CHILDREN: &str = "https://atomicdata.dev/properties/children";
 pub const SUBRESOURCES: &str = "https://atomicdata.dev/properties/subresources";
 pub const SUBDOMAIN: &str = "https://atomicdata.dev/properties/subdomain";

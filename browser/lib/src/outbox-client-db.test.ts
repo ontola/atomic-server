@@ -633,6 +633,53 @@ describe('the outbox in the client database', () => {
     second.store.setServerConnected(false);
   });
 
+  it.each([false, true])(
+    'deletes an unacknowledged creation after reload (delivery started: %s)',
+    async started => {
+      const agent = await newAgent();
+      const db = Object.assign(new FakeClientDb(), {
+        supportsDurablePersistence: true,
+      });
+      const first = await tab(agent, db, started);
+      const doc = await first.store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        propVals: { [core.properties.name]: 'Temporary' },
+      });
+
+      if (started) {
+        // The server can have the drive even if the tab closes before the
+        // reply. Do not rely on a failure handler to record the attempt.
+        first.postCommitSpy.mockImplementation(
+          () => new Promise<never>(() => {}),
+        );
+        await Promise.race([
+          doc.save(),
+          vi.waitFor(() => expect(first.postCommitSpy).toHaveBeenCalledOnce()),
+        ]);
+        expect(first.postCommitSpy.mock.calls[0][0].isGenesis).toBe(true);
+        first.store.setServerConnected(false);
+      } else {
+        await expect(doc.save()).resolves.toBe('offline');
+        expect(first.postCommitSpy).not.toHaveBeenCalled();
+      }
+
+      const offline = await tab(agent, db, false);
+      const restored = await offline.store.getResource(doc.subject);
+      expect(restored.title).toBe('Temporary');
+      await restored.destroy();
+      expect(offline.posted).toEqual([]);
+
+      const online = await tab(agent, db, true);
+      await online.store.syncDirtyResources();
+      expect(online.posted.map(c => [c.subject, c.destroy])).toEqual(
+        started ? [[doc.subject, true]] : [],
+      );
+      expect(online.store.outbox.hasPending(doc.subject)).toBe(false);
+      online.store.setServerConnected(false);
+    },
+  );
+
   it('an offline delete is on disk before destroy() resolves', async () => {
     const agent = await newAgent();
     const db = new FakeClientDb();
@@ -678,6 +725,34 @@ describe('the outbox in the client database', () => {
       { subject: 'did:ad:pending-edit', enqueuedAt: 3, baseVersion: 'AAEC' },
     ]);
     expect(localStorage.getItem(`atomic.outbox.${agent.subject}`)).toBeNull();
+  });
+
+  it('records delivery in localStorage when the database never attached', async () => {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+      openState: 'unavailable',
+      waitForInit: async () => false,
+      whenOpen: async () => false,
+    });
+    const { store, postCommitSpy } = await tab(agent, db, true);
+    const doc = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+
+    let rowAtSend: Record<string, unknown> | undefined;
+    postCommitSpy.mockImplementationOnce(async commit => {
+      [rowAtSend] = JSON.parse(
+        localStorage.getItem(`atomic.outbox.${agent.subject}`) ?? '[]',
+      );
+
+      return commit;
+    });
+    await doc.save();
+    expect(rowAtSend?.subject).toBe(doc.subject);
+    expect(rowAtSend?.genesisUnsent).toBeUndefined();
+    store.setServerConnected(false);
   });
 
   it('keeps using localStorage with a database that has no outbox', async () => {
@@ -948,9 +1023,21 @@ describe('local-first saves', () => {
       for (const part of [app.app, app.entrypoint, app.data, app.rowClass])
         expect(reloaded.store.outbox.hasPending(part)).toBe(true);
 
-      const delivering = app.deliver();
+      let namedBefore: unknown;
+      const kept: unknown[] = [];
+      const delivering = app.deliver(async issued => {
+        kept.push(issued);
+        namedBefore = (await store.getResource(app.app)).get(
+          core.properties.write,
+        );
+      });
       release();
       const key = await delivering;
+      // The key could be stored before the app named it.
+      expect(kept).toEqual([
+        { subject: key.agent, secret: key.secret, app: app.app },
+      ]);
+      expect(namedBefore ?? []).not.toContain(key.agent);
 
       const at = (subject: string) =>
         posted.findIndex(commit => commit.subject === subject);

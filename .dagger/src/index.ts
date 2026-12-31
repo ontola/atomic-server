@@ -51,13 +51,17 @@ const TOUCH_WORKSPACE_SOURCES = [
     '-type f -exec touch {} +',
 ];
 
-/** The browser files server/build.rs embeds (`SHARED_FILES` there). */
+/** The browser files the server embeds (`SHARED_FILES` in server/build.rs). */
 const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/viewClient.js',
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
   'browser/data-browser/src/chunks/AppPage/checkDriver.js',
   'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
+  'browser/data-browser/src/chunks/AppPage/checkForm.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
+  'browser/data-browser/src/chunks/Website/websiteGuide.md',
+  // Only its tests read this one.
+  'browser/data-browser/src/chunks/Website/websiteCases.json',
   'browser/lib/src/plugin-schema-terms.json',
 ];
 
@@ -969,8 +973,8 @@ export class AtomicServer {
       depsContainer
         .withWorkdir('/app')
         // 2. Packages reached through node_modules need a `dist`. Building
-        //    only lib and react left `@tomic/plugin`, `@tomic/service-ui` and
-        //    `@tomic/edit-mode/react` unresolvable, and `@tomic/form-app`
+        //    only lib and react left `@tomic/plugin` and `@tomic/service-ui`
+        //    unresolvable, and `@tomic/form-app`
         //    needs `@tomic/form-renderer`. Build the complete dependency graph,
         //    including the shared UI/table/pure-helper packages, from TypeScript
         //    alone, so this stays in the cheap static tier beside lint and
@@ -1019,11 +1023,26 @@ export class AtomicServer {
     // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
+    // frameHandles.test.ts runs the script of the desktop app's frames.
+    // hostAbi.test.ts in `plugin` compares its types with the server's, and
+    // exportBindings.test.ts there reads an example plugin.
     const unitTests = this.testExec(
       prepared
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
+        )
+        .withFile(
+          '/desktop/src/frame_handles.js',
+          this.source.file('desktop/src/frame_handles.js'),
+        )
+        .withFile(
+          '/server/src/plugins/host_abi/mod.rs',
+          this.source.file('server/src/plugins/host_abi/mod.rs'),
+        )
+        .withDirectory(
+          '/plugin-examples/host-abi-statement',
+          this.source.directory('plugin-examples/host-abi-statement'),
         )
         .withWorkdir('/app'),
       ['pnpm', 'run', 'test'],
@@ -2166,6 +2185,13 @@ export class AtomicServer {
           '/code/browser/lib/src/clock_refusal_vectors.json',
           source.file('browser/lib/src/clock_refusal_vectors.json'),
         )
+        // And what only a person changes of an app (lib/src/app_rights.rs).
+        .withFile(
+          '/code/browser/data-browser/src/helpers/extensions/installed.json',
+          source.file(
+            'browser/data-browser/src/helpers/extensions/installed.json',
+          ),
+        )
         // server/src/forms.rs `include_str!`s the shared form validation
         // cases (also read by the TypeScript form-renderer tests). Mount only
         // that file, for the same reason as the plugin zip above.
@@ -2290,6 +2316,9 @@ export class AtomicServer {
       // scope only strips `atomic-server`'s own defaults — other members
       // don't define a `light` feature and are unaffected.
       //
+      // `atomic_lib/webrtc`: the direct sync with browsers. Only the desktop
+      // and Flutter apps turn it on, and neither is in this run.
+      //
       // `--build-jobs` / `--test-threads` / `--retries`: from
       // `--host-profile` (mancave hot / hosted quiet), with an optional
       // per-invocation test-thread override. The toml still caps `it` at 2
@@ -2314,7 +2343,7 @@ export class AtomicServer {
           'mv -f "$STAGE/cargo-nextest" "$BIN_DIR/cargo-nextest" && ' +
           'rm -rf "$STAGE"; fi && ' +
           'cargo nextest run --no-fail-fast --locked --workspace --exclude atomic-server-tauri ' +
-          '--no-default-features --features light,wasm-plugins ' +
+          '--no-default-features --features light,wasm-plugins,atomic_lib/webrtc ' +
           `--build-jobs ${this.cappedBuildJobs(this.hostKnobs.nextestBuildJobs)} ` +
           `--test-threads ${threads} ` +
           `--retries ${this.hostKnobs.nextestRetries}`,
@@ -2352,7 +2381,7 @@ export class AtomicServer {
         '--all-targets',
         '--no-default-features',
         '--features',
-        'light,wasm-plugins',
+        'light,wasm-plugins,atomic_lib/webrtc',
       ])
       // The minimal `light` server, without the plugin runtime: catches code
       // that uses `wasm-plugins`-gated modules or `AppState` fields without
@@ -2771,7 +2800,9 @@ export class AtomicServer {
         .withEnvVariable('ATOMIC_SERVICE_URL', `http://${ATOMIC_DOMAIN}:9883`)
         .withEnvVariable(
           'ATOMIC_TEST_HOST_MAP',
-          `MAP atomic.localhost ${ATOMIC_DOMAIN}`,
+          // Published websites are at `<name>.sites.localhost`, on the same
+          // server (`ATOMIC_WEBSITE_ORIGIN`).
+          `MAP atomic.localhost ${ATOMIC_DOMAIN}, MAP *.sites.localhost ${ATOMIC_DOMAIN}`,
         )
         .withDirectory(
           '/app/e2e/tests',

@@ -1,0 +1,24 @@
+name: atomic_chat_store
+description: The AssistantApi of atomic_chat over a store of atomic_sync_flutter, so every app with such a store shows the same chats, lists and apps.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  atomic_chat:
+    path: ../atomic_chat
+  atomic_sync:
+    path: ../atomic_sync
+  atomic_sync_flutter:
+    path: ../atomic_sync_flutter
+  atomic_sync_ui:
+    path: ../atomic_sync_ui
+  flutter:
+    sdk: flutter
+  flutter_rust_bridge: 2.12.0 # keep equal to atomic_sync_flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

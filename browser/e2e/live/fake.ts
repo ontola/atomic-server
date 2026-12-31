@@ -76,14 +76,22 @@ const onTable = (results: string[]): Reply => {
           app: appIn(results),
           source: `export async function view({ root, store }) {
   const plants = await store.getRows({ table: '${id}', rowClass: '${rowClass}' });
-  root.innerHTML = '<h1>Water</h1><ul></ul>';
+  const { kamer } = await store.getColumns('${rowClass}');
+  root.innerHTML = '<h1>Water</h1><ul></ul><button>Water gegeven</button><output></output>';
   root.querySelector('ul').textContent = plants.map(plant => plant.title).join(', ');
+  root.querySelector('button').onclick = () => plants[0].set(kamer, 'Balkon').save().then(() => { root.querySelector('output').textContent = 'Bewaard'; });
 }`,
         },
       },
       {
         name: 'try_app',
-        arguments: { app: appIn(results), steps: [{ see: 'Example 1' }] },
+        arguments: {
+          app: appIn(results),
+          steps: [
+            { see: 'Example 1' },
+            { press: 'Water gegeven', see: 'Bewaard' },
+          ],
+        },
       },
     ],
   };
@@ -139,7 +147,9 @@ export async function fakeModel(
           create,
           findTable,
           onTable,
-          () => ({ text: 'Klaar. Je kunt in de app niets aanpassen.' }),
+          () => ({
+            text: 'Klaar. Wat je aangeeft, wordt bewaard in Mijn planten.',
+          }),
         ]
       : (scripts(freeze)[n] ?? [() => ({ text: 'Klaar.' })]),
   );
