@@ -168,7 +168,6 @@ pub async fn publish_drive_record(
         return Ok(());
     }
     let keypair = drive_did_to_pkarr_keypair(drive_did)?;
-    let client = build_client()?;
 
     const ATTEMPTS: usize = 3;
     let mut last_conflict = String::new();
@@ -194,8 +193,8 @@ pub async fn publish_drive_record(
                 built => break built?,
             };
         };
-        match client.publish(&packet, cas).await {
-            Ok(()) => {
+        match publish_packet(&relays(), &packet, cas).await? {
+            Published::Done => {
                 tracing::info!(
                     "Discovery: published drive {} ({} NodeIDs, {} origins; read {} NodeIDs{})",
                     short(drive_did),
@@ -210,15 +209,14 @@ pub async fn publish_drive_record(
                 );
                 return Ok(());
             }
-            Err(pkarr::errors::PublishError::Concurrency(e)) => {
+            Published::Conflict(e) => {
                 tracing::info!(
                     "Discovery: drive {} changed while publishing ({e}), merging again",
                     short(drive_did)
                 );
-                last_conflict = e.to_string();
+                last_conflict = e;
                 continue;
             }
-            Err(e) => return Err(format!("Failed to publish to pkarr relay: {e}").into()),
         }
     }
     Err(
@@ -386,17 +384,88 @@ async fn fetch_packet(public_key: &pkarr::PublicKey) -> AtomicResult<Option<pkar
     }
 }
 
+/// The client for the relays. Not `pkarr::Client`: that one builds its own
+/// HTTP client, which panics on Android because rustls-platform-verifier needs
+/// JNI initialisation there (see `client::helpers`).
+fn relay_client() -> AtomicResult<reqwest::Client> {
+    #[allow(clippy::disallowed_methods)]
+    // pkarr relays come from the configured relay list, not from callers
+    crate::client::helpers::http_client_builder()
+        .build()
+        .map_err(|e| format!("pkarr relay client: {e}").into())
+}
+
+/// What the relays did with a packet.
+#[derive(Debug, PartialEq)]
+enum Published {
+    Done,
+    /// Someone else published in between: read again, merge and retry.
+    Conflict(String),
+}
+
+/// Send `packet` to every relay. Done when at least half of them took it.
+/// `cas` is the timestamp of the packet it replaces, so a relay refuses when
+/// its record changed since.
+async fn publish_packet(
+    relays: &[String],
+    packet: &pkarr::SignedPacket,
+    cas: Option<pkarr::Timestamp>,
+) -> AtomicResult<Published> {
+    use reqwest::StatusCode;
+    let client = relay_client()?;
+    let key = packet.public_key().to_z32();
+    let results = futures::future::join_all(relays.iter().map(|relay| {
+        let mut request = client
+            .put(format!("{relay}/{key}"))
+            .body(packet.to_relay_payload());
+        if let Some(cas) = cas {
+            request = request.header(reqwest::header::IF_MATCH, cas.as_u64().to_string());
+        }
+        async move {
+            match request.send().await {
+                Ok(response) => Ok(response.status()),
+                Err(e) => Err(format!("pkarr relay {relay} unreachable: {e}")),
+            }
+        }
+    }))
+    .await;
+
+    let taken = results
+        .iter()
+        .filter(|r| matches!(r, Ok(status) if status.is_success()))
+        .count();
+    if taken > 0 && taken >= relays.len().div_ceil(2) {
+        return Ok(Published::Done);
+    }
+    let conflict = results.iter().flatten().find(|status| {
+        matches!(
+            **status,
+            StatusCode::CONFLICT
+                | StatusCode::PRECONDITION_FAILED
+                | StatusCode::PRECONDITION_REQUIRED
+        )
+    });
+    if let Some(status) = conflict {
+        return Ok(Published::Conflict(format!("relay answered {status}")));
+    }
+    let problems: Vec<String> = results
+        .into_iter()
+        .zip(relays)
+        .filter_map(|(result, relay)| match result {
+            Ok(status) if status.is_success() => None,
+            Ok(status) => Some(format!("pkarr relay {relay} answered {status}")),
+            Err(e) => Some(e),
+        })
+        .collect();
+    Err(format!("Failed to publish to pkarr relay: {}", problems.join("; ")).into())
+}
+
 async fn fetch_packet_from(
     relay: &str,
     public_key: &pkarr::PublicKey,
 ) -> AtomicResult<Option<pkarr::SignedPacket>> {
     let url = format!("{relay}/{}", public_key.to_z32());
-    #[allow(clippy::disallowed_methods)]
-    // pkarr relays come from the configured relay list, not from callers
-    let client = crate::client::helpers::http_client_builder()
-        .build()
-        .map_err(|e| format!("pkarr relay client: {e}"))?;
-    let response = client
+    let response = relay_client()?
         .get(&url)
         .send()
         .await
@@ -485,19 +554,6 @@ fn drive_did_to_pkarr_keypair(drive_did: &str) -> AtomicResult<pkarr::Keypair> {
     Ok(pkarr::Keypair::from_secret_key(&seed))
 }
 
-fn build_client() -> AtomicResult<pkarr::Client> {
-    crate::client::install_default_crypto_provider();
-    let mut builder = pkarr::Client::builder();
-    builder.no_default_network();
-    builder
-        .relays(&relays())
-        .map_err(|e| format!("Invalid relay URL: {e}"))?;
-    let client = builder
-        .build()
-        .map_err(|e| format!("Failed to build pkarr client: {e}"))?;
-    Ok(client)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,6 +567,76 @@ mod tests {
         let result = fetch_packet_from("http://127.0.0.1:9/pkarr", &keypair.public_key()).await;
         let err = result.expect_err("unreachable relay must be an error");
         assert!(err.to_string().contains("unreachable"), "{err}");
+    }
+
+    /// A relay on localhost that answers one request with `status`, and the
+    /// request it got.
+    async fn fake_relay(status: &'static str) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/pkarr", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            let answer =
+                format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_lowercase()
+        });
+        (url, task)
+    }
+
+    fn test_packet() -> pkarr::SignedPacket {
+        let keypair = drive_did_to_pkarr_keypair(&fake_drive_did(0x32)).unwrap();
+        let record = DriveRecord {
+            node_ids: vec!["a".into()],
+            http_origins: vec![],
+        };
+        build_packet(&keypair, &record).unwrap()
+    }
+
+    #[tokio::test]
+    async fn publishes_to_the_relay_with_the_timestamp_it_replaces() {
+        let packet = test_packet();
+        let (relay, request) = fake_relay("204 No Content").await;
+        let result = publish_packet(&[relay], &packet, Some(packet.timestamp())).await;
+        assert_eq!(result.unwrap(), Published::Done);
+        let request = request.await.unwrap();
+        let path = format!("put /pkarr/{}", packet.public_key().to_z32());
+        assert!(request.starts_with(&path), "{request}");
+        let cas = format!("if-match: {}", packet.timestamp().as_u64());
+        assert!(request.contains(&cas), "{request}");
+    }
+
+    #[tokio::test]
+    async fn a_changed_record_is_a_conflict_and_a_failing_relay_an_error() {
+        let packet = test_packet();
+        for status in [
+            "409 Conflict",
+            "412 Precondition Failed",
+            "428 Precondition Required",
+        ] {
+            let (relay, _request) = fake_relay(status).await;
+            let result = publish_packet(&[relay], &packet, None).await.unwrap();
+            assert!(
+                matches!(result, Published::Conflict(_)),
+                "{status}: {result:?}"
+            );
+        }
+        let (relay, _request) = fake_relay("500 Internal Server Error").await;
+        assert!(publish_packet(&[relay], &packet, None).await.is_err());
+        let down = "http://127.0.0.1:9/pkarr".to_string();
+        assert!(publish_packet(&[down], &packet, None).await.is_err());
+    }
+
+    /// One relay of two that takes the packet is enough, like in `pkarr`.
+    #[tokio::test]
+    async fn half_of_the_relays_is_enough() {
+        let (relay, _request) = fake_relay("200 OK").await;
+        let relays = [relay, "http://127.0.0.1:9/pkarr".to_string()];
+        let result = publish_packet(&relays, &test_packet(), None).await;
+        assert_eq!(result.unwrap(), Published::Done);
     }
 
     #[test]

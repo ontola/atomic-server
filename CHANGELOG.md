@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Android: a device announces itself for your drives again, so your own devices find each other and signing in with your key brings your data to a new or reinstalled app. The announcement crashed silently on Android.
+
 ## [v0.42.7] - 2026-12-30
 
 - Your list of drives, and the name and sharing of your private drive, are no longer lost now and then when you make something on a device that does not have your private drive yet, such as a phone or browser you just signed in on.
