@@ -2437,6 +2437,43 @@ async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
     }
 }
 
+/// A device Bob let in with an invite gets what the drive grants, also when
+/// his device is the one that dials: no change that needs his own trust is
+/// taken from it, in the exchange or on the live link.
+#[tokio::test]
+async fn e2e_an_invited_device_that_is_dialed_gets_no_owner_trust() {
+    use crate::sync::peer;
+
+    let link = dialed_link("dial_invited").await;
+    let drive = link.db_bob.create_drive("Drive").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let shared = link.db_node.create_drive("Shared").await.unwrap();
+    let_read(&link.db_node, &shared, &link.bob).await;
+    peer::upsert_known_peer(&link.db_bob, &link.node_id, "Node", &drive, true);
+
+    link.dial(&drive, true).await;
+    link.dial(&shared, false).await;
+    link.send_rename(&drive, "Live");
+    // Frames are handled in order.
+    link.send_rename(&shared, "Shared, renamed");
+    assert!(link.is_renamed_at_bob(&shared, "Shared, renamed").await);
+    assert_eq!(link.name_at_bob(&drive).await, "Drive");
+
+    // Now the node has the change itself, so a new exchange offers it.
+    let newer = link.renamed(&drive, "Newer at the node");
+    crate::sync::ws_apply::apply_state_update(&link.db_node, &drive, &newer)
+        .await
+        .unwrap();
+    link.dial(&drive, true).await;
+    assert_eq!(link.name_at_bob(&drive).await, "Drive");
+    assert!(peer::is_invited_to(&link.db_bob, &link.node_id, &drive));
+
+    // The same change is taken once Bob pairs with the device himself.
+    peer::choose_peer(&link.db_bob, &link.node_id, &drive);
+    link.dial(&drive, true).await;
+    assert!(link.is_renamed_at_bob(&drive, "Newer at the node").await);
+}
+
 /// The app reconnects by itself to a device of the same account for a drive the
 /// device was never paired for. The drive syncs on the rights of the account,
 /// and the device is not down as paired for it: signed in as someone else, it
