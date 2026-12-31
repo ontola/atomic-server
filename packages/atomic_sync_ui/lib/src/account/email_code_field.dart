@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../strings.dart';
+import '../sync_widgets.dart';
+import 'sign_in_steps.dart';
 
 /// The field for the 6-digit code of the sign-in email, with its Sign in
 /// button. The sixth digit submits by itself, and a pasted "123 456" is read
@@ -116,19 +118,17 @@ class _EmailCodeFieldState extends State<EmailCodeField> {
               fontFeatures: [FontFeature.tabularFigures()]),
           // Keeps the button below in view above the keyboard too.
           scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-          decoration: InputDecoration(
-            labelText: t('Code from the email'),
-            errorText: widget.error,
-            errorMaxLines: 4,
-          ),
+          decoration:
+              signInField(t('Code from the email'), error: widget.error),
           onChanged: _changed,
           onSubmitted: (_) => _pressed(),
         ),
         const SizedBox(height: 12),
-        FilledButton(
+        SyncActionButton(
           key: const ValueKey('email-code-submit'),
+          kind: SyncButtonKind.primary,
           onPressed: widget.busy || !_complete ? null : _pressed,
-          child: Text(widget.busy ? t('Signing in') : t('Sign in')),
+          label: widget.busy ? t('Signing in') : t('Sign in'),
         ),
       ],
     );

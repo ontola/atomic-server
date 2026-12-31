@@ -9,8 +9,9 @@ import 'session_store.dart';
 String accountProviderName(Uri provider, [String? label]) =>
     label != null && label.isNotEmpty ? label : provider.host;
 
-/// Signs in with the account at [provider]: a code approved in the system
-/// browser, which hands the account's identity back sealed. The session is
+/// Signs in with the account at [provider]: with a code from an email, or
+/// approved in the system browser, which hands the account's identity back
+/// sealed. The session is
 /// saved in [store]. Returns the identity to sign the app in with, or null
 /// when the person cancelled. Without a handed-back identity it falls back to
 /// the provider's assisted recovery, which throws [AtomicNoAssistedRecovery]
@@ -24,6 +25,9 @@ String accountProviderName(Uri provider, [String? label]) =>
 /// account: the identity returned then has an empty address and [store] is not
 /// touched. Pass [offerSecret] false in an app that has its own field for it.
 ///
+/// [initialStep] is for a screen that offered the ways to sign in itself, see
+/// [AtomicAccountLinkDialog.initialStep].
+///
 /// [client] is closed when done; pass one only in tests.
 Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   BuildContext context, {
@@ -33,6 +37,7 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   String deviceName = 'App',
   String? email,
   bool offerSecret = true,
+  AtomicLinkStep? initialStep,
   AtomicAccountClient? client,
 }) async {
   final c = client ?? AtomicAccountClient(provider.toString());
@@ -48,6 +53,7 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
         // A new address has no identity to hand back yet.
         handback: email == null,
         email: email,
+        initialStep: initialStep,
         openInBrowser: openUrl,
         onSecret: offerSecret ? (secret) => pasted = secret : null,
       ),

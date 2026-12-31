@@ -173,18 +173,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Setting up your drive…': 'Je drive wordt klaargezet…',
     'Making your identity and a drive to look around in.':
         'We maken je identiteit en een drive om in rond te kijken.',
-    'Email address': 'E-mailadres',
-    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
-        'We hebben een e-mail gestuurd naar {address}. Vul hier de code uit de e-mail in, of open de link erin op dit apparaat. De code werkt 10 minuten.',
-    'Resend email': 'E-mail opnieuw versturen',
-    'Sign in with email': 'Inloggen met e-mail',
-    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
-        'Open op dit apparaat de link die naar {address} is gestuurd. Opent op Android de browser, kies dan Android-app openen.',
-    'Sign in with atomic.place': 'Inloggen met atomic.place',
-    'Sign in with a secret': 'Inloggen met een secret',
-    'Your secret': 'Je secret',
+    'Check your email': 'Bekijk je e-mail',
+    'Signing in': 'Bezig met inloggen',
+    'Back': 'Terug',
+    'Use a secret key': 'Een secret gebruiken',
     'Paste your secret to restore your identity.':
         'Plak je secret om weer bij je account te komen.',
+    'Your secret': 'Je secret',
     'Show': 'Tonen',
     'Hide': 'Verbergen',
     'Paste': 'Plakken',
@@ -201,10 +196,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Op deze server staat de drive van dit account niet.',
     'Check the address, and whether the server is on.':
         'Controleer het adres, en of de server aanstaat.',
-    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
-        'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren.',
+    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it.':
+        'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret.',
     'Connect': 'Verbinden',
-    'Back': 'Terug',
     'Syncing your drive…': 'Je drive wordt gesynchroniseerd…',
     'Looking for your devices': 'Zoekt naar je apparaten',
     'Searching the network and your account':
@@ -310,7 +304,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault en Cloud Server van {provider} tonen',
     'and': 'en',
     'Added to your account: {names}.': 'Toegevoegd aan je account: {names}.',
-    'Check your email': 'Bekijk je e-mail',
     'Check your email and open the link. Your drives and documents stay as they are.':
         'Open de link in je e-mail. Je drives en documenten blijven zoals ze zijn.',
     'Change email': 'E-mailadres wijzigen',
@@ -934,25 +927,46 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sending…': 'Verzenden…',
     'Send confirmation email': 'Bevestigingsmail verzenden',
     'Code from the email': 'Code uit de e-mail',
-    'Signing in': 'Bezig met inloggen',
+    'This app cannot open this account by itself. Your browser can.':
+        'Deze app kan dit account niet zelf openen. Je browser kan dat wel.',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
-    'This is not a whole secret key. Copy it again and paste it here.':
-        'Dit is geen hele secret. Kopieer hem opnieuw en plak hem hier.',
-    'Secret key': 'Secret',
     'Too many attempts. Wait a minute, then try again.':
         'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Dit is geen hele secret. Kopieer hem opnieuw en plak hem hier.',
+    'Sign in to {host}': 'Inloggen bij {host}',
+    'Continue in your browser': 'Verder in je browser',
+    'Use another device': 'Een ander apparaat gebruiken',
     'Sign in with a secret key': 'Inloggen met een secret',
-    'Connect to {host}': 'Verbinden met {host}',
-    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
-        'Log verder in met je browser. Daar wordt gecontroleerd of je geen bot bent en daarna krijgt {email} een link. Keur daar deze code goed:',
-    'On any device, go to': 'Ga op een willekeurig apparaat naar',
-    'and enter this code:': 'en vul deze code in:',
-    'Or scan it with a phone that is signed in.':
-        'Of scan hem met een telefoon waarop je bent ingelogd.',
-    'Waiting for approval…': 'Wachten op goedkeuring…',
-    'Open in your browser': 'Open in je browser',
-    'Switch to this account': 'Wissel naar dit account',
+    'Go to your browser to finish signing in.':
+        'Rond het inloggen af in je browser.',
+    'Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link.':
+        'Rond het inloggen af in je browser. Daar wordt gecontroleerd of je geen bot bent en daarna krijgt {email} een link.',
+    'Scan this with a phone that is signed in.':
+        'Scan dit met een telefoon waarop je bent ingelogd.',
     'Loading': 'Laden',
+    'Check that your browser shows this code:':
+        'Controleer of je browser deze code laat zien:',
+    'Or open {address} there and enter this code:':
+        'Of open daar {address} en vul deze code in:',
+    'Waiting for approval…': 'Wachten op goedkeuring…',
+    'Could not open the browser. Open this address yourself:':
+        'Kon de browser niet openen. Open zelf dit adres:',
+    'Open the browser again': 'De browser opnieuw openen',
+    'Secret key': 'Secret',
+    'Email address': 'E-mailadres',
+    'Continue with email': 'Verder met e-mail',
+    'For a passkey or another way to sign in.':
+        'Voor een passkey of een andere manier om in te loggen.',
+    'More options': 'Meer opties',
+    'Type the code we sent to {address}, or open the link in that email on this device.':
+        'Vul de code in die we naar {address} hebben gestuurd, of open de link in die e-mail op dit apparaat.',
+    'Type the code we sent to {address}.':
+        'Vul de code in die we naar {address} hebben gestuurd.',
+    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
+        'Open op dit apparaat de link die naar {address} is gestuurd. Opent op Android de browser, kies dan Android-app openen.',
+    'Resend email': 'E-mail opnieuw versturen',
+    'Switch to this account': 'Wissel naar dit account',
     'Show less': 'Minder tonen',
     'Show more': 'Meer tonen',
     '{count} resource': '{count} item',
@@ -1182,7 +1196,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stopped': 'Gestopt',
     'The welcome drive came back without a document to open':
         'De welkomstdrive kwam terug zonder document om te openen',
-    'More options': 'Meer opties',
     'Your device': 'Jouw apparaat',
     'Shared with you': 'Met jou gedeeld',
     'Holds your data': 'Bewaart jouw gegevens',
@@ -1359,13 +1372,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Account-ID',
     'Edit profile': 'Profiel bewerken',
     'Edit your name': 'Je naam bewerken',
-    'Sign in to another account': 'Inloggen met een ander account',
+    'Sign in to {provider}': 'Inloggen bij {provider}',
+    'Open the drives of your account on this device too.':
+        'Open de drives van je account ook op dit apparaat.',
+    'Linked to {provider}': 'Gekoppeld aan {provider}',
     'Show secret key': 'Secret tonen',
     'Hide secret key': 'Secret verbergen',
-    'Sign in with {provider}': 'Inloggen met {provider}',
-    'Linked to {provider}': 'Gekoppeld aan {provider}',
     'What you made on this device is added to it.':
         'Je werk op dit apparaat wordt toegevoegd.',
+    'Sign in to another account': 'Inloggen met een ander account',
     'No drive': 'Geen drive',
     'Could not load drives': 'Kon de drives niet laden',
     'Invite someone': 'Iemand uitnodigen',
@@ -1539,18 +1554,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Setting up your drive…': 'Dein Laufwerk wird eingerichtet …',
     'Making your identity and a drive to look around in.':
         'Deine Identität und ein Laufwerk zum Umsehen werden erstellt.',
-    'Email address': 'E-Mail-Adresse',
-    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
-        'Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten.',
-    'Resend email': 'E-Mail erneut senden',
-    'Sign in with email': 'Mit E-Mail anmelden',
-    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
-        'Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen.',
-    'Sign in with atomic.place': 'Mit atomic.place anmelden',
-    'Sign in with a secret': 'Mit einem Geheimnis anmelden',
-    'Your secret': 'Dein Geheimnis',
+    'Check your email': 'Sieh in deinen E-Mails nach',
+    'Signing in': 'Anmeldung läuft',
+    'Back': 'Zurück',
+    'Use a secret key': 'Ein Geheimnis verwenden',
     'Paste your secret to restore your identity.':
         'Füge dein Geheimnis ein, um deine Identität wiederherzustellen.',
+    'Your secret': 'Dein Geheimnis',
     'Show': 'Anzeigen',
     'Hide': 'Ausblenden',
     'Paste': 'Einfügen',
@@ -1567,10 +1577,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dieser Server hat das Laufwerk dieses Kontos nicht.',
     'Check the address, and whether the server is on.':
         'Prüfe die Adresse und ob der Server läuft.',
-    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
-        'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren.',
+    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it.':
+        'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis.',
     'Connect': 'Verbinden',
-    'Back': 'Zurück',
     'Syncing your drive…': 'Dein Laufwerk wird synchronisiert …',
     'Looking for your devices': 'Sucht nach deinen Geräten',
     'Searching the network and your account':
@@ -1678,7 +1687,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Cloud Vault und Cloud Server von {provider} anzeigen',
     'and': 'und',
     'Added to your account: {names}.': 'Zu deinem Konto hinzugefügt: {names}.',
-    'Check your email': 'Sieh in deinen E-Mails nach',
     'Check your email and open the link. Your drives and documents stay as they are.':
         'Öffne den Link in deiner E-Mail. Deine Laufwerke und Dokumente bleiben, wie sie sind.',
     'Change email': 'E-Mail ändern',
@@ -2314,26 +2322,47 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sending…': 'Wird gesendet …',
     'Send confirmation email': 'Bestätigungs-E-Mail senden',
     'Code from the email': 'Code aus der E-Mail',
-    'Signing in': 'Anmeldung läuft',
+    'This app cannot open this account by itself. Your browser can.':
+        'Diese App kann dieses Konto nicht selbst öffnen. Dein Browser kann es.',
     'That code expired. Start again.':
         'Dieser Code ist abgelaufen. Fang noch einmal an.',
-    'This is not a whole secret key. Copy it again and paste it here.':
-        'Das ist kein vollständiges Geheimnis. Kopiere es noch einmal und füge es hier ein.',
-    'Secret key': 'Geheimnis',
     'Too many attempts. Wait a minute, then try again.':
         'Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Das ist kein vollständiges Geheimnis. Kopiere es noch einmal und füge es hier ein.',
+    'Sign in to {host}': 'Bei {host} anmelden',
+    'Continue in your browser': 'Im Browser fortfahren',
+    'Use another device': 'Ein anderes Gerät verwenden',
     'Sign in with a secret key': 'Mit einem Geheimnis anmelden',
-    'Connect to {host}': 'Mit {host} verbinden',
-    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
-        'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
-    'On any device, go to': 'Öffne auf einem beliebigen Gerät',
-    'and enter this code:': 'und gib diesen Code ein:',
-    'Or scan it with a phone that is signed in.':
-        'Oder scanne ihn mit einem Telefon, auf dem du angemeldet bist.',
-    'Waiting for approval…': 'Warten auf Freigabe …',
-    'Open in your browser': 'Im Browser öffnen',
-    'Switch to this account': 'Zu diesem Konto wechseln',
+    'Go to your browser to finish signing in.':
+        'Schließe die Anmeldung in deinem Browser ab.',
+    'Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link.':
+        'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, dann bekommt {email} einen Link.',
+    'Scan this with a phone that is signed in.':
+        'Scanne das mit einem Telefon, auf dem du angemeldet bist.',
     'Loading': 'Wird geladen',
+    'Check that your browser shows this code:':
+        'Prüfe, ob dein Browser diesen Code anzeigt:',
+    'Or open {address} there and enter this code:':
+        'Oder öffne dort {address} und gib diesen Code ein:',
+    'Waiting for approval…': 'Warten auf Freigabe …',
+    'Could not open the browser. Open this address yourself:':
+        'Der Browser konnte nicht geöffnet werden. Öffne diese Adresse selbst:',
+    'Open the browser again': 'Browser erneut öffnen',
+    'Secret key': 'Geheimnis',
+    'Email address': 'E-Mail-Adresse',
+    'Continue with email': 'Mit E-Mail fortfahren',
+    'For a passkey or another way to sign in.':
+        'Für einen Passkey oder eine andere Art der Anmeldung.',
+    'More options': 'Weitere Optionen',
+    'Type the code we sent to {address}, or open the link in that email on this device.':
+        'Gib den Code ein, den wir an {address} gesendet haben, oder öffne den Link in dieser E-Mail auf diesem Gerät.',
+    'Type the code we sent to {address}.':
+        'Gib den Code ein, den wir an {address} gesendet haben.',
+    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
+        'Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen.',
+    'Resend email': 'E-Mail erneut senden',
+    'Switch to this account': 'Zu diesem Konto wechseln',
     'Show less': 'Weniger anzeigen',
     'Show more': 'Mehr anzeigen',
     '{count} resource': '{count} Element',
@@ -2569,7 +2598,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stopped': 'Gestoppt',
     'The welcome drive came back without a document to open':
         'Das Willkommenslaufwerk kam ohne ein Dokument zum Öffnen zurück',
-    'More options': 'Weitere Optionen',
     'Your device': 'Dein Gerät',
     'Shared with you': 'Mit dir geteilt',
     'Holds your data': 'Bewahrt deine Daten auf',
@@ -2750,13 +2778,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Konto-ID',
     'Edit profile': 'Profil bearbeiten',
     'Edit your name': 'Deinen Namen bearbeiten',
-    'Sign in to another account': 'Bei einem anderen Konto anmelden',
+    'Sign in to {provider}': 'Bei {provider} anmelden',
+    'Open the drives of your account on this device too.':
+        'Öffne die Drives deines Kontos auch auf diesem Gerät.',
+    'Linked to {provider}': 'Mit {provider} verknüpft',
     'Show secret key': 'Geheimnis anzeigen',
     'Hide secret key': 'Geheimnis ausblenden',
-    'Sign in with {provider}': 'Mit {provider} anmelden',
-    'Linked to {provider}': 'Mit {provider} verknüpft',
     'What you made on this device is added to it.':
         'Was du auf diesem Gerät erstellt hast, kommt dazu.',
+    'Sign in to another account': 'Bei einem anderen Konto anmelden',
     'No drive': 'Kein Laufwerk',
     'Could not load drives': 'Laufwerke konnten nicht geladen werden',
     'Invite someone': 'Jemanden einladen',
@@ -2933,18 +2963,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Setting up your drive…': 'Préparation de votre lecteur…',
     'Making your identity and a drive to look around in.':
         'Création de votre identité et d’un lecteur à explorer.',
-    'Email address': 'Adresse e-mail',
-    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
-        'Nous avons envoyé un e-mail à {address}. Saisissez ici le code qu’il contient, ou ouvrez le lien sur cet appareil. Le code est valable 10 minutes.',
-    'Resend email': 'Renvoyer l’e-mail',
-    'Sign in with email': 'Se connecter par e-mail',
-    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
-        'Ouvrez sur cet appareil le lien envoyé à {address}. Sur Android, si le navigateur s’ouvre, choisissez Ouvrir l’application Android.',
-    'Sign in with atomic.place': 'Se connecter avec atomic.place',
-    'Sign in with a secret': 'Se connecter avec un secret',
-    'Your secret': 'Votre secret',
+    'Check your email': 'Consultez vos e-mails',
+    'Signing in': 'Connexion en cours',
+    'Back': 'Retour',
+    'Use a secret key': 'Utiliser un secret',
     'Paste your secret to restore your identity.':
         'Collez votre secret pour restaurer votre identité.',
+    'Your secret': 'Votre secret',
     'Show': 'Afficher',
     'Hide': 'Masquer',
     'Paste': 'Coller',
@@ -2961,10 +2986,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce serveur n’a pas le lecteur de ce compte.',
     'Check the address, and whether the server is on.':
         'Vérifiez l’adresse et que le serveur est allumé.',
-    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
-        'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret.',
+    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it.':
+        'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Secret.',
     'Connect': 'Connecter',
-    'Back': 'Retour',
     'Syncing your drive…': 'Synchronisation de votre lecteur…',
     'Looking for your devices': 'Recherche de vos appareils',
     'Searching the network and your account':
@@ -3070,7 +3094,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Afficher Cloud Vault et Cloud Server de {provider}',
     'and': 'et',
     'Added to your account: {names}.': 'Ajouté à votre compte : {names}.',
-    'Check your email': 'Consultez vos e-mails',
     'Check your email and open the link. Your drives and documents stay as they are.':
         'Consultez vos e-mails et ouvrez le lien. Vos lecteurs et documents restent tels quels.',
     'Change email': 'Changer d’adresse e-mail',
@@ -3702,25 +3725,46 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sending…': 'Envoi…',
     'Send confirmation email': 'Envoyer l’e-mail de confirmation',
     'Code from the email': 'Code reçu par e-mail',
-    'Signing in': 'Connexion en cours',
+    'This app cannot open this account by itself. Your browser can.':
+        'Cette app ne peut pas ouvrir ce compte elle-même. Votre navigateur le peut.',
     'That code expired. Start again.': 'Ce code a expiré. Recommencez.',
-    'This is not a whole secret key. Copy it again and paste it here.':
-        'Ce secret n’est pas complet. Copiez-le à nouveau et collez-le ici.',
-    'Secret key': 'Secret',
     'Too many attempts. Wait a minute, then try again.':
         'Trop de tentatives. Attendez une minute, puis réessayez.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Ce secret n’est pas complet. Copiez-le à nouveau et collez-le ici.',
+    'Sign in to {host}': 'Se connecter à {host}',
+    'Continue in your browser': 'Continuer dans votre navigateur',
+    'Use another device': 'Utiliser un autre appareil',
     'Sign in with a secret key': 'Se connecter avec un secret',
-    'Connect to {host}': 'Se connecter à {host}',
-    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
-        'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
-    'On any device, go to': 'Sur n’importe quel appareil, allez sur',
-    'and enter this code:': 'et saisissez ce code :',
-    'Or scan it with a phone that is signed in.':
-        'Ou scannez-le avec un téléphone déjà connecté.',
-    'Waiting for approval…': 'En attente d’approbation…',
-    'Open in your browser': 'Ouvrir dans votre navigateur',
-    'Switch to this account': 'Passer à ce compte',
+    'Go to your browser to finish signing in.':
+        'Terminez la connexion dans votre navigateur.',
+    'Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link.':
+        'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis un lien est envoyé à {email}.',
+    'Scan this with a phone that is signed in.':
+        'Scannez ceci avec un téléphone déjà connecté.',
     'Loading': 'Chargement',
+    'Check that your browser shows this code:':
+        'Vérifiez que votre navigateur affiche ce code :',
+    'Or open {address} there and enter this code:':
+        'Ou ouvrez-y {address} et saisissez ce code :',
+    'Waiting for approval…': 'En attente d’approbation…',
+    'Could not open the browser. Open this address yourself:':
+        'Impossible d’ouvrir le navigateur. Ouvrez vous-même cette adresse :',
+    'Open the browser again': 'Rouvrir le navigateur',
+    'Secret key': 'Secret',
+    'Email address': 'Adresse e-mail',
+    'Continue with email': 'Continuer avec l’e-mail',
+    'For a passkey or another way to sign in.':
+        'Pour une clé d’accès ou une autre façon de se connecter.',
+    'More options': 'Plus d’options',
+    'Type the code we sent to {address}, or open the link in that email on this device.':
+        'Saisissez le code envoyé à {address}, ou ouvrez le lien de cet e-mail sur cet appareil.',
+    'Type the code we sent to {address}.':
+        'Saisissez le code envoyé à {address}.',
+    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
+        'Ouvrez sur cet appareil le lien envoyé à {address}. Sur Android, si le navigateur s’ouvre, choisissez Ouvrir l’application Android.',
+    'Resend email': 'Renvoyer l’e-mail',
+    'Switch to this account': 'Passer à ce compte',
     'Show less': 'Afficher moins',
     'Show more': 'Afficher plus',
     '{count} resource': '{count} élément',
@@ -3956,7 +4000,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stopped': 'Arrêté',
     'The welcome drive came back without a document to open':
         'Le lecteur de bienvenue est revenu sans document à ouvrir',
-    'More options': 'Plus d’options',
     'Your device': 'Votre appareil',
     'Shared with you': 'Partagé avec vous',
     'Holds your data': 'Conserve vos données',
@@ -4133,13 +4176,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Identifiant de compte',
     'Edit profile': 'Modifier le profil',
     'Edit your name': 'Modifier votre nom',
-    'Sign in to another account': 'Se connecter à un autre compte',
+    'Sign in to {provider}': 'Se connecter à {provider}',
+    'Open the drives of your account on this device too.':
+        'Ouvrez aussi les drives de votre compte sur cet appareil.',
+    'Linked to {provider}': 'Lié à {provider}',
     'Show secret key': 'Afficher le secret',
     'Hide secret key': 'Masquer le secret',
-    'Sign in with {provider}': 'Se connecter avec {provider}',
-    'Linked to {provider}': 'Lié à {provider}',
     'What you made on this device is added to it.':
         'Ce que vous avez créé sur cet appareil y est ajouté.',
+    'Sign in to another account': 'Se connecter à un autre compte',
     'No drive': 'Aucun lecteur',
     'Could not load drives': 'Impossible de charger les lecteurs',
     'Invite someone': 'Inviter quelqu’un',
@@ -4314,18 +4359,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Setting up your drive…': 'Preparando tu unidad…',
     'Making your identity and a drive to look around in.':
         'Creando tu identidad y una unidad para explorar.',
-    'Email address': 'Correo electrónico',
-    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
-        'Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos.',
-    'Resend email': 'Reenviar correo',
-    'Sign in with email': 'Iniciar sesión con correo',
-    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
-        'Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android.',
-    'Sign in with atomic.place': 'Iniciar sesión con atomic.place',
-    'Sign in with a secret': 'Iniciar sesión con un secreto',
-    'Your secret': 'Tu secreto',
+    'Check your email': 'Revisa tu correo',
+    'Signing in': 'Iniciando sesión',
+    'Back': 'Atrás',
+    'Use a secret key': 'Usar un secreto',
     'Paste your secret to restore your identity.':
         'Pega tu secreto para recuperar tu identidad.',
+    'Your secret': 'Tu secreto',
     'Show': 'Mostrar',
     'Hide': 'Ocultar',
     'Paste': 'Pegar',
@@ -4342,10 +4382,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Este servidor no tiene la unidad de esta cuenta.',
     'Check the address, and whether the server is on.':
         'Comprueba la dirección y que el servidor esté encendido.',
-    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
-        'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto.',
+    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it.':
+        'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Secreto.',
     'Connect': 'Conectar',
-    'Back': 'Atrás',
     'Syncing your drive…': 'Sincronizando tu unidad…',
     'Looking for your devices': 'Buscando tus dispositivos',
     'Searching the network and your account':
@@ -4450,7 +4489,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Mostrar Cloud Vault y Cloud Server de {provider}',
     'and': 'y',
     'Added to your account: {names}.': 'Añadido a tu cuenta: {names}.',
-    'Check your email': 'Revisa tu correo',
     'Check your email and open the link. Your drives and documents stay as they are.':
         'Revisa tu correo y abre el enlace. Tus unidades y documentos se quedan como están.',
     'Change email': 'Cambiar correo',
@@ -5076,26 +5114,47 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sending…': 'Enviando…',
     'Send confirmation email': 'Enviar correo de confirmación',
     'Code from the email': 'Código del correo',
-    'Signing in': 'Iniciando sesión',
+    'This app cannot open this account by itself. Your browser can.':
+        'Esta app no puede abrir esta cuenta por sí sola. Tu navegador sí puede.',
     'That code expired. Start again.':
         'Ese código ha caducado. Empieza de nuevo.',
-    'This is not a whole secret key. Copy it again and paste it here.':
-        'Este secreto no está completo. Cópialo de nuevo y pégalo aquí.',
-    'Secret key': 'Secreto',
     'Too many attempts. Wait a minute, then try again.':
         'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Este secreto no está completo. Cópialo de nuevo y pégalo aquí.',
+    'Sign in to {host}': 'Iniciar sesión en {host}',
+    'Continue in your browser': 'Continuar en tu navegador',
+    'Use another device': 'Usar otro dispositivo',
     'Sign in with a secret key': 'Iniciar sesión con un secreto',
-    'Connect to {host}': 'Conectar con {host}',
-    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
-        'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
-    'On any device, go to': 'En cualquier dispositivo, ve a',
-    'and enter this code:': 'e introduce este código:',
-    'Or scan it with a phone that is signed in.':
-        'O escanéalo con un teléfono que tenga la sesión iniciada.',
-    'Waiting for approval…': 'Esperando la aprobación…',
-    'Open in your browser': 'Abrir en tu navegador',
-    'Switch to this account': 'Cambiar a esta cuenta',
+    'Go to your browser to finish signing in.':
+        'Termina de iniciar sesión en tu navegador.',
+    'Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link.':
+        'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después se envía un enlace a {email}.',
+    'Scan this with a phone that is signed in.':
+        'Escanea esto con un teléfono en el que hayas iniciado sesión.',
     'Loading': 'Cargando',
+    'Check that your browser shows this code:':
+        'Comprueba que tu navegador muestra este código:',
+    'Or open {address} there and enter this code:':
+        'O abre allí {address} e introduce este código:',
+    'Waiting for approval…': 'Esperando la aprobación…',
+    'Could not open the browser. Open this address yourself:':
+        'No se pudo abrir el navegador. Abre tú esta dirección:',
+    'Open the browser again': 'Abrir el navegador de nuevo',
+    'Secret key': 'Secreto',
+    'Email address': 'Correo electrónico',
+    'Continue with email': 'Continuar con el correo',
+    'For a passkey or another way to sign in.':
+        'Para una llave de acceso u otra forma de iniciar sesión.',
+    'More options': 'Más opciones',
+    'Type the code we sent to {address}, or open the link in that email on this device.':
+        'Escribe el código que enviamos a {address}, o abre el enlace de ese correo en este dispositivo.',
+    'Type the code we sent to {address}.':
+        'Escribe el código que enviamos a {address}.',
+    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
+        'Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android.',
+    'Resend email': 'Reenviar correo',
+    'Switch to this account': 'Cambiar a esta cuenta',
     'Show less': 'Mostrar menos',
     'Show more': 'Mostrar más',
     '{count} resource': '{count} elemento',
@@ -5330,7 +5389,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stopped': 'Detenido',
     'The welcome drive came back without a document to open':
         'La unidad de bienvenida llegó sin un documento que abrir',
-    'More options': 'Más opciones',
     'Your device': 'Tu dispositivo',
     'Shared with you': 'Compartido contigo',
     'Holds your data': 'Guarda tus datos',
@@ -5510,13 +5568,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'ID de cuenta',
     'Edit profile': 'Editar perfil',
     'Edit your name': 'Editar tu nombre',
-    'Sign in to another account': 'Iniciar sesión en otra cuenta',
+    'Sign in to {provider}': 'Iniciar sesión en {provider}',
+    'Open the drives of your account on this device too.':
+        'Abre también los drives de tu cuenta en este dispositivo.',
+    'Linked to {provider}': 'Vinculado a {provider}',
     'Show secret key': 'Mostrar secreto',
     'Hide secret key': 'Ocultar secreto',
-    'Sign in with {provider}': 'Iniciar sesión con {provider}',
-    'Linked to {provider}': 'Vinculado a {provider}',
     'What you made on this device is added to it.':
         'Se le añade lo que hiciste en este dispositivo.',
+    'Sign in to another account': 'Iniciar sesión en otra cuenta',
     'No drive': 'Ninguna unidad',
     'Could not load drives': 'No se pudieron cargar las unidades',
     'Invite someone': 'Invitar a alguien',
@@ -5690,18 +5750,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Setting up your drive…': 'Menyiapkan drive-mu…',
     'Making your identity and a drive to look around in.':
         'Membuat identitasmu dan sebuah drive untuk dijelajahi.',
-    'Email address': 'Alamat email',
-    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
-        'Kami telah mengirim email ke {address}. Ketik kode dari email itu di sini, atau buka tautannya di perangkat ini. Kode berlaku selama 10 menit.',
-    'Resend email': 'Kirim ulang email',
-    'Sign in with email': 'Masuk dengan email',
-    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
-        'Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka.',
-    'Sign in with atomic.place': 'Masuk dengan atomic.place',
-    'Sign in with a secret': 'Masuk dengan kunci rahasia',
-    'Your secret': 'Kunci rahasiamu',
+    'Check your email': 'Periksa emailmu',
+    'Signing in': 'Sedang masuk',
+    'Back': 'Kembali',
+    'Use a secret key': 'Gunakan kunci rahasia',
     'Paste your secret to restore your identity.':
         'Tempel kunci rahasiamu untuk memulihkan identitasmu.',
+    'Your secret': 'Kunci rahasiamu',
     'Show': 'Tampilkan',
     'Hide': 'Sembunyikan',
     'Paste': 'Tempel',
@@ -5717,10 +5772,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Server ini tidak memiliki drive akun ini.',
     'Check the address, and whether the server is on.':
         'Periksa alamatnya, dan apakah server menyala.',
-    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it.':
-        'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia.',
+    'That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it.':
+        'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Kunci rahasia.',
     'Connect': 'Hubungkan',
-    'Back': 'Kembali',
     'Syncing your drive…': 'Menyinkronkan drive-mu…',
     'Looking for your devices': 'Mencari perangkat Anda',
     'Searching the network and your account': 'Mencari di jaringan dan akunmu',
@@ -5826,7 +5880,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tampilkan Cloud Vault dan Cloud Server dari {provider}',
     'and': 'dan',
     'Added to your account: {names}.': 'Ditambahkan ke akunmu: {names}.',
-    'Check your email': 'Periksa emailmu',
     'Check your email and open the link. Your drives and documents stay as they are.':
         'Periksa emailmu dan buka tautannya. Drive dan dokumenmu tetap seperti semula.',
     'Change email': 'Ganti email',
@@ -6448,26 +6501,47 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sending…': 'Mengirim…',
     'Send confirmation email': 'Kirim email konfirmasi',
     'Code from the email': 'Kode dari email',
-    'Signing in': 'Sedang masuk',
+    'This app cannot open this account by itself. Your browser can.':
+        'Aplikasi ini tidak dapat membuka akun ini sendiri. Browsermu bisa.',
     'That code expired. Start again.':
         'Kode itu sudah kedaluwarsa. Mulai lagi.',
-    'This is not a whole secret key. Copy it again and paste it here.':
-        'Kunci rahasia ini tidak lengkap. Salin lagi dan tempel di sini.',
-    'Secret key': 'Kunci rahasia',
     'Too many attempts. Wait a minute, then try again.':
         'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Kunci rahasia ini tidak lengkap. Salin lagi dan tempel di sini.',
+    'Sign in to {host}': 'Masuk ke {host}',
+    'Continue in your browser': 'Lanjutkan di browser',
+    'Use another device': 'Gunakan perangkat lain',
     'Sign in with a secret key': 'Masuk dengan kunci rahasia',
-    'Connect to {host}': 'Hubungkan ke {host}',
-    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
-        'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',
-    'On any device, go to': 'Di perangkat apa pun, buka',
-    'and enter this code:': 'dan masukkan kode ini:',
-    'Or scan it with a phone that is signed in.':
-        'Atau pindai dengan ponsel yang sudah masuk.',
-    'Waiting for approval…': 'Menunggu persetujuan…',
-    'Open in your browser': 'Buka di browser',
-    'Switch to this account': 'Beralih ke akun ini',
+    'Go to your browser to finish signing in.':
+        'Selesaikan proses masuk di browsermu.',
+    'Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link.':
+        'Selesaikan proses masuk di browsermu. Di sana diperiksa bahwa kamu bukan bot, lalu tautan dikirim ke {email}.',
+    'Scan this with a phone that is signed in.':
+        'Pindai ini dengan ponsel yang sudah masuk.',
     'Loading': 'Memuat',
+    'Check that your browser shows this code:':
+        'Pastikan browsermu menampilkan kode ini:',
+    'Or open {address} there and enter this code:':
+        'Atau buka {address} di sana dan masukkan kode ini:',
+    'Waiting for approval…': 'Menunggu persetujuan…',
+    'Could not open the browser. Open this address yourself:':
+        'Tidak dapat membuka browser. Buka sendiri alamat ini:',
+    'Open the browser again': 'Buka browser lagi',
+    'Secret key': 'Kunci rahasia',
+    'Email address': 'Alamat email',
+    'Continue with email': 'Lanjutkan dengan email',
+    'For a passkey or another way to sign in.':
+        'Untuk passkey atau cara lain untuk masuk.',
+    'More options': 'Opsi lainnya',
+    'Type the code we sent to {address}, or open the link in that email on this device.':
+        'Ketik kode yang kami kirim ke {address}, atau buka tautan di email itu di perangkat ini.',
+    'Type the code we sent to {address}.':
+        'Ketik kode yang kami kirim ke {address}.',
+    'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
+        'Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka.',
+    'Resend email': 'Kirim ulang email',
+    'Switch to this account': 'Beralih ke akun ini',
     'Show less': 'Tampilkan lebih sedikit',
     'Show more': 'Tampilkan lainnya',
     '{count} resource': '{count} item',
@@ -6687,7 +6761,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stopped': 'Dihentikan',
     'The welcome drive came back without a document to open':
         'Drive selamat datang kembali tanpa dokumen untuk dibuka',
-    'More options': 'Opsi lainnya',
     'Your device': 'Perangkatmu',
     'Shared with you': 'Dibagikan denganmu',
     'Holds your data': 'Menyimpan datamu',
@@ -6861,13 +6934,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'ID akun',
     'Edit profile': 'Edit profil',
     'Edit your name': 'Edit namamu',
-    'Sign in to another account': 'Masuk ke akun lain',
+    'Sign in to {provider}': 'Masuk ke {provider}',
+    'Open the drives of your account on this device too.':
+        'Buka drive akunmu di perangkat ini juga.',
+    'Linked to {provider}': 'Tertaut ke {provider}',
     'Show secret key': 'Tampilkan kunci rahasia',
     'Hide secret key': 'Sembunyikan kunci rahasia',
-    'Sign in with {provider}': 'Masuk dengan {provider}',
-    'Linked to {provider}': 'Tertaut ke {provider}',
     'What you made on this device is added to it.':
         'Yang kamu buat di perangkat ini ditambahkan ke sana.',
+    'Sign in to another account': 'Masuk ke akun lain',
     'No drive': 'Tidak ada drive',
     'Could not load drives': 'Gagal memuat drive',
     'Invite someone': 'Undang seseorang',

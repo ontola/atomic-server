@@ -413,7 +413,7 @@ void main() {
     expect(find.text('P'), findsOneWidget);
   });
 
-  testWidgets('Edit profile is a labelled button on the identity block',
+  testWidgets('the identity block opens the profile, and says so',
       (tester) async {
     final backend = _Backend(editable: true);
     await tester.pumpWidget(_app(SyncScreen(
@@ -421,9 +421,17 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(OutlinedButton).first).height,
-        greaterThanOrEqualTo(48));
-    await tester.tap(find.text('Edit profile'));
+    final semantics = tester.ensureSemantics();
+    final block = find
+        .ancestor(
+            of: find.byTooltip('Edit profile'), matching: find.byType(InkWell))
+        .first;
+    expect(tester.getSize(block).height, greaterThanOrEqualTo(48));
+    expect(
+        tester.getSemantics(block),
+        isSemantics(tooltip: 'Edit profile', hasTapAction: true));
+    semantics.dispose();
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     // The fields are prefilled.
     expect(find.widgetWithText(TextField, 'Joep'), findsOneWidget);
@@ -438,7 +446,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('profile-name')), 'Pelican');
     await tester.ensureVisible(find.byKey(const Key('profile-cancel')));
@@ -459,7 +467,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     expect(find.text('Add photo'), findsOneWidget);
     expect(find.byKey(const Key('profile-remove-photo')), findsNothing);
@@ -483,7 +491,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     final picture = find.byKey(const Key('profile-picture'));
     expect(
@@ -510,7 +518,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('profile-remove-photo')));
     await tester.pumpAndSettle();

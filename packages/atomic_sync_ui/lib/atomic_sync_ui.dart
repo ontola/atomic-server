@@ -16,6 +16,7 @@ export 'src/account/pasted_secret.dart';
 export 'src/account/provider_sign_in.dart';
 export 'src/account/secret_sign_in.dart';
 export 'src/account/session_store.dart';
+export 'src/account/sign_in_steps.dart';
 
 export 'src/theme.dart';
 export 'src/app_scroll_physics.dart';

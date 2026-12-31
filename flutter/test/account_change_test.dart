@@ -255,7 +255,9 @@ void main() {
     await openSheet();
     await tester.tap(find.text('Add account'));
     await settle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await settle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), _c);
     await tester.tap(find.text('Sign in'));
@@ -280,7 +282,9 @@ void main() {
         .descendant(of: find.byType(Navigator), matching: find.byType(Overlay))
         .last)));
     await settle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await settle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), _d);
     await tester.tap(find.text('Sign in'));
@@ -338,7 +342,9 @@ void main() {
     await http.runWithClient(() async {
       unawaited(addAccount(root().context));
       await settle();
-      await tester.tap(find.text('Sign in with a secret'));
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a secret key'));
       await settle();
       await tester.enterText(find.byKey(const ValueKey('signin-secret')), _e);
       await tester.tap(find.text('Sign in'));

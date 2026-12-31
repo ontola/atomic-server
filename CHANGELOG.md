@@ -16,6 +16,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away.
 - When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. Commits that carry another date are still accepted. A row that already had another date shows the signed one at once, and moves to its place in such lists with its next edit. `atomic_lib`: `CommitBuilder::set_genesis_date`.
 - An app in a marketplace can have several tables, such as tasks and lists. It declares them in a manifest that it publishes next to its code, with the URL of a published class for each, so its rows have the same types in every drive. This replaces `app-schema` in the catalog entry, which is no longer read. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`. [#3362](https://github.com/ontola/atomic-server/issues/3362)
+- Flutter app: signing in shows one step at a time. First your email address or your browser, with another device (QR code) and your secret key under "More options". The browser opens right away, and the app tells you when it could not. You can now also sign in with the code from an email where you link your account on the Sync page.
+- Flutter app: your account at the top of the Sync page is one list, with your secret key and signing out in it. Tap your name to edit your profile.
 
 ## [v0.42.7] - 2026-12-30
 

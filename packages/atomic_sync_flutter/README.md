@@ -134,9 +134,9 @@ AtomicAccountButton(
 )
 ```
 
-The panel then shows "Sign in with <provider>". It opens the provider's
-approval page in the system browser; the account's identity comes back sealed
-and replaces the node's agent, exactly like a pasted secret. The account's
+The panel then shows "Sign in to <provider>": with a code from an email, or on
+the provider's approval page in the system browser. The account's identity
+replaces the node's agent, exactly like a pasted secret. The account's
 session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 `AtomicAccountSessionStore` as `accountSession`), the panel shows which account
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
