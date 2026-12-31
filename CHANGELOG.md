@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.7] - 2026-12-30
+
 - Your list of drives, and the name and sharing of your private drive, are no longer lost now and then when you make something on a device that does not have your private drive yet, such as a phone or browser you just signed in on.
 - Going back after making a new drive no longer makes another empty drive, in the Flutter app and in the browser. Back now goes to where you were before.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
@@ -102,12 +104,29 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - If the connection drops just as a new item reaches the server, deleting it offline after reopening the app now removes the server copy when you reconnect.
 - Folders added on another device through Cloud Vault now appear in the sidebar when you reconnect, without reloading the page.
 - Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
-- Opening a document that nobody opened yet, in a drive you may only read, no longer sends a change that the server refuses. See the [browser changelog](browser/CHANGELOG.md).
-- Flutter app on Android: when your Wear OS watch doesn't have the tasks app yet, the My tasks page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
-- Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. Your app now signs for the copy, so both servers need this version. The signature is good for that one drive, on that one server. `POST /replicate-drive` takes it as `auth`; see the [docs](docs/src/websockets.md#authentication).
-- Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away.
-- When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. Commits that carry another date are still accepted. A row that already had another date shows the signed one at once, and moves to its place in such lists with its next edit. `atomic_lib`: `CommitBuilder::set_genesis_date`.
 - Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
+
+Merged pull requests:
+
+- Batch 36: keep your drive list, offline deletes, the local database between tabs, Markdown fields in Safari #3409
+- Batch 34 and 35: edit invites, shared pages, calendar dates, names of new drives #3407
+- Batch 33: new drive and going back, two web app errors #3400
+- Batch 32: invites and calmer direct sync #3396
+- Batch 31: removing a drive works the same everywhere, drives from another device, unknown servers #3393
+- Batch 30: the rest of direct sync between browsers and native apps #3390
+- Batch 29: due date input, dropping in the sidebar, question before using an unknown server #3389
+- Drives on another server, direct sync, share notifications, tasks, folders and tables #3383
+- Host names and dependency updates #3368
+- Batch 21: Notifications list in the phone app, positions in shell errors #3358
+- Batch 19: connect Notion again, app permissions, plugins in the background #3352
+- Batch 18: devices that sync directly check each other more strictly #3348
+- Batch 17: right-click menu in documents, search order, avatars, phone notifications #3344
+- Batch 16: apps on drives that move to a server, missing attachments #3339
+- Batch 15: clearer Share dialog, pictures in apps #3332
+- Batch 14: large files sync with their contents, the assistant asks before deleting, file previews in apps #3328
+- Batch 13: large files in Cloud Vault, clearer apps, standard folders cannot exist twice (reading only) #3322
+- Batch 12: ready-made parts for apps, backup folder, shared Flutter chat #3321
+- Batch 11: websites, app and plugin permissions, voice calls, Flutter translations #3315
 
 ## [v0.42.6] - 2026-12-26
 
