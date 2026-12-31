@@ -1,6 +1,5 @@
 import { styled } from 'styled-components';
 import {
-  commits,
   core,
   Datatype,
   JSONValue,
@@ -148,12 +147,6 @@ function ValueCell({
   const value = deadline ? deadline.due : stored;
   const readOnly = !!deadline && !deadline.property;
 
-  const [createdAt, setCreatedAt] = useValue(
-    resource,
-    commits.properties.createdAt,
-    { commit: false, commitDebounce: 0 },
-  );
-
   // Remote sessions whose active cell this is. Match on the resource's own
   // (normalized) subject: that is what peers announce.
   const remoteAgents = useContext(TablePresenceContext)
@@ -210,19 +203,15 @@ function ValueCell({
         }
       }
 
-      if (!createdAt) {
-        await setCreatedAt(Date.now());
-      }
-
       addItemsToHistoryStack(createValueChangedHistoryItem(resource, target));
 
       let nextValue = v;
 
       if (dataType === Datatype.LOCALIZEDTEXT) {
         // A cell edits one locale, even though its editor supplies a whole
-        // map. Another language may have changed since that editor rendered
-        // or while we awaited createdAt above. Merge only this locale into
-        // the live map immediately before setValue, which writes synchronously.
+        // map. Another language may have changed since that editor rendered.
+        // Merge only this locale into the live map immediately before
+        // setValue, which writes synchronously.
         const latest = resource.get(property.subject);
         const translations =
           latest && typeof latest === 'object' && !Array.isArray(latest)
@@ -262,8 +251,6 @@ function ValueCell({
     },
     [
       setValue,
-      setCreatedAt,
-      createdAt,
       resource,
       property.subject,
       target,

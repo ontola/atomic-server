@@ -1,4 +1,5 @@
 import type {
+  Change,
   ImportStatus,
   LoroDoc,
   LoroEventBatch,
@@ -90,9 +91,11 @@ import { withDeadline } from './withDeadline.js';
 import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
 import {
   buildHomeSeed,
-  takeHiddenHomeEntries,
+  listHiddenHomeEntries,
+  putBackHomeEntries,
   type HomeSeed,
 } from './home-seed.js';
+import { isHiddenFromHistory, isSeedChange } from './loro-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -1046,6 +1049,14 @@ export class Resource<C extends OptionalClass = any> {
       ) {
         nextCache[key] = this.#cache[key];
       }
+    }
+
+    // The date of the genesis certificate wins over one that an app wrote, as
+    // in `materialize_genesis_metadata` in `atomic_lib`.
+    const cert = this.decodeGenesis(nextCache[GENESIS]);
+
+    if (cert && cert.createdAt > 0) {
+      nextCache[commits.properties.createdAt] = cert.createdAt;
     }
 
     // Lenses derive values for the properties the doc does not really hold.
@@ -2627,11 +2638,11 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
-   * The founding (genesis) change in the Loro oplog: the earliest change by
-   * timestamp, then by op counter (offline edits record timestamp 0, so the
-   * counter tiebreak keeps genesis first). Creation metadata is derived from
-   * it — and because it lives inside the resource's own Loro doc, no separate
-   * commit fetch is needed and it survives a refresh.
+   * The founding (genesis) change in the Loro oplog: the change with the
+   * lowest Lamport time. Creation metadata is derived from it — and because it
+   * lives inside the resource's own Loro doc, no separate commit fetch is
+   * needed and it survives a refresh. A seed ({@link isSeedChange}) is at
+   * Lamport time 0 as well, but nobody made the resource with it.
    */
   private getGenesisChange():
     | { timestamp: number; message: string | undefined }
@@ -2646,11 +2657,9 @@ export class Resource<C extends OptionalClass = any> {
       | { timestamp: number; lamport: number; message: string | undefined }
       | undefined;
 
-    const consider = (change: {
-      timestamp: number;
-      lamport: number;
-      message?: string;
-    }) => {
+    const consider = (change: Change) => {
+      if (isSeedChange(change)) return;
+
       // Select by Lamport (causal order) — the founding change is the
       // minimum. NOT by timestamp: a server-authored follow-up (e.g.
       // `lastCommit` after apply) can carry a second-resolution timestamp
@@ -2788,8 +2797,12 @@ export class Resource<C extends OptionalClass = any> {
   private getGenesisCertificate():
     | ReturnType<typeof decodeGenesisCert>
     | undefined {
-    const encoded = this.get(GENESIS);
+    return this.decodeGenesis(this.get(GENESIS));
+  }
 
+  private decodeGenesis(
+    encoded: unknown,
+  ): ReturnType<typeof decodeGenesisCert> | undefined {
     if (typeof encoded !== 'string' || encoded.length === 0) {
       return undefined;
     }
@@ -2834,6 +2847,8 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const changes of doc.getAllChanges().values()) {
       for (const change of changes) {
+        if (isHiddenFromHistory(change)) continue;
+
         buckets.add(change.message ?? '');
 
         // The newest bucket is the current state, so two distinct buckets is
@@ -2904,6 +2919,14 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const [peer, changes] of doc.getAllChanges().entries()) {
       for (const change of changes) {
+        // A seed was written at no moment, by nobody: it is no version, and
+        // its message-less operations, at the Lamport times of the genesis,
+        // would split that into versions that lack most of its properties.
+        // A seed repair (#3408) is likewise no version: the state right after
+        // it holds only the list it depends on. What either holds shows in
+        // the first version made after it.
+        if (isHiddenFromHistory(change)) continue;
+
         for (let i = 0; i < change.length; i++) {
           steps.push({
             peer,
@@ -5138,8 +5161,7 @@ export class Resource<C extends OptionalClass = any> {
     this.error = undefined;
     this.loading = false;
     this.getLoroDoc()!.importBatch(buildHomeSeed(this.subject, seed));
-    this.rebuildCacheFromLoro();
-    this._dirty = true;
+    this.tookOwnOperations();
   }
 
   /**
@@ -5151,18 +5173,22 @@ export class Resource<C extends OptionalClass = any> {
    */
   public listHiddenHomeEntries(): boolean {
     const doc = this._loroDoc;
-    const hidden = doc ? takeHiddenHomeEntries(this.subject, doc) : [];
+    if (!doc || !listHiddenHomeEntries(this.subject, doc)) return false;
+    this.tookOwnOperations();
 
-    for (const [prop, entries] of hidden) {
-      const listed = new Set(this.getSubjects(prop).map(canonicalizeScheme));
-      this.push(
-        prop,
-        entries.filter(entry => !listed.has(canonicalizeScheme(entry))),
-        true,
-      );
-    }
+    return true;
+  }
 
-    return hidden.length > 0;
+  /** @internal See {@link Store.repairHome}. */
+  public putBackHomeEntries(lost: Record<string, string[]>): void {
+    putBackHomeEntries(this.getLoroDoc()!, lost);
+    this.tookOwnOperations();
+  }
+
+  /** After an import of operations that still have to be saved. */
+  private tookOwnOperations(): void {
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
   }
 
   /**

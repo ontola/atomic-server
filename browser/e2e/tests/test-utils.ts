@@ -2114,6 +2114,7 @@ export async function waitForRowsMaterialized(page: Page, timeoutMs = 15_000) {
         'https://atomicdata.dev/properties/parent',
         'https://atomicdata.dev/properties/drive',
         'https://atomicdata.dev/properties/genesis',
+        'https://atomicdata.dev/properties/createdAt',
       ]);
       const stillVirtual = resources.some(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

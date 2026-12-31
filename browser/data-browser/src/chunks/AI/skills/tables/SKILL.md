@@ -176,8 +176,8 @@ EOF
 
 - Keys are the row-class shortnames from the schema line; select values are
   tag names. Never run one script per row.
-- `createdAt` is added automatically (rows only appear in the table once it
-  is set; it drives the default sort order).
+- `createdAt` is when the row was made. It cannot be set; it drives the default
+  sort order.
 - Edit a cell with `set ROW status=Done` (shortname + tag name work). For
   several rows, loop in one script:
   `query --class <row class> --parent <table> --where status=Lead | jq -r '.["@id"]' | while read row; do set "$row" status=Qualified; done`.

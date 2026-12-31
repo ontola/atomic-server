@@ -266,7 +266,9 @@ impl<'a> Writer<'a> {
             }
         }
 
-        // Rows carry their creation time, like the app writes them.
+        // Rows made here have no genesis certificate, so without this their date
+        // is that of the first change, in whole seconds: too coarse to keep the
+        // order of rows made together.
         if is_table && resource.get(urls::CREATED_AT).is_err() {
             resource
                 .set_unsafe(

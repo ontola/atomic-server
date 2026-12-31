@@ -213,7 +213,7 @@ pub async fn add_to_drive(
         ASSIGNEES.into(),
         Value::ResourceArray(vec![agent.subject.to_string().into()]),
     );
-    row.set(urls::CREATED_AT.into(), Value::Timestamp(at));
+    row.set_genesis_date(at);
     Ok(Added::Row(
         create_and_push(node, pusher, &agent, row).await?,
     ))

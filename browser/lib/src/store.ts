@@ -76,6 +76,7 @@ import {
   ErrorType,
   isNotFound,
   isTransportError,
+  isUnauthorized,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
   notInHostStoreMessage,
@@ -128,7 +129,11 @@ import {
 } from './websockets.js';
 import { enableLoro, LoroLoader } from './loro-loader.js';
 import { takeNewKey } from './CryptoProvider.js';
-import type { HomeSeed } from './home-seed.js';
+import {
+  findLostHomeEntries,
+  hasUnseededLists,
+  type HomeSeed,
+} from './home-seed.js';
 import {
   SERVER_FIRST_DEADLINE_MS,
   withDeadline,
@@ -363,6 +368,9 @@ type CreateResourceOptions = {
   /** When set, the resource is minted from this cert (deterministic DID)
    *  instead of a random-nonce certificate. */
   genesisCert?: GenesisCert;
+  /** The date (Unix ms) of the genesis certificate, instead of now. It can not
+   *  be changed afterwards. */
+  createdAt?: number;
   /** Start content of a private drive, see {@link HomeSeed}. */
   homeSeed?: HomeSeed;
   /** Seed a body or other state before the first save signs its genesis. */
@@ -5042,6 +5050,58 @@ export class Store {
     return !!home && this.normalizeSubject(home) === subject;
   }
 
+  /**
+   * Put back what an earlier version hid on the lists of the private drive,
+   * see {@link findLostHomeEntries}. Leaves out `removed`, which the person
+   * took off their list, and what cannot be read, such as a deleted drive.
+   *
+   * Returns whether it is done: then this device need not do it again. Until
+   * the real home is here, or while a hidden drive is not found, it is not.
+   */
+  public async repairHome(removed: string[]): Promise<boolean> {
+    const { agent } = this;
+    const subject = await this.privateDriveSubject();
+    const held = this.resources.get(this.normalizeSubject(subject));
+    if (!held?.isReady() || held.new) return false;
+    // None while Loro still loads, or when the home came without its history.
+    const heldDoc = held.getLoroDoc();
+    if (!heldDoc || !hasUnseededLists(held.subject, heldDoc)) return false;
+
+    // The copy here can be older than the damage.
+    if (!this.noServer && !this.isUnhostedDrive(subject)) {
+      if (!this._serverConnected) return false;
+      await this.fetchResourceFromServer(subject);
+    }
+
+    const home = this.resources.get(held.subject);
+    const doc = home?.getLoroDoc();
+    if (!home?.isReady() || !doc) return false;
+
+    const skip = new Set(removed.map(canonicalizeScheme));
+    const lost: Record<string, string[]> = {};
+    let done = true;
+
+    for (const [prop, entry] of findLostHomeEntries(home.subject, doc)) {
+      if (skip.has(entry)) continue;
+      const target = await this.getResource(entry);
+      if (target.isReady() && !this.isDestroyed(entry))
+        (lost[prop] ??= []).push(entry);
+      // Not found can also mean that it still has to come from a backup.
+      else if (!this.isDestroyed(entry) && !isUnauthorized(target.error))
+        done = false;
+    }
+
+    // Someone else signed in meanwhile: they would sign this.
+    if (this.agent !== agent) return false;
+
+    if (Object.keys(lost).length > 0) {
+      home.putBackHomeEntries(lost);
+      await home.save();
+    }
+
+    return done;
+  }
+
   private isOwnDrive(resource: Resource): boolean {
     const me = this.agent?.subject;
     if (!me || !resource.hasClasses(server.classes.drive)) return false;
@@ -5195,6 +5255,7 @@ export class Store {
     noParent,
     did,
     genesisCert,
+    createdAt,
     homeSeed,
     deferGenesis,
     contentAddressedProperty,
@@ -5299,6 +5360,7 @@ export class Store {
       const minted = await this.mintCertDid(
         noParent ? '' : normalizedParent,
         resolvedDrive ?? '',
+        createdAt,
       );
       newSubject = minted.did;
       genesisCertB64 = minted.certB64;
@@ -6338,6 +6400,7 @@ export class Store {
   private async mintCertDid(
     parent: string,
     drive: string,
+    createdAt = Date.now(),
   ): Promise<{ did: string; certB64: string }> {
     const agent = this.getAgent();
 
@@ -6350,7 +6413,7 @@ export class Store {
     const cert: GenesisCert = {
       version: GENESIS_VERSION_V1,
       signerPubkey: decodeB64(await agent.getPublicKey()),
-      createdAt: Date.now(),
+      createdAt,
       nonce: crypto.getRandomValues(new Uint8Array(16)),
       parent: canonicalizeScheme(parent),
       drive: canonicalizeScheme(drive),

@@ -1,6 +1,10 @@
 import { describe, it, vi } from 'vitest';
 import { encodeB64Url } from './base64.js';
-import { encodeGenesisCert, genesisSignerDid } from './genesis.js';
+import {
+  encodeGenesisCert,
+  genesisSignerDid,
+  privateDriveCert,
+} from './genesis.js';
 import {
   localizeInternalSubject,
   normalizeLoroChangeTimestampMs,
@@ -8,7 +12,8 @@ import {
 } from './resource.js';
 import type { JSONValue } from './value.js';
 import { testStore } from './test-store.js';
-import { core } from './index.js';
+import { commits, core } from './index.js';
+import { GENESIS } from './urls.js';
 import { Datatype } from './datatypes.js';
 import { LoroLoader } from './loro-loader.js';
 import { LoroList as LoroListClass, LoroMap as LoroMapClass } from 'loro-crdt';
@@ -347,6 +352,51 @@ describe('resource.ts', () => {
 
     expect(reloaded.getCreatedAt()).toBe(cert.createdAt);
     expect(reloaded.getCreatedBy()).toBe(genesisSignerDid(cert));
+  });
+
+  it('shows the date of the genesis certificate, not one an app sets', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const { createdAt } = commits.properties;
+    const before = Date.now();
+    const resource = await store.newResource({
+      noParent: true,
+      propVals: { [createdAt]: 1_000 },
+    });
+    const date = resource.get(createdAt);
+    expect(date).toBeGreaterThanOrEqual(before);
+
+    await resource.set(createdAt, 2_000, false);
+    expect(resource.get(createdAt)).toBe(date);
+    expect(resource.getCreatedAt()).toBe(date);
+
+    const reloaded = new Resource(resource.subject);
+    reloaded.importLoroUpdate(
+      resource.getLoroDoc()!.export({ mode: 'snapshot' }),
+    );
+    expect(reloaded.get(createdAt)).toBe(date);
+
+    // The maker of a resource can sign another date than now.
+    const earlier = await store.newResource({ noParent: true, createdAt: 5 });
+    expect(earlier.get(createdAt)).toBe(5);
+  });
+
+  it('keeps a stored date where no certificate says one', async ({
+    expect,
+  }) => {
+    const { createdAt } = commits.properties;
+    const legacy = new Resource('https://example.com/legacy');
+    await legacy.set(createdAt, 1_000, false);
+    expect(legacy.get(createdAt)).toBe(1_000);
+
+    // The private drive: 0 is no date.
+    const drive = new Resource('https://example.com/private-drive');
+    const cert = encodeGenesisCert(privateDriveCert(new Uint8Array(32)));
+    await drive.set(GENESIS, encodeB64Url(cert), false);
+    expect(drive.get(createdAt)).toBeUndefined();
+    await drive.set(createdAt, 1_000, false);
+    expect(drive.get(createdAt)).toBe(1_000);
   });
 
   it('names a pre-DID creator by the agent profile that is live today', async ({

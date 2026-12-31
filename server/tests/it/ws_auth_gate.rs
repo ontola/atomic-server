@@ -10,7 +10,8 @@
 //! Run with: cargo test -p atomic-server --test it ws_auth_gate
 
 use atomic_lib::{
-    agents::Agent,
+    agents::{sign_message, Agent},
+    authentication::replication_subject,
     client::{
         connected::Client,
         ws::{WsClient, WsMessage},
@@ -788,4 +789,191 @@ async fn current_client_gets_no_deprecation_notice() {
     let (codes, keepalive) = raw::drain(&mut ws, 1500).await;
     assert!(codes.is_empty(), "no notice expected, got {codes:?}");
     assert!(keepalive);
+}
+
+/// An `AUTH` frame with a replication proof by `agent`, signed at `timestamp`.
+fn replication_proof(agent: &Agent, drive: &str, origin: &str, timestamp: i64) -> Vec<u8> {
+    let subject = replication_subject(drive, origin);
+    let message = format!("{subject} {timestamp}");
+    let key = agent.private_key.as_ref().unwrap();
+    protocol::encode_auth_values(&serde_json::json!({
+        "https://atomicdata.dev/properties/auth/publicKey": agent.public_key,
+        "https://atomicdata.dev/properties/auth/timestamp": timestamp,
+        "https://atomicdata.dev/properties/auth/signature":
+            sign_message(message.as_bytes(), key).unwrap(),
+        "https://atomicdata.dev/properties/auth/requestedSubject": subject,
+        "https://atomicdata.dev/properties/auth/agent": agent.subject.to_string(),
+    }))
+}
+
+/// Another server holds Alice's proof for copying one drive. With it, it can
+/// push that drive and nothing else, although Alice may do much more here.
+#[tokio::test]
+async fn a_replication_proof_only_copies_its_own_drive() {
+    let port = start_server("ws_gate_replication");
+    wait_for_server(port).await;
+    let server_url = format!("http://localhost:{port}");
+    let ws_url = format!("ws://localhost:{port}/ws");
+
+    let client = Client::new(&server_url).await.unwrap();
+    let alice = client.new_agent("Alice").await.unwrap();
+    let (drive, _) = private_drive_with_child(&client, &alice).await;
+    let (other_drive, other_child) = private_drive_with_child(&client, &alice).await;
+    let now = atomic_lib::utils::now();
+    let proof = replication_proof(&alice, &drive, &server_url, now);
+
+    let ws = WsClient::connect(&ws_url).await.unwrap();
+    let mut rx = ws.subscribe();
+    ws.authenticate_with_frame(proof.clone()).await.unwrap();
+
+    let none = std::collections::HashMap::new();
+    let binary = [
+        protocol::encode_sync(&other_drive, "", &[], &none),
+        protocol::encode_sync_probe(&other_drive, "x"),
+        protocol::encode_sync_filtered(&drive, "", &[], &none, std::slice::from_ref(&other_child)),
+        sync_push(&other_drive, &other_child, b"junk"),
+        protocol::encode_commit(1, "{}"),
+        protocol::encode_get(1, &other_child),
+        protocol::encode_get(1, &drive),
+        protocol::encode_sub(&drive),
+        protocol::encode_blob_request(&[0; 32]),
+        protocol::encode_ephemeral(protocol::ephemeral_kind::DOC, &drive, "", b"x"),
+        // Another identity, or the full session of the same one.
+        proof.clone(),
+        protocol::encode_auth(&alice, &server_url).unwrap(),
+        // Not a frame at all.
+        vec![0xee],
+        vec![protocol::tag::SYNC],
+    ];
+    for frame in binary {
+        let tag = frame[0];
+        ws.send_binary(frame).await.unwrap();
+        let err = next_error(&mut rx).await;
+        assert!(err.contains("can only copy"), "0x{tag:02x} -> {err}");
+    }
+    for text in ["LORO_SYNC_SUBSCRIBE", "PRESENCE_SUBSCRIBE", "RBSR_ITEMS"] {
+        let json = serde_json::json!({ "subject": drive, "drive": drive, "lo": "" });
+        ws.send_raw(&format!("{text} {json}")).await.unwrap();
+        let err = next_error(&mut rx).await;
+        assert!(err.contains("can only copy"), "{text} -> {err}");
+    }
+
+    // The drive itself still works after all that, in either spelling.
+    for spelled in [
+        atomic_lib::identifiers::to_legacy_scheme(&drive),
+        atomic_lib::identifiers::canonicalize_scheme(&drive),
+    ] {
+        ws.send_binary(protocol::encode_sync_probe(&spelled, "x"))
+            .await
+            .unwrap();
+        ws.send_binary(protocol::encode_sync_push(&spelled, &[], true))
+            .await
+            .unwrap();
+        let answered = async {
+            loop {
+                match rx.recv().await.unwrap() {
+                    WsMessage::SyncOk { .. } => return,
+                    WsMessage::Error { message, .. } => panic!("{message}"),
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), answered)
+            .await
+            .expect("a push of the drive is accepted");
+    }
+}
+
+/// A proof is for one server and for a few minutes, and only on a connection
+/// that has nothing else going on: a subscription made before it would go on as
+/// the owner.
+#[tokio::test]
+async fn a_replication_proof_is_refused_out_of_place() {
+    let port = start_server("ws_gate_replication_refused");
+    wait_for_server(port).await;
+    let server_url = format!("http://localhost:{port}");
+    let ws_url = format!("ws://localhost:{port}/ws");
+    let client = Client::new(&server_url).await.unwrap();
+    let alice = client.new_agent("Alice").await.unwrap();
+    let (drive, secret) = private_drive_with_child(&client, &alice).await;
+    let now = atomic_lib::utils::now();
+
+    let stale = now - atomic_lib::authentication::AUTH_MAX_AGE_MS - 1000;
+    for (origin, timestamp, reason) in [
+        ("https://other.example", now, "does not name this server"),
+        (server_url.as_str(), stale, "timestamp"),
+    ] {
+        let ws = WsClient::connect(&ws_url).await.unwrap();
+        let mut rx = ws.subscribe();
+        let frame = replication_proof(&alice, &drive, origin, timestamp);
+        ws.send_binary(frame).await.unwrap();
+        let err = next_error(&mut rx).await;
+        assert!(err.contains(reason), "{err}");
+        // Refused, and still no other kind of session.
+        ws.send_binary(protocol::encode_auth(&alice, &server_url).unwrap())
+            .await
+            .unwrap();
+        let err = next_error(&mut rx).await;
+        assert!(err.contains("can only copy"), "{err}");
+    }
+
+    let proof = replication_proof(&alice, &drive, &server_url, now);
+    for before in [
+        protocol::encode_sub(&drive),
+        protocol::encode_auth(&alice, &server_url).unwrap(),
+    ] {
+        let ws = WsClient::connect(&ws_url).await.unwrap();
+        ws.send_binary(before).await.unwrap();
+        let mut rx = ws.subscribe();
+        ws.send_binary(proof.clone()).await.unwrap();
+        loop {
+            let err = next_error(&mut rx).await;
+            if err.contains("must be the first") {
+                break;
+            }
+            assert!(err.contains("SUB refused"), "{err}");
+        }
+    }
+
+    // Nor is it a sign-in over HTTP, whichever way it is sent.
+    use base64::Engine;
+    let session = base64::engine::general_purpose::STANDARD.encode(&proof[1..]);
+    let values: serde_json::Value = serde_json::from_slice(&proof[1..]).unwrap();
+    let value = |name: &str| {
+        let value = &values[format!("https://atomicdata.dev/properties/auth/{name}")];
+        value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string)
+    };
+    let http = reqwest::Client::new();
+    // The upgrade request does not read the cookie.
+    let cookie = http
+        .get(format!("{server_url}/resource?subject={secret}"))
+        .header("Accept", "application/ad+json")
+        .header("Cookie", format!("atomic_session={session}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cookie.status(), 401);
+    for url in [
+        format!(
+            "{server_url}/resource?subject={}",
+            urlencoding::encode(&secret)
+        ),
+        format!("{server_url}/ws"),
+    ] {
+        let get = || http.get(&url).header("Accept", "application/ad+json");
+        let requests = [
+            get().header("Authorization", format!("Bearer {session}")),
+            get()
+                .header("x-atomic-public-key", value("publicKey"))
+                .header("x-atomic-signature", value("signature"))
+                .header("x-atomic-timestamp", value("timestamp"))
+                .header("x-atomic-agent", value("agent")),
+        ];
+        for request in requests {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 401, "{url}");
+        }
+    }
 }

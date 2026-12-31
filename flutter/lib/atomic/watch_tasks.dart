@@ -27,10 +27,13 @@ class WatchTasks {
   })  : ai = ai ?? NewTaskAi(),
         agent = agent ??
             (() async => (await AtomicClient.getActiveAgent())?.subject),
-        enabled = enabled ??
-            (const bool.fromEnvironment('ATOMIC_WEAR') &&
-                !kIsWeb &&
-                defaultTargetPlatform == TargetPlatform.android);
+        enabled = enabled ?? supported;
+
+  /// Whether this build has a watch app to share the tasks with.
+  static bool get supported =>
+      const bool.fromEnvironment('ATOMIC_WEAR') &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   final WearSync wear;
   final Future<String?> Function() agent;

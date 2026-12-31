@@ -3,7 +3,6 @@ import {
   JSONValue,
   Property,
   Resource,
-  commits,
   core,
   useResource,
   useStore,
@@ -105,8 +104,6 @@ export function useTimerColumns(
           [core.properties.name]:
             (source.get(core.properties.name) as string | undefined) ??
             'Untitled entry',
-          // Required for the row to show up in the table's collection.
-          [commits.properties.createdAt]: Date.now(),
           [startSubject]: Date.now(),
         };
 

@@ -1,6 +1,7 @@
 import {
   GENESIS,
   Resource,
+  commits,
   core,
   isAtomicIdentifier,
   useStore,
@@ -17,6 +18,7 @@ const SEEDED = new Set<string>([
   core.properties.parent,
   DRIVE,
   GENESIS,
+  commits.properties.createdAt,
 ]);
 
 /**
