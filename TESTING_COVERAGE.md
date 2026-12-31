@@ -198,6 +198,17 @@ missing drives, incomplete roots and ordinary resources cannot establish a
 replica or connect to a saved destination at startup. Existing targets are
 preserved. A zero-item mismatch does not imply a permission error.
 
+Turning on Cloud Server for a drive on another server: `server/tests/it/replicate.rs`
+posts to `/replicate-drive` of a server that has no rights on the drive (one
+chunk with a file, several chunks, a second copy, one to a target that is
+ahead, and without the owner's proof). `lib/src/sync/replicate.rs` covers when a
+target that asks for nothing counts as having the drive. `ws_auth_gate.rs` (`a_replication_proof_…`) covers what a session opened
+with that proof may not do, and where the proof is refused. `lib/src/authentication.rs`
+and `browser/lib/src/authentication.test.ts` pin the signed string.
+`managed-sync-presentation.spec.ts` turns it on with mocked answers: the second
+copy before the switch, and staying on the old server when that fails. Not
+covered: a source or target from before the proof.
+
 Tasks and row discussions. `sidebar-shortcuts.spec.ts` checks the drive scroll area with many expanded panels, temporary overflow into More at 420px, restoring panels and the running clock in a folded narrow sidebar. `my-tasks.spec.ts` checks Play, reload, Pause, Resume, attribution across a delayed save and access to both resources. `taskTimer.test.ts` covers late or cancelled setup and pausing before a time log write. It also covers the time report: overlapping and running intervals in any week, days across a clock change, edits that keep the stored seconds, an edit that would hide the running timer, and a failed save or delete. `sidebar-shortcuts.spec.ts` shortens, moves and deletes intervals under Time spent and checks the totals after a reload. `IssueRow.test.tsx` and `my-tasks.spec.ts` open the correct thread from a completed task by keyboard and on mobile. `kanban.spec.ts` checks independent conversations on two cards, a narrow dialog and the same messages on the full page. `ExpandedRowDialog.test.tsx` and `ChatRoomView.test.tsx` cover drafts and signed-out readers. `get-started.spec.ts` and `desktop-app.spec.ts` cover the welcome document and completion after editing. `ai-chat-discovery.spec.ts` covers the new chat action with AI enabled or disabled.
 
 Welcome and sidebar. `get-started.spec.ts` checks the first three tasks, profile focus, independent completion for profile and drive names, and an existing named agent. It exercises mobile profile navigation and task scope from More. `myTasks.test.ts` covers older practice lists without moving personal, dated or completed tasks. `sidebar-shortcuts.spec.ts` checks empty panels, hiding and restoring a panel across reload, opening hidden panels without pinning them, and account alignment at 200px. `notifications.spec.ts` checks that the inbox and unread count move between the panel and More without duplicates.
@@ -287,8 +298,7 @@ keyboard, selection and primitive-editor tests. The SDK's EventManager and civil
 calendar tests move with their implementations to `browser/utils/src` (nine
 cases). Both SDK and UI builds include the private helper modules' declarations;
 packed-consumer checks verify the grid uses the host's UI module instance.
-TableCell's local fixture seeds createdAt metadata to avoid external HTTP reads
-while asserting cell commits. These changes do not introduce new state policies.
+These changes do not introduce new state policies.
 
 `QuickAddBar.test.tsx` covers failed input in #2550. The value stays available for a retry without replacing newer input or appearing in a different view.
 
@@ -847,12 +857,14 @@ download overlaps the vocabulary, that a refused module leaves no app, and that 
 install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
 
-Columns an app declares (`app-schema`): `app-columns.test.ts` (lib) covers which schemas
-are refused, that installing looks nothing up and delivers the properties, and that an
-update adds columns before the code, requires none, keeps a person's own and completes
-after being cut off at any save. `catalog-app-columns.spec.ts` installs such an app in a
-drive with and one without a server and reads its columns in the table, and checks that
-the server still takes a row from before an update.
+Tables an app declares in its manifest: `app-manifest.test.ts` (lib) covers which
+manifests are refused, that nothing is made while a type is not published, that
+installing makes every table with the published classes and changes none of those, and
+that an update adds tables and columns before the code, keeps the table it had and a
+person's own columns, and makes nothing twice after being cut off at any save.
+`catalog-app-tables.spec.ts` installs and updates such an app in a drive with and one
+without a server, with its types served by the test. Not covered: types read from the real
+atomicdata.dev, and updating one app on two devices at the same moment.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,
@@ -1030,6 +1042,14 @@ text/format convergence without import echoes, duplicate paragraph mappings and
 multi-step composition fallback. `editor-typing.spec.ts` runs against the built
 GUI, checks that real keystrokes avoid `toDelta`, and verifies text after reload;
 it records frame timings without a machine-dependent timing threshold.
+
+`loroBodySeed.test.ts` covers two writers who open the same empty page before
+either has the other's body (#3416): both texts show after the merge, also when
+one's right to write arrives late and with the app's own editor schema; a body
+that exists is left alone; the empty body writes no operations of the device's
+own; and the seed's container ID never changes. Not covered: two real browsers
+on one page (no e2e), and the headless AI editor's seed matching the open
+editor's for the same page.
 
 `documentUndoSession.test.ts` covers document undo/redo across editor bindings,
 authentication-session isolation, system/remote changes and callback ownership.
@@ -2141,6 +2161,7 @@ No automated end-to-end coverage: uploaded-file conversion through the full UI a
 | Extra drives are listed on the derived personal drive | `store.private-drive.test.ts` |
 | A private drive made before the real one arrives gives way to it (name, rights, lists), and what was put on its lists moves over, once; an abandoned read of it does no harm; the seed's operations never change | `home-seed.test.ts` |
 | The same against a real server, for a drive made online and one made offline | `tests/home-made-elsewhere.integration.test.ts` |
+| A private drive whose lists an older version hid gets them back, once for two devices at a time, without what the person took off, removed or deleted | `home-seed.test.ts`, `useRepairHome.test.tsx`, `tests/home-made-elsewhere.integration.test.ts` |
 | The same for a private drive made by the Rust store, and one the page hands to `EmbedHost` | `lib/src/db/test.rs::a_private_drive_made_before_the_first_sync_gives_way`, `lib/src/host/embed.rs::a_private_drive_made_in_the_page_gives_way` |
 | Extra drive created offline drains on reconnect (genesis must not set a rewind baseline) | `browser/lib/src/offline-create-drain.test.ts` |
 | Idempotent offline saves clear only after a complete local snapshot matches the synced baseline | `browser/lib/src/offline-create-drain.test.ts`, `browser/e2e/tests/offline-create-then-online.spec.ts` |

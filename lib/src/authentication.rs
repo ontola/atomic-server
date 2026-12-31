@@ -95,6 +95,25 @@ pub fn request_signature_message_v2(
     )
 }
 
+const REPLICATION_PREFIX: &str = "replicate ";
+
+/// The `requestedSubject` of a replication proof: the owner of `drive` signs
+/// it, and the server that holds the drive passes it on to the server at
+/// `origin` to copy that drive there. It is not a URL, so it opens nothing
+/// else. Mirrors `replicationSubject` in `browser/lib/src/authentication.ts`.
+pub fn replication_subject(drive: &str, origin: &str) -> String {
+    format!("{REPLICATION_PREFIX}{drive} to {origin}")
+}
+
+/// The drive and the origin that a [`replication_subject`] names.
+pub fn parse_replication_subject(requested_subject: &str) -> Option<(&str, &str)> {
+    let (drive, origin) = requested_subject
+        .strip_prefix(REPLICATION_PREFIX)?
+        .split_once(" to ")?;
+    let is_word = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
+    (is_word(drive) && is_word(origin)).then_some((drive, origin))
+}
+
 /// Checks if the signature is valid for this timestamp.
 /// Does not check if the agent has rights to access the subject.
 #[tracing::instrument(skip_all)]
@@ -277,7 +296,36 @@ pub async fn get_agent_from_auth_values_or_public(
     }
 }
 
+/// The Agent that signed a replication proof. The caller holds the session to
+/// what [`parse_replication_subject`] says: every other check in this module
+/// refuses such a proof.
+pub async fn get_agent_from_replication_proof(
+    auth_vals: AuthValues,
+    store: &impl Storelike,
+) -> AtomicResult<ForAgent> {
+    if parse_replication_subject(&auth_vals.requested_subject).is_none() {
+        return Err(AtomicError::unauthorized("Not a replication proof".into()));
+    }
+    match check_signed_values(auth_vals, store)
+        .await
+        .map_err(AtomicError::into_unauthorized)?
+    {
+        Authenticated::Agent(for_agent) => Ok(for_agent),
+        Authenticated::NotFresh(reason) => Err(AtomicError::unauthorized(reason)),
+    }
+}
+
 async fn check_auth_values(
+    auth_vals: AuthValues,
+    store: &impl Storelike,
+) -> AtomicResult<Authenticated> {
+    if auth_vals.requested_subject.starts_with(REPLICATION_PREFIX) {
+        return Err("A replication proof only copies one drive".into());
+    }
+    check_signed_values(auth_vals, store).await
+}
+
+async fn check_signed_values(
     auth_vals: AuthValues,
     store: &impl Storelike,
 ) -> AtomicResult<Authenticated> {
@@ -405,6 +453,26 @@ pub fn public_keys_match(a: &str, b: &str) -> bool {
 mod test {
     use super::*;
     use crate::agents::{generate_public_key, sign_message};
+
+    /// `browser/lib/src/authentication.test.ts` pins the same string.
+    #[test]
+    fn the_subject_of_a_replication_proof() {
+        let subject = replication_subject("atomic:abc", "https://example.com:8443");
+        assert_eq!(subject, "replicate atomic:abc to https://example.com:8443");
+        assert_eq!(
+            parse_replication_subject(&subject),
+            Some(("atomic:abc", "https://example.com:8443"))
+        );
+        for other in [
+            "https://example.com",
+            "atomic:abc",
+            "replicate atomic:abc",
+            "replicate  to https://example.com",
+            "replicate atomic:abc to https://a.com to https://b.com",
+        ] {
+            assert_eq!(parse_replication_subject(other), None, "{other}");
+        }
+    }
 
     /// A 32-byte ed25519 seed. Any 32 bytes are a valid one.
     const PRIVATE_KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";

@@ -36,7 +36,7 @@ time 0, under a 32-bit peer ID that is a hash of its content.
 - Two devices that write the same seed get the same operations, so `drives`,
   `sharedWithMe` and `favorites` are one list there. In the web app they are
   always seeded, also for a new identity.
-- When a real list hides the seeded one, `takeHiddenHomeEntries` finds the seeded
+- When a real list hides the seeded one, `listHiddenHomeEntries` finds the seeded
   list by its known container ID and moves what was put on it. The document is
   the waiting list, so it survives a reload. An entry that was moved once, or that
   the writer of the visible list had in view, stays off.
@@ -47,6 +47,19 @@ time 0, under a 32-bit peer ID that is a hash of its content.
 The hash and the operations are permanent. Mergeable containers
 (`ensureMergeableList`) were no option: they refuse a key that already holds an
 ordinary list, which every existing drive has.
+
+**Homes that were damaged before this.** Once per person and browser, or at each
+visit while a hidden drive is not found (deleted, or still to come from a backup),
+`useRepairHome` calls `Store.repairHome`. It walks the history of the real home
+for `drives`, `sharedWithMe` and `favorites` lists that are hidden, and puts back
+an entry when nobody took it off: it was not deleted from any list, and nobody
+who had it on screen replaced the list by one without it. Drives with a `removed`
+marker of the account, and what cannot be read (deleted), are left out. A trimmed
+document is left alone, and so are `read` and `write`.
+
+Entries are put back as operations that follow from the entry and the visible
+list alone, so two devices that do it at the same time list each once.
+`homeSeedMoved` marks them, so what is taken off afterwards stays off.
 
 The signed first commit of a seeded drive has several roots, so to a peer with
 `envelope-refs` it travels whole instead of as a reference.

@@ -2551,6 +2551,8 @@ msgid "Empty"
 msgstr "Kosong"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: src/components/LoroDocValue.tsx
 msgid "Hide"
@@ -2700,6 +2702,7 @@ msgid "Enter valid JSON..."
 msgstr "Masukkan JSON yang valid..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Instal"
@@ -19692,3 +19695,19 @@ msgstr "Anda hanya dapat membaca ini, jadi tidak ada yang diubah."
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "You can only read this, so you cannot add anything here."
 msgstr "Anda hanya bisa membaca ini, jadi Anda tidak bisa menambahkan apa pun di sini."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Look at your watch to finish installing."
+msgstr "Lihat jam tangan Anda untuk menyelesaikan instalasi."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "That did not work: is your watch on?"
+msgstr "Itu tidak berhasil: apakah jam tangan Anda menyala?"
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Tick off tasks on your watch"
+msgstr "Centang tugas di jam tangan Anda"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Beralih…"

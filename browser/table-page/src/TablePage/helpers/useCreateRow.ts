@@ -1,10 +1,4 @@
-import {
-  commits,
-  core,
-  useStore,
-  type JSONValue,
-  type Resource,
-} from '@tomic/react';
+import { core, useStore, type JSONValue, type Resource } from '@tomic/react';
 import { useCallback } from 'react';
 import { withTableRowDefaults } from '../rowDefaults.js';
 
@@ -16,7 +10,6 @@ export type CreateRow = (
 
 /**
  * Creates a named row of the table's class, as a child of the table.
- * `createdAt` is set because a row without it does not appear in the table.
  * `extra` presets further properties (a board column's status, say). Under it
  * go `getFilterValues`, what the view filters on, and under those the table's
  * row defaults. A `null` in `extra` leaves that property unset whatever lies
@@ -45,7 +38,6 @@ export function useCreateRow(
       const propVals = await withTableRowDefaults(store, tableSubject, {
         ...getFilterValues(),
         [core.properties.name]: name,
-        [commits.properties.createdAt]: Date.now(),
         ...preset,
       });
 

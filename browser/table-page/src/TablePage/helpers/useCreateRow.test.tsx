@@ -2,7 +2,6 @@
 // @wc-ignore-file
 import { cleanup, renderHook } from '@testing-library/react';
 import {
-  commits,
   core,
   dataBrowser,
   Resource,
@@ -56,10 +55,7 @@ async function create(
   expect(row.save).toHaveBeenCalledOnce();
 
   const { propVals } = newResource.mock.calls[0][0];
-  expect(propVals).toMatchObject({
-    [core.properties.name]: 'Fix the tap',
-    [commits.properties.createdAt]: expect.any(Number),
-  });
+  expect(propVals).toMatchObject({ [core.properties.name]: 'Fix the tap' });
 
   return propVals;
 }

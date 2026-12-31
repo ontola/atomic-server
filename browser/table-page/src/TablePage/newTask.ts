@@ -1,6 +1,5 @@
 import {
   CollectionBuilder,
-  commits,
   core,
   dataBrowser,
   ensureTaskTable,
@@ -302,7 +301,6 @@ async function createRow(
   const propVals = await withTableRowDefaults(store, table, {
     [core.properties.name]: opts.name,
     [taskSchema.properties.assignees]: [opts.agent],
-    [commits.properties.createdAt]: Date.now(),
     ...scheduleValues(opts.schedule ?? {}),
   });
   if (propVals[taskSchema.properties.dueDate] === null)

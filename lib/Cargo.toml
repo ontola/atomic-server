@@ -109,10 +109,8 @@ web-sys = { version = "0.3.99", optional = true, features = ["DomException", "Fi
 [dev-dependencies]
 tempfile = "3"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
-iai = "0.1"
 lazy_static = "1"
 ntest = "0.9.5"
-tracing-chrome = "0.7.2"
 tracing-subscriber = { version = "0.3.23", features = ["registry", "fmt"] }
 # Native durability tests and benchmarks construct Runtime::new() directly.
 # Keep the multithread runtime test-only so normal/WASM builds stay unchanged.
