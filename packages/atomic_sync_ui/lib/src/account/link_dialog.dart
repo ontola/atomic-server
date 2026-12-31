@@ -64,6 +64,11 @@ class AtomicAccountLinkDialog extends StatefulWidget {
   /// with false, since no account was linked. Null: not offered.
   final void Function(String secret)? onSecret;
 
+  /// The identity of this device, for an app that keeps it: an account made
+  /// with an emailed code then knows it. Not with [handback], where the account
+  /// brings its own.
+  final AtomicAgentSigner? agent;
+
   /// Where to begin, for a screen that offered the choice itself. The person
   /// cannot go back from it. By default [AtomicLinkStep.browser] with an
   /// [email], else [AtomicLinkStep.start].
@@ -78,8 +83,10 @@ class AtomicAccountLinkDialog extends StatefulWidget {
     this.handback = false,
     this.email,
     this.onSecret,
+    this.agent,
     this.initialStep,
-  })  : assert(initialStep != AtomicLinkStep.emailCode),
+  })  : assert(agent == null || !handback),
+        assert(initialStep != AtomicLinkStep.emailCode),
         assert(initialStep != AtomicLinkStep.secret || onSecret != null);
 
   @override
@@ -222,7 +229,8 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
       _error = null;
     });
     try {
-      final request = await _client.requestEmailCode(address);
+      final request =
+          await _client.requestEmailCode(address, agent: widget.agent);
       if (!_isCurrent(generation)) return;
       if (request == null) {
         // Only a link was mailed, and it does not lead back to this dialog.

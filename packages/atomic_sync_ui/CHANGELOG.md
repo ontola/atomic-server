@@ -5,7 +5,8 @@
   options". It asks the provider nothing before one is picked, and the browser
   then opens by itself. When `openInBrowser` throws, the dialog shows the address,
   so let it throw. `save` can now also get the session of an emailed code.
-  `initialStep` skips the choice, also in `signInWithAccountProvider`.
+  Pass `agent` when the app keeps its own identity, so that an account made with
+  the email knows it. `initialStep` skips the choice, also in `signInWithAccountProvider`.
 * `SignInOptions` and `SignInEmailSent`: the same steps for a sign-in screen of
   your own. `AtomicAccountClient.recoverForHandback` keeps the identity for
   `takeHandedBackIdentity` after a sign-in that gives only a session.

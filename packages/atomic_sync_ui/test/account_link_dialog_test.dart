@@ -341,6 +341,28 @@ void main() {
       expect(app.portal.paths, isNot(contains('/api/device-link')));
     });
 
+    testWidgets('proves the identity of this device, for a new account',
+        (tester) async {
+      final signed = <String>[];
+      final app = await _open(tester, agent: (
+        subject: 'did:ad:agent:me',
+        sign: (message) async {
+          signed.add(message);
+          return 'signature';
+        }
+      ));
+      await send(tester);
+      final sent = app.portal.bodies('/api/signup').single! as Map;
+      expect(sent['code'], isTrue);
+      expect(sent['agent'], {
+        'nonce': 'N',
+        'timestamp': isA<int>(),
+        'signature': 'signature',
+      });
+      expect(signed.single, 'prove ${(sent['agent'] as Map)['timestamp']}');
+      expect(codeField, findsOneWidget);
+    });
+
     testWidgets('for a handback the identity comes first, and is kept once',
         (tester) async {
       final app = await _open(tester, handback: true);
@@ -564,6 +586,8 @@ class _Portal {
       case '/api/signup':
         final mails = paths.where((p) => p == '/api/signup').length;
         return signup ?? http.Response('{"code_request":"CR$mails"}', 200);
+      case '/api/auth/agent/challenge':
+        return http.Response('{"nonce":"N","challenge":"prove"}', 200);
       case '/api/login/code':
         if (codeAnswer case final answer?) return answer.future;
         return codeStatus == 200
@@ -616,6 +640,7 @@ Future<
     })> _open(
   WidgetTester tester, {
   bool handback = false,
+  shared.AtomicAgentSigner? agent,
   void Function(String)? onSecret,
   Future<void> Function(Uri)? openInBrowser,
 }) async {
@@ -634,6 +659,7 @@ Future<
             client: client,
             deviceName: 'Phone',
             handback: handback,
+            agent: agent,
             onSecret: onSecret,
             save: (session) async => saved.add(session),
             openInBrowser: openInBrowser ?? (url) async => opened.add(url),

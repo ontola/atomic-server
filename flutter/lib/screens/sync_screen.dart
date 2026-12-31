@@ -649,10 +649,13 @@ class _AccountSectionState extends State<_AccountSection> {
       if (widget.linkAccount != null) {
         await widget.linkAccount!(context, portal);
       } else {
+        final agent = await AccountStore.agentSigner();
+        if (!mounted) return;
         await showDialog<bool>(
           context: context,
           barrierDismissible: false,
           builder: (_) => shared.AtomicAccountLinkDialog(
+            agent: agent,
             client: shared.AtomicAccountClient(portal),
             deviceName: widget.info.deviceName.isEmpty
                 ? 'atomic.place'

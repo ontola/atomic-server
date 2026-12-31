@@ -444,7 +444,10 @@ class SyncActionButton extends StatelessWidget {
             minimumSize: size,
             shape: shape,
             backgroundColor: c.main,
-            foregroundColor: c.bgBody);
+            // On an app's own main colour, that app's colour for it.
+            foregroundColor: Theme.of(context).extension<AppColors>() == null
+                ? Theme.of(context).colorScheme.onPrimary
+                : c.bgBody);
         return iconWidget == null
             ? FilledButton(onPressed: onPressed, style: style, child: text)
             : FilledButton.icon(

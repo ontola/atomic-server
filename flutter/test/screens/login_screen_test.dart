@@ -32,7 +32,8 @@ class _EmailClient extends shared.AtomicAccountClient {
   String? requested;
 
   @override
-  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email) async {
+  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email,
+      {shared.AtomicAgentSigner? agent}) async {
     requested = email;
     return null;
   }
