@@ -2,6 +2,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { LoroMap } from 'loro-crdt';
 import { loroSyncPluginKey } from 'loro-prosemirror';
+import { emptyBodySeed, hasNoBody, seedEmptyBody } from './loroBodySeed';
 
 /**
  * Keeps the editor from writing to the document's Loro body while the agent
@@ -14,12 +15,32 @@ import { loroSyncPluginKey } from 'loro-prosemirror';
  * Each copy runs in a transaction the plugin appends with a `doc-changed`
  * meta; filtering that transaction keeps Loro as it is, while the view still
  * shows what Loro holds, including what others write later.
+ *
+ * For a writer it also keeps that first copy from making the body: two devices
+ * that each make one hide each other's (#3416). It puts in the seed of
+ * `loroBodySeed.ts` instead, right after this transaction; its import shows
+ * the same empty body, and what is typed next goes on it.
  */
 export function LoroWriteGuard(right: LoroWriteRight): Plugin {
   return new Plugin({
     key: new PluginKey('loroWriteGuard'),
-    filterTransaction: tr =>
-      tr.getMeta(loroSyncPluginKey)?.type !== 'doc-changed' || right.allowed,
+    filterTransaction: (tr, state) => {
+      if (tr.getMeta(loroSyncPluginKey)?.type !== 'doc-changed') return true;
+      if (!right.allowed) return false;
+
+      const sync = loroSyncPluginKey.getState(state);
+
+      if (!sync || sync.containerId || !hasNoBody(sync.doc)) return true;
+      // A schema without an empty body to seed writes as it always did.
+      if (!emptyBodySeed(state.schema)) return true;
+
+      // Not during this dispatch: the import makes the sync plugin dispatch.
+      queueMicrotask(() => {
+        if (right.allowed) seedEmptyBody(sync.doc, state.schema);
+      });
+
+      return false;
+    },
   });
 }
 
@@ -35,10 +56,10 @@ export class LoroWriteRight {
 }
 
 /**
- * Sets up the Loro body the guard held back, once the agent may write: what
- * `LoroSyncPlugin` would have written at its `init`. Returns whether it wrote.
- * Does nothing when the body already exists, for instance because someone
- * else wrote it meanwhile.
+ * Sets up the Loro body the guard held back, once the agent may write: the
+ * seed of an empty body (#3416). Returns whether it wrote. Does nothing when
+ * the body already exists, for instance because someone else wrote it
+ * meanwhile.
  */
 export function initEmptyLoroBody(view: EditorView): boolean {
   if (view.isDestroyed) return false;
@@ -47,11 +68,12 @@ export function initEmptyLoroBody(view: EditorView): boolean {
 
   if (!state) return false;
 
-  const body = (
-    state.containerId
-      ? state.doc.getContainerById(state.containerId)
-      : state.doc.getMap('doc')
-  ) as LoroMap | undefined;
+  if (!state.containerId) return seedEmptyBody(state.doc, view.state.schema);
+
+  // A body in a container of its own (unused in the app) is not seeded.
+  const body = state.doc.getContainerById(state.containerId) as
+    | LoroMap
+    | undefined;
 
   if (!body || body.get('nodeName') !== undefined) return false;
 

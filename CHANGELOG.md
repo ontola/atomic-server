@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body, and what each types shows in it.
 - The **New** row under a drive in the sidebar, and its New Table, New Document and other buttons, no longer jump up a line when "Syncing…" goes away right after you open a new or empty drive. A click that fell in that moment did nothing. The sync and loading lines now come below the row.
 
 ## [v0.42.7] - 2026-12-30

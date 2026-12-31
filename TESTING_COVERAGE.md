@@ -1041,6 +1041,14 @@ multi-step composition fallback. `editor-typing.spec.ts` runs against the built
 GUI, checks that real keystrokes avoid `toDelta`, and verifies text after reload;
 it records frame timings without a machine-dependent timing threshold.
 
+`loroBodySeed.test.ts` covers two writers who open the same empty page before
+either has the other's body (#3416): both texts show after the merge, also when
+one's right to write arrives late and with the app's own editor schema; a body
+that exists is left alone; the empty body writes no operations of the device's
+own; and the seed's container ID never changes. Not covered: two real browsers
+on one page (no e2e), and the headless AI editor's seed matching the open
+editor's for the same page.
+
 `documentUndoSession.test.ts` covers document undo/redo across editor bindings,
 authentication-session isolation, system/remote changes and callback ownership.
 `browser/e2e/tests/document-undo.spec.ts` checks undo and redo through the
