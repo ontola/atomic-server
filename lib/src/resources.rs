@@ -827,7 +827,8 @@ impl Resource {
     }
 
     /// Like [`Self::sign_pending`], for a new DID resource: signs a genesis
-    /// commit and sets this resource's subject to the `did:ad:` it derives.
+    /// commit, with the certificate that holds its maker and date, and sets
+    /// this resource's subject to the `did:ad:` it derives.
     pub async fn sign_genesis_pending(
         &mut self,
         agent: &crate::agents::Agent,
@@ -837,17 +838,9 @@ impl Resource {
         self.commit.set_subject(self.subject.clone());
         self.sync_loro_changes_to_commit_builder()?;
 
-        let mut builder = self.get_commit_builder().clone();
-        builder.is_genesis = true;
-        let mut commit = builder.sign(agent, store, self).await?;
-        let signature = commit
-            .signature
-            .as_ref()
-            .ok_or("No signature generated for genesis commit")?;
-        let did = Subject::from_raw(&crate::identifiers::resource_subject(signature), None);
-
-        self.subject = did.clone();
-        commit.subject = did;
+        let commit =
+            crate::Commit::create_did(self.get_commit_builder().clone(), agent, store).await?;
+        self.subject = commit.subject.clone();
 
         Ok(commit)
     }

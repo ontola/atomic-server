@@ -96,6 +96,18 @@ class TestBackend extends AtomicSettingsBackend {
   }
 }
 
+class _LinkedBackend extends TestBackend {
+  _LinkedBackend(this.linked);
+  Future<String?> linked;
+  @override
+  String? get accountProviderName => 'Acme';
+  @override
+  Future<String?> linkedAccount() => linked;
+  @override
+  Future<String?> Function(BuildContext context)? get signInWithAccount =>
+      (_) async => 'You are signed in.';
+}
+
 Future<void> showSettings(WidgetTester tester, TestBackend backend) async {
   await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -299,9 +311,15 @@ void main() {
     await showSettings(tester, backend);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('test-secret'), findsNothing);
+    // Closed, and opened: the key is only read when it is asked for.
+    await tester.tap(find.text('Secret key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy secret key'), findsOneWidget);
+    expect(backend.exports, 0);
     await tester.tap(find.text('Show secret key'));
     await tester.pumpAndSettle();
     expect(find.text('test-secret'), findsOneWidget);
+    expect(backend.exports, 1);
     await tester.tap(find.text('Sign in with a secret key'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'other');
@@ -310,6 +328,26 @@ void main() {
     expect(backend.signedInWith, 'other');
     expect(find.text('You are signed in.'), findsOneWidget);
     expect(find.text('test-secret'), findsNothing);
+  });
+
+  testWidgets('the account card is there until an account is linked',
+      (tester) async {
+    final linked = Completer<String?>();
+    final backend = _LinkedBackend(linked.future);
+    await showSettings(tester, backend);
+    // Not known yet: nothing asks someone who is linked to sign in.
+    expect(find.text('Sign in to Acme'), findsNothing);
+    expect(find.text('Linked to Acme'), findsNothing);
+    linked.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Acme'), findsOneWidget);
+
+    backend.linked = Future.value('me@example.test');
+    await tester.tap(find.byKey(const ValueKey('user-signin-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Acme'), findsNothing);
+    expect(find.text('Linked to Acme'), findsOneWidget);
+    expect(find.text('me@example.test'), findsOneWidget);
   });
 
   testWidgets('the invite row copies a link for the chosen access',

@@ -32,7 +32,8 @@ class _EmailClient extends shared.AtomicAccountClient {
   String? requested;
 
   @override
-  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email) async {
+  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email,
+      {shared.AtomicAgentSigner? agent}) async {
     requested = email;
     return null;
   }
@@ -80,7 +81,7 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'a@example.test');
-    await tester.tap(find.text('Sign in with email'));
+    await tester.tap(find.text('Continue with email'));
     await tester.pumpAndSettle();
     expect(sender.requested, 'a@example.test');
     expect(loggedIn, isFalse);
@@ -147,7 +148,7 @@ void main() {
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'me@example.test');
-      await tester.tap(find.text('Sign in with email'));
+      await tester.tap(find.text('Continue with email'));
       await tester.pumpAndSettle();
       return (signups: signups, codes: codes, loggedIn: loggedIn, key: key);
     }
@@ -161,8 +162,11 @@ void main() {
       final app = await sent(tester,
           answers: [refuse(401, 'That code is wrong.'), ok]);
       expect(app.signups.single, {'email': 'me@example.test', 'code': true});
-      expect(find.textContaining('me@example.test. Type the code'),
+      expect(find.textContaining('Type the code we sent to me@example.test'),
           findsOneWidget);
+      // In place of the ways to sign in, not below them.
+      expect(find.text('Check your email'), findsOneWidget);
+      expect(find.text('Continue in your browser'), findsNothing);
 
       await tester.enterText(codeField, '111111');
       await tester.pumpAndSettle();
@@ -200,10 +204,16 @@ void main() {
 
     testWidgets('another address drops the request', (tester) async {
       final app = await sent(tester, answers: []);
-      await tester.enterText(find.byType(TextField).first, 'you@example.test');
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(codeField, findsNothing);
-      expect(find.text('Sign in with email'), findsOneWidget);
+      expect(find.text('me@example.test'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'you@example.test');
+      await tester.tap(find.text('Continue with email'));
+      await tester.pumpAndSettle();
+      expect(app.signups.last['email'], 'you@example.test');
+      expect(find.textContaining('you@example.test'), findsOneWidget);
+      expect(codeField, findsOneWidget);
       expect(app.codes, isEmpty);
     });
 
@@ -305,7 +315,7 @@ void main() {
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), ' new@example.test ');
-      await tester.tap(find.text('Sign in with email'));
+      await tester.tap(find.text('Continue with email'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       return (
@@ -326,7 +336,7 @@ void main() {
       expect(find.text('Not from here.'), findsNothing);
 
       // The browser did not open: the button opens the same page.
-      await tester.tap(find.text('Open in your browser'));
+      await tester.tap(find.text('Open the browser again'));
       expect(app.opened.last, app.opened.first);
 
       app.approve();
@@ -384,7 +394,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign in with atomic.place'));
+      await tester.tap(find.text('Continue in your browser'));
       await tester.pumpAndSettle();
       return servers;
     }
@@ -447,14 +457,19 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
     // The old form, secret reveal and separate sign-in buttons are gone.
     expect(find.text('Create your identity'), findsNothing);
-    expect(find.text('Sign in with atomic.place'), findsNothing);
+    expect(find.text('Continue in your browser'), findsNothing);
     expect(find.text('I have a secret — Sign In'), findsNothing);
 
-    // Sign in groups the app's ways in: the account, and a secret.
+    // Sign in groups the app's ways in: the email and the browser first.
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
-    expect(find.text('Sign in with a secret'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
+    expect(find.text('Continue with email'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsNothing);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use another device'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsOneWidget);
     expect(find.text('Get started'), findsNothing);
   });
 
@@ -537,7 +552,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AutofillGroup), findsOneWidget);
@@ -569,19 +586,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
     expect(find.text('Get started'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
     expect(find.text('Get started'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Get started'), findsOneWidget);
   });
 
-  testWidgets('Sign in with atomic.place runs the account flow',
+  testWidgets('Continue in your browser runs the account flow',
       (tester) async {
     var calls = 0;
     await tester.pumpWidget(_app(accountSignIn: (_) async {
@@ -591,11 +610,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(calls, 1);
     // Cancelling leaves the ways to sign in as they were.
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
   });
 
   testWidgets('an account failure is shown, not swallowed', (tester) async {
@@ -605,7 +624,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(find.text('Finish setting up your workspace in the browser first'),
         findsOneWidget);
@@ -625,7 +644,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Paste your Atomic secret'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
@@ -633,7 +652,7 @@ void main() {
   });
 
   testWidgets(
-      'Sign in with atomic.place opens the send-identity page and signs in '
+      'Continue in your browser opens the send-identity page and signs in '
       'with the identity the browser sealed to the app', (tester) async {
     final seed = Uint8List.fromList(List.filled(32, 5));
     final pub = ed.public(ed.newKeyFromSeed(seed)).bytes;
@@ -694,16 +713,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('ABCD-1234'), findsOneWidget);
-    expect(find.text('and enter this code:'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Open in your browser'));
-    await tester.tap(find.text('Open in your browser'));
+    expect(find.text('Your browser may ask for this code:'),
+        findsOneWidget);
+    // The choice was made on the screen: no second one, and no way back to it.
+    Finder inDialog(Finder it) => find.descendant(
+        of: find.byType(shared.AtomicAccountLinkDialog), matching: it);
+    expect(inDialog(find.text('More options')), findsNothing);
+    expect(inDialog(find.byTooltip('Back')), findsNothing);
+    expect(inDialog(find.byTooltip('Close')), findsOneWidget);
     expect(opened.single.toString(),
         'https://app.atomic.place/app/send-identity?code=ABCD-1234');
+
+    await tester.ensureVisible(find.text('Open the browser again'));
+    await tester.tap(find.text('Open the browser again'));
+    expect(opened, hasLength(2));
+    expect(opened.last, opened.first);
 
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 1));
@@ -751,7 +779,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 3));
@@ -784,7 +812,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign in with a secret'));
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a secret key'));
       await tester.pumpAndSettle();
       expect(sync.portal, isNull);
       await tester.enterText(
@@ -858,7 +888,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign in with a secret'));
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a secret key'));
       await tester.pumpAndSettle();
       return (activated: activated, loggedIn: loggedIn);
     }

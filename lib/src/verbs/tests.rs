@@ -4,6 +4,7 @@
 use super::{Backend, DbBackend, ShellHost};
 use crate::{
     agents::Agent,
+    genesis::GenesisCert,
     shell::{Limits, Shell, ShellResult},
     urls, Db, Resource, Value,
 };
@@ -1041,7 +1042,13 @@ async fn a_row_of_a_table_needs_no_class_and_takes_people_by_name() {
     assert_eq!(row["is-a"][0], class.as_str(), "{row}");
     assert_eq!(row["status"][0], "https://atomicdata.dev/task/v1/todo");
     assert_eq!(row["assignees"][0], w.reader.subject.to_string());
-    assert!(row["created-at"].is_i64(), "{row}");
+    let made =
+        w.db.get_resource(&row["@id"].as_str().unwrap().into())
+            .await
+            .unwrap();
+    let cert = made.get(urls::GENESIS).unwrap().to_string();
+    let cert = GenesisCert::decode(&crate::agents::decode_base64(&cert).unwrap()).unwrap();
+    assert_eq!(row["created-at"], cert.created_at, "{row}");
 
     // What is given wins over the default, also when it is nothing.
     let status = ok(

@@ -1,5 +1,23 @@
 ## Unreleased
 
+* **Changed:** `AtomicAccountLinkDialog` shows one step at a time: an email
+  address or the browser, with another device and a secret key under "More
+  options". It asks the provider nothing before one is picked, and the browser
+  then opens by itself. When `openInBrowser` throws, the dialog shows the address,
+  so let it throw. `save` can now also get the session of an emailed code.
+  Pass `agent` when the app keeps its own identity, so that an account made with
+  the email knows it. `initialStep` skips the choice, also in `signInWithAccountProvider`.
+* `SignInOptions` and `SignInEmailSent`: the same steps for a sign-in screen of
+  your own. `AtomicAccountClient.recoverForHandback` keeps the identity for
+  `takeHandedBackIdentity` after a sign-in that gives only a session.
+* `AtomicUserPanel`: the account is one card of rows, with a card to sign in
+  while no account is linked. The key is shown and copied under "Secret key", and
+  the name opens the profile.
+* `AtomicVaultClient.accountAgents` also counts the identity that an account was made
+  with, as the web app does. Cloud Vault no longer calls such an account someone else's.
+* `showAtomicDialog`: `showDialog` that keeps the buttons of the system bars readable
+  on the dark scrim. Show `AtomicAccountLinkDialog` with it.
+* The Sync widgets use the main colour of an app that registers no `AppColors`.
 * `DriveSyncState.connected`: syncing live with a device that does not tell when
   it is up to date, such as a browser. A connected device without a node ID is
   shown as "Another device". **Changed:** a `switch` over all values needs a case

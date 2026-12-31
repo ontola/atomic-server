@@ -52,11 +52,11 @@ void main() {
         isNull);
   });
 
-  testWidgets('with a provider the row is named after its host',
+  testWidgets('with a provider the card is named after its host',
       (tester) async {
     await openPanel(tester,
         accountProvider: provider, store: ui.MemoryAccountSessionStore());
-    expect(find.text('Sign in with accounts.example'), findsOneWidget);
+    expect(find.text('Sign in to accounts.example'), findsOneWidget);
     expect(find.text('Sign in with a secret key'), findsOneWidget);
   });
 
@@ -65,7 +65,7 @@ void main() {
         accountProvider: provider,
         label: 'Acme',
         store: ui.MemoryAccountSessionStore());
-    expect(find.text('Sign in with Acme'), findsOneWidget);
+    expect(find.text('Sign in to Acme'), findsOneWidget);
     expect(find.textContaining('accounts.example'), findsNothing);
   });
 

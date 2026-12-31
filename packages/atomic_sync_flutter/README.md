@@ -134,9 +134,9 @@ AtomicAccountButton(
 )
 ```
 
-The panel then shows "Sign in with <provider>". It opens the provider's
-approval page in the system browser; the account's identity comes back sealed
-and replaces the node's agent, exactly like a pasted secret. The account's
+The panel then shows "Sign in to <provider>": with a code from an email, or on
+the provider's approval page in the system browser. The account's identity
+replaces the node's agent, exactly like a pasted secret. The account's
 session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 `AtomicAccountSessionStore` as `accountSession`), the panel shows which account
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
@@ -199,6 +199,11 @@ for (final found in await backup.restorable()) {
   if (!got.complete) print('${got.filesMissing} files are missing');
 }
 ```
+
+`found.hosted` tells that a Cloud Server has the drive too. Pass `mayGetFiles` to
+leave files for a better network, and `restoring` (to `VaultBackup`) to remember
+over restarts which drives are not complete: `isUnfinished(drive)` is then true,
+and nothing is sent to that vault until the rest was read.
 
 A restore merges with what is on the device. The drive key is made, unwrapped
 and used in the native library; Dart only handles sealed bytes. Not in the web

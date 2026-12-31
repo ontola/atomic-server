@@ -7700,10 +7700,11 @@ async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
 #[tokio::test]
 #[timeout(120000)]
 async fn a_private_drive_made_before_the_first_sync_gives_way() {
+    // One database per device for every run: making one takes seconds on a busy
+    // machine. Each run is a new person, so it has a private drive of its own.
+    let laptop = Db::init_temp("gives_way_laptop").await.unwrap();
+    let phone = Db::init_temp("gives_way_phone").await.unwrap();
     for run in 0..20 {
-        let laptop = Db::init_temp(&format!("gives_way_laptop_{run}"))
-            .await
-            .unwrap();
         let bob = laptop.create_agent(Some("Bob")).await.unwrap();
         let commit = crate::home_seed::tests::real_home(&laptop, &bob).await;
         let home = commit.subject.to_string();
@@ -7711,9 +7712,6 @@ async fn a_private_drive_made_before_the_first_sync_gives_way() {
         laptop.apply_commit(commit, &opts).await.unwrap();
         let real = laptop.get_resource(&home.as_str().into()).await.unwrap();
 
-        let phone = Db::init_temp(&format!("gives_way_phone_{run}"))
-            .await
-            .unwrap();
         phone.set_default_agent(bob);
         phone.ensure_private_drive().await.unwrap();
         let made = phone.get_resource(&home.as_str().into()).await.unwrap();

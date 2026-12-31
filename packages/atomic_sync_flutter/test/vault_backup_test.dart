@@ -24,6 +24,9 @@ class FakePortal {
   final enrollments = <String, Map<String, dynamic>>{};
   final hosted = <Map<String, dynamic>>[];
   String? recoveryAgent = me;
+
+  /// The identity the account was made with.
+  String? linkedAgent;
   String? envelope;
 
   /// Confirmed objects by key, and reserved ones by id.
@@ -90,6 +93,8 @@ class FakePortal {
         return recoveryAgent == null
             ? http.Response('', 204)
             : _json({'agent_subject': recoveryAgent});
+      case 'me':
+        return _json({'email': 'me@example.com', 'linked_agent': linkedAgent});
       case 'sync-enrollments':
         return _json({'enrollments': hosted});
       case 'cloud-vault/drives':
@@ -286,6 +291,9 @@ class FakeVault implements AtomicVault {
   }
 
   @override
+  Future<void> finishPull() async => node.finished++;
+
+  @override
   Future<bool> hasDrive() async => node.hasDrive;
   @override
   Future<List<String>> fileHashes() async => [
@@ -349,7 +357,7 @@ class FakeVaultNode implements VaultNode {
   final choices = <String, VaultChoice>{};
   final edits = <String>['first'];
   var sealed = <String>[];
-  var seals = 0, commits = 0, opens = 0;
+  var seals = 0, commits = 0, opens = 0, finished = 0;
   var tooLarge = false, behind = false, hasDrive = true;
   var unreadable = 0;
 
@@ -451,12 +459,14 @@ void main() {
     VaultBackupTiming timing = timing,
     VaultRequests? requests,
     Future<bool> Function()? maySendFiles,
+    VaultRequests? restoring,
   ]) {
     final backup = VaultBackup(
       node: node,
       session: session,
       timing: timing,
       startOnlyWhenAsked: requests,
+      restoring: restoring,
       maySendFiles: maySendFiles,
       client: (saved) => AtomicVaultClient(
         AtomicAccountClient('https://portal.example', client: portal.client)
@@ -559,6 +569,7 @@ void main() {
     expect(status.state, VaultBackupState.backedUp);
     expect(status.message, contains('another device'));
     expect(node.commits, 1);
+    expect(node.finished, 1, reason: 'what came is all there is');
     // Each object once, also the next time.
     await backup.backUpNow();
     expect(node.imports.map((i) => i.length), everyElement(1));
@@ -615,6 +626,15 @@ void main() {
     await session.clear();
     await signIn();
     expect((await backup.backUpNow()).state, VaultBackupState.backedUp);
+  });
+
+  test('an account that was made with this identity belongs to it', () async {
+    portal
+      ..recoveryAgent = null
+      ..linkedAgent = me;
+    expect((await service().backUpNow()).state, VaultBackupState.backedUp);
+    portal.linkedAgent = 'did:ad:agent:other';
+    expect((await service().backUpNow()).state, VaultBackupState.otherIdentity);
   });
 
   test('an account of another identity gets nothing', () async {
@@ -873,9 +893,32 @@ void main() {
       const VaultBackupTiming(interval: Duration(hours: 1)),
     );
     expect((await backup.backUpNow()).message, isNotNull);
+    expect(node.finished, 0);
     node.importError = null;
     expect((await backup.backUpNow()).message, isNull);
+    expect(node.finished, 1);
     expect(node.imports, hasLength(1));
+  });
+
+  test('a download that never catches up is not finished', () async {
+    var n = 1;
+    void grow() => portal.stored['vault/$pseudonym/seg/other-${n++}'] =
+        Uint8List.fromList([n]);
+    portal
+      ..enroll(home)
+      ..envelope = 'shared';
+    grow();
+    node
+      ..behind = true
+      ..stuck = true
+      ..onImport = grow;
+    final backup = service();
+    await backup.backUpNow();
+    expect((node.imports.length, node.finished), (8, 0));
+    // The other device stopped writing.
+    node.onImport = null;
+    await backup.backUpNow();
+    expect((node.imports.length, node.finished), (9, 1));
   });
 
   test('a paused vault still gives the work of other devices', () async {
@@ -1210,8 +1253,52 @@ void main() {
         expect((got.resources, got.files), (1, 1));
         expect((got.filesMissing, got.unreadable), (1, 1));
         expect(got.complete, isFalse);
+        expect(node.finished, 1);
       },
     );
+
+    test('files wait while they may not come, and come later', () async {
+      final kept = MemoryRequests();
+      final backup = service(timing, null, null, kept);
+      final got = await backup.restore(home, mayGetFiles: () async => false);
+      expect((got.resources, got.files, got.filesMissing), (1, 0, 2));
+      expect(kept.kept, {'home'});
+      expect((await backup.restore(home)).files, 1);
+      expect(kept.kept, isEmpty);
+    });
+
+    test('nothing is sent for a drive whose restore was cut off', () async {
+      portal.enroll(home);
+      final kept = MemoryRequests();
+      portal.broken['storage.example'] = () => http.Response('', 500);
+      portal.broken['download-urls'] = () => http.Response('', 500);
+      await expectLater(
+        service(timing, null, null, kept).restore(home),
+        throwsA(isA<VaultBackupException>()),
+      );
+      expect(kept.kept, {'home'});
+
+      // The app starts again, with a part of the drive here.
+      node
+        ..drives = [
+          const OwnVaultDrive(
+            subject: home,
+            name: 'Home',
+            choice: VaultChoice.undecided,
+          ),
+        ]
+        ..hasDrive = true
+        ..edits.add('made here');
+      final backup = service(timing, null, null, kept);
+      expect((await backup.backUpNow()).state, VaultBackupState.failed);
+      expect(node.seals, 0);
+      expect(portal.checkpoints, [1]);
+
+      portal.broken.clear();
+      expect((await backup.backUpNow()).state, VaultBackupState.backedUp);
+      expect(node.imports, isNotEmpty);
+      expect(node.seals, greaterThan(0));
+    });
 
     test('fails when the drive could not be read, or there is none', () async {
       node.importError = const AtomicError(
