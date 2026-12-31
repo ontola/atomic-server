@@ -945,6 +945,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Scan this with a phone that is signed in.':
         'Scan dit met een telefoon waarop je bent ingelogd.',
     'Loading': 'Laden',
+    'Your browser may ask for this code:':
+        'Je browser kan om deze code vragen:',
     'Check that your browser shows this code:':
         'Controleer of je browser deze code laat zien:',
     'Or open {address} there and enter this code:':
@@ -2341,6 +2343,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Scan this with a phone that is signed in.':
         'Scanne das mit einem Telefon, auf dem du angemeldet bist.',
     'Loading': 'Wird geladen',
+    'Your browser may ask for this code:':
+        'Dein Browser fragt eventuell nach diesem Code:',
     'Check that your browser shows this code:':
         'Prüfe, ob dein Browser diesen Code anzeigt:',
     'Or open {address} there and enter this code:':
@@ -3743,6 +3747,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Scan this with a phone that is signed in.':
         'Scannez ceci avec un téléphone déjà connecté.',
     'Loading': 'Chargement',
+    'Your browser may ask for this code:':
+        'Votre navigateur peut vous demander ce code :',
     'Check that your browser shows this code:':
         'Vérifiez que votre navigateur affiche ce code :',
     'Or open {address} there and enter this code:':
@@ -5133,6 +5139,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Scan this with a phone that is signed in.':
         'Escanea esto con un teléfono en el que hayas iniciado sesión.',
     'Loading': 'Cargando',
+    'Your browser may ask for this code:':
+        'Tu navegador puede pedirte este código:',
     'Check that your browser shows this code:':
         'Comprueba que tu navegador muestra este código:',
     'Or open {address} there and enter this code:':
@@ -6520,6 +6528,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Scan this with a phone that is signed in.':
         'Pindai ini dengan ponsel yang sudah masuk.',
     'Loading': 'Memuat',
+    'Your browser may ask for this code:':
+        'Browser Anda mungkin meminta kode ini:',
     'Check that your browser shows this code:':
         'Pastikan browsermu menampilkan kode ini:',
     'Or open {address} there and enter this code:':

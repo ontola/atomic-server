@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../system_bars.dart';
 import 'client.dart';
 import 'link_dialog.dart';
 import 'pasted_secret.dart';
@@ -43,7 +44,7 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   final c = client ?? AtomicAccountClient(provider.toString());
   String? pasted;
   try {
-    final linked = await showDialog<bool>(
+    final linked = await showAtomicDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => AtomicAccountLinkDialog(

@@ -3297,6 +3297,10 @@ msgid "Loading"
 msgstr "Memuat"
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Your browser may ask for this code:"
+msgstr "Browser Anda mungkin meminta kode ini:"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Check that your browser shows this code:"
 msgstr "Pastikan browsermu menampilkan kode ini:"
 

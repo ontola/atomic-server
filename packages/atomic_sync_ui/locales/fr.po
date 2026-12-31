@@ -3297,6 +3297,10 @@ msgid "Loading"
 msgstr "Chargement"
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Your browser may ask for this code:"
+msgstr "Votre navigateur peut vous demander ce code :"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Check that your browser shows this code:"
 msgstr "Vérifiez que votre navigateur affiche ce code :"
 

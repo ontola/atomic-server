@@ -13,6 +13,8 @@
 * `AtomicUserPanel`: the account is one card of rows, with a card to sign in
   while no account is linked. The key is shown and copied under "Secret key", and
   the name opens the profile.
+* `showAtomicDialog`: `showDialog` that keeps the buttons of the system bars readable
+  on the dark scrim. Show `AtomicAccountLinkDialog` with it.
 * The Sync widgets use the main colour of an app that registers no `AppColors`.
 * `DriveSyncState.connected`: syncing live with a device that does not tell when
   it is up to date, such as a browser. A connected device without a node ID is
