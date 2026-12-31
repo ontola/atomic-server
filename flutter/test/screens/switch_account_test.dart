@@ -121,7 +121,9 @@ void main() {
   Future<void> signInWith(WidgetTester tester, String secret) async {
     await tester.tap(find.text(_entry));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), secret);
     await tester.tap(find.text('Sign in'));
@@ -134,8 +136,13 @@ void main() {
     expect(find.text('Sign out'), findsOneWidget);
     await tester.tap(find.text(_entry));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in with a secret'), findsOneWidget);
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
+    // Its emailed link would open the account in use.
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use another device'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
     expect(find.text('Get started'), findsNothing);
   });
 
@@ -182,7 +189,7 @@ void main() {
 
     expect(node.active, _a);
     expect(loggedIn, 0);
-    expect(find.text('Sign in with a secret'), findsNothing);
+    expect(find.text('More options'), findsNothing);
     expect(find.byKey(const ValueKey('signin-secret')), findsOneWidget);
   });
 
@@ -192,7 +199,9 @@ void main() {
     await open(tester);
     await tester.tap(find.text(_entry));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), _b);
     await tester.tap(find.text('Sign in'));

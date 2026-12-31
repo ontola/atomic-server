@@ -228,7 +228,6 @@ msgstr "Das Geheimnis ist beschädigt: Der private Schlüssel hat die falsche L�
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
@@ -563,14 +562,17 @@ msgid "Nothing to paste"
 msgstr "Nichts zum Einfügen"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Enter your email address."
 msgstr "Gib deine E-Mail-Adresse ein."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Could not send the email. Try again."
 msgstr "Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/error_texts.dart
 msgid "Could not sign in with the code"
 msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen"
@@ -592,6 +594,7 @@ msgstr "Erste Schritte"
 #: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
 msgid "Sign in"
 msgstr "Anmelden"
 
@@ -604,40 +607,36 @@ msgid "Making your identity and a drive to look around in."
 msgstr "Deine Identität und ein Laufwerk zum Umsehen werden erstellt."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Email address"
-msgstr "E-Mail-Adresse"
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Check your email"
+msgstr "Sieh in deinen E-Mails nach"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
-msgstr "Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten."
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Anmeldung läuft"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Resend email"
-msgstr "E-Mail erneut senden"
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Back"
+msgstr "Zurück"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Mit E-Mail anmelden"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
-msgstr "Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen."
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with atomic.place"
-msgstr "Mit atomic.place anmelden"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with a secret"
-msgstr "Mit einem Geheimnis anmelden"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Your secret"
-msgstr "Dein Geheimnis"
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use a secret key"
+msgstr "Ein Geheimnis verwenden"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste your secret to restore your identity."
 msgstr "Füge dein Geheimnis ein, um deine Identität wiederherzustellen."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your secret"
+msgstr "Dein Geheimnis"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
@@ -692,18 +691,13 @@ msgid "Check the address, and whether the server is on."
 msgstr "Prüfe die Adresse und ob der Server läuft."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
-msgstr "Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis kopieren."
+msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it."
+msgstr "Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimnis."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/server_settings_section.dart
 msgid "Connect"
 msgstr "Verbinden"
-
-#: ../../../flutter/lib/screens/needs_sync_view.dart
-#: ../../atomic_chat/lib/src/search_screen.dart
-msgid "Back"
-msgstr "Zurück"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Syncing your drive…"
@@ -894,6 +888,7 @@ msgstr "Versuche es noch einmal oder starte die App neu. Wenn das weiter passier
 #: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/remove_device_data.dart
 msgid "Copied"
@@ -1089,11 +1084,6 @@ msgid "Added to your account: {names}."
 msgstr "Zu deinem Konto hinzugefügt: {names}."
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Check your email"
-msgstr "Sieh in deinen E-Mails nach"
-
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Check your email and open the link. Your drives and documents stay as they are."
 msgstr "Öffne den Link in deiner E-Mail. Deine Laufwerke und Dokumente bleiben, wie sie sind."
 
@@ -1109,6 +1099,7 @@ msgstr "Erneut senden"
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Close"
 msgstr "Schließen"
@@ -2378,6 +2369,7 @@ msgstr "Anruf verlassen"
 
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Copy code"
 msgstr "Code kopieren"
 
@@ -3251,27 +3243,35 @@ msgstr "Bestätigungs-E-Mail senden"
 msgid "Code from the email"
 msgstr "Code aus der E-Mail"
 
-#: ../lib/src/account/email_code_field.dart
-msgid "Signing in"
-msgstr "Anmeldung läuft"
+#: ../lib/src/account/link_dialog.dart
+msgid "This app cannot open this account by itself. Your browser can."
+msgstr "Diese App kann dieses Konto nicht selbst öffnen. Dein Browser kann es."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Dieser Code ist abgelaufen. Fang noch einmal an."
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Too many attempts. Wait a minute, then try again."
+msgstr "Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal."
+
+#: ../lib/src/account/link_dialog.dart
 msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr "Das ist kein vollständiges Geheimnis. Kopiere es noch einmal und füge es hier ein."
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/account/secret_sign_in.dart
-#: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr "Geheimnis"
+msgid "Sign in to {host}"
+msgstr "Bei {host} anmelden"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Too many attempts. Wait a minute, then try again."
-msgstr "Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal."
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue in your browser"
+msgstr "Im Browser fortfahren"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use another device"
+msgstr "Ein anderes Gerät verwenden"
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
@@ -3279,41 +3279,85 @@ msgid "Sign in with a secret key"
 msgstr "Mit einem Geheimnis anmelden"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Connect to {host}"
-msgstr "Mit {host} verbinden"
+msgid "Go to your browser to finish signing in."
+msgstr "Schließe die Anmeldung in deinem Browser ab."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
-msgstr "Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:"
+msgid "Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link."
+msgstr "Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, dann bekommt {email} einen Link."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "On any device, go to"
-msgstr "Öffne auf einem beliebigen Gerät"
+msgid "Scan this with a phone that is signed in."
+msgstr "Scanne das mit einem Telefon, auf dem du angemeldet bist."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "and enter this code:"
-msgstr "und gib diesen Code ein:"
+#: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
+msgid "Loading"
+msgstr "Wird geladen"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Or scan it with a phone that is signed in."
-msgstr "Oder scanne ihn mit einem Telefon, auf dem du angemeldet bist."
+msgid "Check that your browser shows this code:"
+msgstr "Prüfe, ob dein Browser diesen Code anzeigt:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Or open {address} there and enter this code:"
+msgstr "Oder öffne dort {address} und gib diesen Code ein:"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Waiting for approval…"
 msgstr "Warten auf Freigabe …"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Open in your browser"
-msgstr "Im Browser öffnen"
+msgid "Could not open the browser. Open this address yourself:"
+msgstr "Der Browser konnte nicht geöffnet werden. Öffne diese Adresse selbst:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Open the browser again"
+msgstr "Browser erneut öffnen"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr "Geheimnis"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Email address"
+msgstr "E-Mail-Adresse"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue with email"
+msgstr "Mit E-Mail fortfahren"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "For a passkey or another way to sign in."
+msgstr "Für einen Passkey oder eine andere Art der Anmeldung."
+
+#: ../lib/src/account/sign_in_steps.dart
+#: ../lib/src/hold_fan.dart
+msgid "More options"
+msgstr "Weitere Optionen"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}, or open the link in that email on this device."
+msgstr "Gib den Code ein, den wir an {address} gesendet haben, oder öffne den Link in dieser E-Mail auf diesem Gerät."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}."
+msgstr "Gib den Code ein, den wir an {address} gesendet haben."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
+msgstr "Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Resend email"
+msgstr "E-Mail erneut senden"
 
 #: ../lib/src/account_row.dart
 msgid "Switch to this account"
 msgstr "Zu diesem Konto wechseln"
-
-#: ../lib/src/atomic_spinner.dart
-#: ../lib/src/user_panel.dart
-msgid "Loading"
-msgstr "Wird geladen"
 
 #: ../lib/src/copyable_error.dart
 msgid "Show less"
@@ -3888,10 +3932,6 @@ msgstr "Gestoppt"
 #: ../lib/src/error_texts.dart
 msgid "The welcome drive came back without a document to open"
 msgstr "Das Willkommenslaufwerk kam ohne ein Dokument zum Öffnen zurück"
-
-#: ../lib/src/hold_fan.dart
-msgid "More options"
-msgstr "Weitere Optionen"
 
 #: ../lib/src/paired_device.dart
 msgid "Your device"
@@ -4483,8 +4523,16 @@ msgid "Edit your name"
 msgstr "Deinen Namen bearbeiten"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in to another account"
-msgstr "Bei einem anderen Konto anmelden"
+msgid "Sign in to {provider}"
+msgstr "Bei {provider} anmelden"
+
+#: ../lib/src/user_panel.dart
+msgid "Open the drives of your account on this device too."
+msgstr "Öffne die Drives deines Kontos auch auf diesem Gerät."
+
+#: ../lib/src/user_panel.dart
+msgid "Linked to {provider}"
+msgstr "Mit {provider} verknüpft"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"
@@ -4495,16 +4543,12 @@ msgid "Hide secret key"
 msgstr "Geheimnis ausblenden"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with {provider}"
-msgstr "Mit {provider} anmelden"
-
-#: ../lib/src/user_panel.dart
-msgid "Linked to {provider}"
-msgstr "Mit {provider} verknüpft"
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr "Was du auf diesem Gerät erstellt hast, kommt dazu."
+
+#: ../lib/src/user_panel.dart
+msgid "Sign in to another account"
+msgstr "Bei einem anderen Konto anmelden"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"
@@ -4517,6 +4561,39 @@ msgstr "Laufwerke konnten nicht geladen werden"
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Jemanden einladen"
+
+#~ msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+#~ msgstr "Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten."
+
+#~ msgid "Sign in with email"
+#~ msgstr "Mit E-Mail anmelden"
+
+#~ msgid "Sign in with atomic.place"
+#~ msgstr "Mit atomic.place anmelden"
+
+#~ msgid "Sign in with a secret"
+#~ msgstr "Mit einem Geheimnis anmelden"
+
+#~ msgid "Connect to {host}"
+#~ msgstr "Mit {host} verbinden"
+
+#~ msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+#~ msgstr "Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:"
+
+#~ msgid "On any device, go to"
+#~ msgstr "Öffne auf einem beliebigen Gerät"
+
+#~ msgid "and enter this code:"
+#~ msgstr "und gib diesen Code ein:"
+
+#~ msgid "Or scan it with a phone that is signed in."
+#~ msgstr "Oder scanne ihn mit einem Telefon, auf dem du angemeldet bist."
+
+#~ msgid "Open in your browser"
+#~ msgstr "Im Browser öffnen"
+
+#~ msgid "Sign in with {provider}"
+#~ msgstr "Mit {provider} anmelden"
 
 #~ msgid "Included AI"
 #~ msgstr "Enthaltene KI"

@@ -35,11 +35,12 @@ abstract final class SyncGap {
 }
 
 /// The colours of [AppColors], or the matching default when the app registers
-/// none (a test, a host without them).
+/// none (a test, a host without them), with that app's own main colour.
 AppColors syncColors(BuildContext context) {
   final theme = Theme.of(context);
   return theme.extension<AppColors>() ??
-      (theme.brightness == Brightness.dark ? AppColors.dark : AppColors.light);
+      (theme.brightness == Brightness.dark ? AppColors.dark : AppColors.light)
+          .copyWith(main: theme.colorScheme.primary);
 }
 
 /// Text styles, built from the colours so dark and light both read.
@@ -434,12 +435,16 @@ class SyncActionButton extends StatelessWidget {
     const shape = RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(12)));
     const size = Size(0, 48);
-    final text = Text(label, style: const TextStyle(fontSize: 14));
+    final text = Text(label,
+        textAlign: TextAlign.center, style: const TextStyle(fontSize: 14));
     final iconWidget = icon == null ? null : Icon(icon, size: 20);
     switch (kind) {
       case SyncButtonKind.primary:
         final style = FilledButton.styleFrom(
-            minimumSize: size, shape: shape, backgroundColor: c.main);
+            minimumSize: size,
+            shape: shape,
+            backgroundColor: c.main,
+            foregroundColor: c.bgBody);
         return iconWidget == null
             ? FilledButton(onPressed: onPressed, style: style, child: text)
             : FilledButton.icon(
@@ -492,15 +497,16 @@ class SyncTextAction extends StatelessWidget {
       foregroundColor: c.main,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(12))),
-      textStyle: const TextStyle(fontSize: 14),
     );
+    // On the text, not the button's style: that one drops the app's font.
+    final text = Text(label, style: const TextStyle(fontSize: 14));
     return icon == null
-        ? TextButton(onPressed: onPressed, style: style, child: Text(label))
+        ? TextButton(onPressed: onPressed, style: style, child: text)
         : TextButton.icon(
             onPressed: onPressed,
             style: style,
             icon: Icon(icon, size: 20),
-            label: Text(label));
+            label: text);
   }
 }
 

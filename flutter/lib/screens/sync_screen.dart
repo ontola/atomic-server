@@ -658,7 +658,13 @@ class _AccountSectionState extends State<_AccountSection> {
                 ? 'atomic.place'
                 : widget.info.deviceName,
             save: AccountStore.save,
-            openInBrowser: (url) => _openInBrowser(context, url),
+            // The dialog itself says that it did not open.
+            openInBrowser: (url) async {
+              if (!await launchUrl(url,
+                  mode: LaunchMode.externalApplication)) {
+                throw StateError('The browser did not open');
+              }
+            },
           ),
         );
       }

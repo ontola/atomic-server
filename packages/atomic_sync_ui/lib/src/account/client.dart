@@ -16,6 +16,12 @@ class AtomicBotCheckRequired extends StateError {
   AtomicBotCheckRequired(super.message);
 }
 
+/// No answer from the provider: a lost connection or a timeout. A [StateError]
+/// with a sentence fit to show.
+class AtomicProviderUnreachable extends StateError {
+  AtomicProviderUnreachable(super.message);
+}
+
 /// The code in the sign-in email expired, was used or was guessed wrong too
 /// often: only a new email helps. The link in the old one may still work. A
 /// [StateError] with a sentence fit to show.
@@ -102,6 +108,7 @@ class AtomicAccountClient {
   void forgetSession() {
     _token = null;
     _cookie = null;
+    _handedBack = null;
   }
 
   /// An agent as the portal names it. An older secret spells its agent as a
@@ -336,7 +343,7 @@ class AtomicAccountClient {
           .timeout(timeout);
     } catch (e) {
       // Network exceptions can contain the polling URL, including device_code.
-      throw StateError(unreachable(e));
+      throw AtomicProviderUnreachable(unreachable(e));
     }
   }
 
@@ -413,6 +420,11 @@ class AtomicAccountClient {
     _handedBack = null;
     return identity;
   }
+
+  /// [recoverIdentity], kept for [takeHandedBackIdentity]: after a sign-in
+  /// that gives only a session, such as [loginWithEmailCode].
+  Future<void> recoverForHandback() async =>
+      _handedBack = await recoverIdentity();
 
   Future<AtomicLinkProgress> pollLink(AtomicDeviceLink request) async {
     if (request.origin != origin) {

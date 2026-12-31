@@ -165,10 +165,12 @@ void main() {
   Future<void> pasteSecret(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('sign-in')));
     await settle(tester);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sign-in-with-secret')));
     await settle(tester);
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), _me);
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await settle(tester);
   }
 
@@ -269,6 +271,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('sign-in')));
     await settle(tester);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sign-in-with-secret')));
     await settle(tester);
     // The secret of the sign-in before is gone.
