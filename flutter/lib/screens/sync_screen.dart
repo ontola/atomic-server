@@ -651,7 +651,7 @@ class _AccountSectionState extends State<_AccountSection> {
       } else {
         final agent = await AccountStore.agentSigner();
         if (!mounted) return;
-        await showDialog<bool>(
+        await shared.showAtomicDialog<bool>(
           context: context,
           barrierDismissible: false,
           builder: (_) => shared.AtomicAccountLinkDialog(

@@ -381,9 +381,13 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
     }
   }
 
+  /// Whether the browser opens the web app's page, not the portal's.
+  bool _sendsIdentity(AtomicDeviceLink request) =>
+      _email == null && request.wantsIdentity;
+
   Uri _url(AtomicDeviceLink request) {
     if (_email case final email?) return request.emailApprovalUrl(email);
-    return request.wantsIdentity
+    return _sendsIdentity(request)
         ? request.sendIdentityUrl(AtomicAccountClient.appOrigin(_client.origin))
         : request.approvalUrl;
   }
@@ -543,7 +547,14 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
         SignInWaiting(t('Loading'))
       else ...[
         if (_step == AtomicLinkStep.browser)
-          _code(c, request, t('Check that your browser shows this code:'))
+          // The portal shows the code to compare. The web app's page never
+          // does: it can ask to type it, as proof of having this device.
+          _code(
+              c,
+              request,
+              _sendsIdentity(request)
+                  ? t('Your browser may ask for this code:')
+                  : t('Check that your browser shows this code:'))
         else ...[
           Center(
             child: Container(

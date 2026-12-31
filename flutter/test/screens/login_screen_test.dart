@@ -717,7 +717,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('ABCD-1234'), findsOneWidget);
-    expect(find.text('Check that your browser shows this code:'),
+    expect(find.text('Your browser may ask for this code:'),
         findsOneWidget);
     // The choice was made on the screen: no second one, and no way back to it.
     Finder inDialog(Finder it) => find.descendant(
