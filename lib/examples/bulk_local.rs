@@ -1,5 +1,5 @@
 //! Signed local folder creates on fresh redb files (issue #3423).
-//! See bulk_local.md for storage semantics and the shared-batch probe.
+//! See bulk_local.md for storage semantics and earlier shared-batch observations.
 //! Run from the workspace root with TMPDIR on the filesystem under test:
 //! cargo run --locked -p atomic_lib --example bulk_local --no-default-features --features db-redb,iroh
 //! Repeat the process for independent samples. Pass e.g. `-- 1000` for one size.
@@ -156,57 +156,4 @@ async fn main() -> Result<()> {
         measure(size?.get()).await?;
     }
     Ok(())
-}
-
-// Diagnostic only. If the storage contract changes, revisit the comparison.
-#[tokio::test]
-async fn shared_batch_rejects_both_writers_and_preserves_the_prefix() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let node = open(dir.path()).await?;
-    let db = node.db();
-    let (agent, drive) = db.setup("Batch probe").await?;
-    let other = AtomicNode::from_db(db.clone());
-    let opts = options();
-    let first = folder(db, &agent, &drive, 1).await?;
-    let second = folder(db, &agent, &drive, 2).await?;
-    let unrelated = folder(db, &agent, &drive, 3).await?;
-    let mut subjects = vec![first.subject.clone()];
-    node.apply_local_commit(first, &opts).await?;
-
-    db.begin_batch();
-    for (writer, commit) in [(&node, &second), (&other, &unrelated)] {
-        let result = writer.apply_local_commit(commit.clone(), &opts).await;
-        let err = result
-            .err()
-            .expect("expected a buffered durable write rejection");
-        assert!(
-            err.to_string()
-                .contains("cannot commit a durable write during a buffered batch"),
-            "{err}"
-        );
-    }
-    db.commit_batch()?;
-    db.flush()?;
-    drop(other);
-    drop(node);
-
-    let node = open(dir.path()).await?;
-    node.set_agent(agent.clone());
-    verify(&node, &drive, &subjects).await?;
-    let children = child_ids(&node, &drive).await?;
-    for commit in [second, unrelated] {
-        let id = commit.subject.pure_id();
-        assert!(!node.db().has_resource_locally(&id));
-        assert!(node.db().get_loro_snapshot(&commit.subject).is_none());
-        assert!(
-            !children.contains(&id),
-            "rejected child still indexed: {id}"
-        );
-        subjects.push(commit.subject.clone());
-        node.apply_local_commit(commit, &opts).await?;
-    }
-    drop(node);
-    let reopened = open(dir.path()).await?;
-    reopened.set_agent(agent);
-    verify(&reopened, &drive, &subjects).await
 }

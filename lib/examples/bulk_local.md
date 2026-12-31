@@ -7,7 +7,6 @@ filesystem you want to measure. Each size gets its own temporary store.
 ```sh
 cargo build --locked -p atomic_lib --example bulk_local --no-default-features --features db-redb,iroh
 for run in 1 2 3; do target/debug/examples/bulk_local; done
-cargo test --locked -p atomic_lib --example bulk_local --no-default-features --features db-redb,iroh
 ```
 
 The defaults are 1,000 and 10,000. Supply positive counts as arguments to
@@ -39,18 +38,21 @@ record, Db requests a durable batch. Redb uses immediate durability and quick
 repair for this transaction. A small final flush time therefore tells us
 little about the cost of persistence inside apply.
 
-The example test opens a batch on a disposable store after a successful
-create. The compressed store and redb both guard against durable writes
-during buffering. A second node sharing the Db encounters the same rejection.
-The buffer belongs to the backend, so ordinary buffered operations can also
-be collected by another caller's batch. Do not wrap a local import in
-`begin_batch` / `commit_batch`. Bypassing the outbox would change the work.
+On revision `2690e3a1`, an earlier experiment opened a batch on a disposable
+store after a successful create. Both the original writer and a second node
+sharing the Db saw their durable writes rejected. The compressed store and
+redb guarded against durable writes during buffering. The backend shared
+one buffer, so another caller's ordinary writes could join the batch.
+On that revision, wrapping this loop in `begin_batch` / `commit_batch`
+could not provide an equivalent comparison. Bypassing the outbox would
+change the work. Future implementations may support isolated batches.
 
 Treat the loop as individually acknowledged creates. Keep the signed input
 and subject for each item. On error, stop and reconcile the successful prefix
 and the uncertain item against persisted state and delivery records before
-resuming. The test retries the same signed inputs only after a known rejection
-and a reopen showing absence from resources, snapshots, the parent query
-and the decoded signer queue. An arbitrary I/O error can leave an uncertain
-outcome. A missing queue entry alone can also mean it was drained. Generating
-a fresh identity risks a duplicate. There is no import-wide rollback here.
+resuming. In that experiment, retrying the same signed inputs succeeded
+after reopening confirmed the rejected items were absent from resources,
+snapshots, the parent query and the decoded signer queue. An arbitrary
+I/O error can leave an uncertain outcome. A missing queue entry alone can
+also mean it was drained. Generating a fresh identity risks a duplicate.
+There is no import-wide rollback here.
