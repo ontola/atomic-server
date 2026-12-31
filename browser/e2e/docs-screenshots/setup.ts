@@ -127,7 +127,6 @@ export async function tasksTable(page: Page): Promise<string> {
         ) as string[]) ?? [];
       const estimate = props.find(p => p.startsWith('atomic:prop:'))!;
       const base = 'https://atomicdata.dev/task/v1/';
-      let i = 0;
 
       for (const t of tasks) {
         const row = await store.newResource({
@@ -135,7 +134,6 @@ export async function tasksTable(page: Page): Promise<string> {
           isA: cls,
           propVals: {
             'https://atomicdata.dev/properties/name': t.name,
-            'https://atomicdata.dev/properties/createdAt': Date.now() + i++,
             [`${base}status`]: [`${base}${t.status}`],
             [`${base}assignee`]: t.who,
             [`${base}due-date`]: t.due,

@@ -154,6 +154,33 @@ export async function putDriveOnServer(
     throw new Error('The app could not put the drive there.');
 }
 
+/**
+ * Whether a watch connected to this phone could get the watch app: it lacks it,
+ * and the person did not hide the offer. False when there is no app, or it does
+ * not know the call (an older app, the desktop mock).
+ */
+export async function watchNeedsApp(): Promise<boolean> {
+  try {
+    return (await host?.call('watchNeedsApp', [])) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Has the app open its Play Store page on the watch; false when that failed. */
+export async function openStoreOnWatch(): Promise<boolean> {
+  try {
+    return (await host?.call('openStoreOnWatch', [])) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The app remembers this: [watchNeedsApp] is false from now on. */
+export function hideWatchOffer(): void {
+  host?.call('hideWatchOffer', []).catch(() => undefined);
+}
+
 /** Puts `text` on the clipboard: through the app, whose web view may refuse. */
 export async function copyText(text: string): Promise<void> {
   if (host) await host.call('copyText', [text]);

@@ -18,8 +18,12 @@ use atomic_lib::{
     errors::AtomicResult,
     hierarchy::check_write,
     storelike::ResourceResponse,
-    sync::replicate::{
-        merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth, ReplicateOutcome,
+    sync::{
+        protocol,
+        replicate::{
+            may_write, merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth,
+            ReplicateOutcome,
+        },
     },
     urls, Db, ReplicationTarget, Resource, Storelike, Value,
 };
@@ -37,6 +41,11 @@ struct ReplicateRequest {
     /// pushed to its old host at every start.
     #[serde(default)]
     merge: bool,
+    /// A replication proof for `drive` and `target`, signed by who asks: the
+    /// values of an `AUTH` frame, passed on as they are. Without it this
+    /// server signs in at the target as itself.
+    #[serde(default)]
+    auth: Option<serde_json::Value>,
 }
 
 pub fn replicate_drive_endpoint() -> Endpoint {
@@ -98,10 +107,10 @@ fn missing_files(outcome: &ReplicateOutcome) -> &'static str {
 
 fn unverified_replication(ws_url: &str, pushed: usize) -> String {
     if pushed == 0 {
-        format!("No resources were sent to {ws_url}. Could not confirm that both copies match.")
+        format!("No resources were sent to {ws_url}. Could not confirm that the drive is complete there.")
     } else {
         format!(
-            "Sent {pushed} resources to {ws_url}, but could not confirm that both copies match."
+            "Sent {pushed} resources to {ws_url}, but could not confirm that the drive is complete there."
         )
     }
 }
@@ -167,19 +176,28 @@ fn handle_replicate_request<'a>(
             );
         }
 
-        store.add_replication_target(
-            &request.drive,
-            &ReplicationTarget {
-                url: ws_url.clone(),
-                authorized_by,
-            },
-        )?;
+        // A target is pushed to again at every start, without a proof.
+        let own_auth = sign_as_this_server(store, &request.drive).await;
+        if own_auth.is_ok() {
+            store.add_replication_target(
+                &request.drive,
+                &ReplicationTarget {
+                    url: ws_url.clone(),
+                    authorized_by,
+                },
+            )?;
+        }
+        let auth = match request.auth {
+            Some(proof) => ReplicateAuth::PreSigned(protocol::encode_auth_values(&proof)),
+            None => own_auth?,
+        };
 
-        let outcome = run_replication(store, &request.drive, &ws_url, for_agent).await?;
+        let outcome =
+            replicate_drive_to_remote(store, &request.drive, &ws_url, for_agent, auth).await?;
 
         // A hash mismatch alone does not establish that the receiver
         // rejected a push. There may have been nothing to send.
-        if !outcome.in_sync {
+        if !outcome.delivered {
             return Err(unverified_replication(&ws_url, outcome.pushed).into());
         }
 
@@ -202,29 +220,19 @@ fn described(subject: &url::Url, text: String) -> AtomicResult<ResourceResponse>
     Ok(result.into())
 }
 
-/// Push the drive, under this server's own identity, exporting only what
-/// `export_as` may read.
-///
-/// The server signs as itself rather than as the user because it does not hold
-/// the user's private key — and must not. A drive created on this server already
-/// lists this server's agent as a writer, which is what the remote checks on
-/// import.
-async fn run_replication(
-    store: &Db,
-    drive: &str,
-    ws_url: &str,
-    export_as: &atomic_lib::agents::ForAgent,
-) -> AtomicResult<ReplicateOutcome> {
+/// Sign in at the target as this server itself. Refused unless the drive grants
+/// this server write access: the target would take the first part of the drive
+/// from anyone, and then hold this server to the rights in it.
+async fn sign_as_this_server(store: &Db, drive: &str) -> AtomicResult<ReplicateAuth> {
     let agent = store.get_default_agent()?;
-
-    replicate_drive_to_remote(
-        store,
-        drive,
-        ws_url,
-        export_as,
-        ReplicateAuth::Agent(Box::new(agent)),
-    )
-    .await
+    if !may_write(store, drive, &(&agent).into()).await {
+        return Err(
+            "This server has no rights on the drive, so it can only copy it with your signature. \
+             Update the app and try again."
+                .into(),
+        );
+    }
+    Ok(ReplicateAuth::Agent(Box::new(agent)))
 }
 
 /// Re-push every drive that has a replication target, once, at startup.
@@ -259,9 +267,13 @@ pub async fn reconcile_replication_targets(store: &Db) {
                 continue;
             }
 
-            match run_replication(store, &drive, &target.url, &export_as).await {
-                Ok(outcome) if outcome.in_sync => tracing::info!(
-                    "[replicate] {drive} is in sync with {} ({} pushed){}",
+            let replicated = async {
+                let auth = sign_as_this_server(store, &drive).await?;
+                replicate_drive_to_remote(store, &drive, &target.url, &export_as, auth).await
+            };
+            match replicated.await {
+                Ok(outcome) if outcome.delivered => tracing::info!(
+                    "[replicate] {drive} is complete at {} ({} pushed){}",
                     target.url,
                     outcome.pushed,
                     missing_files(&outcome)

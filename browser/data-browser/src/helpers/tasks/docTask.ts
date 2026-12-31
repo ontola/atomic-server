@@ -173,14 +173,18 @@ export async function newDocTask(
     assignees,
     done = false,
     propVals,
+    createdAt,
   }: {
     assignees: string[];
     done?: boolean;
     propVals?: Record<string, JSONValue>;
+    /** See `createdAt` of `Store.newResource`. */
+    createdAt?: number;
   },
 ): Promise<Resource> {
   const task = await store.newResource({
     parent: document,
+    createdAt,
     propVals: {
       ...propVals,
       [dataBrowser.properties.about]: document,

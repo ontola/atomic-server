@@ -6,7 +6,6 @@ import {
   Resource,
   Server,
   Store,
-  commits,
   core,
   dataBrowser,
   getEffectiveConstraint,
@@ -724,8 +723,6 @@ function rowToPropVals(
       propVals[property] = value;
     }
   }
-
-  propVals[commits.properties.createdAt] = Date.now();
 
   return propVals;
 }

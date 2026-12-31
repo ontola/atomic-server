@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The phone's app for the watch (its package differs by brand) opens pages on
+         the watch. Without this Android does not deliver the request to it. -->
+    <queries>
+        <intent>
+            <action android:name="com.google.android.wearable.intent.action.REMOTE_INTENT"/>
+        </intent>
+    </queries>
+</manifest>

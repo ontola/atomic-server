@@ -32,7 +32,6 @@
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
-    "@radix-ui/react-scroll-area": "^1.2.10",
     "polished": "^4.3.1",
     "react-icons": "^5.6.0",
     "react-virtualized-auto-sizer": "^2.0.3",

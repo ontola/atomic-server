@@ -48,6 +48,10 @@ pub enum AuthBinding<'a> {
     /// server URL, which is the same tolerance the HTTP auth headers have
     /// always had (they compare against the request URL).
     Origins(&'a [&'a str]),
+    /// A replication proof for one of these origins, and no other proof (see
+    /// [`crate::authentication::replication_subject`]). The caller must hold
+    /// the session to the drive that [`replication_proof_drive`] returns.
+    Replication(&'a [&'a str]),
 }
 
 /// The connection-bound challenge an `AUTH` proof may answer; see
@@ -82,6 +86,14 @@ fn url_origin(url: &str) -> Option<String> {
         Some(p) => format!("{}://{}:{}", parsed.scheme(), host, p),
         None => format!("{}://{}", parsed.scheme(), host),
     })
+}
+
+/// The drive that the replication proof in this `AUTH` payload names, before
+/// anything of it is verified. `None` for any other proof.
+pub fn replication_proof_drive(payload: &[u8]) -> Option<String> {
+    let auth: crate::authentication::AuthValues = serde_json::from_slice(payload).ok()?;
+    let (drive, _) = crate::authentication::parse_replication_subject(&auth.requested_subject)?;
+    Some(drive.to_string())
 }
 
 /// Verify an `AUTH` frame payload (the JSON after the tag byte), and on
@@ -138,14 +150,20 @@ pub async fn handle_auth_frame(
     let expected: Vec<&str> = match binding {
         AuthBinding::Unbound => Vec::new(),
         AuthBinding::Origin(one) => vec![one],
-        AuthBinding::Origins(many) => many.to_vec(),
+        AuthBinding::Origins(many) | AuthBinding::Replication(many) => many.to_vec(),
     };
+    let replication = matches!(binding, AuthBinding::Replication(_));
     // Only absolute http(s) URLs can bind. A responder that knows none of
     // its origins (no base domain configured) falls back to the unbound
     // behaviour; that is the localhost / test default, not a public host.
     let expected_origins: Vec<String> = expected.iter().filter_map(|o| url_origin(o)).collect();
-    if !expected_origins.is_empty() {
-        let signed_origin = url_origin(&auth.requested_subject);
+    if replication || !expected_origins.is_empty() {
+        let signed_origin = if replication {
+            crate::authentication::parse_replication_subject(&auth.requested_subject)
+                .and_then(|(_, origin)| url_origin(origin))
+        } else {
+            url_origin(&auth.requested_subject)
+        };
         let named_this_server = signed_origin
             .as_deref()
             .is_some_and(|signed| expected_origins.iter().any(|e| e == signed));
@@ -158,7 +176,12 @@ pub async fn handle_auth_frame(
         }
     }
 
-    match crate::authentication::get_agent_from_auth_values_and_check(Some(auth), store).await {
+    let verified = if replication {
+        crate::authentication::get_agent_from_replication_proof(auth, store).await
+    } else {
+        crate::authentication::get_agent_from_auth_values_and_check(Some(auth), store).await
+    };
+    match verified {
         Ok(a) => {
             *agent = a;
             vec![protocol::encode_auth_ok()]
@@ -5629,19 +5652,23 @@ mod bootstrap_and_sub_tests {
     async fn destroy_predating_the_genesis_is_refused() {
         let db = Db::init_temp("destroy_replay_genesis").await.unwrap();
         let (alice, drive) = db.setup("Alice").await.unwrap();
-        let child = secret_child(&db, &drive).await;
-        let subject = crate::Subject::from_raw(&child, None);
-
-        let mut resource = db.get_resource(&subject).await.unwrap();
-        resource
-            .set_unsafe(
-                crate::urls::CREATED_AT.into(),
-                crate::Value::Timestamp(crate::utils::now() + 60_000),
-            )
-            .unwrap();
-        db.add_resource_opts(&resource, false, true, true)
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(
+            crate::urls::PARENT.into(),
+            crate::Value::AtomicUrl(drive.into()),
+        );
+        builder.set_genesis_date(crate::utils::now() + 60_000);
+        let genesis = crate::Commit::create_did(builder, &alice, &db)
             .await
             .unwrap();
+        let subject = genesis.subject.clone();
+        let child = subject.to_string();
+        db.apply_commit(
+            genesis,
+            &crate::commit::CommitOpts::no_validations_no_index(),
+        )
+        .await
+        .unwrap();
 
         let json = signed_destroy_json(&db, &alice, &subject).await;
         let err = ingest_commit_json(&db, &json, &CommitIngestOpts::peer())

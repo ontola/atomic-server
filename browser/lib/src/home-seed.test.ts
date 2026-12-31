@@ -1,5 +1,5 @@
 import { LoroDoc, LoroList } from 'loro-crdt';
-import { describe, it, vi } from 'vitest';
+import { describe, it, vi, type ExpectStatic } from 'vitest';
 import { Agent } from './agent.js';
 import { encodeB64, decodeB64 } from './base64.js';
 import {
@@ -13,7 +13,7 @@ import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import type { Resource } from './resource.js';
 import type { Store } from './store.js';
-import { testStore } from './test-store.js';
+import { mockLocalPersistence, testStore } from './test-store.js';
 
 const { name, description, read, write, sharedWithMe } = core.properties;
 const { drives } = server.properties;
@@ -99,7 +99,7 @@ const listed = (home: Resource) => home.getSubjects(drives);
 describe('a private drive made while the real one is elsewhere', () => {
   for (const [title, peer, runs] of [
     ['loses from every other peer', '1', 1],
-    ['wins from every other peer', '18446744073709551614', 1],
+    ['wins from every other peer', '18446744000000000000', 1],
     ['has a random peer', undefined, 20],
   ] as const) {
     it(`gives way to a home that ${title}`, async ({ expect }) => {
@@ -173,18 +173,18 @@ describe('a private drive made while the real one is elsewhere', () => {
     const home = one.resources.get(subject)!;
     receive(two, subject, docOf(home));
 
-    const real = oldHome(kim, '18446744073709551614');
+    const real = oldHome(kim, '18446744000000000000');
     receive(one, subject, real);
     receive(two, subject, real);
     receive(one, subject, docOf(two.resources.get(subject)!));
 
-    const twice = home.getLoroDoc()!.getMap('properties').get(drives);
-    expect((twice as LoroList).toJSON()).toHaveLength(4);
+    const list = home.getLoroDoc()!.getMap('properties').get(drives);
+    expect((list as LoroList).toJSON()).toHaveLength(3);
     expect(listed(home)).toEqual([...REAL[drives], made.subject]);
 
-    // Taken off, both are gone.
+    // Taken off, it stays off.
     await home.set(drives, REAL[drives]);
-    expect((twice as LoroList).toJSON()).toEqual(REAL[drives]);
+    expect((list as LoroList).toJSON()).toEqual(REAL[drives]);
   });
 
   it('shares its lists with a home another device made the same way', async ({
@@ -206,6 +206,29 @@ describe('a private drive made while the real one is elsewhere', () => {
           [subject, one.subject, two.subject].sort(),
         );
     }
+  });
+
+  it('lists a drive once when two devices receive the real home', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const [a, b] = [await kim.device(), await kim.device()];
+    const made = await a.createDrive('Made', { personal: false });
+    const subject = await a.privateDriveSubject();
+    const fresh = docOf(a.resources.get(subject)!);
+    const real = oldHome(kim);
+
+    for (const store of [a, b]) {
+      receive(store, subject, fresh);
+      receive(store, subject, real);
+    }
+
+    const [homeA, homeB] = [a, b].map(s => s.resources.get(subject)!);
+    receive(a, subject, docOf(homeB));
+    receive(b, subject, docOf(homeA));
+
+    for (const home of [homeA, homeB])
+      expect(listed(home)).toEqual([...REAL[drives], made.subject]);
   });
 
   it('gives way to the name chosen for a new identity', async ({ expect }) => {
@@ -389,5 +412,391 @@ describe('a private drive made while the real one is elsewhere', () => {
         "1246254023 0 0 [{"container":"cid:root-properties:Map","content":{"type":"insert","key":"https://atomicdata.dev/properties/description","value":"Your personal drive."},"counter":0}]",
       ]
     `);
+  });
+});
+
+/** A home that a version up to 0.42 made again, without having the real one.
+ *  Its lists hide the real ones when `wins`: Loro shows the later of two. */
+function remadeHome(
+  kim: { did: string; publicKey: string },
+  subject: string,
+  entries: string[],
+  wins = false,
+): Uint8Array {
+  const doc = new LoroDoc();
+  const map = doc.getMap('properties');
+  map.set(
+    'https://atomicdata.dev/properties/genesis',
+    encodeB64(encodeGenesisCert(privateDriveCert(decodeB64(kim.publicKey)))),
+  );
+  map
+    .setContainer(core.properties.isA, new LoroList())
+    .push(server.classes.drive);
+  for (let i = wins ? 20 : 0; i >= 0; i--) map.set(name, `My drive ${i}`);
+
+  for (const right of [write, read])
+    map.setContainer(right, new LoroList()).push(kim.did);
+
+  map.set(description, 'Your private home');
+  doc.commit({ message: kim.did });
+  const list = map.setContainer(drives, new LoroList());
+  for (const entry of [subject, ...entries]) list.push(entry);
+  doc.commit({ message: kim.did });
+
+  return doc.export({ mode: 'snapshot' });
+}
+
+/** What an ordinary edit of an older version or another app does to a home. */
+function edit(home: Uint8Array, change: (doc: LoroDoc) => void): Uint8Array {
+  const doc = new LoroDoc();
+  doc.import(home);
+  change(doc);
+  doc.commit();
+
+  return doc.export({ mode: 'snapshot' });
+}
+
+const drivesOf = (doc: LoroDoc) =>
+  doc.getMap('properties').get(drives) as LoroList;
+
+/** The native apps write the whole list again on every edit. */
+const replaceDrives = (
+  home: Uint8Array,
+  entries: (now: string[]) => string[],
+) =>
+  edit(home, doc => {
+    const next = entries(drivesOf(doc).toJSON());
+    const list = doc.getMap('properties').setContainer(drives, new LoroList());
+    for (const entry of next) list.push(entry);
+  });
+
+const without = (home: Uint8Array, entry: string) =>
+  edit(home, doc => {
+    const list = drivesOf(doc);
+    list.delete((list.toJSON() as string[]).indexOf(entry), 1);
+  });
+
+describe('repairing a private drive that an older version made again', () => {
+  /** A device that has merged `homes`, where every drive can be read except
+   *  the ones in `gone`. */
+  async function damaged(
+    kim: Awaited<ReturnType<typeof person>>,
+    homes: Uint8Array[],
+    gone: string[] = [],
+  ) {
+    const store = await kim.device();
+    const subject = await store.privateDriveSubject();
+    for (const home of homes) receive(store, subject, home);
+    // The server has nothing newer.
+    mockLocalPersistence(store);
+    store.registerUnhostedDrive(subject);
+    const getResource = store.getResource.bind(store);
+    vi.spyOn(store, 'getResource').mockImplementation(async entry => {
+      const resource = await getResource(subject);
+
+      return gone.includes(entry)
+        ? ({ isReady: () => false } as typeof resource)
+        : (resource as never);
+    });
+    const home = store.resources.get(subject)!;
+
+    return { store, home, subject };
+  }
+
+  const same = (expect: ExpectStatic, home: Resource, entries: string[]) =>
+    expect([...listed(home)].sort()).toEqual([...entries].sort());
+
+  for (const [title, wins] of [
+    ['the real lists', true],
+    ['the lists made again', false],
+  ] as const)
+    it(`puts back what was lost when ${title} got hidden`, async ({
+      expect,
+    }) => {
+      for (let run = 0; run < 10; run++) {
+        const kim = await person();
+        const subject = await (await kim.device()).privateDriveSubject();
+        const homes = [
+          oldHome(kim),
+          remadeHome(kim, subject, ['atomic:new'], wins),
+        ];
+        if (run % 2) homes.reverse();
+        const { store, home } = await damaged(kim, homes);
+        const rights = [home.get(read), home.get(write)];
+        const all = [...REAL[drives], 'atomic:new'];
+        expect(listed(home)).toEqual(
+          wins ? [subject, 'atomic:new'] : REAL[drives],
+        );
+
+        expect(await store.repairHome([])).toBe(true);
+
+        expect(listed(home)).toEqual(expect.arrayContaining(all));
+        expect(new Set(listed(home)).size).toBe(listed(home).length);
+        expect(home.get(sharedWithMe)).toEqual(REAL[sharedWithMe]);
+        expect([home.get(read), home.get(write)]).toEqual(rights);
+
+        // A second time, or on a device that gets the result, changes nothing.
+        const before = listed(home);
+        await store.repairHome([]);
+        const next = await damaged(kim, [docOf(home)]);
+        await next.store.repairHome([]);
+        expect(listed(home)).toEqual(before);
+        expect(listed(next.home)).toEqual(before);
+      }
+    });
+
+  it('puts back what was hidden by being made again twice', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(kim, [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:one']),
+      remadeHome(kim, subject, ['atomic:two', 'did:ad:one'], true),
+    ]);
+
+    await store.repairHome([]);
+    same(expect, home, [subject, ...REAL[drives], 'did:ad:one', 'atomic:two']);
+  });
+
+  it('puts back what a phone edit after the damage did not have in view', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const merged = edit(oldHome(kim), doc =>
+      doc.import(remadeHome(kim, subject, ['atomic:new', 'atomic:off'], true)),
+    );
+    const { store, home } = await damaged(kim, [
+      replaceDrives(merged, now => now.filter(s => s !== 'atomic:off')),
+    ]);
+    same(expect, home, [subject, 'atomic:new']);
+
+    await store.repairHome([]);
+    same(expect, home, [subject, 'atomic:new', ...REAL[drives]]);
+  });
+
+  it('leaves out what the person took off the list', async ({ expect }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const remade = remadeHome(kim, subject, ['atomic:new'], true);
+    const real = oldHome(kim);
+
+    for (const home of [
+      // In the web app, and in a native app that writes the list again.
+      without(real, 'atomic:club'),
+      replaceDrives(real, now => now.filter(s => s !== 'atomic:club')),
+      // Two such edits at the same time: one hides the other, which has it.
+      edit(
+        replaceDrives(real, now => now.filter(s => s !== 'atomic:club')),
+        doc => doc.import(replaceDrives(real, now => [...now, 'atomic:work2'])),
+      ),
+    ]) {
+      const { store, home: shown } = await damaged(kim, [home, remade]);
+      await store.repairHome([]);
+      expect(listed(shown)).toContain('atomic:work');
+      expect(listed(shown)).not.toContain('atomic:club');
+    }
+  });
+
+  it('leaves a list alone that a native app replaced on purpose', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const { store, home } = await damaged(kim, [
+      replaceDrives(oldHome(kim), () => ['atomic:work']),
+    ]);
+
+    expect(await store.repairHome([])).toBe(true);
+    expect(listed(home)).toEqual(['atomic:work']);
+  });
+
+  it('leaves out drives with a removed marker and drives that are gone', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(
+      kim,
+      [
+        oldHome(kim),
+        remadeHome(kim, subject, ['atomic:a', 'atomic:b', 'atomic:c']),
+      ],
+      ['atomic:b'],
+    );
+    vi.spyOn(store, 'isDestroyed').mockImplementation(s => s === 'atomic:b');
+
+    expect(await store.repairHome(['did:ad:a'])).toBe(true);
+    expect(listed(home)).toEqual([...REAL[drives], 'atomic:c']);
+  });
+
+  it('waits while the home has no document', async ({ expect }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(kim, [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:a']),
+    ]);
+    const before = listed(home);
+    const doc = home.getLoroDoc();
+    const getDoc = vi.spyOn(home, 'getLoroDoc').mockReturnValue(undefined);
+    expect(await store.repairHome([])).toBe(false);
+
+    // Gone while the server was asked.
+    getDoc.mockReturnValueOnce(doc);
+    expect(await store.repairHome([])).toBe(false);
+    getDoc.mockRestore();
+    expect(listed(home)).toEqual(before);
+  });
+
+  it('leaves the home alone when someone else signs in meanwhile', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const { store, home } = await damaged(kim, [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:a']),
+    ]);
+    const before = listed(home);
+    const other = (await (await person()).device()).getAgent()!;
+    vi.spyOn(store, 'getResource').mockImplementation(async () => {
+      store.setAgent(other);
+
+      return home as never;
+    });
+
+    expect(await store.repairHome([])).toBe(false);
+    expect(listed(home)).toEqual(before);
+  });
+
+  it('puts back a drive that is not on this device yet once it is', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const away = ['atomic:b'];
+    const { store, home } = await damaged(
+      kim,
+      [oldHome(kim), remadeHome(kim, subject, ['atomic:a', 'atomic:b'])],
+      away,
+    );
+
+    expect(await store.repairHome([])).toBe(false);
+    expect(listed(home)).toEqual([...REAL[drives], 'atomic:a']);
+
+    away.pop();
+    expect(await store.repairHome([])).toBe(true);
+    expect(listed(home)).toContain('atomic:b');
+  });
+
+  it('does not put back twice what is taken off after the repair', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const homes = [
+      oldHome(kim),
+      remadeHome(kim, subject, ['atomic:new'], true),
+    ];
+    const { store, home } = await damaged(kim, homes);
+    await store.repairHome([]);
+    await home.set(
+      drives,
+      listed(home).filter(s => s !== 'atomic:club'),
+      false,
+    );
+    await home.save();
+
+    // Not here, not on a device that repaired it before it heard, and not
+    // after the phone wrote the list again.
+    const other = await damaged(kim, homes);
+    await other.store.repairHome([]);
+    receive(other.store, subject, docOf(home));
+    receive(store, subject, docOf(other.home));
+    const phone = await damaged(kim, [
+      replaceDrives(docOf(home), now => [...now, 'atomic:later']),
+    ]);
+
+    for (const device of [{ store, home }, other, phone]) {
+      await device.store.repairHome([]);
+      expect(listed(device.home)).toContain('atomic:work');
+      expect(listed(device.home)).not.toContain('atomic:club');
+    }
+  });
+
+  it('lists each drive once when devices repair at the same time', async ({
+    expect,
+  }) => {
+    for (let run = 0; run < 20; run++) {
+      const kim = await person();
+      const subject = await (await kim.device()).privateDriveSubject();
+      const homes = [
+        oldHome(kim),
+        remadeHome(kim, subject, ['atomic:new', 'atomic:other']),
+      ];
+      // The second could not read one of the drives.
+      const a = await damaged(kim, homes);
+      const b = await damaged(kim, [...homes].reverse(), ['atomic:other']);
+      await Promise.all([a.store.repairHome([]), b.store.repairHome([])]);
+      receive(a.store, subject, docOf(b.home));
+      receive(b.store, subject, docOf(a.home));
+
+      expect(listed(a.home)).toEqual(listed(b.home));
+      const unique = new Set(listed(a.home));
+      expect(unique.size).toBe(listed(a.home).length);
+      expect([...unique]).toEqual(
+        expect.arrayContaining([...REAL[drives], 'atomic:new', 'atomic:other']),
+      );
+    }
+  });
+
+  it('leaves off a drive that was put back by hand and then taken off', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const store = await kim.device();
+    const made = await store.createDrive('Made', { personal: false });
+    const subject = await store.privateDriveSubject();
+    // The real home already lists it.
+    const real = edit(oldHome(kim), doc => drivesOf(doc).push(made.subject));
+    receive(store, subject, real);
+    const home = store.resources.get(subject)!;
+    expect(listed(home)).toEqual([...REAL[drives], made.subject]);
+
+    await home.set(drives, REAL[drives], false);
+    receive(store, subject, real);
+    expect(listed(home)).toEqual(REAL[drives]);
+  });
+
+  it('does nothing to a home without its history', async ({ expect }) => {
+    const kim = await person();
+    const subject = await (await kim.device()).privateDriveSubject();
+    const doc = new LoroDoc();
+    doc.import(oldHome(kim));
+    doc.import(remadeHome(kim, subject, ['atomic:new'], true));
+    // One edit after the merge, or there is no single point to trim at.
+    drivesOf(doc).push('atomic:later');
+    doc.commit();
+    const trimmed = doc.export({
+      mode: 'shallow-snapshot',
+      frontiers: doc.frontiers(),
+    });
+    const { store, home } = await damaged(kim, [trimmed]);
+    expect(home.getLoroDoc()!.isShallow()).toBe(true);
+
+    expect(await store.repairHome([])).toBe(true);
+    expect(listed(home)).toEqual([subject, 'atomic:new', 'atomic:later']);
+  });
+
+  it('waits for the real home on a device that made one', async ({
+    expect,
+  }) => {
+    const kim = await person();
+    const store = await kim.device();
+    await store.createDrive('Made', { personal: false });
+
+    expect(await store.repairHome([])).toBe(false);
   });
 });

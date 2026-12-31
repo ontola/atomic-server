@@ -1272,7 +1272,6 @@ dependencies = [
  "actix-web-actors",
  "actix-web-static-files",
  "altcha",
- "anyhow",
  "arrow",
  "assert_cmd",
  "async-trait",
@@ -1295,14 +1294,12 @@ dependencies = [
  "hex",
  "html5ever 0.40.1",
  "image",
- "indexmap 2.14.0",
  "instant-acme",
  "lancedb",
  "libc",
  "lightningcss",
  "local-ip-address",
  "lzma-rust2 0.23.0",
- "mainline",
  "memchr",
  "objc",
  "object_store 0.14.3",
@@ -1314,7 +1311,6 @@ dependencies = [
  "percent-encoding",
  "portpicker",
  "rand 0.8.6",
- "rcgen",
  "regex",
  "reqwest 0.13.3",
  "ring",
@@ -1327,7 +1323,6 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "serde_with",
- "sha1 0.11.0",
  "simple-server-timing-header",
  "static-files 0.3.1",
  "tar",
@@ -1339,7 +1334,6 @@ dependencies = [
  "tracing",
  "tracing-actix-web",
  "tracing-chrome",
- "tracing-log",
  "tracing-opentelemetry",
  "tracing-subscriber",
  "ulid",
@@ -1433,7 +1427,6 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "hostname",
- "iai",
  "iroh",
  "iroh-mdns-address-lookup",
  "jaq-core",
@@ -1467,7 +1460,6 @@ dependencies = [
  "tokio-tungstenite 0.29.0",
  "toml 1.1.2+spec-1.1.0",
  "tracing",
- "tracing-chrome",
  "tracing-subscriber",
  "ulid",
  "url",
@@ -4814,17 +4806,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8bf7cc16383c4b8d58b9905a8509f02926ce3058053c056376248d958c9df1e8"
 
 [[package]]
-name = "flume"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
-dependencies = [
- "futures-core",
- "futures-sink",
- "spin 0.9.8",
-]
-
-[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6154,12 +6135,6 @@ name = "i_tree"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35e6d558e6d4c7b82bc51d9c771e7a927862a161a7d87bf2b0541450e0e20915"
-
-[[package]]
-name = "iai"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71a816c97c42258aa5834d07590b718b4c9a598944cd39a52dc25b351185d678"
 
 [[package]]
 name = "iana-time-zone"
@@ -8422,28 +8397,6 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "670fdfda89751bc4a84ac13eaa63e205cf0fd22b4c9a5fbfa085b63c1f1d3a30"
-
-[[package]]
-name = "mainline"
-version = "6.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25fd96e1eb0cff23f7048801d1561336c2e3c9f2b468d0271f27ad3463f583bf"
-dependencies = [
- "crc",
- "document-features",
- "dyn-clone",
- "ed25519-dalek",
- "flume",
- "futures-lite",
- "getrandom 0.4.3",
- "lru 0.16.4",
- "serde",
- "serde_bencode",
- "serde_bytes",
- "sha1_smol",
- "thiserror 2.0.18",
- "tracing",
-]
 
 [[package]]
 name = "malloc_buf"
@@ -12986,16 +12939,6 @@ dependencies = [
  "js-sys",
  "serde",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "serde_bencode"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b10865519581b717f198a89998b9aa53fc1d9834f50facb4f327bb5947deba29"
-dependencies = [
- "serde",
- "serde_bytes",
 ]
 
 [[package]]

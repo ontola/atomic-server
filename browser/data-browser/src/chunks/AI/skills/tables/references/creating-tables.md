@@ -24,7 +24,7 @@ Create a Class that represents a single row in the table.
 - Shortname: Use a lowercase slug.
 - Recommends: A ResourceArray with the subjects of all the properties created in Step 1.
 
-**IMPORTANT**: Do not include `createdAt` in the recommends or required list, even though rows require it for visibility. In Atomic Data resources are allowed to have additional properties that are not defined in the class. By not adding the `createdAt` property to the class we prevent the table from rendering it as a column and only using it for sorting.
+**IMPORTANT**: Do not include `createdAt` in the recommends or required list. Every row has it by itself, and it cannot be set. By not adding the `createdAt` property to the class we prevent the table from rendering it as a column and only using it for sorting.
 
 ### Step 3: Create the Table Resource
 

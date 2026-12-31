@@ -3,7 +3,6 @@ import {
   Resource,
   useStore,
   Collection,
-  commits,
   getEffectiveConstraint,
   type JSONValue,
 } from '@tomic/react';
@@ -68,10 +67,7 @@ export function useHandlePaste(
                 isA: tableClass.subject,
                 parent: table.subject,
                 deferGenesis: true,
-                propVals: withRowDefaults(table, {
-                  ...getFilterValues(),
-                  [commits.properties.createdAt]: Date.now(),
-                }),
+                propVals: withRowDefaults(table, getFilterValues()),
               });
 
               historyItemBatch.push(createResourceCreatedHistoryItem(row));

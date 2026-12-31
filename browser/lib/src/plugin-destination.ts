@@ -41,7 +41,8 @@ export interface DestinationConfig {
 // keeps an ordinary ID.
 /** The localId of the table `destination.table` creates, kept from before `tables`. */
 const PRIMARY_TABLE = 'atomic:destination:table';
-const tableLocalId = (key: string) => `atomic:destination:tables:${key}`;
+
+export const tableLocalId = (key: string) => `atomic:destination:tables:${key}`;
 
 /**
  * `closingBalances` is `tables/closing-balances`, a valid slot key. A dash for
@@ -100,7 +101,7 @@ async function slotChild(
   return slot ? store.getResource(slot) : undefined;
 }
 
-async function ensureChild(
+export async function ensureChild(
   store: SchemaStore,
   drive: string,
   parent: string,

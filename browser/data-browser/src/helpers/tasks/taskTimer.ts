@@ -1,7 +1,6 @@
 import {
   canonicalizeScheme,
   CollectionBuilder,
-  commits,
   core,
   dataBrowser,
   isAtomicIdentifier,
@@ -307,7 +306,6 @@ export async function startTaskTimer(
     isA: log.classSubject,
     propVals: {
       [core.properties.name]: title,
-      [commits.properties.createdAt]: startedAt,
       [start]: startedAt,
       [about]: task.subject,
       ...(typeof source === 'string' ? { [project]: source } : {}),
