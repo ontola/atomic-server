@@ -385,7 +385,8 @@ Developer.
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
   The Flutter app keeps the backups the account has going, and starts one only
-  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  when its switch is turned on, or for a drive made in the app while the private
+  drive is backed up; files wait for wifi (`vault_backup_host.dart`,
   `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line

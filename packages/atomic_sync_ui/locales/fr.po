@@ -3453,6 +3453,22 @@ msgid "Waiting for a device that has this drive"
 msgstr "En attente d'un appareil qui a ce drive"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Still to come from Cloud Vault"
+msgstr "Doit encore arriver de Cloud Vault"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Comes from Cloud Vault when you're on wifi"
+msgstr "Arrivera de Cloud Vault dès que vous serez en Wi-Fi"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "En attente d'un appareil qui a ces drives"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Some come from Cloud Vault, the others from a device that has them"
+msgstr "Certains viennent de Cloud Vault, les autres d'un appareil qui les a"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Other drives"
 msgstr "Autres drives"
 
@@ -3465,10 +3481,6 @@ msgstr "1 autre lecteur n’est pas encore sur cet appareil"
 #: ../lib/src/user_panel.dart
 msgid "{n} more drives not on this device yet"
 msgstr "{n} autres lecteurs ne sont pas encore sur cet appareil"
-
-#: ../lib/src/drive_sync_status.dart
-msgid "Waiting for a device that has these drives"
-msgstr "En attente d'un appareil qui a ces drives"
 
 #: ../lib/src/drive_sync_status.dart
 msgid "{n} more drives up to date"

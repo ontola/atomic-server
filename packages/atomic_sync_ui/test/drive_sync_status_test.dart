@@ -15,7 +15,8 @@ DriveSyncStatus _status(DriveSyncState state,
         int? expected,
         int? lastOkMs,
         bool retrying = false,
-        bool connectToGet = false}) =>
+        bool connectToGet = false,
+        DriveSource source = DriveSource.device}) =>
     DriveSyncStatus(
         drive: drive,
         state: state,
@@ -25,7 +26,8 @@ DriveSyncStatus _status(DriveSyncState state,
         expected: expected,
         lastOkMs: lastOkMs,
         retrying: retrying,
-        connectToGet: connectToGet);
+        connectToGet: connectToGet,
+        source: source);
 
 Future<void> _pump(WidgetTester tester, List<DriveSyncStatus> statuses,
     {bool syncing = false, TestBackend? backend}) async {
@@ -79,6 +81,12 @@ void main() {
         'Connected to another device');
     expect(line(_status(DriveSyncState.waiting, side: null)),
         'Waiting for a device that has this drive');
+    expect(
+        line(_status(DriveSyncState.waiting, source: DriveSource.vault)),
+        'Still to come from Cloud Vault');
+    expect(
+        line(_status(DriveSyncState.waiting, source: DriveSource.vaultOnWifi)),
+        "Comes from Cloud Vault when you're on wifi");
     expect(
         line(_status(DriveSyncState.notTaken,
             connectToGet: true, lastOkMs: minutes)),
@@ -178,5 +186,30 @@ void main() {
     await tester.pump();
     expect(find.text('Done 5'), findsOneWidget);
     expect(find.text('3 more drives up to date'), findsNothing);
+  });
+
+  testWidgets('drives that are not here say where they come from',
+      (tester) async {
+    const device = DriveSource.device,
+        vault = DriveSource.vault,
+        wifi = DriveSource.vaultOnWifi;
+    for (final (sources, text) in [
+      ([device], 'Waiting for a device that has this drive'),
+      ([device, device], 'Waiting for a device that has these drives'),
+      ([vault], 'Still to come from Cloud Vault'),
+      ([vault, vault], 'Still to come from Cloud Vault'),
+      ([wifi, wifi], "Comes from Cloud Vault when you're on wifi"),
+      (
+        [wifi, device],
+        'Some come from Cloud Vault, the others from a device that has them'
+      ),
+    ]) {
+      await _pump(tester, [
+        for (final (i, source) in sources.indexed)
+          _status(DriveSyncState.waiting,
+              drive: 'x$i', side: null, source: source),
+      ]);
+      expect(find.text(text), findsOneWidget, reason: '$sources');
+    }
   });
 }

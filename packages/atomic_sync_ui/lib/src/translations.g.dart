@@ -996,13 +996,18 @@ const Map<String, Map<String, String>> kTranslations = {
     'connect to it to get them': 'maak er verbinding mee om ze op te halen',
     'Waiting for a device that has this drive':
         'Wacht op een apparaat dat deze drive heeft',
+    'Still to come from Cloud Vault': 'Komt nog uit Cloud Vault',
+    'Comes from Cloud Vault when you\'re on wifi':
+        'Komt uit Cloud Vault zodra je wifi hebt',
+    'Waiting for a device that has these drives':
+        'Wacht op een apparaat dat deze drives heeft',
+    'Some come from Cloud Vault, the others from a device that has them':
+        'Sommige komen uit Cloud Vault, de andere van een apparaat dat ze heeft',
     'Other drives': 'Andere drives',
     '1 more drive not on this device yet':
         '1 andere drive staat nog niet op dit apparaat',
     '{n} more drives not on this device yet':
         '{n} andere drives staan nog niet op dit apparaat',
-    'Waiting for a device that has these drives':
-        'Wacht op een apparaat dat deze drives heeft',
     '{n} more drives up to date': 'Nog {n} drives bijgewerkt',
     '{host} does not answer.': '{host} geeft geen antwoord.',
     'Sign in again to continue': 'Log opnieuw in om door te gaan',
@@ -2397,13 +2402,18 @@ const Map<String, Map<String, String>> kTranslations = {
     'connect to it to get them': 'verbinde dich damit, um sie zu holen',
     'Waiting for a device that has this drive':
         'Wartet auf ein Gerät, das dieses Drive hat',
+    'Still to come from Cloud Vault': 'Kommt noch aus Cloud Vault',
+    'Comes from Cloud Vault when you\'re on wifi':
+        'Kommt aus Cloud Vault, sobald du WLAN hast',
+    'Waiting for a device that has these drives':
+        'Wartet auf ein Gerät, das diese Drives hat',
+    'Some come from Cloud Vault, the others from a device that has them':
+        'Einige kommen aus Cloud Vault, die anderen von einem Gerät, das sie hat',
     'Other drives': 'Andere Drives',
     '1 more drive not on this device yet':
         '1 weiteres Laufwerk ist noch nicht auf diesem Gerät',
     '{n} more drives not on this device yet':
         '{n} weitere Laufwerke sind noch nicht auf diesem Gerät',
-    'Waiting for a device that has these drives':
-        'Wartet auf ein Gerät, das diese Drives hat',
     '{n} more drives up to date': '{n} weitere Drives aktuell',
     '{host} does not answer.': '{host} antwortet nicht.',
     'Sign in again to continue': 'Melde dich erneut an, um fortzufahren',
@@ -3804,13 +3814,18 @@ const Map<String, Map<String, String>> kTranslations = {
     'connect to it to get them': 'connectez-vous-y pour les récupérer',
     'Waiting for a device that has this drive':
         'En attente d\'un appareil qui a ce drive',
+    'Still to come from Cloud Vault': 'Doit encore arriver de Cloud Vault',
+    'Comes from Cloud Vault when you\'re on wifi':
+        'Arrivera de Cloud Vault dès que vous serez en Wi-Fi',
+    'Waiting for a device that has these drives':
+        'En attente d\'un appareil qui a ces drives',
+    'Some come from Cloud Vault, the others from a device that has them':
+        'Certains viennent de Cloud Vault, les autres d\'un appareil qui les a',
     'Other drives': 'Autres drives',
     '1 more drive not on this device yet':
         '1 autre lecteur n’est pas encore sur cet appareil',
     '{n} more drives not on this device yet':
         '{n} autres lecteurs ne sont pas encore sur cet appareil',
-    'Waiting for a device that has these drives':
-        'En attente d\'un appareil qui a ces drives',
     '{n} more drives up to date': '{n} autres drives à jour',
     '{host} does not answer.': '{host} ne répond pas.',
     'Sign in again to continue': 'Reconnectez-vous pour continuer',
@@ -5199,13 +5214,18 @@ const Map<String, Map<String, String>> kTranslations = {
     'connect to it to get them': 'conéctate a él para obtenerlos',
     'Waiting for a device that has this drive':
         'Esperando un dispositivo que tenga este drive',
+    'Still to come from Cloud Vault': 'Aún tiene que llegar de Cloud Vault',
+    'Comes from Cloud Vault when you\'re on wifi':
+        'Llegará de Cloud Vault cuando tengas wifi',
+    'Waiting for a device that has these drives':
+        'Esperando un dispositivo que tenga estos drives',
+    'Some come from Cloud Vault, the others from a device that has them':
+        'Algunos llegan de Cloud Vault y los demás de un dispositivo que los tenga',
     'Other drives': 'Otros drives',
     '1 more drive not on this device yet':
         '1 unidad más aún no está en este dispositivo',
     '{n} more drives not on this device yet':
         '{n} unidades más aún no están en este dispositivo',
-    'Waiting for a device that has these drives':
-        'Esperando un dispositivo que tenga estos drives',
     '{n} more drives up to date': '{n} drives más al día',
     '{host} does not answer.': '{host} no responde.',
     'Sign in again to continue': 'Vuelve a iniciar sesión para continuar',
@@ -6591,13 +6611,18 @@ const Map<String, Map<String, String>> kTranslations = {
     'connect to it to get them': 'hubungkan untuk mengambilnya',
     'Waiting for a device that has this drive':
         'Menunggu perangkat yang memiliki drive ini',
+    'Still to come from Cloud Vault': 'Masih akan datang dari Cloud Vault',
+    'Comes from Cloud Vault when you\'re on wifi':
+        'Datang dari Cloud Vault saat Anda terhubung ke Wi-Fi',
+    'Waiting for a device that has these drives':
+        'Menunggu perangkat yang memiliki drive-drive ini',
+    'Some come from Cloud Vault, the others from a device that has them':
+        'Sebagian datang dari Cloud Vault, sisanya dari perangkat yang memilikinya',
     'Other drives': 'Drive lainnya',
     '1 more drive not on this device yet':
         '1 drive lain belum ada di perangkat ini',
     '{n} more drives not on this device yet':
         '{n} drive lain belum ada di perangkat ini',
-    'Waiting for a device that has these drives':
-        'Menunggu perangkat yang memiliki drive-drive ini',
     '{n} more drives up to date': '{n} drive lainnya sudah terbaru',
     '{host} does not answer.': '{host} tidak menjawab.',
     'Sign in again to continue': 'Masuk lagi untuk melanjutkan',

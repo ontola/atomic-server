@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `VaultBackup(madeHere: ...)` and `setMadeHere(drive, true)`, next to
+  `startOnlyWhenAsked`: a drive that was just made in the app is backed up without
+  asking when the private drive is.
+* `VaultBackupException.unreachable` tells that trying again later may work.
 * `VaultBackup.restore` takes `mayGetFiles`, and `VaultBackup(restoring: ...)`
   remembers which restores did not finish (`isUnfinished`). Such a drive is not
   backed up until the rest of it was read. `VaultRestorable.hosted` tells that a

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -18,6 +19,7 @@ import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
 import 'server_info.dart';
 import 'session.dart';
+import 'vault_backup_host.dart';
 import '../screens/pair_screen.dart';
 
 /// The app keeps its existing native bridge, secure storage and transport.
@@ -85,7 +87,8 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       AtomicClient.getProperty(drive, 'https://atomicdata.dev/properties/name');
   @override
   Future<void> createDrive(String name) async {
-    await AtomicClient.createDrive(name);
+    final drive = await AtomicClient.createDrive(name);
+    unawaited(VaultBackupHost.instance.driveMade(drive));
   }
 
   @override

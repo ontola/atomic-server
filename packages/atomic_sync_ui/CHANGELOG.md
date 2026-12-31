@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `DriveSyncStatus.source` (`DriveSource`): a drive that is not on the device yet
+  can say that it comes from Cloud Vault, at once or on wifi. Without it the text
+  is as before. `withSource` sets it.
 * **Changed:** `AtomicAccountLinkDialog` shows one step at a time: an email
   address or the browser, with another device and a secret key under "More
   options". It asks the provider nothing before one is picked, and the browser

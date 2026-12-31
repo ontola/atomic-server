@@ -46,6 +46,17 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
   is kept in the app's preferences until the enrolment succeeds, because the
   store's choice only knows undecided, on before and off. Other apps still enrol
   by themselves.
+- **Except a drive made in the app** (owner's decision): it is
+  backed up by itself when the private drive has an active backup in the account
+  and that is not switched off on this device. Nobody can have declined such a
+  drive elsewhere. The app keeps the drives it made (`madeHere`) until a pass has
+  read the account's vaults, so one made offline counts too. Without a backup of
+  the private drive they are forgotten and stay off, also when it gets one later;
+  while that backup is paused they wait. A drive that somebody switched off or
+  that goes to a server is forgotten too. Drives that arrive from elsewhere keep
+  the rule above. Made in the app is what `AppSettingsBackend.createDrive` makes
+  and what a page of the web app makes through `applyCommit`: the new drive page,
+  the Welcome drive, an assistant's tool.
 - **Files wait for wifi.** In the Atomic app the contents of files go only over a
   network that is not metered (default on, one setting per device); documents
   and other data go over any. The package asks `maySendFiles` before every
@@ -56,6 +67,14 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - **Restored are the drives on the person's list.** A backup of a drive that is
   not on it stays in the vault: it was taken off the list. A drive with a Cloud
   Server comes from there.
+- **Unreachable is tried again.** When the list or a restore could not be reached,
+  the app looks again after 15 s, 30 s and then every minute, until a look
+  succeeds. Not after a refusal or an unreadable backup, and not while the app is
+  away. The pass of `VaultBackup` does not do this work: it only handles drives
+  that are on the device.
+- **The User page says where a missing drive comes from**
+  (`VaultBackupHost.arrivals`): "Still to come from Cloud Vault" for what the last
+  look found, or that it waits for wifi.
 - **Cut off is not complete.** The drives being restored are kept in the app's
   preferences. Until such a drive was read to its end nothing is sent to its
   vault, because what is missing could pass for deleted.
