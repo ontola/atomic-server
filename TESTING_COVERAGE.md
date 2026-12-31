@@ -2687,10 +2687,17 @@ session. `shared_vault/client/tests.rs` runs whole passes against an in-memory
 stand-in for the account service: overlapping passes, a taken segment number,
 an aborted or unpublished checkpoint, lost answers, edits stored just before a
 key rotation, an unlink during a pass and reporting a writer who may no longer
-write the drive. `shared_vault/exchange.rs` covers the
+write the drive. `shared_vault/client/lane_tests.rs` covers copied and restored
+databases of the owner and of a writer with a service that prunes at once, an
+upload that stopped at each request, a rotation with an unfinished upload, a
+lane that dropped off the roster, a full account, two checkpoints at once, and
+closing the vault to a writer from each device of the owner.
+`no_single_failure_loses_an_edit` refuses one request, loses its answer or
+stops the app there, for a sample of the requests in a script; set its `STEP` to
+1 for all of them. `shared_vault/exchange.rs` covers the
 pairing between two and three devices, removing the last other writer and a
-dialled device that fails, and has one ignored test for a real
-service. A drive with a shared vault is left out of the personal backup
+dialled device that fails, and has three ignored tests for a real
+service: sharing, closing the vault to a writer and copied databases. A drive with a shared vault is left out of the personal backup
 (`a_shared_vault_replaces_the_backup_of_the_drive`). Not covered: another process on the same database, a real bucket, and
 a pairing over a real app stream.
 

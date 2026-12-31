@@ -12,18 +12,23 @@
 //! took part in. An epoch it never agreed to is refused, so the service
 //! cannot move a device to another key by itself.
 
-use super::{Acceptance, Enrollment, Heads, Pairing, Session, StoredKey};
-use crate::agents::{agent_key, ForAgent};
+use super::outbox::Outbox;
+use super::{
+    content_hash, upload_request, Acceptance, Enrollment, Heads, Pairing, Session, StoredKey,
+};
+use crate::agents::{agent_key, same_agent, ForAgent};
 use crate::db::removed_drives::AccountService;
 use crate::db::trees::Tree;
 use crate::db::Db;
-use crate::errors::AtomicResult;
+use crate::errors::{AtomicError, AtomicResult};
 use crate::hierarchy::{check_write, MAX_PARENT_DEPTH};
 use crate::identifiers::{agent_pubkey_spellings, agent_subject};
 use crate::storelike::Storelike;
+use crate::vault::lane::{begin_lane, OwnLane};
 use crate::vault::store::{MemoryVaultStore, VaultObjectStore};
 use crate::vault::sync::{
-    drive_prefix, forget_shipped, parse_checkpoint_key, plan_pull, read_lane_state, SegmentKind,
+    commit_lane_state, drive_prefix, forget_shipped, merge_into_stored, parse_checkpoint_key,
+    parse_segment_key, plan_pull, read_lane_state, BackupSummary, SegmentKind,
 };
 use crate::{urls, Resource, Subject};
 use async_trait::async_trait;
@@ -65,9 +70,21 @@ pub struct Link {
     /// The envelope of the epoch last used. Holds the drive key wrapped for
     /// each agent, never the key itself.
     key: Option<StoredKey>,
-    /// On the owner's device: the agents that take part besides the owner.
+    /// On the owner's devices: the agents that take part besides the owner.
     #[serde(default)]
     pub writers: Vec<String>,
+    /// Their accounts at the service, as `(agent, writer id)`. An agent has
+    /// two while a pairing is not known to have finished.
+    #[serde(default)]
+    accounts: BTreeSet<(String, String)>,
+    /// The writer ids this device had the service take off since the last
+    /// pairing.
+    #[serde(default)]
+    cut: BTreeSet<String>,
+    /// On a writer's device: the lane the service lets it write, and in which
+    /// epoch.
+    #[serde(default)]
+    lane: Option<(String, u32)>,
 }
 
 /// What one pass did.
@@ -79,10 +96,12 @@ pub struct SyncReport {
     pub uploaded: bool,
     /// Sealed bytes sent and received, without HTTP overhead.
     pub bytes: u64,
-    /// On the device the owner paired from: agents that still take part but
-    /// may no longer write the drive. They hold the key until the owner pairs
-    /// again with `replace` ([`super::exchange::invite`]). That needs the
-    /// devices of the remaining writers, so a pass cannot do it by itself.
+    /// On the owner's devices that took part in the pairing: agents that were
+    /// paired but may no longer write the drive. The service has closed the
+    /// vault to them, at the latest during this pass. They hold the key until
+    /// the owner pairs again with `replace` ([`super::exchange::invite`]).
+    /// That needs the devices of the remaining writers, so a pass cannot do it
+    /// by itself.
     pub former_writers: Vec<String>,
 }
 
@@ -128,19 +147,11 @@ pub fn unlink(db: &Db, drive: &Subject) -> AtomicResult<()> {
     db.flush()
 }
 
-/// This installation's lane: made once and never shared between devices.
-fn device(db: &Db) -> AtomicResult<[u8; 32]> {
-    const KEY: &[u8] = b"shared_vault_device";
-    if let Some(bytes) = db.kv.get(Tree::PluginMeta, KEY)? {
-        return bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| "The device id of the vault is damaged".into());
-    }
-    let id = rand::random::<[u8; 32]>();
-    db.kv.insert(Tree::PluginMeta, KEY, &id)?;
-    db.flush()?;
-    Ok(id)
+fn lane_bytes(lane: &str) -> AtomicResult<[u8; 32]> {
+    let bytes = hex::decode(lane).ok();
+    Ok(bytes
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or("The lane of this device is damaged")?)
 }
 
 #[derive(Deserialize)]
@@ -150,6 +161,10 @@ struct State {
     lanes: BTreeMap<String, u32>,
     #[serde(default)]
     checkpoints: Vec<CheckpointState>,
+    /// Older checkpoints the newest does not contain. One can have edits that
+    /// are in no segment.
+    #[serde(default)]
+    unsuperseded_checkpoints: Vec<u64>,
 }
 
 impl State {
@@ -317,17 +332,22 @@ impl Offer {
             epoch,
         } = self.invitation;
         let owner = db.get_default_agent()?.subject.to_string();
-        let writers: Vec<String> = replies.iter().map(|reply| reply.agent.clone()).collect();
+        let accounts: BTreeSet<_> = replies
+            .iter()
+            .map(|reply| (reply.agent.clone(), reply.writer.writer_id.clone()))
+            .collect();
         let rekey = self.pairing.finish(db, &drive, epoch, replies)?;
         agree(db, &drive, &owner, &pseudonym, epoch)?;
         // Until the answer is in, either set may be the one that takes part,
         // and a later pairing must not leave someone out unnoticed.
         update(db, &drive, |link| {
-            for writer in &writers {
+            for (writer, id) in &accounts {
                 if !link.writers.contains(writer) {
                     link.writers.push(writer.clone());
                 }
+                link.cut.remove(id);
             }
+            link.accounts.extend(accounts.clone());
         })?;
         http.api(
             "POST",
@@ -335,7 +355,43 @@ impl Offer {
             Some(serde_json::to_value(&rekey)?),
         )
         .await?;
-        update(db, &drive, |link| link.writers = writers)
+        update(db, &drive, |link| link.pair_with(accounts))
+    }
+}
+
+impl Link {
+    fn pair_with(&mut self, accounts: BTreeSet<(String, String)>) {
+        self.writers = accounts.iter().map(|(agent, _)| agent.clone()).collect();
+        self.accounts = accounts;
+        self.cut.clear();
+    }
+}
+
+/// Who takes part, for the owner's other devices.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Roster {
+    accounts: BTreeSet<(String, String)>,
+    /// The drive as the inviting device has it. The rights in it are what
+    /// `accounts` goes with: a device that has not seen someone get the right
+    /// to write would take them for a former writer.
+    #[serde(with = "super::outbox::base64_bytes")]
+    root: Vec<u8>,
+}
+
+impl Roster {
+    pub fn read(db: &Db, drive: &Subject) -> AtomicResult<Self> {
+        Ok(Self {
+            accounts: link(db, drive)?.ok_or(NO_LINK)?.accounts,
+            root: db
+                .get_loro_snapshot(drive)
+                .ok_or("The drive is not on this device")?,
+        })
+    }
+
+    /// Keep it on another device of the owner.
+    pub async fn keep(self, db: &Db, drive: &Subject) -> AtomicResult<()> {
+        merge_into_stored(db, &drive.pure_id(), &self.root).await?;
+        update(db, drive, |link| link.pair_with(self.accounts))
     }
 }
 
@@ -351,6 +407,9 @@ fn agree(db: &Db, drive: &Subject, owner: &str, pseudonym: &str, epoch: u32) -> 
             epochs: BTreeSet::new(),
             key: None,
             writers: Vec::new(),
+            accounts: BTreeSet::new(),
+            cut: BTreeSet::new(),
+            lane: None,
         });
     link.epochs.insert(epoch);
     save(db, drive, &link)
@@ -405,6 +464,11 @@ pub async fn accept(
         .get("writer_id")
         .and_then(Json::as_str)
         .ok_or("The account service gave no writer id")?;
+    // The heads are not known yet: the first pass compares the lane with them.
+    let lane = match OwnLane::read(db, &hello.pseudonym) {
+        Some(own) => own.lane,
+        None => begin_lane(db, &hello.pseudonym, &BTreeMap::new())?.lane,
+    };
     let reply = pairing
         .accept(
             &db.get_default_agent()?,
@@ -412,10 +476,11 @@ pub async fn accept(
             &hello.owner,
             hello.epoch,
             writer_id.into(),
-            device(db)?,
+            lane_bytes(&lane)?,
         )
         .await?;
     agree(db, &drive, &hello.owner, &hello.pseudonym, hello.epoch)?;
+    update(db, &drive, |link| link.lane = Some((lane, hello.epoch)))?;
     Ok(reply)
 }
 
@@ -433,10 +498,50 @@ pub async fn sync(
     changed: bool,
 ) -> AtomicResult<SyncReport> {
     let _one_pass = db.subject_locks.lock(&link_name(drive)).await;
-    let mut report = pass(db, http, drive, changed).await?;
-    // Afterwards: another device of the owner may have taken the right away.
-    report.former_writers = former_writers(db, drive).await?;
-    Ok(report)
+    cut_former_writers(db, http, drive).await?;
+    let result = pass(db, http, drive, changed).await;
+    // Again, also after a pass that stopped halfway: it can have brought that
+    // another device of the owner took the right away.
+    let former_writers = cut_former_writers(db, http, drive).await?;
+    Ok(SyncReport {
+        former_writers,
+        ..result?
+    })
+}
+
+/// Have the service close the vault to who may no longer write the drive. A
+/// request only for those this device has not done yet. Returns all of them:
+/// see [`SyncReport::former_writers`].
+async fn cut_former_writers(
+    db: &Db,
+    http: &dyn Transport,
+    drive: &Subject,
+) -> AtomicResult<Vec<String>> {
+    let former = former_writers(db, drive).await?;
+    let Some(link) = link(db, drive)? else {
+        return Ok(former);
+    };
+    let ids: BTreeSet<String> = link
+        .accounts
+        .into_iter()
+        .filter(|(agent, id)| former.iter().any(|f| same_agent(f, agent)) && !link.cut.contains(id))
+        .map(|(_, id)| id)
+        .collect();
+    if !ids.is_empty() {
+        http.api(
+            "POST",
+            &format!("{}/writers/remove", link.pseudonym),
+            Some(json!({ "writer_ids": ids })),
+        )
+        .await?;
+        update(db, drive, |now| {
+            // Not when a pairing started meanwhile: it may let them in again.
+            if now.epochs == link.epochs {
+                now.cut.extend(ids);
+            }
+        })?;
+    }
+    Ok(former)
 }
 
 /// See [`SyncReport::former_writers`]. Reads only what is stored here.
@@ -491,14 +596,13 @@ async fn pass(
     db: &Db,
     http: &dyn Transport,
     drive: &Subject,
-    changed: bool,
+    mut changed: bool,
 ) -> AtomicResult<SyncReport> {
     let link = link(db, drive)?.ok_or(NO_LINK)?;
-    let device = device(db)?;
-    let lane = hex::encode(device);
+    let vault = link.pseudonym.as_str();
     let mut report = SyncReport::default();
 
-    let mut now = state(http, &link.pseudonym).await?;
+    let mut now = state(http, vault).await?;
     let epoch = now.enrollment.key_epoch;
     if !link.epochs.contains(&epoch) {
         return Err("The vault has a new key. Pair this device again".into());
@@ -507,71 +611,122 @@ async fn pass(
         Some(key) if key.key_epoch == epoch => (Some(key), None),
         previous => (None, previous),
     };
-    let seen = read_lane_state(db, &link.pseudonym, &lane);
+
+    // Before the lane is compared with the heads: they can count a segment
+    // this device stored without hearing so.
+    let earlier = OwnLane::read(db, vault);
+    let mut unsent = None;
+    match resume(db, http, drive, vault, epoch, &mut now.lanes).await? {
+        Resumed::Nothing => {}
+        Resumed::Stored(bytes) => {
+            report.uploaded = true;
+            report.bytes += bytes;
+        }
+        Resumed::Dropped => changed = true,
+        Resumed::Unsent(e) => unsent = Some(e),
+    }
+    let mut own = begin_lane(db, vault, &now.lanes)?;
+    // The vault may lack what the earlier lane counted as stored.
+    changed |= earlier.is_none_or(|earlier| earlier.lane != own.lane);
+
+    let seen = read_lane_state(db, vault, &own.lane);
     // With no listing yet this asks only whether anything is new at all.
-    let behind = plan_pull(&seen, &lane, &now.lanes, &[], now.last_checkpoint(), &[]).behind;
+    let behind = plan_pull(
+        &seen,
+        &own.lane,
+        &now.lanes,
+        &[],
+        now.last_checkpoint(),
+        &now.unsuperseded_checkpoints,
+    )
+    .behind;
     if !changed && !behind && held.is_some() {
-        return Ok(report);
+        return unsent.map_or(Ok(report), Err);
     }
 
     let new_key = held.is_none();
     let key = match held {
         Some(key) => key,
         None => {
-            let json = http
-                .api("GET", &format!("{}/key", link.pseudonym), None)
-                .await?;
+            let json = http.api("GET", &format!("{vault}/key"), None).await?;
             serde_json::from_value(json)?
         }
     };
-    let connect = |key: &StoredKey, epoch| {
-        Session::connect(
-            db,
-            drive.clone(),
-            &link.owner,
-            epoch,
-            &link.pseudonym,
-            key,
-            device,
-        )
-    };
-    let mut session = connect(&key, epoch)?;
 
-    let listed: Vec<Object> = serde_json::from_value(
-        http.api("GET", &format!("{}/objects", link.pseudonym), None)
-            .await?,
-    )?;
+    let mut listed: Vec<Object> =
+        serde_json::from_value(http.api("GET", &format!("{vault}/objects"), None).await?)?;
     let newest = listed
         .iter()
         .filter_map(|o| parse_checkpoint_key(&o.object_key))
         .max();
     if newest > Some(now.last_checkpoint()) {
         // Published since the first request, or stored and never published.
-        now = state(http, &link.pseudonym).await?;
-        if now.enrollment.key_epoch != epoch {
+        let again = state(http, vault).await?;
+        if again.enrollment.key_epoch != epoch {
             return Err("The vault got a new key during this pass".into());
         }
+        // Not its lanes: they can count a segment that is not in the listing.
+        now.checkpoints = again.checkpoints;
+        now.unsuperseded_checkpoints = again.unsuperseded_checkpoints;
+    }
+    // A checkpoint that was never published anchors nothing: the service does
+    // not tell anyone about it.
+    let published = now.last_checkpoint();
+    listed.retain(|o| parse_checkpoint_key(&o.object_key) <= Some(published));
+    for (lane, segment) in listed
+        .iter()
+        .filter_map(|o| parse_segment_key(&o.object_key))
+    {
+        let head = now.lanes.entry(lane).or_default();
+        *head = (*head).max(segment);
+    }
+    if unsent.is_none() {
+        // Another copy of this database can have written the lane meanwhile.
+        own = begin_lane(db, vault, &now.lanes)?;
     }
     let mut heads = Heads {
-        drive_pseudonym: link.pseudonym.clone(),
+        drive_pseudonym: vault.into(),
         key_epoch: epoch,
-        last_checkpoint: now.last_checkpoint(),
+        last_checkpoint: published,
         lanes: now.lanes,
     };
+    let older = &now.unsuperseded_checkpoints;
+    let connect = |key: &StoredKey, epoch, lane: &str| {
+        let mut session = Session::connect(
+            db,
+            drive.clone(),
+            &link.owner,
+            epoch,
+            vault,
+            key,
+            lane_bytes(lane)?,
+        )?;
+        session.unsuperseded = older.clone();
+        AtomicResult::Ok(session)
+    };
+    let mut session = connect(&key, epoch, &own.lane)?;
 
     if new_key {
         // What a writer stored just before the rotation is only readable with
-        // the earlier key, and only the owner still gets it.
+        // the earlier key, and only the owner still gets it. A round reads one
+        // of the older checkpoints, and there is no later pass for the rest.
         if let Some(old) = &previous {
-            let before = connect(old, old.key_epoch)?;
+            let before = connect(old, old.key_epoch, &own.lane)?;
             heads.key_epoch = old.key_epoch;
-            let staged = fetch(db, http, &listed, &heads, &lane, &mut report).await?;
-            if let Err(e) = before.pull(&staged, &heads).await {
-                tracing::warn!("Shared vault: objects of the earlier key left out: {e}");
+            for _ in 0..=older.len() {
+                let staged =
+                    fetch(db, http, &listed, &heads, older, &own.lane, &mut report).await?;
+                if staged.bodies.is_empty() {
+                    break;
+                }
+                if let Err(e) = before.pull(&staged, &heads).await {
+                    tracing::warn!("Shared vault: objects of the earlier key left out: {e}");
+                    break;
+                }
             }
             heads.key_epoch = epoch;
         }
-        forget_shipped(db, &link.pseudonym, &lane)?;
+        forget_shipped(db, vault, &own.lane)?;
         // The key opens, so the earlier epochs are over.
         update(db, drive, |link| {
             link.epochs = link.epochs.split_off(&epoch);
@@ -579,28 +734,117 @@ async fn pass(
         })?;
     }
 
-    let staged = fetch(db, http, &listed, &heads, &lane, &mut report).await?;
     // The number of an unpublished checkpoint is used up all the same.
-    heads.last_checkpoint = heads.last_checkpoint.max(newest.unwrap_or(0));
+    heads.last_checkpoint = published.max(newest.unwrap_or(0));
     for _ in 0..=MAX_COLLISIONS {
+        let staged = fetch(db, http, &listed, &heads, older, &session.lane, &mut report).await?;
+        if let Some(e) = unsent {
+            // The number after the unfinished one cannot be used yet, but what
+            // others wrote need not wait for it.
+            session.pull(&staged, &heads).await?;
+            return Err(e);
+        }
         let Some(prepared) = session.prepare(&staged, &heads).await? else {
             return Ok(report);
         };
-        if upload(http, &link.pseudonym, &staged, &prepared).await? {
+        let object = Outbox {
+            epoch,
+            object_key: prepared.summary.object_key.clone(),
+            sealed: prepared.sealed.clone(),
+        };
+        let checkpoint = prepared.summary.kind == SegmentKind::Checkpoint;
+        if !checkpoint {
+            object.write(db, vault)?;
+        }
+        let publish = checkpoint.then_some(&prepared.summary);
+        if upload(db, http, drive, vault, &object, false, publish).await? {
             report.bytes += prepared.confirm()?.sealed_bytes;
             report.uploaded = true;
+            Outbox::clear(db, vault)?;
             return Ok(report);
         }
         // Other bytes hold this number, so this export is not in the vault:
-        // drop it and seal again under the next one.
-        match parse_checkpoint_key(&prepared.summary.object_key) {
-            Some(n) => heads.last_checkpoint = n,
-            None => {
-                heads.lanes.insert(lane.clone(), prepared.segment);
-            }
+        // drop it and seal again. Checkpoints share their numbers, so there
+        // the next one will do. In the lane only a copy of this database can
+        // have taken it.
+        if checkpoint {
+            heads.last_checkpoint += 1;
+        } else {
+            let segment = prepared.segment;
+            Outbox::clear(db, vault)?;
+            session.lane = leave_lane(db, vault, &session.lane, segment, &heads.lanes)?;
         }
     }
     Err("No free object number in the vault".into())
+}
+
+/// Go on in a fresh lane, because `segment` of `lane` is somebody else's. It
+/// need not be stored yet, so the heads may not say so.
+fn leave_lane(
+    db: &Db,
+    vault: &str,
+    lane: &str,
+    segment: u32,
+    heads: &BTreeMap<String, u32>,
+) -> AtomicResult<String> {
+    let mut heads = heads.clone();
+    let head = heads.entry(lane.to_string()).or_default();
+    *head = (*head).max(segment);
+    Ok(begin_lane(db, vault, &heads)?.lane)
+}
+
+/// What became of the segment an earlier pass was uploading.
+enum Resumed {
+    Nothing,
+    /// It is in the vault, with this many bytes.
+    Stored(u64),
+    /// Its number is of no use any more; its changes are still to be sent.
+    Dropped,
+    /// It could not be sent now, and it is not in the vault.
+    Unsent(AtomicError),
+}
+
+/// Finish the upload an earlier pass left in the [`Outbox`]: the same bytes
+/// under the same number. Raises the heads by what it stored.
+async fn resume(
+    db: &Db,
+    http: &dyn Transport,
+    drive: &Subject,
+    vault: &str,
+    epoch: u32,
+    heads: &mut BTreeMap<String, u32>,
+) -> AtomicResult<Resumed> {
+    let Some(object) = Outbox::read(db, vault)? else {
+        return Ok(Resumed::Nothing);
+    };
+    let head = |lane: &str| heads.get(lane).copied().unwrap_or(0);
+    let next = OwnLane::read(db, vault).map(|own| (own.lane, own.segment.saturating_add(1)));
+    // Of use only as the next number of the lane this device writes now, under
+    // the key it was sealed with. A head below what this device knows to be
+    // stored is another matter still: `begin_lane` starts over then.
+    let Some((lane, segment)) = parse_segment_key(&object.object_key).filter(|at| {
+        object.epoch == epoch && next.as_ref() == Some(at) && head(&at.0).saturating_add(1) >= at.1
+    }) else {
+        Outbox::clear(db, vault)?;
+        return Ok(Resumed::Dropped);
+    };
+    let head = head(&lane);
+    match upload(db, http, drive, vault, &object, head >= segment, None).await {
+        Ok(true) => {
+            commit_lane_state(db, vault, &lane, segment)?;
+            Outbox::clear(db, vault)?;
+            heads.insert(lane, head.max(segment));
+            Ok(Resumed::Stored(object.sealed.len() as u64))
+        }
+        Ok(false) => {
+            Outbox::clear(db, vault)?;
+            leave_lane(db, vault, &lane, segment, heads)?;
+            Ok(Resumed::Dropped)
+        }
+        // The stored one can be this one: only an answer tells.
+        Err(e) if head >= segment => Err(e),
+        Err(e) => Ok(Resumed::Unsent(e)),
+    }
 }
 
 /// Download what this device lacks of the epoch in `heads`.
@@ -609,16 +853,14 @@ async fn fetch(
     http: &dyn Transport,
     listed: &[Object],
     heads: &Heads,
+    unsuperseded: &[u64],
     lane: &str,
     report: &mut SyncReport,
 ) -> AtomicResult<Staged> {
     let prefix = drive_prefix(&heads.drive_pseudonym);
-    // A checkpoint that was never published anchors nothing: the service does
-    // not tell anyone about it.
     let ids: BTreeMap<&String, &String> = listed
         .iter()
         .filter(|o| o.key_epoch == heads.key_epoch && o.object_key.starts_with(&prefix))
-        .filter(|o| parse_checkpoint_key(&o.object_key) <= Some(heads.last_checkpoint))
         .map(|o| (&o.object_key, &o.object_id))
         .collect();
     let staged = Staged {
@@ -626,7 +868,7 @@ async fn fetch(
         ..Default::default()
     };
     let seen = read_lane_state(db, &heads.drive_pseudonym, lane);
-    let plan = plan_pull(&seen, lane, &heads.lanes, &staged.keys, 0, &[]);
+    let plan = plan_pull(&seen, lane, &heads.lanes, &staged.keys, 0, unsuperseded);
     for batch in plan.objects.chunks(URL_BATCH) {
         let wanted: Vec<_> = batch.iter().filter_map(|key| ids.get(key)).collect();
         let answer = http
@@ -657,44 +899,100 @@ fn presigned(answer: Json, field: &str) -> AtomicResult<Vec<Presigned>> {
     )?)
 }
 
-/// Store what was sealed. `false` when its number is taken by other bytes:
-/// then nothing was sent, and the receipt must not be confirmed.
-async fn upload(
+/// Have the service let this device write `lane`, unless it does already. The
+/// owner may write any lane.
+async fn register(
+    db: &Db,
     http: &dyn Transport,
-    pseudonym: &str,
-    staged: &Staged,
-    prepared: &super::Prepared<'_, '_>,
-) -> AtomicResult<bool> {
-    let summary = &prepared.summary;
-    let answer = http
-        .api(
-            "POST",
-            &format!("{pseudonym}/upload-urls"),
-            Some(prepared.upload_request()),
-        )
-        .await?;
-    let to = presigned(answer, "uploads")?
-        .into_iter()
-        .find(|u| u.object_key == summary.object_key)
-        .ok_or("The account service named another object")?;
-    if to.already_stored {
-        return Ok(false);
+    drive: &Subject,
+    lane: &str,
+    epoch: u32,
+) -> AtomicResult<()> {
+    let link = link(db, drive)?.ok_or(NO_LINK)?;
+    let wanted = Some((lane.to_string(), epoch));
+    let me = db.get_default_agent()?.subject.to_string();
+    if link.lane == wanted || same_agent(&me, &link.owner) {
+        return Ok(());
     }
-    let body = staged.bodies.get(&summary.object_key)?;
-    http.put(&to.url, &to.headers, body).await?;
     http.api(
         "POST",
-        &format!("{pseudonym}/confirm-upload"),
-        Some(json!({"confirmations": [
-            {"object_id": to.object_id, "size_bytes": summary.sealed_bytes}
-        ]})),
+        &format!("{}/lanes", link.pseudonym),
+        Some(json!({ "lane_device_pubkey": lane, "key_epoch": epoch })),
     )
     .await?;
-    if summary.kind == SegmentKind::Checkpoint {
-        let n = parse_checkpoint_key(&summary.object_key).ok_or("Unexpected checkpoint name")?;
+    update(db, drive, |link| link.lane = wanted)
+}
+
+/// Store sealed bytes under the number in their name, and publish them when
+/// they are a checkpoint. `false` when other bytes hold the number: then this
+/// object is not in the vault and must not be committed. `used`: the service
+/// counts the number as stored already.
+async fn upload(
+    db: &Db,
+    http: &dyn Transport,
+    drive: &Subject,
+    vault: &str,
+    object: &Outbox,
+    used: bool,
+    checkpoint: Option<&BackupSummary>,
+) -> AtomicResult<bool> {
+    if let Some((lane, _)) = parse_segment_key(&object.object_key) {
+        register(db, http, drive, &lane, object.epoch).await?;
+    }
+    let sent = send(http, vault, object, used, checkpoint).await;
+    if sent.is_err() {
+        // The service keeps a limited number of lanes for an account, so this
+        // one may have been dropped. Register it again the next time.
+        let _ = update(db, drive, |link| link.lane = None);
+    }
+    sent
+}
+
+async fn send(
+    http: &dyn Transport,
+    vault: &str,
+    object: &Outbox,
+    used: bool,
+    checkpoint: Option<&BackupSummary>,
+) -> AtomicResult<bool> {
+    let Outbox {
+        epoch,
+        object_key,
+        sealed,
+    } = object;
+    let request = upload_request(object_key, *epoch, sealed);
+    let path = format!("{vault}/upload-urls");
+    let to = presigned(http.api("POST", &path, Some(request)).await?, "uploads")?
+        .into_iter()
+        .find(|u| u.object_key == *object_key)
+        .ok_or("The account service named another object")?;
+    if to.already_stored {
+        // With the nil id the number is somebody else's.
+        if to.object_id.bytes().all(|b| matches!(b, b'0' | b'-')) {
+            return Ok(false);
+        }
+    } else if used {
+        // Stored once and gone since, covered by a checkpoint. Others read
+        // past this number, so nobody would read these bytes under it.
+        return Ok(false);
+    } else {
+        http.put(&to.url, &to.headers, sealed.clone()).await?;
         http.api(
             "POST",
-            &format!("{pseudonym}/checkpoint"),
+            &format!("{vault}/confirm-upload"),
+            Some(json!({"confirmations": [{
+                "object_id": to.object_id,
+                "size_bytes": sealed.len(),
+                "content_hash": content_hash(sealed),
+            }]})),
+        )
+        .await?;
+    }
+    if let Some(summary) = checkpoint {
+        let n = parse_checkpoint_key(object_key).ok_or("Unexpected checkpoint name")?;
+        http.api(
+            "POST",
+            &format!("{vault}/checkpoint"),
             Some(json!({
                 "checkpoint_n": n,
                 "checkpoint_object_id": to.object_id,
@@ -875,3 +1173,6 @@ impl Transport for HttpTransport {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod lane_tests;

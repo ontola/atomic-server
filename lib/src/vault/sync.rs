@@ -1380,7 +1380,12 @@ pub(crate) async fn export_scoped(
     if usage == VaultUse::Personal {
         subjects.extend(drive_agent_subjects(store, drive).await);
     } else {
-        subjects.retain(|id| !Subject::from_raw(id, None).is_agent_did());
+        let shared = |id: &String| !Subject::from_raw(id, None).is_agent_did();
+        subjects.retain(shared);
+        // The lane may have been a personal backup's, which has profiles. One
+        // that was deleted since is no news for a shared drive.
+        state.cursors.retain(|id, _| shared(id));
+        state.checkpoint_tombstones.retain(shared);
     }
 
     let mut entries = Vec::new();

@@ -146,7 +146,8 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
         assert!(right.flush(&vault, &heads).await?.is_none());
     }
     assert_eq!(vault.lists.load(Relaxed), lists);
-    assert_eq!(vault.gets.load(Relaxed), 1);
+    // Bob's download, and the owner's own bytes for the upload request.
+    assert_eq!(vault.gets.load(Relaxed), 2);
     assert_eq!(vault.puts.load(Relaxed), 1);
 
     let one = add(&a, &drive, "nap without network").await;
@@ -165,7 +166,7 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
     let mut resumed = Session::connect(&a, drive.clone(), &owner, 2, ID, &grant, [1; 32])?;
     assert!(resumed.flush(&vault, &heads).await?.is_none());
     assert!(a.get_resource_shallow(&two).is_ok());
-    assert_eq!(vault.gets.load(Relaxed), 3);
+    assert_eq!(vault.gets.load(Relaxed), 6);
     assert_eq!(vault.objects.len(), 3);
     eprintln!(
         "sealed bytes: checkpoint {}, edits {} and {}",

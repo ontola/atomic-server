@@ -1,5 +1,10 @@
 ## Unreleased
 
+* `node.sharedVault`: when someone may no longer write the drive, the next
+  `sync` of one of the owner's devices closes the vault to them, before a new
+  pairing. `formerWriters` is also filled on the owner's other devices that took
+  part in the pairing. A copied or restored database goes on in a lane of its
+  own, and an interrupted upload is finished by the next `sync`.
 * `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
   and the way back. `syncRemovedDrives(session)` keeps them the same as in the
   atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the

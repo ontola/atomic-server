@@ -6,40 +6,78 @@ use crate::invite_token::grant_rights;
 use crate::runtime::AtomicNode;
 use crate::vault::sync::parse_segment_key;
 use crate::Value;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-const VAULT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub(super) const VAULT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// The parts of the account service a vault uses, in memory.
 #[derive(Default)]
-struct Service {
-    epoch: u32,
+pub(super) struct Service {
+    pub epoch: u32,
     envelope: String,
-    objects: BTreeMap<String, Stored>,
-    checkpoints: Vec<u64>,
-    requests: Vec<String>,
-    /// Refuse the next request whose path ends with this.
-    fail: Option<&'static str>,
+    pub objects: BTreeMap<String, Stored>,
+    pub checkpoints: BTreeMap<u64, Published>,
+    /// `(lane, writer id)` of the current epoch, oldest first.
+    pub roster: Vec<(String, String)>,
+    /// Lanes that dropped off the roster because an account had too many.
+    evicted: Vec<(String, String)>,
+    pub requests: Vec<String>,
+    /// The body of each request that has one.
+    pub bodies: Vec<(String, Json)>,
+    /// Refuse the next request whose path ends with this. `PUT` for an upload.
+    pub fail: Option<&'static str>,
     /// Do the next request whose path ends with this, but lose the answer.
-    lose: Option<&'static str>,
+    pub lose: Option<&'static str>,
+    /// What happens at the request after this many others, once.
+    pub fault: Option<(usize, Fault)>,
+    /// Refuse every upload of a segment, as for an account that is full.
+    pub full: bool,
+    /// Upload links made before this moment have expired.
+    pub clock: u32,
+    /// Delete what a new checkpoint covers or contains right away. The real
+    /// one waits a month for most of it.
+    pub prunes: bool,
+}
+
+/// The coverage and `contains` a checkpoint was published with.
+type Published = (BTreeMap<String, u32>, Vec<u64>);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Fault {
+    Refused,
+    /// Done, and the answer does not arrive.
+    Lost,
+    /// Done, and the app is stopped: it does not get to handle anything.
+    Killed,
 }
 
 /// A reservation until it is confirmed.
-struct Stored {
-    epoch: u32,
+pub(super) struct Stored {
+    id: String,
+    pub epoch: u32,
     size: usize,
+    hash: String,
+    md5: String,
+    issued: u32,
     body: Option<Vec<u8>>,
-    confirmed: bool,
+    pub confirmed: bool,
 }
 
-/// The id the service gives with `already_stored` for a number that is only
-/// reserved.
+/// The id the service gives with `already_stored` for a number that stands
+/// for other bytes.
 const NIL: &str = "00000000-0000-0000-0000-000000000000";
+
+const LANES_PER_ACCOUNT: usize = 16;
+
+/// What someone without a place in the vault hears, whatever they ask.
+const STRANGER: &str = "Cloud Vault enrollment not found";
 
 #[derive(Clone)]
 pub(crate) struct Account {
     service: Arc<Mutex<Service>>,
-    writer_id: String,
+    pub(super) writer_id: String,
+    /// Told when a [`Fault::Killed`] is reached.
+    pub(super) killed: Arc<tokio::sync::Notify>,
 }
 
 fn service() -> Arc<Mutex<Service>> {
@@ -54,36 +92,94 @@ impl Account {
         Self {
             service: service.clone(),
             writer_id: id.repeat(64),
+            killed: Default::default(),
         }
     }
-    fn requests(&self) -> Vec<String> {
+    pub(super) fn requests(&self) -> Vec<String> {
         std::mem::take(&mut self.service.lock().unwrap().requests)
     }
 }
 
 impl Service {
+    fn heads(&self) -> BTreeMap<String, u32> {
+        let mut heads = self
+            .checkpoints
+            .last_key_value()
+            .map(|(_, (coverage, _))| coverage.clone())
+            .unwrap_or_default();
+        for (key, _) in self.objects.iter().filter(|(_, o)| o.confirmed) {
+            if let Some((lane, n)) = parse_segment_key(key) {
+                let head = heads.entry(lane).or_default();
+                *head = (*head).max(n);
+            }
+        }
+        heads
+    }
+
+    /// The older checkpoints that are stored and not in the newest one.
+    fn unsuperseded(&self) -> Vec<u64> {
+        let Some((newest, (_, contains))) = self.checkpoints.last_key_value() else {
+            return Vec::new();
+        };
+        let stored = |n: &u64| {
+            let key = crate::vault::sync::checkpoint_key(VAULT, *n);
+            self.objects.get(&key).is_some_and(|o| o.confirmed)
+        };
+        self.checkpoints
+            .keys()
+            .copied()
+            .filter(|n| n < newest && !contains.contains(n) && stored(n))
+            .collect()
+    }
+
+    fn prune(&mut self) {
+        let Some((newest, (coverage, contains))) = self.checkpoints.last_key_value() else {
+            return;
+        };
+        self.objects.retain(|key, o| {
+            let covered = parse_segment_key(key)
+                .is_some_and(|(lane, n)| coverage.get(&lane).is_some_and(|c| n <= *c));
+            let contained =
+                parse_checkpoint_key(key).is_some_and(|n| n < *newest && contains.contains(&n));
+            !o.confirmed || !(covered || contained)
+        });
+    }
+
+    fn may_write(&self, writer_id: &str, lane: &str) -> bool {
+        writer_id.starts_with('c')
+            || self
+                .roster
+                .iter()
+                .any(|(l, id)| l == lane && id == writer_id)
+    }
+
     fn answer(&mut self, writer_id: &str, path: &str, body: &Json) -> AtomicResult<Json> {
         // The account that enrolled the drive.
         let owner = writer_id.starts_with('c');
         let state = json!({"drive_pseudonym": VAULT, "key_epoch": self.epoch});
         let what = path.rsplit('/').next().unwrap();
+        let rostered = self.roster.iter().any(|(_, id)| id == writer_id);
+        if !owner && !rostered && what != "writer-id" {
+            return Err(STRANGER.into());
+        }
+        if !owner && matches!(what, "rekey" | "remove" | "checkpoint" | "enroll") {
+            return Err("only the owner".into());
+        }
         Ok(match what {
             "enroll" => json!({ "enrollment": state }),
             "writer-id" => json!({ "writer_id": writer_id }),
             "state" => {
-                let mut lanes = BTreeMap::<String, u32>::new();
-                for (key, _) in self.objects.iter().filter(|(_, o)| o.confirmed) {
-                    if let Some((lane, n)) = parse_segment_key(key) {
-                        let head = lanes.entry(lane).or_default();
-                        *head = (*head).max(n);
-                    }
-                }
                 let checkpoints: Vec<_> = self
                     .checkpoints
-                    .iter()
+                    .keys()
                     .map(|n| json!({ "checkpoint_n": n }))
                     .collect();
-                json!({"enrollment": state, "lanes": lanes, "checkpoints": checkpoints})
+                json!({
+                    "enrollment": state,
+                    "lanes": self.heads(),
+                    "checkpoints": checkpoints,
+                    "unsuperseded_checkpoints": self.unsuperseded(),
+                })
             }
             "rekey" => {
                 if body["previous_epoch"] != json!(self.epoch) {
@@ -91,7 +187,50 @@ impl Service {
                 }
                 self.epoch += 1;
                 self.envelope = body["envelope"].as_str().unwrap().into();
+                self.evicted.clear();
+                self.roster = body["writers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|w| {
+                        let text = |field: &str| w[field].as_str().unwrap().to_string();
+                        (text("lane_device_pubkey"), text("writer_id"))
+                    })
+                    .collect();
                 json!({"key_epoch": self.epoch})
+            }
+            "remove" => {
+                let ids: Vec<String> = serde_json::from_value(body["writer_ids"].clone())?;
+                let on = |id: &&String| self.roster.iter().any(|(_, on)| on == *id);
+                let removed = ids.iter().filter(on).count();
+                self.roster.retain(|(_, id)| !ids.contains(id));
+                json!({ "removed": removed })
+            }
+            "lanes" => {
+                let lane = body["lane_device_pubkey"].as_str().unwrap().to_string();
+                if body["key_epoch"] != json!(self.epoch) {
+                    return Err("key epoch mismatch".into());
+                }
+                if owner || self.may_write(writer_id, &lane) {
+                    return Ok(json!({}));
+                }
+                let known = self.roster.iter().chain(&self.evicted);
+                let foreign = known.clone().any(|(l, id)| *l == lane && id != writer_id);
+                let mine = known.clone().any(|(l, id)| *l == lane && id == writer_id);
+                let used = self
+                    .objects
+                    .keys()
+                    .any(|key| parse_segment_key(key).is_some_and(|(l, _)| l == lane));
+                if foreign || (used && !mine) {
+                    return Err("lane is not yours".into());
+                }
+                self.roster.push((lane, writer_id.to_string()));
+                let count = self.roster.iter().filter(|(_, id)| id == writer_id);
+                if count.count() > LANES_PER_ACCOUNT {
+                    let oldest = self.roster.iter().position(|(_, id)| id == writer_id);
+                    self.evicted.push(self.roster.remove(oldest.unwrap()));
+                }
+                json!({})
             }
             "key" => {
                 json!({"drive_pseudonym": VAULT, "key_epoch": self.epoch, "envelope": self.envelope})
@@ -100,76 +239,48 @@ impl Service {
                 .objects
                 .iter()
                 .filter(|(_, o)| o.confirmed && (owner || o.epoch == self.epoch))
-                .map(|(key, o)| json!({"object_id": key, "object_key": key, "key_epoch": o.epoch}))
+                .map(|(key, o)| json!({"object_id": o.id, "object_key": key, "key_epoch": o.epoch}))
                 .collect(),
             "download-urls" => {
                 let ids = body["object_ids"].as_array().unwrap();
                 assert!(ids.len() <= 64);
-                let links: Vec<_> = ids
-                    .iter()
-                    .map(|id| json!({"object_id": id, "object_key": id, "url": id}))
-                    .collect();
+                let mut links = Vec::new();
+                for id in ids {
+                    let found = self.objects.iter().find(|(_, o)| json!(o.id) == *id);
+                    let (key, o) = found.ok_or("object not found")?;
+                    if !owner && o.epoch != self.epoch {
+                        return Err("object does not belong to this key epoch".into());
+                    }
+                    links.push(json!({"object_id": id, "object_key": key, "url": key}));
+                }
                 json!({ "downloads": links })
             }
-            "upload-urls" => {
-                assert_eq!(body["shared"], json!(true));
-                let object = &body["objects"][0];
-                if object["key_epoch"] != json!(self.epoch) {
-                    return Err("object declares another key epoch".into());
-                }
-                let checkpoint = object["kind"] == json!("checkpoint");
-                if checkpoint && !owner {
-                    return Err("only the owner may store checkpoints".into());
-                }
-                let key = if checkpoint {
-                    crate::vault::sync::checkpoint_key(
-                        VAULT,
-                        object["checkpoint_n"].as_u64().unwrap(),
-                    )
-                } else {
-                    crate::vault::sync::segment_key(
-                        VAULT,
-                        object["lane_device_pubkey"].as_str().unwrap(),
-                        object["segment"].as_u64().unwrap() as u32,
-                    )
-                };
-                // `key_is_occupied`: an unfinished pack may be sent again, an
-                // unfinished checkpoint holds its number.
-                match self.objects.get(&key) {
-                    Some(o) if o.confirmed || checkpoint => {
-                        let id = if o.confirmed { &key } else { NIL };
-                        json!({"uploads": [{
-                            "object_id": id, "object_key": key, "url": "", "already_stored": true
-                        }]})
-                    }
-                    _ => {
-                        self.objects.insert(
-                            key.clone(),
-                            Stored {
-                                epoch: self.epoch,
-                                size: object["size_bytes"].as_u64().unwrap() as usize,
-                                body: None,
-                                confirmed: false,
-                            },
-                        );
-                        json!({"uploads": [{"object_id": key, "object_key": key, "url": key}]})
-                    }
-                }
-            }
+            "upload-urls" => self.reserve(owner, writer_id, body)?,
             "confirm-upload" => {
                 let entry = &body["confirmations"][0];
-                let key = entry["object_id"].as_str().unwrap();
-                let object = self.objects.get_mut(key).ok_or("object not found")?;
+                let id = entry["object_id"].as_str().unwrap();
+                let found = self.objects.iter().find(|(_, o)| o.id == id);
+                let key = found.ok_or("object not found")?.0.clone();
+                let allowed = match parse_segment_key(&key) {
+                    Some((lane, _)) => self.may_write(writer_id, &lane),
+                    None => owner,
+                };
+                if !allowed {
+                    return Err("object does not belong to this writer".into());
+                }
+                let object = self.objects.get_mut(&key).unwrap();
                 if !object.confirmed {
                     if object.epoch != self.epoch {
                         return Err("key epoch mismatch on confirmation".into());
                     }
-                    if entry["size_bytes"] != json!(object.size) {
-                        return Err("size mismatch".into());
+                    if entry["size_bytes"] != json!(object.size)
+                        || entry["content_hash"] != json!(object.hash)
+                    {
+                        return Err("size or hash mismatch".into());
                     }
                     assert_eq!(object.body.as_ref().map(Vec::len), Some(object.size));
                     object.confirmed = true;
-                    if let Some(n) = parse_checkpoint_key(key) {
+                    if let Some(n) = parse_checkpoint_key(&key) {
                         self.objects.retain(|key, o| {
                             o.confirmed || parse_checkpoint_key(key).is_none_or(|k| k > n)
                         });
@@ -179,57 +290,197 @@ impl Service {
             }
             "checkpoint" => {
                 let n = body["checkpoint_n"].as_u64().unwrap();
-                let id = body["checkpoint_object_id"].as_str().unwrap();
-                if !self.objects.get(id).is_some_and(|o| o.confirmed) {
+                let id = &body["checkpoint_object_id"];
+                if !self
+                    .objects
+                    .values()
+                    .any(|o| o.confirmed && json!(o.id) == *id)
+                {
                     return Err("checkpoint object not found".into());
                 }
-                if self.checkpoints.contains(&n) {
+                if self.checkpoints.contains_key(&n) {
                     return Err("checkpoint already published".into());
                 }
-                self.checkpoints.push(n);
+                let coverage: BTreeMap<String, u32> =
+                    serde_json::from_value(body["coverage"].clone())?;
+                self.checkpoints.insert(
+                    n,
+                    (coverage, serde_json::from_value(body["contains"].clone())?),
+                );
+                if self.prunes {
+                    self.prune();
+                }
                 json!({})
             }
             other => return Err(format!("unknown request {other}").into()),
         })
+    }
+
+    /// One object per number: see the `already_stored` rules in the client.
+    fn reserve(&mut self, owner: bool, writer_id: &str, body: &Json) -> AtomicResult<Json> {
+        assert_eq!(body["shared"], json!(true));
+        let object = &body["objects"][0];
+        if object["key_epoch"] != json!(self.epoch) {
+            return Err("object declares another key epoch".into());
+        }
+        let key = if object["kind"] == json!("checkpoint") {
+            if !owner {
+                return Err("only the owner may store checkpoints".into());
+            }
+            crate::vault::sync::checkpoint_key(VAULT, object["checkpoint_n"].as_u64().unwrap())
+        } else {
+            let lane = object["lane_device_pubkey"].as_str().unwrap();
+            if !self.may_write(writer_id, lane) {
+                return Err("object does not belong to this writer".into());
+            }
+            if self.full {
+                return Err("quota exceeded".into());
+            }
+            let segment = object["segment"].as_u64().unwrap() as u32;
+            crate::vault::sync::segment_key(VAULT, lane, segment)
+        };
+        let hash = object["content_hash"].as_str().unwrap().to_string();
+        let md5 = object["content_md5"].as_str().unwrap().to_string();
+        let taken = |id: &str| {
+            json!({"uploads": [{
+                "object_id": id, "object_key": key, "url": "", "already_stored": true
+            }]})
+        };
+        match self.objects.get(&key) {
+            Some(o) if o.confirmed && o.hash == hash => return Ok(taken(&o.id)),
+            Some(o) if o.confirmed || (o.hash != hash && o.issued == self.clock) => {
+                return Ok(taken(NIL))
+            }
+            _ => {}
+        }
+        let id = format!("{key}#{hash}");
+        let answer = json!({"uploads": [{
+            "object_id": id, "object_key": key, "url": key,
+            "headers": [["content-md5", md5]],
+        }]});
+        self.objects.insert(
+            key,
+            Stored {
+                id,
+                epoch: self.epoch,
+                size: object["size_bytes"].as_u64().unwrap() as usize,
+                hash,
+                md5,
+                issued: self.clock,
+                body: None,
+                confirmed: false,
+            },
+        );
+        Ok(answer)
+    }
+
+    /// Whether this request fails (`Err`), or its answer is lost.
+    fn trouble(&mut self, what: &str) -> AtomicResult<Option<Fault>> {
+        match &mut self.fault {
+            Some((0, fault)) => {
+                let fault = *fault;
+                self.fault = None;
+                return match fault {
+                    Fault::Refused => Err("offline".into()),
+                    fault => Ok(Some(fault)),
+                };
+            }
+            Some((left, _)) => *left -= 1,
+            None => {}
+        }
+        if self.fail.take_if(|f| *f == what).is_some() {
+            return Err("offline".into());
+        }
+        Ok(self.lose.take_if(|f| *f == what).map(|_| Fault::Lost))
+    }
+}
+
+impl Account {
+    async fn deliver<T>(&self, answer: AtomicResult<T>, fault: Option<Fault>) -> AtomicResult<T> {
+        match fault {
+            Some(Fault::Killed) => {
+                self.killed.notify_one();
+                std::future::pending().await
+            }
+            Some(_) => Err("connection lost".into()),
+            None => answer,
+        }
+    }
+
+    fn do_put(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        body: Vec<u8>,
+    ) -> AtomicResult<Option<Fault>> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use md5::{Digest, Md5};
+        let mut service = self.service.lock().unwrap();
+        service.requests.push("PUT".into());
+        let fault = service.trouble("PUT")?;
+        let object = service.objects.get_mut(url).ok_or("no such upload")?;
+        let signed = [("content-md5".to_string(), object.md5.clone())];
+        if headers != signed || STANDARD.encode(Md5::digest(&body)) != object.md5 {
+            return Err("the link is for other bytes".into());
+        }
+        object.body = Some(body);
+        Ok(fault)
+    }
+
+    fn do_api(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Json>,
+    ) -> AtomicResult<(AtomicResult<Json>, Option<Fault>)> {
+        let mut service = self.service.lock().unwrap();
+        let what = path.rsplit('/').next().unwrap();
+        service.requests.push(format!("{method} {what}"));
+        if let Some(body) = &body {
+            service.bodies.push((path.to_string(), body.clone()));
+        }
+        let fault = service.trouble(what)?;
+        let answer = service.answer(&self.writer_id, path, &body.unwrap_or_default());
+        Ok((answer, fault))
     }
 }
 
 #[async_trait]
 impl Transport for Account {
     async fn api(&self, method: &str, path: &str, body: Option<Json>) -> AtomicResult<Json> {
-        let mut service = self.service.lock().unwrap();
-        let what = path.rsplit('/').next().unwrap();
-        service.requests.push(format!("{method} {what}"));
-        if service.fail.take_if(|f| *f == what).is_some() {
-            return Err("offline".into());
-        }
-        let answer = service.answer(&self.writer_id, path, &body.unwrap_or_default())?;
-        if service.lose.take_if(|f| *f == what).is_some() {
-            return Err("connection lost".into());
-        }
-        Ok(answer)
+        let (answer, fault) = self.do_api(method, path, body)?;
+        self.deliver(answer, fault).await
     }
-    async fn put(
-        &self,
-        url: &str,
-        _headers: &[(String, String)],
-        body: Vec<u8>,
-    ) -> AtomicResult<()> {
-        let mut service = self.service.lock().unwrap();
-        service.requests.push("PUT".into());
-        let object = service.objects.get_mut(url).ok_or("no such upload")?;
-        object.body = Some(body);
-        Ok(())
+    async fn put(&self, url: &str, h: &[(String, String)], body: Vec<u8>) -> AtomicResult<()> {
+        let fault = self.do_put(url, h, body)?;
+        self.deliver(Ok(()), fault).await
     }
     async fn get(&self, url: &str, _headers: &[(String, String)]) -> AtomicResult<Vec<u8>> {
-        let mut service = self.service.lock().unwrap();
-        service.requests.push("GET object".into());
-        Ok(service.objects[url].body.clone().unwrap())
+        let (body, fault) = {
+            let mut service = self.service.lock().unwrap();
+            service.requests.push("GET object".into());
+            let fault = service.trouble("GET object")?;
+            (service.objects[url].body.clone().unwrap(), fault)
+        };
+        self.deliver(Ok(body), fault).await
     }
 }
 
+/// The data folder of an install, copied to another one.
+pub(crate) async fn copy(db: &Db) -> AtomicResult<Db> {
+    let copy = Db::init_redb(Some("https://localhost".into())).await?;
+    for tree in Tree::ALL {
+        for row in db.kv.iter_tree(tree) {
+            let (key, value) = row?;
+            copy.kv.insert(tree, &key, &value)?;
+        }
+    }
+    copy.set_default_agent(db.get_default_agent()?);
+    Ok(copy)
+}
+
 pub(crate) struct Family {
-    service: Arc<Mutex<Service>>,
+    pub(super) service: Arc<Mutex<Service>>,
     pub a: Db,
     pub b: Db,
     pub bob: Agent,
@@ -261,6 +512,9 @@ pub(crate) async fn family(name: &str) -> AtomicResult<Family> {
 }
 
 impl Family {
+    pub(super) fn cloud(&self) -> MutexGuard<'_, Service> {
+        self.service.lock().unwrap()
+    }
     /// The messages of a pairing, as they travel between two phones.
     pub async fn pair(&self) -> AtomicResult<()> {
         let invitation = Invitation::open(&self.a, &self.phone_a, &self.drive).await?;
@@ -277,6 +531,14 @@ impl Family {
     }
     pub async fn sync_b(&self, changed: bool) -> AtomicResult<SyncReport> {
         sync(&self.b, &self.phone_b, &self.drive, changed).await
+    }
+    /// Take Bob's right to write away, on the device of `db`.
+    pub async fn revoke(&self, db: &Db) -> AtomicResult<()> {
+        let owner = db.get_default_agent()?.subject.to_string();
+        let mut root = db.get_resource(&self.drive).await?;
+        root.set(urls::WRITE.into(), vec![owner].into(), db).await?;
+        root.save_locally(db).await?;
+        Ok(())
     }
     pub async fn log(&self, db: &Db, text: &str) -> AtomicResult<()> {
         append_log_entry(
@@ -435,13 +697,13 @@ async fn an_interrupted_upload_is_sent_again() -> AtomicResult<()> {
     f.sync_b(true).await?;
     for step in ["upload-urls", "confirm-upload"] {
         f.log(&f.b, step).await?;
-        f.service.lock().unwrap().fail = Some(step);
+        f.cloud().fail = Some(step);
         assert!(f.sync_b(true).await.is_err());
         assert!(f.sync_b(true).await?.uploaded);
     }
     // Confirmed at the service, but this phone never heard.
     f.log(&f.b, "lost answer").await?;
-    f.service.lock().unwrap().lose = Some("confirm-upload");
+    f.cloud().lose = Some("confirm-upload");
     assert!(f.sync_b(true).await.is_err());
     f.sync_b(true).await?;
     f.sync_a(false).await?;
@@ -527,11 +789,11 @@ async fn an_aborted_checkpoint_upload_does_not_block_the_next_pass() -> AtomicRe
     f.log(&f.a, "feeding").await?;
     // Sent and not confirmed, then confirmed and not published.
     for step in ["confirm-upload", "checkpoint"] {
-        f.service.lock().unwrap().fail = Some(step);
+        f.cloud().fail = Some(step);
         assert!(f.sync_a(true).await.is_err());
     }
     assert!(f.sync_a(true).await?.uploaded);
-    assert_eq!(f.service.lock().unwrap().checkpoints, [3]);
+    assert!(f.cloud().checkpoints.keys().eq(&[3]));
     assert!(f.sync_b(false).await?.downloaded > 0);
     assert_eq!(f.entries(&f.b).await?, ["feeding"]);
     Ok(())
@@ -643,7 +905,7 @@ impl Transport for Unlinks<'_> {
 #[tokio::test]
 async fn a_rotation_whose_answer_was_lost_still_works() -> AtomicResult<()> {
     let f = family("vault_client_rekey").await?;
-    f.service.lock().unwrap().lose = Some("rekey");
+    f.cloud().lose = Some("rekey");
     assert!(f.pair().await.is_err());
     // A later pairing has to know who takes part.
     let writers = link(&f.a, &f.drive)?.unwrap().writers;
@@ -654,7 +916,7 @@ async fn a_rotation_whose_answer_was_lost_still_works() -> AtomicResult<()> {
     assert_eq!(f.entries(&f.b).await?, ["feeding"]);
 
     // One that never happened leaves the working key in place.
-    f.service.lock().unwrap().fail = Some("rekey");
+    f.cloud().fail = Some("rekey");
     assert!(f.pair().await.is_err());
     f.log(&f.b, "sleep").await?;
     f.sync_b(true).await?;
@@ -677,6 +939,11 @@ async fn a_key_this_phone_did_not_agree_to_is_refused() -> AtomicResult<()> {
         .finish(&f.a, &f.phone_a, vec![])
         .await?;
     f.sync_a(true).await?;
+    let err = f.sync_b(true).await.unwrap_err();
+    assert!(err.to_string().contains("not found"), "{err}");
+    // Nor when the service lets the account in.
+    let account = f.phone_b.writer_id.clone();
+    f.cloud().roster.push(("e".repeat(64), account));
     let err = f.sync_b(true).await.unwrap_err();
     assert!(err.to_string().contains("Pair this device again"), "{err}");
     f.pair().await?;

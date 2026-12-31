@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod exchange;
+mod outbox;
 
 use super::conversations::vault_proof;
 use crate::agents::{agent_key, decode_base64, same_agent, sign_as, Agent};
@@ -22,8 +23,11 @@ use crate::vault::sync::{
     parse_segment_key, plan_pull, read_lane_state, BackupSummary, CheckpointPolicy, VaultUse,
 };
 use crate::{urls, Subject, Value};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
+use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::collections::BTreeMap;
 
 fn verify(agent: &str, message: &[u8], signature: &str) -> AtomicResult<()> {
@@ -340,7 +344,8 @@ pub struct Heads {
     pub last_checkpoint: u64,
 }
 
-/// A single native device. One stable, exclusive lane per installation.
+/// A single native device. Its lane is exclusive to this store: the host asks
+/// [`crate::vault::lane::begin_lane`] for it, with the same heads as the pass.
 /// Hosts signal on a local change, a content-free notification, reconnect or
 /// resume. No polling timer. Startup also reconciles missed notifications.
 pub struct Session<'a> {
@@ -352,6 +357,8 @@ pub struct Session<'a> {
     lane: String,
     key: DriveVaultKey,
     pending: bool,
+    /// Older checkpoints nothing contains yet, from GET /state.
+    unsuperseded: Vec<u64>,
 }
 
 impl<'a> Session<'a> {
@@ -395,6 +402,7 @@ impl<'a> Session<'a> {
             lane: hex::encode(device),
             key,
             pending: true,
+            unsuperseded: Vec::new(),
         })
     }
 
@@ -446,7 +454,14 @@ impl<'a> Session<'a> {
             return Err("Waiting for owner's first checkpoint".into());
         }
         let state = read_lane_state(self.db, &self.namespace, &self.lane);
-        let plan = plan_pull(&state, &self.lane, &heads, &keys, checkpoint, &[]);
+        let plan = plan_pull(
+            &state,
+            &self.lane,
+            &heads,
+            &keys,
+            checkpoint,
+            &self.unsuperseded,
+        );
         if !plan.objects.is_empty() {
             let got = import_scoped(
                 self.db,
@@ -525,6 +540,7 @@ impl<'a> Session<'a> {
             return Err("Vault object too large".into());
         }
         Ok(Some(Prepared {
+            sealed: vault.get(&summary.object_key)?,
             session: self,
             summary,
             segment,
@@ -556,26 +572,43 @@ pub struct Prepared<'s, 'a> {
     session: &'s mut Session<'a>,
     pub summary: BackupSummary,
     segment: u32,
+    sealed: Vec<u8>,
+}
+
+/// Body of POST /upload-urls for one whole sealed object. `shared` keeps a
+/// personal backup from publishing agent profiles into a shared vault. The
+/// hashes say which bytes the number stands for: the service gives a number to
+/// one object only.
+fn upload_request(object_key: &str, epoch: u32, sealed: &[u8]) -> serde_json::Value {
+    let mut object = serde_json::json!({
+        "key_epoch": epoch,
+        "size_bytes": sealed.len(),
+        "content_hash": content_hash(sealed),
+        "content_md5": STANDARD.encode(Md5::digest(sealed)),
+    });
+    if let Some(n) = parse_checkpoint_key(object_key) {
+        object["kind"] = "checkpoint".into();
+        object["checkpoint_n"] = n.into();
+    } else if let Some((lane, segment)) = parse_segment_key(object_key) {
+        object["kind"] = "pack".into();
+        object["lane_device_pubkey"] = lane.into();
+        object["segment"] = segment.into();
+    }
+    serde_json::json!({"shared":true,"objects":[object]})
+}
+
+fn content_hash(sealed: &[u8]) -> String {
+    hex::encode(Sha256::digest(sealed))
 }
 
 impl Prepared<'_, '_> {
-    /// Body of POST /upload-urls for a whole encrypted update. The marker
-    /// keeps older personal backup clients from publishing agent profiles
-    /// into a shared vault accidentally.
+    /// Body of POST /upload-urls.
     pub fn upload_request(&self) -> serde_json::Value {
-        let mut object = serde_json::json!({
-            "key_epoch":self.session.key.epoch(),
-            "size_bytes":self.summary.sealed_bytes,
-        });
-        if let Some(n) = parse_checkpoint_key(&self.summary.object_key) {
-            object["kind"] = "checkpoint".into();
-            object["checkpoint_n"] = n.into();
-        } else {
-            object["kind"] = "pack".into();
-            object["lane_device_pubkey"] = self.session.lane.clone().into();
-            object["segment"] = self.segment.into();
-        }
-        serde_json::json!({"shared":true,"objects":[object]})
+        upload_request(
+            &self.summary.object_key,
+            self.session.key.epoch(),
+            &self.sealed,
+        )
     }
 
     /// Call only after successful confirm-upload and, for a checkpoint,

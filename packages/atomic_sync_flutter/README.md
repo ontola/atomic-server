@@ -579,10 +579,11 @@ their devices leave each other's changes, sealed, at the account service. A
 device of the drive's creator lets the others in over an app stream; after that
 `sync` is one small request when there is no news. See the class for the steps.
 
-Taking away someone's right to write the drive does not by itself close the
-vault to them: the key stays the same, and a new one needs the devices of the
-writers who stay. The owner has to pair again. `sync` on the device the owner
-paired from lists who it concerns in `formerWriters`, on every pass:
+When you take away someone's right to write the drive, the next `sync` of one
+of the owner's devices closes the vault to them. The key stays the same: a new
+one needs the devices of the writers who stay, so the owner has to pair again.
+`sync` on the owner's devices that took part in the pairing lists who it
+concerns in `formerWriters`, on every pass:
 
 ```dart
 final report = await node.sharedVault.sync(session, drive, changed: true);
@@ -593,8 +594,7 @@ if (report.formerWriters.isNotEmpty) {
 }
 ```
 
-What a person already received stays readable to them; a new key only keeps
-later changes from them.
+What a person already received stays readable to them.
 
 This is not the [backup](#back-up-to-cloud-vault), which is one person's own
 drives. An account has one vault per drive, so a device leaves a drive with a

@@ -1442,6 +1442,7 @@ dependencies = [
  "js-sys",
  "lazy_static",
  "loro",
+ "md-5 0.10.6",
  "miniz_oxide",
  "ntest",
  "opentelemetry",

@@ -71,10 +71,11 @@ class SharedVault {
   /// this device may hold changes the vault lacks. Without it and without
   /// news this is one small request.
   ///
-  /// Look at `formerWriters` of the result on the owner's device. Taking away
-  /// someone's right to write the drive does not close the vault to them:
-  /// they are listed there, on every pass, until you call [invite] again with
-  /// `replace: true` and the devices of those who stay.
+  /// Look at `formerWriters` of the result on the owner's devices. When
+  /// someone's right to write the drive is taken away, the next pass closes
+  /// the vault to them. They keep the key, so they are listed there on every
+  /// pass until you call [invite] again with `replace: true` and the devices of
+  /// those who stay.
   Future<bridge.SharedVaultReport> sync(
           String session, String drive,
           {required bool changed}) =>

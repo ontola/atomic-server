@@ -373,6 +373,7 @@ dependencies = [
  "jaq-std",
  "js-sys",
  "loro",
+ "md-5 0.10.6",
  "miniz_oxide",
  "pkarr",
  "quick_cache",
