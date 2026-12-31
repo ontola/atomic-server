@@ -460,6 +460,7 @@ void main() {
     VaultRequests? requests,
     Future<bool> Function()? maySendFiles,
     VaultRequests? restoring,
+    VaultRequests? madeHere,
   ]) {
     final backup = VaultBackup(
       node: node,
@@ -467,6 +468,7 @@ void main() {
       timing: timing,
       startOnlyWhenAsked: requests,
       restoring: restoring,
+      madeHere: madeHere,
       maySendFiles: maySendFiles,
       client: (saved) => AtomicVaultClient(
         AtomicAccountClient('https://portal.example', client: portal.client)
@@ -1156,6 +1158,150 @@ void main() {
     });
   });
 
+  group('a drive made in this app', () {
+    const other = 'did:ad:other';
+    late MemoryRequests made;
+    setUp(() {
+      made = MemoryRequests();
+      node.drives.add(const OwnVaultDrive(
+        subject: other,
+        name: 'Other',
+        choice: VaultChoice.undecided,
+      ));
+    });
+    VaultBackup joining() =>
+        service(timing, MemoryRequests(), null, null, made);
+    VaultBackupState? stateOf(VaultBackup b) => b.status.drives[other]?.state;
+
+    test('goes along when the private drive is backed up', () async {
+      portal.enroll(home);
+      final backup = joining();
+      await backup.setMadeHere('atomic:other?drive=x', true);
+      expect(made.kept, {'other'});
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.backedUp);
+      expect(portal.enrollments.keys, [home, other]);
+      expect(made.kept, isEmpty);
+
+      // What the account does with it later is not undone.
+      portal.enrollments.remove(other);
+      final next = joining();
+      await next.backUpNow();
+      expect(stateOf(next), VaultBackupState.off);
+    });
+
+    for (final MapEntry(key: name, value: prepare) in {
+      'has no backup': () {},
+      'was ended in the account': () {
+        portal.enroll(home, status: 'disabled');
+      },
+      'was switched off here': () {
+        portal.enroll(home);
+        node.choices[home] = VaultChoice.disabled;
+      },
+    }.entries) {
+      test('stays off when the private drive $name, also later', () async {
+        prepare();
+        final backup = joining();
+        await backup.setMadeHere(other, true);
+        await backup.backUpNow();
+        expect(stateOf(backup), VaultBackupState.off);
+        expect(made.kept, isEmpty);
+        node.choices.clear();
+        portal.enroll(home);
+        await backup.backUpNow();
+        expect(stateOf(backup), VaultBackupState.off);
+        expect(portal.enrollments.keys, [home]);
+      });
+    }
+
+    test('without a connection it waits, also over a restart', () async {
+      portal.enroll(home);
+      portal.broken['/api/'] = () => http.Response('', 502);
+      final offline = joining();
+      await offline.setMadeHere(other, true);
+      await offline.backUpNow();
+      expect(made.kept, {'other'});
+      await offline.dispose();
+
+      portal.broken.clear();
+      portal.broken['cloud-vault/enroll'] = () => http.Response('', 502);
+      final backup = joining();
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.failed);
+      expect(made.kept, {'other'});
+      portal.broken.clear();
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.backedUp);
+    });
+
+    test('waits while the backup of the private drive is paused', () async {
+      portal.enroll(home, status: 'suspended');
+      final backup = joining();
+      await backup.setMadeHere(other, true);
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.off);
+      expect(made.kept, {'other'});
+      portal.enroll(home);
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.backedUp);
+    });
+
+    test('one from elsewhere stays off', () async {
+      portal.enroll(home);
+      final backup = joining();
+      await backup.setMadeHere('did:ad:another', true);
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.off);
+      expect(portal.enrollments.keys, [home]);
+      // It is not on the list yet.
+      expect(made.kept, {'another'});
+    });
+
+    test('switched off, it stays off', () async {
+      portal.enroll(home);
+      final backup = joining();
+      await backup.setMadeHere(other, true);
+      // Also without a connection.
+      portal.broken['/api/'] = () => http.Response('', 502);
+      await backup.setEnabled(other, false);
+      expect(made.kept, isEmpty);
+      portal.broken.clear();
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.off);
+      expect(portal.enrollments.keys, [home]);
+
+      // Or in the account, before this device had asked it.
+      node.choices.clear();
+      portal.enroll(other, status: 'disabled');
+      final next = joining();
+      await next.setMadeHere(other, true);
+      await next.backUpNow();
+      expect(stateOf(next), VaultBackupState.off);
+      expect(portal.enrollments[other]!['status'], 'disabled');
+      expect(made.kept, isEmpty);
+    });
+
+    test('a server keeps it, or the account cannot back it up', () async {
+      portal.enroll(home);
+      node.onServer.add(other);
+      final backup = joining();
+      await backup.setMadeHere(other, true);
+      await backup.backUpNow();
+      expect(stateOf(backup), isNull);
+      expect(made.kept, isEmpty);
+
+      node.onServer.clear();
+      portal.canEnroll = false;
+      await backup.setMadeHere(other, true);
+      await backup.backUpNow();
+      expect(stateOf(backup), VaultBackupState.off);
+      expect(backup.status.state, VaultBackupState.backedUp);
+      expect(made.kept, isEmpty);
+      expect(portal.enrollments.keys, [home]);
+    });
+  });
+
   group('files wait for a network that may carry them', () {
     late bool wifi;
     setUp(() {
@@ -1298,6 +1444,21 @@ void main() {
       expect((await backup.backUpNow()).state, VaultBackupState.backedUp);
       expect(node.imports, isNotEmpty);
       expect(node.seals, greaterThan(0));
+    });
+
+    test('says whether trying again can help', () async {
+      Matcher fails({required bool unreachable}) => throwsA(
+            isA<VaultBackupException>()
+                .having((e) => e.unreachable, 'unreachable', unreachable),
+          );
+      final backup = service();
+      portal.broken['cloud-vault/drives'] = () => http.Response('', 502);
+      await expectLater(backup.restorable(), fails(unreachable: true));
+      portal.broken['cloud-vault/drives'] =
+          () => http.Response('{"error":"No"}', 403);
+      await expectLater(backup.restorable(), fails(unreachable: false));
+      portal.broken['cloud-vault/drives'] = () => http.Response('', 401);
+      await expectLater(backup.restorable(), fails(unreachable: false));
     });
 
     test('fails when the drive could not be read, or there is none', () async {
