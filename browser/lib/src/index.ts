@@ -330,6 +330,7 @@ export {
   type LocalFirstApp,
   type ReissuedAppKey,
 } from './plugin-app.js';
+export type { AppManifest, AppManifestTable } from './app-manifest.js';
 export {
   catalogAppProperties,
   catalogAppSchema,

@@ -12,6 +12,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. **Use Cloud Server** first copies what changed on the old server since. `@tomic/lib`: new `createReplicationProof`.
 - Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away. A drive made while that happened is no longer listed twice.
 - When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. `@tomic/lib`: `store.newResource` takes a `createdAt` for that certificate; setting the property has no effect on a resource that has one.
+- An app in a marketplace can have several tables, such as tasks, lists and workspaces. Installing it makes them under the app, and updating it adds the ones a new version needs. Your rows and your own columns stay. It works in a drive without a server too. [#3362](https://github.com/ontola/atomic-server/issues/3362)
+- For app authors: an app declares its tables in a manifest next to its module, which the catalog entry links to with `app-manifest` and `app-manifest-integrity`. Each table names a published class, so rows have the same types in every drive. `app-schema` in the entry, which made types in each drive, is no longer read. See `docs/src/plugins/publishing-apps.md`.
+- `@tomic/lib`: `createApp` and `createLocalFirstApp` take a `manifest` (`AppManifest`) instead of `rowSchema`. A `CatalogApp` has `manifest` instead of `rowSchema` too.
 
 ## [v0.42.7] - 2026-12-30
 
