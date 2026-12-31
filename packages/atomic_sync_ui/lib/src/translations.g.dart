@@ -158,6 +158,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Looking for your devices…': 'Zoeken naar je apparaten…',
     'Synced, but your drive isn’t here yet. Try again.':
         'Gesynchroniseerd, maar je drive is er nog niet. Probeer het opnieuw.',
+    'Couldn’t get your drive from Cloud Vault':
+        'Je drive kon niet uit Cloud Vault worden gehaald',
+    'Something went wrong.': 'Er is iets misgegaan.',
     'Couldn’t save your sign-in on this device; you’ll need to sign in again next time':
         'Je login kon niet op dit apparaat worden bewaard. De volgende keer moet je opnieuw inloggen.',
     'Nothing to paste': 'Niets om te plakken',
@@ -183,6 +186,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show': 'Tonen',
     'Hide': 'Verbergen',
     'Paste': 'Plakken',
+    'Getting it from Cloud Vault…': 'Wordt uit Cloud Vault gehaald…',
     'Drive not synced yet. Try again.':
         'De drive is nog niet gesynchroniseerd. Probeer het opnieuw.',
     'Paste node ID': 'Node-ID plakken',
@@ -1194,7 +1198,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Webtools en zoeken zijn niet beschikbaar voor dit antwoord.',
     'Some tools are unavailable for this answer.':
         'Sommige tools zijn niet beschikbaar voor dit antwoord.',
-    'Something went wrong.': 'Er is iets misgegaan.',
     'Stopped': 'Gestopt',
     'The welcome drive came back without a document to open':
         'De welkomstdrive kwam terug zonder document om te openen',
@@ -1540,6 +1543,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Looking for your devices…': 'Deine Geräte werden gesucht …',
     'Synced, but your drive isn’t here yet. Try again.':
         'Synchronisiert, aber dein Laufwerk ist noch nicht da. Versuche es noch einmal.',
+    'Couldn’t get your drive from Cloud Vault':
+        'Dein Laufwerk konnte nicht aus Cloud Vault geholt werden',
+    'Something went wrong.': 'Etwas ist schiefgelaufen.',
     'Couldn’t save your sign-in on this device; you’ll need to sign in again next time':
         'Deine Anmeldung konnte auf diesem Gerät nicht gespeichert werden. Beim nächsten Mal musst du dich erneut anmelden.',
     'Nothing to paste': 'Nichts zum Einfügen',
@@ -1566,6 +1572,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show': 'Anzeigen',
     'Hide': 'Ausblenden',
     'Paste': 'Einfügen',
+    'Getting it from Cloud Vault…': 'Wird aus Cloud Vault geholt…',
     'Drive not synced yet. Try again.':
         'Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal.',
     'Paste node ID': 'Node-ID einfügen',
@@ -2598,7 +2605,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Webtools und Suche sind für diese Antwort nicht verfügbar.',
     'Some tools are unavailable for this answer.':
         'Einige Tools sind für diese Antwort nicht verfügbar.',
-    'Something went wrong.': 'Etwas ist schiefgelaufen.',
     'Stopped': 'Gestoppt',
     'The welcome drive came back without a document to open':
         'Das Willkommenslaufwerk kam ohne ein Dokument zum Öffnen zurück',
@@ -2951,6 +2957,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Looking for your devices…': 'Recherche de vos appareils…',
     'Synced, but your drive isn’t here yet. Try again.':
         'Synchronisé, mais votre lecteur n’est pas encore là. Réessayez.',
+    'Couldn’t get your drive from Cloud Vault':
+        'Impossible de récupérer votre drive depuis Cloud Vault',
+    'Something went wrong.': 'Une erreur s’est produite.',
     'Couldn’t save your sign-in on this device; you’ll need to sign in again next time':
         'Votre connexion n’a pas pu être enregistrée sur cet appareil. Vous devrez vous reconnecter la prochaine fois.',
     'Nothing to paste': 'Rien à coller',
@@ -2977,6 +2986,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show': 'Afficher',
     'Hide': 'Masquer',
     'Paste': 'Coller',
+    'Getting it from Cloud Vault…': 'Récupération depuis Cloud Vault…',
     'Drive not synced yet. Try again.':
         'Le lecteur n’est pas encore synchronisé. Réessayez.',
     'Paste node ID': 'Coller l’ID de nœud',
@@ -4002,7 +4012,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Les outils web et la recherche ne sont pas disponibles pour cette réponse.',
     'Some tools are unavailable for this answer.':
         'Certains outils ne sont pas disponibles pour cette réponse.',
-    'Something went wrong.': 'Une erreur s’est produite.',
     'Stopped': 'Arrêté',
     'The welcome drive came back without a document to open':
         'Le lecteur de bienvenue est revenu sans document à ouvrir',
@@ -4349,6 +4358,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Looking for your devices…': 'Buscando tus dispositivos…',
     'Synced, but your drive isn’t here yet. Try again.':
         'Sincronizado, pero tu unidad aún no está aquí. Inténtalo de nuevo.',
+    'Couldn’t get your drive from Cloud Vault':
+        'No se pudo recuperar tu drive de Cloud Vault',
+    'Something went wrong.': 'Algo ha salido mal.',
     'Couldn’t save your sign-in on this device; you’ll need to sign in again next time':
         'No se pudo guardar tu inicio de sesión en este dispositivo. La próxima vez tendrás que volver a iniciar sesión.',
     'Nothing to paste': 'Nada que pegar',
@@ -4375,6 +4387,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show': 'Mostrar',
     'Hide': 'Ocultar',
     'Paste': 'Pegar',
+    'Getting it from Cloud Vault…': 'Recuperando desde Cloud Vault…',
     'Drive not synced yet. Try again.':
         'La unidad aún no está sincronizada. Inténtalo de nuevo.',
     'Paste node ID': 'Pegar ID de nodo',
@@ -5393,7 +5406,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Las herramientas web y la búsqueda no están disponibles para esta respuesta.',
     'Some tools are unavailable for this answer.':
         'Algunas herramientas no están disponibles para esta respuesta.',
-    'Something went wrong.': 'Algo ha salido mal.',
     'Stopped': 'Detenido',
     'The welcome drive came back without a document to open':
         'La unidad de bienvenida llegó sin un documento que abrir',
@@ -5743,6 +5755,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Looking for your devices…': 'Mencari perangkatmu…',
     'Synced, but your drive isn’t here yet. Try again.':
         'Sudah disinkronkan, tetapi drive-mu belum ada di sini. Coba lagi.',
+    'Couldn’t get your drive from Cloud Vault':
+        'Tidak dapat mengambil drive Anda dari Cloud Vault',
+    'Something went wrong.': 'Terjadi kesalahan.',
     'Couldn’t save your sign-in on this device; you’ll need to sign in again next time':
         'Info masukmu tidak dapat disimpan di perangkat ini. Lain kali kamu perlu masuk lagi.',
     'Nothing to paste': 'Tidak ada yang bisa ditempel',
@@ -5768,6 +5783,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Show': 'Tampilkan',
     'Hide': 'Sembunyikan',
     'Paste': 'Tempel',
+    'Getting it from Cloud Vault…': 'Mengambil dari Cloud Vault…',
     'Drive not synced yet. Try again.': 'Drive belum disinkronkan. Coba lagi.',
     'Paste node ID': 'Tempel ID node',
     'Not a node ID': 'Bukan ID node',
@@ -6767,7 +6783,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Alat web dan pencarian tidak tersedia untuk jawaban ini.',
     'Some tools are unavailable for this answer.':
         'Beberapa alat tidak tersedia untuk jawaban ini.',
-    'Something went wrong.': 'Terjadi kesalahan.',
     'Stopped': 'Dihentikan',
     'The welcome drive came back without a document to open':
         'Drive selamat datang kembali tanpa dokumen untuk dibuka',

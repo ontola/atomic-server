@@ -554,6 +554,15 @@ msgid "Synced, but your drive isn’t here yet. Try again."
 msgstr "Sudah disinkronkan, tetapi drive-mu belum ada di sini. Coba lagi."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from Cloud Vault"
+msgstr "Tidak dapat mengambil drive Anda dari Cloud Vault"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Terjadi kesalahan."
+
+#: ../../../flutter/lib/screens/login_screen.dart
 msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
 msgstr "Info masukmu tidak dapat disimpan di perangkat ini. Lain kali kamu perlu masuk lagi."
 
@@ -650,6 +659,10 @@ msgstr "Sembunyikan"
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste"
 msgstr "Tempel"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Getting it from Cloud Vault…"
+msgstr "Mengambil dari Cloud Vault…"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Drive not synced yet. Try again."
@@ -3924,10 +3937,6 @@ msgstr "Alat web dan pencarian tidak tersedia untuk jawaban ini."
 #: ../lib/src/error_texts.dart
 msgid "Some tools are unavailable for this answer."
 msgstr "Beberapa alat tidak tersedia untuk jawaban ini."
-
-#: ../lib/src/error_texts.dart
-msgid "Something went wrong."
-msgstr "Terjadi kesalahan."
 
 #: ../lib/src/error_texts.dart
 msgid "Stopped"

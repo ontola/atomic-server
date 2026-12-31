@@ -554,6 +554,15 @@ msgid "Synced, but your drive isn’t here yet. Try again."
 msgstr "Sincronizado, pero tu unidad aún no está aquí. Inténtalo de nuevo."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from Cloud Vault"
+msgstr "No se pudo recuperar tu drive de Cloud Vault"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Algo ha salido mal."
+
+#: ../../../flutter/lib/screens/login_screen.dart
 msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
 msgstr "No se pudo guardar tu inicio de sesión en este dispositivo. La próxima vez tendrás que volver a iniciar sesión."
 
@@ -650,6 +659,10 @@ msgstr "Ocultar"
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste"
 msgstr "Pegar"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Getting it from Cloud Vault…"
+msgstr "Recuperando desde Cloud Vault…"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Drive not synced yet. Try again."
@@ -3924,10 +3937,6 @@ msgstr "Las herramientas web y la búsqueda no están disponibles para esta resp
 #: ../lib/src/error_texts.dart
 msgid "Some tools are unavailable for this answer."
 msgstr "Algunas herramientas no están disponibles para esta respuesta."
-
-#: ../lib/src/error_texts.dart
-msgid "Something went wrong."
-msgstr "Algo ha salido mal."
 
 #: ../lib/src/error_texts.dart
 msgid "Stopped"

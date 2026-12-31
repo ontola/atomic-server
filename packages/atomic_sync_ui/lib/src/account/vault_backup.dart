@@ -642,7 +642,8 @@ class AtomicVaultClient {
   }
 
   /// The agents this account is known to belong to: the identity it keeps a
-  /// recovery backup of, else those of its hosted drives. Empty when the
+  /// recovery backup of, else the one it was made with (which proved itself to
+  /// the account service), else those of its hosted drives. Empty when the
   /// account names none. The same evidence the web app goes by
   /// (`evaluateIdentityReconciliation`).
   Future<List<String>> accountAgents() async {
@@ -665,6 +666,11 @@ class AtomicVaultClient {
                   'allows it again within an hour'
               : 'The account could not be checked',
         );
+      }
+      final me = await account._request('GET', 'me');
+      if (me.statusCode == 200) {
+        final linked = account._object(me)['linked_agent'];
+        if (linked is String && linked.isNotEmpty) return [linked];
       }
       return [
         for (final e in await account.enrollments())

@@ -16,8 +16,10 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - [ ] Try it against a local portal with storage, next to the web app.
 - [x] Start it in the Atomic app (`flutter/lib/atomic/vault_backup_host.dart`)
       and show its status there (`VaultBackupRows` on the User page).
-- [ ] In the Atomic app: restore drives that are not on the phone yet, and
-      download files whose bytes are only in the vault.
+- [x] In the Atomic app: restore drives that are not on the phone yet
+      (`VaultBackupHost.restore`, while the sign-in screen looks for the drive).
+- [ ] In the Atomic app: download files whose bytes are only in the vault,
+      outside a restore.
 - [ ] Merge with the download side of #2910, which restores on its own path.
 
 ## Decisions
@@ -48,7 +50,15 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
   network that is not metered (default on, one setting per device); documents
   and other data go over any. The package asks `maySendFiles` before every
   piece, so a pass stops between two of them and still counts as a backup, with
-  the number of files that wait. A restore is not limited.
+  the number of files that wait. In the app a restore follows the same setting:
+  the drive that is waited for after signing in comes over any network but its
+  files wait, and the person's other drives come only when files may go.
+- **Restored are the drives on the person's list.** A backup of a drive that is
+  not on it stays in the vault: it was taken off the list. A drive with a Cloud
+  Server comes from there.
+- **Cut off is not complete.** The drives being restored are kept in the app's
+  preferences. Until such a drive was read to its end nothing is sent to its
+  vault, because what is missing could pass for deleted.
 - **A download has no total deadline**, only one minute without a byte: a large
   piece on a slow line is fine, a dead connection must not hold up later passes.
 - **Proof of identity.** As the web app, plus: an account that names no identity

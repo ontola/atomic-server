@@ -8,7 +8,10 @@ import 'package:atomic_app/atomic/drive_server.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/atomic/settings_backend.dart';
 import 'package:atomic_app/screens/drive_server_question.dart';
+import 'package:atomic_app/atomic/vault_backup_host.dart';
 import 'package:atomic_app/screens/login_screen.dart';
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackupException, VaultBackupState, VaultRestored;
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
@@ -91,6 +94,19 @@ class _Bridge implements RustLibApi {
   }
 }
 
+class _Vault extends VaultBackupHost {
+  Completer<VaultRestored?>? answer;
+  String? asked;
+  void Function(int done, int total)? progress;
+  @override
+  Future<VaultRestored?> restore(String drive,
+      {void Function(int done, int total)? onProgress}) async {
+    asked = drive;
+    progress = onProgress;
+    return answer?.future;
+  }
+}
+
 class _Accounts extends Accounts {
   final said = StreamController<AccountSwitch?>.broadcast(sync: true);
   @override
@@ -102,6 +118,7 @@ void main() {
   final requests = <http.BaseRequest>[];
   final question = find.byType(DriveServerQuestion);
   late _Accounts accounts;
+  late _Vault vault;
   late int loggedIn;
 
   setUpAll(() => RustLib.initMock(api: bridge));
@@ -119,6 +136,7 @@ void main() {
       ..slow = null;
     requests.clear();
     accounts = _Accounts();
+    vault = _Vault();
     loggedIn = 0;
     // A pick keeps `adoptAccountServer` out of here: its queue lives as long as
     // the app does, and does not run on in the zone of another widget test.
@@ -153,6 +171,7 @@ void main() {
       home: LoginScreen(
         key: UniqueKey(),
         accounts: accounts,
+        vault: vault,
         hostedServer: hostedServer ?? (_) async => null,
         activate: (_, __, ___) async => false,
         onLoggedIn: () => loggedIn++,
@@ -196,6 +215,45 @@ void main() {
       expect(request.headers.keys, ['Accept']);
     }
   }
+
+  group('a drive in Cloud Vault', () {
+    setUp(() => bridge.origins = const []);
+
+    onNetwork('comes without another device, and opens before its files',
+        (tester) async {
+      vault.answer = Completer();
+      await signIn(tester);
+      expect(vault.asked, _drive);
+      expect(bridge.deviceSearches, 1);
+      vault.progress!(1, 4);
+      await tester.pump();
+      expect(find.text('Getting it from Cloud Vault…'), findsOneWidget);
+      expect(find.textContaining('Couldn’t reach'), findsNothing,
+          reason: 'the devices did not answer, but it is not over');
+
+      bridge.driveHere = true;
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(loggedIn, 1);
+      vault.answer!.complete(null);
+      await settle(tester);
+      expect(loggedIn, 1);
+    });
+
+    onNetwork('says why it did not come', (tester) async {
+      vault.answer = Completer();
+      await signIn(tester);
+      vault.answer!.completeError(const VaultBackupException(
+          VaultBackupState.failed, 'The backup of this drive could not be read'));
+      await settle(tester);
+      expect(find.text('Couldn’t get your drive from Cloud Vault'),
+          findsOneWidget);
+      expect(find.text('The backup of this drive could not be read'),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('needsSync-retry')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 
   onNetwork('a known server is used without a question', (tester) async {
     await AtomicSession.addKnownServer(_host);

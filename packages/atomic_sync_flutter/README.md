@@ -200,6 +200,11 @@ for (final found in await backup.restorable()) {
 }
 ```
 
+`found.hosted` tells that a Cloud Server has the drive too. Pass `mayGetFiles` to
+leave files for a better network, and `restoring` (to `VaultBackup`) to remember
+over restarts which drives are not complete: `isUnfinished(drive)` is then true,
+and nothing is sent to that vault until the rest was read.
+
 A restore merges with what is on the device. The drive key is made, unwrapped
 and used in the native library; Dart only handles sealed bytes. Not in the web
 build: use the web app's own backup there.

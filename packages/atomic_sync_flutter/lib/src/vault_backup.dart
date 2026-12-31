@@ -11,7 +11,8 @@ import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' show AtomicStore;
 import '../bridge/api/vault.dart';
 import 'atomic_flutter.dart' show AtomicNode;
-import 'bridge_store_backend.dart' show BridgeStoreBackend, storeExceptionFromBridge;
+import 'bridge_store_backend.dart'
+    show BridgeStoreBackend, storeExceptionFromBridge;
 
 /// How far the backup is, of one drive or of all.
 enum VaultBackupState {
@@ -104,12 +105,16 @@ class VaultRestorable {
   const VaultRestorable({
     required this.drive,
     required this.onDevice,
+    this.hosted = false,
     this.lastBackupAt,
   });
   final String drive;
 
   /// The drive itself is here already; restoring merges the backup into it.
   final bool onDevice;
+
+  /// A Cloud Server of the account has it too, and is more up to date.
+  final bool hosted;
   final DateTime? lastBackupAt;
 }
 
@@ -280,6 +285,7 @@ class VaultBackup with WidgetsBindingObserver {
     AtomicVaultClient Function(String session)? client,
     this.timing = const VaultBackupTiming(),
     this.startOnlyWhenAsked,
+    this.restoring,
     this.maySendFiles,
   })  : _node = node,
         _sessions = session,
@@ -290,6 +296,7 @@ class VaultBackup with WidgetsBindingObserver {
     required AtomicAccountSessionStore session,
     VaultBackupTiming timing = const VaultBackupTiming(),
     VaultRequests? startOnlyWhenAsked,
+    VaultRequests? restoring,
     Future<bool> Function()? maySendFiles,
   }) : this(
           node: _BridgeVaultNode(
@@ -299,6 +306,7 @@ class VaultBackup with WidgetsBindingObserver {
           session: session,
           timing: timing,
           startOnlyWhenAsked: startOnlyWhenAsked,
+          restoring: restoring,
           maySendFiles: maySendFiles,
         );
 
@@ -311,12 +319,14 @@ class VaultBackup with WidgetsBindingObserver {
     required AtomicAccountSessionStore session,
     VaultBackupTiming timing = const VaultBackupTiming(),
     VaultRequests? startOnlyWhenAsked,
+    VaultRequests? restoring,
     Future<bool> Function()? maySendFiles,
   }) : this(
           node: _BridgeVaultNode(handle, (_) => false),
           session: session,
           timing: timing,
           startOnlyWhenAsked: startOnlyWhenAsked,
+          restoring: restoring,
           maySendFiles: maySendFiles,
         );
 
@@ -337,6 +347,11 @@ class VaultBackup with WidgetsBindingObserver {
   /// person declined the backup elsewhere. When null, every own drive is
   /// enrolled by itself.
   final VaultRequests? startOnlyWhenAsked;
+
+  /// Keeps, over restarts, the drives whose [restore] did not finish. Such a
+  /// drive looks like any other here, but nothing is sent to its vault until
+  /// all of it was read: what is missing here could pass for deleted.
+  final VaultRequests? restoring;
 
   /// Whether the contents of files may be sent now, asked before every piece of
   /// one: false on mobile data, say. Everything else is always sent. Call
@@ -382,6 +397,22 @@ class VaultBackup with WidgetsBindingObserver {
       await startOnlyWhenAsked?.write({...asked});
     }
   }
+
+  /// [restoring], by [_name].
+  late final Future<Set<String>> _unfinished = () async {
+    return {...?await restoring?.read()};
+  }();
+
+  Future<void> _setUnfinished(String drive, bool yes) async {
+    final all = await _unfinished;
+    if (yes ? all.add(_name(drive)) : all.remove(_name(drive))) {
+      await restoring?.write({...all});
+    }
+  }
+
+  /// Whether a [restore] of [drive] was cut off, or left files for later.
+  Future<bool> isUnfinished(String drive) async =>
+      (await _unfinished).contains(_name(drive));
 
   /// An account that names no identity, and until when that is not asked again.
   String? _unnamedFor;
@@ -895,7 +926,15 @@ class VaultBackup with WidgetsBindingObserver {
 
     // Other devices first: what they did belongs in what is sealed next. When
     // that fails, this device's own work is still worth saving.
-    await _catchUp(run, open, pull);
+    // Not when a restore of it was cut off: see [restoring].
+    final cutOff = await isUnfinished(drive.subject);
+    await _catchUp(run, open, pull || cutOff);
+    if (cutOff && open.pullFailed) {
+      throw AtomicVaultException(
+        AtomicVaultFailure.unreachable,
+        open.pullProblem ?? 'This drive was not restored completely yet',
+      );
+    }
     final sent = await _send(run, open);
     final files = await _sendFiles(run, open);
     return VaultBackupStatus(
@@ -916,6 +955,7 @@ class VaultBackup with WidgetsBindingObserver {
     if (pull && !now.isBefore(open.pullAfter)) {
       try {
         final got = await _pull(run, open);
+        open.pullFailed = false;
         open.pullProblem = got.unreadable == 0
             ? null
             : 'A part of the backup of another device could not be read';
@@ -924,6 +964,7 @@ class VaultBackup with WidgetsBindingObserver {
       } catch (e) {
         final why = _explain(e);
         if (why.state == VaultBackupState.signedOut) rethrow;
+        open.pullFailed = true;
         open.pullProblem = why.message;
       }
       open.pullFailures = open.pullProblem == null ? 0 : open.pullFailures + 1;
@@ -1245,6 +1286,7 @@ class VaultBackup with WidgetsBindingObserver {
 
   Future<List<VaultRestorable>> _restorable(_Run run) async {
     final here = await _native(_node.ownDrives);
+    final hosted = await run.client.hostedDrives();
     return [
       for (final v in await run.client.vaults())
         if (v.readable &&
@@ -1253,6 +1295,7 @@ class VaultBackup with WidgetsBindingObserver {
           VaultRestorable(
             drive: v.drive,
             onDevice: here.any((d) => _sameDrive(d.subject, v.drive)),
+            hosted: hosted.any((h) => _sameDrive(h, v.drive)),
             lastBackupAt: v.lastBackupAt,
           ),
     ];
@@ -1262,8 +1305,12 @@ class VaultBackup with WidgetsBindingObserver {
   /// on this device, and replaces nothing. Throws a [VaultBackupException]
   /// when nothing could be restored; a result that is not
   /// [VaultRestored.complete] says what is missing.
+  ///
+  /// [mayGetFiles] is asked before every file. After a "no" the files that are
+  /// left count as missing, and [isUnfinished] stays true: restore again later.
   Future<VaultRestored> restore(
     String drive, {
+    Future<bool> Function()? mayGetFiles,
     void Function(int done, int total)? onProgress,
   }) =>
       _asked((run) async {
@@ -1278,15 +1325,18 @@ class VaultBackup with WidgetsBindingObserver {
         }
         final open =
             await _openVault(run, drive, found.pseudonym, create: false);
+        await _setUnfinished(drive, true);
         final got = await _pull(run, open, onProgress: onProgress);
+        open.pullFailed = false;
         if (!await open.vault.hasDrive()) {
+          await _setUnfinished(drive, false);
           throw const AtomicVaultException(
             AtomicVaultFailure.refused,
             'The backup of this drive could not be read',
           );
         }
 
-        var unreadable = got.unreadable, files = 0;
+        var unreadable = got.unreadable, files = 0, filesLater = false;
         var wanted = await _native(open.vault.missingFiles);
         if (wanted.isNotEmpty) {
           // What a file is, is only known after opening it.
@@ -1299,6 +1349,10 @@ class VaultBackup with WidgetsBindingObserver {
           }
           for (final chunks in stored.values) {
             if (wanted.isEmpty) break;
+            if (!(await mayGetFiles?.call() ?? true)) {
+              filesLater = true;
+              break;
+            }
             chunks.sort((a, b) => a.key.compareTo(b.key));
             try {
               await run.client.download(open.pseudonym, chunks, (
@@ -1334,6 +1388,7 @@ class VaultBackup with WidgetsBindingObserver {
             wanted = await _native(open.vault.missingFiles);
           }
         }
+        if (!filesLater) await _setUnfinished(drive, false);
         return VaultRestored(
           resources: got.resources,
           files: files,
@@ -1465,4 +1520,7 @@ class _Open {
   DateTime pullAfter = DateTime.fromMillisecondsSinceEpoch(0);
   int pullFailures = 0;
   String? pullProblem;
+
+  /// The last pull did not get to its end, so there may be more in the vault.
+  bool pullFailed = false;
 }

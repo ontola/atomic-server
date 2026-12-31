@@ -13,6 +13,8 @@
 * `AtomicUserPanel`: the account is one card of rows, with a card to sign in
   while no account is linked. The key is shown and copied under "Secret key", and
   the name opens the profile.
+* `AtomicVaultClient.accountAgents` also counts the identity that an account was made
+  with, as the web app does. Cloud Vault no longer calls such an account someone else's.
 * `showAtomicDialog`: `showDialog` that keeps the buttons of the system bars readable
   on the dark scrim. Show `AtomicAccountLinkDialog` with it.
 * The Sync widgets use the main colour of an app that registers no `AppColors`.
