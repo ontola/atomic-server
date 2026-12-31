@@ -288,6 +288,34 @@ test('a drive copied to Cloud Server is copied once more before this device swit
   // The same server under its other name, so switching to it works.
   const target = new URL(SERVER_URL);
   target.hostname = '127.0.0.1';
+  // In CI the server runs on another machine, so nothing answers there: only
+  // the switch itself is checked, not the connection after it.
+  const nothingThere = 'Nothing listens on this name in CI.';
+  const { host } = target;
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/,
+    nothingThere,
+    10,
+    new RegExp(`^http://${host}/(?:server|drive-usage)(?:\\?|$)`),
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    new RegExp(`^WebSocket connection to 'ws://${host}/ws' failed`),
+    nothingThere,
+    10,
+    undefined,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'warning',
+    /^\[WS\] Connection failed$/,
+    nothingThere,
+    10,
+    undefined,
+    { optional: true },
+  );
   await page.route('**/api/sync-enrollments/challenge', route =>
     route.fulfill({
       json: {
