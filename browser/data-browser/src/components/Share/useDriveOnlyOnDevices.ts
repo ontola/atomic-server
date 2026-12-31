@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
 import { driveIsOnServer } from '../../embed/hostActions';
+import { isOnlyOnNode } from '../../helpers/browserPeerSync';
 import { isEmbedded } from '../../helpers/embedMode';
 
 /**
@@ -24,5 +25,8 @@ export function useDriveOnlyOnDevices(
     };
   }, [subject, isDrive]);
 
-  return isDrive && (askedApp || store.isUnhostedDrive(subject));
+  return (
+    isDrive &&
+    (askedApp || store.isUnhostedDrive(subject) || isOnlyOnNode(store, subject))
+  );
 }

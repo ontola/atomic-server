@@ -9,6 +9,9 @@ pub mod aggregate;
 pub mod app_rights;
 pub mod atoms;
 pub mod authentication;
+/// Calendars other apps subscribe to, made from resources with a date.
+#[cfg(all(feature = "db", not(target_arch = "wasm32")))]
+pub mod calendar_feed;
 /// **Internal:** chat log models; outside the application API contract.
 pub mod chat_log;
 /// **Internal:** schema constraints; outside the application API contract.
@@ -55,6 +58,8 @@ pub mod expression;
 pub mod genesis;
 pub mod hierarchy;
 pub mod history;
+#[cfg(feature = "db")]
+mod home_seed;
 /// Host logic for app shells around a local store (`host/mod.rs`).
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod host;
@@ -102,6 +107,12 @@ pub mod shell;
 #[cfg(all(test, feature = "shell"))]
 #[global_allocator]
 static ALLOCATOR: shell::Counted<std::alloc::System> = shell::Counted(std::alloc::System);
+/// **Internal:** slot identity helpers; outside the application API contract.
+pub mod slot;
+#[cfg(all(test, feature = "db"))]
+mod slot_tests;
+/// **Internal:** the slots the app makes by itself; outside the application API contract.
+pub mod standard_slots;
 pub mod store;
 pub mod storelike;
 pub mod subject;

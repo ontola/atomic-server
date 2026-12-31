@@ -17,6 +17,9 @@
     <string name="today">Vandaag</string>
     <string name="tomorrow">Morgen</string>
     <string name="finish">Klaar</string>
+    <string name="finishAll">Hele taak klaar</string>
+    <string name="subtasks">%1$d van %2$d subtaken klaar</string>
+    <string name="cut">+%1$d op je telefoon</string>
     <string name="dayLater">1 dag later</string>
     <string name="weekLater">1 week later</string>
     <string name="nextWeek">Volgende week</string>

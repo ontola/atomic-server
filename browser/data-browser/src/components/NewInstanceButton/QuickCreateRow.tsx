@@ -1,19 +1,15 @@
-import {
-  FaComment,
-  FaFileLines,
-  FaFolder,
-  FaPlus,
-  FaTable,
-  FaVideo,
-} from 'react-icons/fa6';
+import { LuPlus } from 'react-icons/lu';
 import type { CSSProperties, JSX } from 'react';
 import { css, keyframes, styled } from 'styled-components';
 import { transparentize } from 'polished';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { UiHint } from '../UiHint';
+import { SIDEBAR_ROW_HEIGHT } from '../SideBar/SidebarCSSVars';
+import { IconSlot } from '../SideBar/SideBarMenuItem';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { dataBrowser } from '@tomic/react';
+import { getIconForClass } from '../../helpers/iconMap';
 import { useNewRoute } from '../../helpers/useNewRoute';
 import { useNewActionDiscovered } from '../../hooks/useNewActionDiscovered';
 
@@ -28,9 +24,6 @@ interface QuickCreateRowProps {
   onItemClick?: () => unknown;
 }
 
-/** Leading column width matches sidebar tree class / caret slot (see SidebarItemTitle). */
-const SIDEBAR_LEADING_SLOT = '1.5rem';
-
 /** Shared by the sidebar, the in-app palette and the desktop launcher.
  * Stable ids also serve as English search terms when titles are translated. */
 export function useQuickCreateShortcuts() {
@@ -40,35 +33,35 @@ export function useQuickCreateShortcuts() {
       type: dataBrowser.classes.meeting,
       title: 'New Meeting',
       aliases: ['vergadering', 'overleg'],
-      Icon: FaVideo,
+      Icon: getIconForClass(dataBrowser.classes.meeting),
     },
     {
       id: 'document',
       type: dataBrowser.classes.documentV2,
       title: 'New Document',
       aliases: [],
-      Icon: FaFileLines,
+      Icon: getIconForClass(dataBrowser.classes.documentV2),
     },
     {
       id: 'table',
       type: dataBrowser.classes.table,
       title: 'New Table',
       aliases: ['tabel'],
-      Icon: FaTable,
+      Icon: getIconForClass(dataBrowser.classes.table),
     },
     {
       id: 'folder',
       type: dataBrowser.classes.folder,
       title: 'New Folder',
       aliases: ['map'],
-      Icon: FaFolder,
+      Icon: getIconForClass(dataBrowser.classes.folder),
     },
     {
       id: 'chatroom',
       type: dataBrowser.classes.chatroom,
       title: 'New ChatRoom',
       aliases: ['chat room', 'chatruimte'],
-      Icon: FaComment,
+      Icon: getIconForClass(dataBrowser.classes.chatroom),
     },
   ];
 }
@@ -102,10 +95,10 @@ export function QuickCreateRow({
         navigateToNewRoute();
       }}
     >
-      <PlusSlot>
-        <FaPlus />
-      </PlusSlot>
-      <NewLabelText>New</NewLabelText>
+      <IconSlot aria-hidden>
+        <LuPlus />
+      </IconSlot>
+      <span>New</span>
     </NewResourceTrigger>
   );
 
@@ -155,11 +148,12 @@ const NewResourceTrigger = styled.button<{ $highlight: boolean }>`
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
+  min-height: ${SIDEBAR_ROW_HEIGHT.var()};
   border: none;
   background: transparent;
   margin: 0;
-  padding: 0.2rem;
+  padding: 0.1rem 0.2rem;
   border-radius: ${p => p.theme.radius};
   cursor: pointer;
   color: ${p => p.theme.colors.textLight};
@@ -200,22 +194,6 @@ const NewResourceTrigger = styled.button<{ $highlight: boolean }>`
         animation: none;
       }
     `}
-`;
-
-const PlusSlot = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: ${SIDEBAR_LEADING_SLOT};
-
-  svg {
-    font-size: 0.85rem;
-  }
-`;
-
-const NewLabelText = styled.span`
-  font-size: 0.9rem;
 `;
 
 /**

@@ -35,6 +35,8 @@ export function notificationHeadline(
       return comment
         ? `${who} assigned you a comment on ${on}`
         : `${who} assigned ${on} to you`;
+    case 'access-granted':
+      return `${who} shared ${on} with you`;
     default:
       return undefined;
   }

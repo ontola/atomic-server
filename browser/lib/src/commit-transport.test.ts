@@ -1,17 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
-import { decodeB64 } from './base64.js';
+import { decodeB64, encodeB64 } from './base64.js';
+import { bytesToHex } from './value.js';
 import {
   NativeClientDb,
   NativeCryptoProvider,
   type NativeChannel,
 } from './client-db.native.js';
-import type { ClientDbWorker } from './client-db.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
-import { Store } from './store.js';
+import { Store, StoreEvents } from './store.js';
+import { isReadOnlyRefusal } from './error.js';
+
+/** `READ_ONLY` in `lib/src/runtime/node.rs`. */
+const READ_ONLY = 'You can only read this, so nothing was changed.';
 
 /**
  * The Flutter app's embedded renderer: a `connect: false` store whose host
@@ -19,13 +23,18 @@ import { Store } from './store.js';
  * transport, a page like that never saved an edit anywhere the host kept:
  * typed text was gone once the page closed.
  */
-async function embeddedStore({ transport = true } = {}) {
+async function embeddedStore({ transport = true, noServer = false } = {}) {
   const keys = await Agent.generateKeyPair();
   const agentDID = `did:ad:agent:${keys.publicKey}`;
   const key = new JSCryptoProvider(keys.privateKey);
   const calls: Array<[string, unknown[]]> = [];
   /** Commits the host applied, as it received them. */
   const applied: Array<Record<string, unknown>> = [];
+  /** What the host has, as it answers a read; `readOnly` makes it refuse. */
+  const host = {
+    readOnly: false,
+    rows: new Map<string, { jsonAd: string; snapshot: string }>(),
+  };
 
   // The host's side of the channel: signs, applies, keeps no page database.
   const channel: NativeChannel = {
@@ -42,14 +51,14 @@ async function embeddedStore({ transport = true } = {}) {
         case 'signBytes':
           return key.signBytes(decodeB64(args[0] as string));
         case 'applyCommit':
+          if (host.readOnly) throw new Error(READ_ONLY);
           applied.push(JSON.parse(args[0] as string));
 
           return null;
         case 'getResourcesWithSnapshots':
-          return (args[0] as string[]).map(() => ({
-            jsonAd: null,
-            snapshot: null,
-          }));
+          return (args[0] as string[]).map(
+            s => host.rows.get(s) ?? { jsonAd: null, snapshot: null },
+          );
         case 'outboxEntries':
         case 'query':
           return method === 'query' ? { subjects: [], count: 0 } : [];
@@ -62,10 +71,11 @@ async function embeddedStore({ transport = true } = {}) {
   const store = new Store({
     serverUrl: 'https://embed.invalid',
     connect: false,
+    noServer,
     agent: new Agent(new NativeCryptoProvider(channel), agentDID),
     commitTransport: transport ? db.commitTransport : undefined,
   });
-  store.setClientDb(db as unknown as ClientDbWorker);
+  store.setClientDb(db);
   await db.waitForInit();
 
   vi.spyOn(store, 'getProperty').mockRejectedValue(
@@ -79,7 +89,7 @@ async function embeddedStore({ transport = true } = {}) {
   (store as unknown as { client: { postCommit: unknown } }).client.postCommit =
     postCommit;
 
-  return { store, db, agentDID, calls, applied, fetch, postCommit };
+  return { store, db, host, agentDID, calls, applied, fetch, postCommit };
 }
 
 const named = (store: Store, name: string) =>
@@ -194,5 +204,148 @@ describe('a commit transport', () => {
       expect(store.getSyncStatus().pendingDirtyCount).toBe(0),
     );
     expect(applied[0][commits.properties.subject]).toBe(doc.subject);
+  });
+});
+
+// The app's node refuses what the person may only read and keeps nothing of it.
+// The page kept showing the change, and offered it to the node again and again.
+describe('a change the host refuses, as the person may only read it', () => {
+  async function readOnlyDoc() {
+    const embed = await embeddedStore({ noServer: true });
+    const { store, host } = embed;
+    const doc = await named(store, 'Their title');
+    await doc.save();
+    host.rows.set(doc.subject, {
+      jsonAd: JSON.stringify({
+        '@id': doc.subject,
+        [core.properties.name]: 'Their title',
+        [commits.properties.lastCommit]: doc.get(commits.properties.lastCommit),
+      }),
+      snapshot: encodeB64(doc.getLoroDoc()!.export({ mode: 'snapshot' })),
+    });
+    host.readOnly = true;
+    const errors: Error[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e));
+
+    return { ...embed, doc, errors };
+  }
+
+  it('puts back what the host has and says so', async () => {
+    const { store, host, applied, doc, errors } = await readOnlyDoc();
+
+    await doc.set(core.properties.name, 'My title');
+    await expect(doc.save()).rejects.toThrow(READ_ONLY);
+
+    await vi.waitFor(() =>
+      expect(doc.get(core.properties.name)).toBe('Their title'),
+    );
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every(isReadOnlyRefusal)).toBe(true);
+    expect(store.outbox.hasPending(doc.subject)).toBe(false);
+    await vi.waitFor(() => expect(store.getSaveState(doc).kind).toBe('idle'));
+
+    // With the right given later, the next edit is only that edit.
+    host.readOnly = false;
+    await doc.set(core.properties.description, 'Now I may');
+    await expect(doc.save()).resolves.toBe('persisted');
+    expect(applied).toHaveLength(2);
+    expect(applied[1][commits.properties.isGenesis]).toBeUndefined();
+    expect(doc.get(core.properties.name)).toBe('Their title');
+  });
+
+  it('refuses a new resource again when it is saved again', async () => {
+    const { store, host } = await readOnlyDoc();
+    const draft = await named(store, 'Document');
+
+    await expect(draft.save()).rejects.toThrow(READ_ONLY);
+    expect(store.outbox.hasPending(draft.subject)).toBe(false);
+    await expect(draft.save()).rejects.toThrow(READ_ONLY);
+
+    host.readOnly = false;
+    await expect(draft.save()).resolves.toBe('persisted');
+  });
+
+  it('brings back what could not be deleted', async () => {
+    const { store, doc } = await readOnlyDoc();
+
+    await expect(doc.destroy()).rejects.toThrow(READ_ONLY);
+
+    await vi.waitFor(() => expect(store.resources.has(doc.subject)).toBe(true));
+    expect(
+      (await store.getResource(doc.subject)).get(core.properties.name),
+    ).toBe('Their title');
+  });
+});
+
+// Seen in the Flutter app: every upload in an embedded page failed with
+// "a.blake3Hash is not a function".
+describe('an upload in the embedded page', () => {
+  const ABC_HASH =
+    '6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85';
+  const picture = () => new File(['abc'], 'cover.png', { type: 'image/png' });
+
+  async function upload(optimistic: boolean) {
+    const embed = await embeddedStore({ noServer: true });
+    const drive = await named(embed.store, 'Photos');
+    await drive.save();
+    const [subject] = await embed.store.uploadFiles(
+      [picture()],
+      drive.subject,
+      { optimistic },
+    );
+
+    return { ...embed, drive, subject };
+  }
+
+  it.each([false, true])(
+    'gives the host the bytes, then the File (optimistic: %s)',
+    async optimistic => {
+      const { store, calls, applied, drive, subject, fetch } =
+        await upload(optimistic);
+      await vi.waitFor(() => expect(applied).toHaveLength(2));
+
+      const puts = calls.filter(([method]) => method === 'putBlob');
+      expect(puts).toHaveLength(1);
+      const [hash, bytes] = puts[0][1] as [string, string];
+      expect(bytesToHex(decodeB64(hash))).toBe(ABC_HASH);
+      expect(new TextDecoder().decode(decodeB64(bytes))).toBe('abc');
+
+      const file = store.getResourceLoading(subject);
+      expect(file.getClasses()).toEqual([server.classes.file]);
+      expect(file.get(core.properties.parent)).toBe(drive.subject);
+      expect(file.get('https://atomicdata.dev/properties/drive')).toBe(
+        drive.subject,
+      );
+      expect(file.get(server.properties.filename)).toBe('cover.png');
+      expect(file.get(server.properties.filesize)).toBe(3);
+      expect(file.get(server.properties.mimetype)).toBe('image/png');
+      expect(file.get('https://atomicdata.dev/properties/blob')).toBe(
+        `atomic:blob:${ABC_HASH}`,
+      );
+      // Synced to other devices, so never the origin this page was made with.
+      expect(file.get(server.properties.downloadUrl)).toBe(
+        `/download/files/${ABC_HASH}`,
+      );
+
+      const genesis = applied[1];
+      expect(genesis[commits.properties.isGenesis]).toBe(true);
+      expect(genesis[commits.properties.subject]).toBe(subject);
+      expect(calls.findIndex(([m]) => m === 'putBlob')).toBeLessThan(
+        calls.findLastIndex(([m]) => m === 'applyCommit'),
+      );
+      expect(JSON.stringify(calls)).not.toContain('embed.invalid');
+      await vi.waitFor(() =>
+        expect(store.outbox.hasPending(subject)).toBe(false),
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says so when the host cannot do what only a page database can', async () => {
+    const { store, drive } = await upload(false);
+
+    await expect(store.exportCsv(drive.subject)).rejects.toThrow(
+      'This app cannot export a table yet.',
+    );
   });
 });

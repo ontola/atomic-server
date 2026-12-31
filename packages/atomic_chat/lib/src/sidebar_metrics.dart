@@ -17,7 +17,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
 class SidebarMetrics {
   final bool compact;
 
-  /// The least height of a tree / panel row (it grows with the text scale).
+  /// The least height of a tree row, a panel row or a panel's heading (it grows with the text scale).
   final double rowHeight;
   final double iconSize;
 
@@ -39,9 +39,6 @@ class SidebarMetrics {
   /// the row's.
   final double chevronSlot;
 
-  /// The least height of a panel header band.
-  final double headerHeight;
-  final double headerTextSize;
   final double driveHeaderHeight;
   final double driveAvatar;
   final double driveNameSize;
@@ -57,8 +54,6 @@ class SidebarMetrics {
     required this.indent,
     required this.chevronSize,
     required this.chevronSlot,
-    required this.headerHeight,
-    required this.headerTextSize,
     required this.driveHeaderHeight,
     required this.driveAvatar,
     required this.driveNameSize,
@@ -66,7 +61,7 @@ class SidebarMetrics {
 
   static const touch = SidebarMetrics(
     compact: false,
-    rowHeight: 56,
+    rowHeight: 48,
     iconSize: 20,
     iconSlot: 24,
     gap: 10,
@@ -75,8 +70,6 @@ class SidebarMetrics {
     indent: 16,
     chevronSize: 22,
     chevronSlot: 40,
-    headerHeight: 48,
-    headerTextSize: 14,
     driveHeaderHeight: 40,
     driveAvatar: 28,
     driveNameSize: 20,
@@ -95,8 +88,6 @@ class SidebarMetrics {
     indent: 16,
     chevronSize: 22,
     chevronSlot: 40,
-    headerHeight: 48,
-    headerTextSize: 14,
     driveHeaderHeight: 40,
     driveAvatar: 28,
     driveNameSize: 20,
@@ -113,8 +104,6 @@ class SidebarMetrics {
     indent: 14,
     chevronSize: 16,
     chevronSlot: 24,
-    headerHeight: 30,
-    headerTextSize: 12,
     driveHeaderHeight: 40,
     driveAvatar: 28,
     driveNameSize: 15,
@@ -203,10 +192,16 @@ class SidebarRow extends StatefulWidget {
     this.tooltip,
   });
 
-  /// The compact title style: [size] sp with a 1.2 line height.
+  /// The title style of rows and headings: [size] sp with a 1.2 line height,
+  /// and no letter spacing, as in a list tile.
   static TextStyle text(Color color, double size,
           {FontWeight weight = FontWeight.w400}) =>
-      TextStyle(color: color, fontSize: size, height: 1.2, fontWeight: weight);
+      TextStyle(
+          color: color,
+          fontSize: size,
+          height: 1.2,
+          fontWeight: weight,
+          letterSpacing: 0);
 
   static StrutStyle strut(double size) =>
       StrutStyle(fontSize: size, height: 1.2, forceStrutHeight: true);

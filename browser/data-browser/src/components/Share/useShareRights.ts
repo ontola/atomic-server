@@ -19,12 +19,17 @@ async function saveRights(
   readers: string[],
   appenders: string[],
 ) {
-  await resource.set(core.properties.write, writers);
   await resource.set(core.properties.read, readers);
 
-  // Few resources have `append`: do not add an empty one.
-  if (appenders.length !== resource.getSubjects(APPEND_RIGHT).length) {
-    await resource.set(APPEND_RIGHT, appenders);
+  // Few resources have `append`, and some have no `write`: do not add an empty
+  // one. Both lists only ever get longer or shorter here, by one or more.
+  for (const [property, agents] of [
+    [core.properties.write, writers],
+    [APPEND_RIGHT, appenders],
+  ] as const) {
+    if (agents.length !== resource.getSubjects(property).length) {
+      await resource.set(property, agents);
+    }
   }
 
   await resource.save();
@@ -39,6 +44,7 @@ export async function grantShareAccess(
   me: string | undefined,
   inherited: MergedRight[],
 ): Promise<boolean> {
+  await resource.loadRights();
   const writers = resource.getSubjects(core.properties.write);
   const readers = resource.getSubjects(core.properties.read);
   let appenders = resource.getSubjects(APPEND_RIGHT);
@@ -83,6 +89,8 @@ export async function setShareRole(
   agent: string,
   role: AccessRole | 'remove',
 ): Promise<void> {
+  await resource.loadRights();
+
   const without = (property: string) =>
     resource.getSubjects(property).filter(id => !sameAgent(id, agent));
 
@@ -97,6 +105,36 @@ export async function setShareRole(
   if (role !== 'remove') readers.push(agent);
 
   await saveRights(resource, writers, readers, appenders);
+}
+
+/**
+ * One entry per agent. The lists can name one person in different spellings
+ * (`did:ad:agent:`, `atomic:agent:`, an old `…/agents/` URL), so they are
+ * joined with `sameAgent`, not by string.
+ */
+export function directRights(
+  writers: string[],
+  appenders: string[],
+  readers: string[],
+): DirectRight[] {
+  const rights: DirectRight[] = [];
+  const has = (list: string[], agent: string) =>
+    list.some(id => sameAgent(id, agent));
+
+  for (const agent of [...writers, ...appenders, ...readers]) {
+    if (rights.some(right => sameAgent(right.agentSubject, agent))) continue;
+
+    rights.push({
+      agentSubject: agent,
+      role: has(writers, agent)
+        ? 'write'
+        : has(appenders, agent)
+          ? 'append'
+          : 'read',
+    });
+  }
+
+  return rights;
 }
 
 /**
@@ -115,18 +153,7 @@ export function useShareRights(
   const [readers] = useArray(resource, core.properties.read, valueOpts);
   const [appenders] = useArray(resource, APPEND_RIGHT, valueOpts);
 
-  const rights: DirectRight[] = [];
-
-  for (const agent of new Set([...writers, ...appenders, ...readers])) {
-    rights.push({
-      agentSubject: agent,
-      role: writers.includes(agent)
-        ? 'write'
-        : appenders.includes(agent)
-          ? 'append'
-          : 'read',
-    });
-  }
+  const rights = directRights(writers, appenders, readers);
 
   const setRole = (agent: string, role: AccessRole | 'remove') =>
     setShareRole(resource, agent, role);

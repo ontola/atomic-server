@@ -1,5 +1,5 @@
 import toast from 'react-hot-toast';
-import type { Property, Resource } from '@tomic/react';
+import { isReadOnlyRefusal, type Property, type Resource } from '@tomic/react';
 import { FaFloppyDisk } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -38,7 +38,8 @@ export function ValueFormEdit({
       onClose();
     } catch (e) {
       setErr(e);
-      toast.error('Could not save resource...');
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(e)) toast.error('Could not save resource...');
     }
   };
 

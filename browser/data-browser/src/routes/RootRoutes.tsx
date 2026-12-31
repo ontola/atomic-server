@@ -26,6 +26,7 @@ import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { getHomeDrive } from '../helpers/homeDrive';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import { PluginContactQuestion } from '../chunks/PluginRuns/PluginContactQuestion';
 
 export const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -61,7 +62,7 @@ export const rootRoute = createRootRoute({
         </IdentityReconcileGate>
         {/* Consumes scanned/tapped atomic://pair deep links (QR pairing). */}
         <PairingLinkHandler />
-        {/* Desktop: where the Option/Alt+K launcher window sends what was picked. */}
+        {/* Desktop: where the tray and Option/Alt+A launcher send a selection. */}
         <LauncherOpenListener />
         {/* Keeps the device-lock heartbeat alive and enforces idle policies
             while the app is open (no-op unless a policy is set). */}
@@ -69,6 +70,8 @@ export const rootRoute = createRootRoute({
         {/* Explains, before the browser asks, why something on screen wants
             to reach the person's own computer or home network. */}
         <HeldLocalNetworkNotice />
+        {/* Asks before a plugin contacts another server. */}
+        <PluginContactQuestion />
         {/* These three have nothing to do for the first screen; mounting them
             after the first paint keeps their work out of it. */}
         <Deferred>

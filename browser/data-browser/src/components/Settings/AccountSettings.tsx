@@ -10,6 +10,7 @@ import { RecoveryCheck } from '../RecoveryCheck';
 import { ConnectedAppsCard } from '../ConnectedAppsCard';
 import { AgentProfileHeader } from '../AgentProfileHeader';
 import { DeviceLockCard } from '../DeviceLockCard';
+import { AccountSwitcher } from '../KeptAccounts';
 import { SignInButton } from '../SignInButton';
 import { editURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -20,11 +21,8 @@ import { paths } from '../../routes/paths';
 import { useSignOut } from '../../hooks/useSignOut';
 import { clearHeartbeat } from '../../helpers/deviceLock';
 import toast from 'react-hot-toast';
-import { saveAgentToIDB } from '@helpers/agentStorage';
-import { Dialog, useDialog } from '../Dialog';
-import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
-import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
-import { GuestSignOutConfirm } from './GuestSignOutConfirm';
+import { lockAllAccounts } from '@helpers/accountSwitch';
+import { useSignOutGuard } from '../../hooks/useSignOutGuard';
 import { SettingsSection } from './SettingsSection';
 import { useSettingsSearch } from './SettingsSearch';
 import { settingsKeywords } from './settingsKeywords';
@@ -64,10 +62,7 @@ export function AccountSettings() {
   const navigate = useNavigateWithTransition();
   const leavingAccount = useRef(false);
   const signOut = useSignOut();
-  const linked = useIsLinkedToAccount();
-  const [confirmProps, showConfirm, closeConfirm, confirmOpen] = useDialog();
-  // The options of the sign-out the guest was asked to confirm.
-  const [pendingSignOut, setPendingSignOut] = useState<{ forget?: boolean }>();
+  const { guard, checking, dialog } = useSignOutGuard();
   const { section } = useSettingsSearch();
 
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
@@ -104,7 +99,7 @@ export function AccountSettings() {
     clearHeartbeat();
     setAgent(undefined);
     setDrive('');
-    void saveAgentToIDB(undefined);
+    void lockAllAccounts(store);
     navigate({ to: paths.welcome, replace: true });
   }
 
@@ -115,10 +110,7 @@ export function AccountSettings() {
    * machines.
    */
   function requestSignOut(options: { forget?: boolean } = {}) {
-    // A guest's key lives only here; signing out would delete it for good.
-    if (linked) return void handleSignOut(options);
-    setPendingSignOut(options);
-    showConfirm();
+    void guard(() => handleSignOut(options), options);
   }
 
   async function handleSignOut({ forget = false } = {}) {
@@ -207,29 +199,17 @@ export function AccountSettings() {
             <Button
               subtle
               title='Sign out of this device.'
+              disabled={checking}
               onClick={() => requestSignOut()}
               data-test='sign-out'
             >
               Sign out
             </Button>
           </Row>
+          <AccountSwitcher />
         </Column>
       </SettingsSection>
-      <Dialog {...confirmProps} width='30rem'>
-        {confirmOpen && (
-          <GuestSignOutConfirm
-            onCancel={closeConfirm}
-            onSaveFirst={() => {
-              closeConfirm();
-              openSaveWorkDialog();
-            }}
-            onConfirm={() => {
-              closeConfirm();
-              void handleSignOut(pendingSignOut);
-            }}
-          />
-        )}
-      </Dialog>
+      {dialog}
       <SettingsSection
         label='Security'
         id='account'
@@ -279,6 +259,7 @@ export function AccountSettings() {
               <Button
                 subtle
                 title='Sign out and remove this device’s copy of your encrypted backup'
+                disabled={checking}
                 onClick={() => requestSignOut({ forget: true })}
                 data-test='sign-out-forget'
               >

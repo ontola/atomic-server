@@ -110,6 +110,51 @@ window.__atomicFrameSources = new Promise(function (resolve) {
   return shell({ ...parts, csp: cspOf(hashes.join(' ')) });
 }
 
+/**
+ * The frame of a server plugin's view as a file the app ships, for a page that
+ * is not of the plugin's server: a port of `render_plugin_ui_html` in
+ * `server/src/handlers/plugin_ui.rs`. As there, the page posts the script and
+ * the stylesheet, and the view's own SDK talks to the host over the window.
+ * The script runs from a `blob:` URL, since a file has no nonce to give it.
+ */
+export function pluginFrameFile(hash: (script: string) => string): string {
+  const script = `
+// Without the sandbox the view would run as the app itself.
+if (window.origin !== 'null') throw new Error('A plugin frame needs an opaque origin.');
+var loaded = false;
+window.addEventListener('message', function (e) {
+  if (e.source !== window.parent) return;
+  if (e.data && e.data.type === '__atomic_style') {
+    var s = document.getElementById('__atomic_theme');
+    if (s) s.textContent = e.data.css;
+  }
+  if (!loaded && e.data && e.data.type === '__atomic_plugin_assets' &&
+      typeof e.data.js === 'string' && typeof e.data.css === 'string') {
+    loaded = true;
+    var style = document.createElement('style');
+    style.textContent = e.data.css;
+    document.head.appendChild(style);
+    import(URL.createObjectURL(new Blob([e.data.js], { type: 'text/javascript' })));
+  }
+});
+window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');
+`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="${cspOf(`'sha256-${hash(script)}'`)}" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Plugin</title>
+<style>html,body{margin:0;padding:0;height:100%}#root{height:100%}</style>
+<style id="__atomic_theme"></style>
+<script>${script}</script>
+</head>
+<body><div id="root"></div></body>
+</html>`;
+}
+
 /** What {@link appFrameFile} waits for. */
 export function appFrameSources(sources: { source: string; client: string }) {
   return { type: '__atomic_app_sources', ...sources };
@@ -142,9 +187,15 @@ ${data}<script type="module"${scriptAttributes}>
 const root = document.getElementById('root');
 try {
   const sources = ${sources};
-  const load = text => import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
-  const plugin = await load(sources.source);
-  const { store } = await load(sources.client);
+  const load = (text, name) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    window.__atomicModules.push([url, name]);
+    return import(url);
+  };
+  // First, as the client of a check sets the clock and chance that also the top
+  // level of an app has to go by.
+  const { store } = await load(sources.client, 'store');
+  const plugin = await load(sources.source, 'app');
   if (typeof plugin.view !== 'function') {
     throw new Error('This app exports no view() function.');
   }
@@ -180,20 +231,45 @@ window.__atomicPost = function (message) {
   window.__atomicHostPort.then(function (port) { port.postMessage(message); });
 };
 
-window.__atomicReportError = function (error, phase) {
+// The address of a module is random and says nothing: a stack has its name.
+window.__atomicModules = [];
+window.__atomicReportError = function (error, phase, where) {
   var message = error && error.message ? error.message : String(error);
+  var stack = error && error.stack ? String(error.stack) : '';
+  // A syntax error's own stack does not name the line; the event does.
+  if (where && stack.indexOf(where) < 0) stack += (stack && '\\n') + '    at ' + where;
+  window.__atomicModules.forEach(function (module) {
+    stack = stack.split(module[0]).join(module[1]);
+  });
 
   window.__atomicPost({
     type: '__atomic_plugin_error',
     phase: phase || 'runtime',
     message: message,
-    stack: error && error.stack ? String(error.stack) : undefined,
+    stack: stack || undefined,
   });
 };
 
 window.addEventListener('error', function (e) {
-  window.__atomicReportError(e.error || e.message, 'runtime');
+  var where = e.filename && e.lineno ? e.filename + ':' + e.lineno + ':' + e.colno : undefined;
+  window.__atomicReportError(e.error || e.message, 'runtime', where);
 });
+
+// What an app logs as an error it caught itself. The host keeps it for the
+// app's author and shows nobody anything.
+var consoleError = console.error;
+console.error = function () {
+  consoleError.apply(console, arguments);
+  try {
+    window.__atomicPost({
+      type: '__atomic_plugin_console',
+      message: Array.prototype.map.call(arguments, function (value) {
+        if (value && value.message) return String(value.name || 'Error') + ': ' + value.message;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }).join(' ').slice(0, 1000),
+    });
+  } catch (e) {}
+};
 
 window.addEventListener('unhandledrejection', function (e) {
   window.__atomicReportError(e.reason, 'runtime');

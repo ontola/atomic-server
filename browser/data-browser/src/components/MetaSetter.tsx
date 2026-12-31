@@ -4,6 +4,7 @@ import { useLocation } from '@tanstack/react-router';
 
 import { useSettings } from '../helpers/AppSettings';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
+import { useItemTask } from './MyTasks/useTaskLink';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { isHostedDistribution } from '../helpers/managedServer';
 import { pathNames } from '../routes/paths';
@@ -82,11 +83,13 @@ export function MetaSetter(): JSX.Element {
   // `memory/react-compiler-resource-proxy-pitfall.md`.
   const routeTitle = useRouteTitle();
   const queryTitle = useQueryTitle(resource);
+  const itemTitle = useItemTask(resource)?.title;
   const brand = appName();
   const hasName = name !== undefined && name !== '';
   // A resource shows its own name, a settings-style page its own title; the
   // product name closes either one, and stands alone while nothing is known.
-  const pageTitle = routeTitle ?? queryTitle ?? (hasName ? title : undefined);
+  const pageTitle =
+    routeTitle ?? queryTitle ?? itemTitle ?? (hasName ? title : undefined);
   const displayTitle = pageTitle ? `${pageTitle} · ${brand}` : brand;
   const displayDescription =
     !routeTitle && hasName && description

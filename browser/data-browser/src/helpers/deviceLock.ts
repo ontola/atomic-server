@@ -146,18 +146,27 @@ export function shouldLock(
   return gap > ms;
 }
 
+/** Every account with a policy that is due, also one not in use now. */
+export function subjectsToLock(now = Date.now()): string[] {
+  return Object.keys(readPolicies()).filter(subject =>
+    shouldLock(subject, now),
+  );
+}
+
 /**
  * Keep the heartbeat current while the app is open, and report when the gap
- * has grown past the policy (a tab left open past an idle timeout). Returns a
- * disposer.
+ * has grown past the policy (a tab left open past an idle timeout). `onTick`
+ * runs before the clocks move on, to check other accounts. Returns a disposer.
  */
 export function startLockHeartbeat(
   agentSubject: string | undefined,
   onShouldLock: () => void,
+  onTick?: () => void,
   intervalMs = 20_000,
 ): () => void {
   if (typeof window === 'undefined') return () => undefined;
 
+  onTick?.();
   beat();
 
   const tick = () => {
@@ -169,6 +178,8 @@ export function startLockHeartbeat(
 
       return;
     }
+
+    onTick?.();
 
     try {
       localStorage.setItem(LAST_OPEN_KEY, String(Date.now()));

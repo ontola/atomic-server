@@ -5,39 +5,45 @@ use std::collections::HashMap;
 
 use super::{
     build_args, call, cat, create, destroy, drive_or_default, list_exports, log, ls, note, query,
-    remove, revert, search, set, share, Backend, CatOpts, CreateOpts, Cx, Format, QueryOpts,
-    SearchArgs, ShareOpts,
+    remove, revert, search, set, share,
+    tasks::{mark, tasks, TasksOpts},
+    Backend, CatOpts, CreateOpts, Cx, Format, LsOpts, QueryOpts, SearchArgs, ShareOpts,
 };
 use crate::errors::AtomicResult;
 
 /// The verbs [`run`] knows.
-pub const VERBS: [&str; 12] = [
-    "ls", "cat", "query", "search", "create", "set", "remove", "destroy", "share", "call", "log",
-    "revert",
+pub const VERBS: [&str; 15] = [
+    "ls", "cat", "query", "search", "tasks", "create", "set", "finish", "reopen", "remove",
+    "destroy", "share", "call", "log", "revert",
 ];
 
 /// The verbs in a few lines, for a model's tool description and for `help`.
-pub const HELP: &str = "  ls [SUBJECT]                            what is in the drive or a folder
-  search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
-  query --class CLASS [--where prop=value] [--sort prop] [--limit N]   resources of a class
-  cat SUBJECT...                          whole resources; cat --text SUBJECT prints a document's body
-  set SUBJECT prop=value...               change properties (remove SUBJECT prop... drops them)
-  create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
-  destroy SUBJECT...                      delete resources
-  share SUBJECT --read AGENT | --write AGENT | --revoke AGENT | --public   rights
-  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
-  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again
-  call INTERFACE FUNCTION, call --list    an app's exports";
+pub const HELP: &str = "  ls [-l] [SUBJECT]  what is in the drive, a folder or a table
+  search WORDS [--parent SUBJECT]  full-text search in names, descriptions and document text
+  query --class CLASS [--where prop=value] [--sort prop] [--limit N]  resources of a class
+  tasks [--mine | --assignee NAME] [--open | --done] [--due DATE] [--status NAME]  the tasks in every shared drive
+  finish SUBJECT..., reopen SUBJECT...  tick tasks off, also repeating ones, or open them again
+  cat SUBJECT...  whole resources; cat --text SUBJECT prints a document's body
+  set SUBJECT prop=value...  change properties (remove SUBJECT prop... drops them)
+  create --class CLASS [--parent SUBJECT] prop=value...  new resources (--json - reads NDJSON); a row: create --parent TABLE prop=value...
+  destroy SUBJECT...  delete resources
+  share SUBJECT --read AGENT | --write AGENT | --revoke AGENT | --public  rights
+  log SUBJECT  versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT  the resource at a version; revert SUBJECT VERSION makes it current again
+  call INTERFACE FUNCTION, call --list  an app's exports";
 
 /// One verb's options, for `VERB --help`.
 pub fn help(verb: &str) -> Option<&'static str> {
     Some(match verb {
-        "ls" => "ls [SUBJECT] [--limit N] [--as ndjson|json|pretty]\n  The children of a resource (default: the drive), as {@id, name, class} lines.",
+        "ls" => "ls [-l] [SUBJECT] [--limit N] [--full-ids] [--as ndjson|json|pretty]\n  The children of a resource (default: the drive), as {@id, name, class} lines; the views of a table come last.\n  -l adds modified (the last change) and items (how many children it has, up to 500+).",
         "cat" => "cat SUBJECT... [--text] [--at VERSION] [--full-urls] [--as ndjson|json|pretty]\n  Whole resources, keyed by property shortname. --text prints a document's body as Markdown.\n  --at VERSION prints the resource as it was at a version from log, without changing anything.",
-        "query" => "query --class CLASS [--where COND]... [--parent SUBJECT] [--drive DRIVE] [--sort PROP] [--desc] [--limit N] [--full-urls] [--as FORMAT]\n  Resources of a class. COND is prop=value, also > >= < <= and ~ (contains). Repeat --where; all must hold.\n  List the classes with: query --class class",
-        "search" => "search WORDS [--parent SUBJECT] [--drive DRIVE] [--limit N] [--as FORMAT]\n  Full-text search in names, descriptions and document text, best hit first.",
-        "create" => "create --class CLASS [--parent SUBJECT] (prop=value... | --json OBJECT | --json -)\n  New resources. --json - reads one JSON object per line (or one array) from stdin and creates each.\n  Prints {@id, name} per resource.",
-        "set" => "set SUBJECT PROPERTY VALUE | set SUBJECT prop=value...\n  Changes properties in one commit. A select column takes a tag by its name: status=Lead.",
+        "query" => "query --class CLASS [--where COND]... [--parent SUBJECT] [--drive DRIVE] [--sort PROP] [--desc] [--limit N] [--full-ids] [--full-urls] [--as FORMAT]\n  Resources of a class. COND is prop=value, also > >= < <= and ~ (contains). Repeat --where; all must hold.\n  List the classes with: query --class class",
+        "search" => "search WORDS [--parent SUBJECT] [--drive DRIVE] [--limit N] [--full-ids] [--as FORMAT]\n  Full-text search in names, descriptions and document text, best hit first.",
+        "tasks" => "tasks [--mine | --assignee NAME] [--open | --done] [--status NAME] [--due DATE] [--table TABLE] [--drive DRIVE] [--limit N] [--full-ids] [--as FORMAT]\n  The tasks in every shared drive, open ones first, by due date: {@id, name, status, assignees, due, done, repeat, table, drive, subtasks}.\n  --mine: assigned to the person you act for ($PERSON). --due: due on or before that day (YYYY-MM-DD, today, tomorrow; days are UTC).\n  --status takes the name of a status, --table and --drive a name or a subject. subtasks is how many are done, 2/4; a subtask is listed itself when it has a status or an assignee.",
+        "finish" => "finish SUBJECT...\n  Marks tasks done, as the app does: the status, the time, and for a repeating task a check-in for this period only.",
+        "reopen" => "reopen SUBJECT...\n  Makes done tasks open again.",
+        "create" => "create [--class CLASS] [--parent SUBJECT] [--full-ids] (prop=value... | --json OBJECT | --json -)\n  New resources. Without --class, a new row of the table that --parent names, with that table's defaults. --json - reads one JSON object per line (or one array) from stdin and creates each.\n  Prints {@id, name} per resource.",
+        "set" => "set SUBJECT PROPERTY VALUE | set SUBJECT prop=value...\n  Changes properties in one commit. A select column takes a tag by its name (status=Lead), a person column a person's: assignees=Anna.",
         "remove" => "remove SUBJECT PROPERTY...\n  Removes properties in one commit.",
         "destroy" => "destroy SUBJECT...\n  Deletes resources.",
         "share" => "share SUBJECT [--read AGENT]... [--write AGENT]... [--revoke AGENT]... [--public]\n  Changes who may read and write. AGENT is an agent id, or public.",
@@ -62,6 +68,13 @@ impl Parsed {
         let mut iter = args.iter();
         let mut only_rest = false;
         while let Some(arg) = iter.next() {
+            // `-l` is the one short option, of `ls`.
+            if let Some(short) = arg.strip_prefix('-').filter(|s| !only_rest && s.len() == 1) {
+                if switches.contains(&short) {
+                    flags.entry(short.to_string()).or_default();
+                    continue;
+                }
+            }
             if only_rest || !arg.starts_with("--") || arg == "-" {
                 rest.push(arg.clone());
                 continue;
@@ -150,11 +163,23 @@ fn rows<B: Backend>(cx: Cx<'_, B>, parsed: &Parsed, default: usize) -> AtomicRes
 
 /// Runs a verb with its command-line arguments.
 pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> AtomicResult<()> {
+    // Short refs are written out here and in `Cx::stdin`, the two places a
+    // verb gets text from, so no verb has to know them.
+    let mut whole = Vec::with_capacity(args.len());
+    for arg in args {
+        whole.push(cx.b.expand(arg).await?);
+    }
+    let args = whole.as_slice();
     match verb {
         "ls" => {
-            let parsed = Parsed::new(verb, args, &["limit", "as"], &[])?;
+            let parsed = Parsed::new(verb, args, &["limit", "as"], &["l", "full-ids"])?;
             let subject = parsed.rest.first().cloned();
-            ls(cx, subject, rows(cx, &parsed, 500)?, parsed.format()?).await
+            let opts = LsOpts {
+                limit: rows(cx, &parsed, 500)?,
+                long: parsed.has("l"),
+                full_ids: parsed.has("full-ids"),
+            };
+            ls(cx, subject, opts, parsed.format()?).await
         }
         "cat" => {
             let parsed = Parsed::new(verb, args, &["as", "at"], &["text", "full-urls"])?;
@@ -173,7 +198,7 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
                 verb,
                 args,
                 &["class", "where", "parent", "drive", "sort", "limit", "as"],
-                &["desc", "full-urls"],
+                &["desc", "full-urls", "full-ids"],
             )?;
             let opts = QueryOpts {
                 class: parsed.one("class").ok_or_else(|| need(verb, "--class"))?,
@@ -184,11 +209,17 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
                 desc: parsed.has("desc"),
                 limit: rows(cx, &parsed, 100)?,
                 full_urls: parsed.has("full-urls"),
+                full_ids: parsed.has("full-ids"),
             };
             query(cx, opts, parsed.format()?).await
         }
         "search" => {
-            let parsed = Parsed::new(verb, args, &["parent", "drive", "limit", "as"], &[])?;
+            let parsed = Parsed::new(
+                verb,
+                args,
+                &["parent", "drive", "limit", "as"],
+                &["full-ids"],
+            )?;
             if parsed.rest.is_empty() {
                 return Err(need(verb, "the words to search for"));
             }
@@ -197,13 +228,46 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
                 parent: parsed.one("parent"),
                 drive: parsed.one("drive"),
                 limit: rows(cx, &parsed, 20)?,
+                full_ids: parsed.has("full-ids"),
             };
             search(cx, args, parsed.format()?).await
         }
+        "tasks" => {
+            let parsed = Parsed::new(
+                verb,
+                args,
+                &["assignee", "status", "due", "table", "drive", "limit", "as"],
+                &["mine", "open", "done", "full-ids"],
+            )?;
+            let opts = TasksOpts {
+                mine: parsed.has("mine"),
+                assignee: parsed.one("assignee"),
+                status: parsed.one("status"),
+                open: match (parsed.has("open"), parsed.has("done")) {
+                    (true, false) => Some(true),
+                    (false, true) => Some(false),
+                    _ => None,
+                },
+                due: parsed.one("due"),
+                table: parsed.one("table"),
+                drive: parsed.one("drive"),
+                limit: rows(cx, &parsed, 100)?,
+                full_ids: parsed.has("full-ids"),
+            };
+            tasks(cx, opts, parsed.format()?).await
+        }
+        "finish" | "reopen" => {
+            let parsed = Parsed::new(verb, args, &[], &[])?;
+            if parsed.rest.is_empty() {
+                return Err(need(verb, "a subject"));
+            }
+            mark(cx, &parsed.rest, verb == "finish").await
+        }
         "create" => {
-            let parsed = Parsed::new(verb, args, &["class", "parent", "json"], &[])?;
+            let parsed = Parsed::new(verb, args, &["class", "parent", "json"], &["full-ids"])?;
             let opts = CreateOpts {
-                class: parsed.one("class").ok_or_else(|| need(verb, "--class"))?,
+                class: parsed.one("class"),
+                full_ids: parsed.has("full-ids"),
                 parent: parsed.one("parent"),
                 json: parsed.one("json"),
                 pairs: parsed.rest.clone(),
@@ -253,9 +317,12 @@ pub async fn run<B: Backend>(cx: Cx<'_, B>, verb: &str, args: &[String]) -> Atom
             let [interface, function] = parsed.rest.as_slice() else {
                 return Err(need(verb, "an interface and a function"));
             };
-            let args = build_args(parsed.one("json").as_deref(), &parsed.all("arg"), || {
-                cx.io.stdin()
-            })?;
+            let json = parsed.one("json");
+            let stdin = match json.as_deref() {
+                Some("-") => cx.stdin().await?,
+                _ => String::new(),
+            };
+            let args = build_args(json.as_deref(), &parsed.all("arg"), || Ok(stdin.clone()))?;
             call(cx, &drive, interface, function, args).await
         }
         "log" => {
@@ -317,7 +384,7 @@ mod tests {
             "{unknown}"
         );
         assert!(
-            unknown.to_string().contains("Usage: ls [SUBJECT]"),
+            unknown.to_string().contains("Usage: ls [-l] [SUBJECT]"),
             "{unknown}"
         );
         let missing = Parsed::new("ls", &args(&["--limit"]), &["limit"], &[])

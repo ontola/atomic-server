@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { FaPlus } from 'react-icons/fa6';
+import { LuPlus } from 'react-icons/lu';
 import { appPanelSubjects, useDriveApps } from '@chunks/AppPage/useDriveApps';
 import { useInstallations } from '../../views/Drive/useInstallations';
 import { useSettings } from '../../helpers/AppSettings';
@@ -51,7 +51,7 @@ export function AppsPanel({
         }}
       >
         <SideBarMenuRowIcon>
-          <FaPlus />
+          <LuPlus />
         </SideBarMenuRowIcon>
         <SideBarMenuRowLabel>Discover apps</SideBarMenuRowLabel>
       </SideBarMenuRow>

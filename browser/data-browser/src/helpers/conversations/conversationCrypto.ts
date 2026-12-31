@@ -196,20 +196,6 @@ export async function sealFile(
   return wasm.conversationSealFile(conversation, plaintext);
 }
 
-/**
- * Decrypts what {@link sealFile} produced. Throws when the key is wrong, the
- * bytes were altered, or the file was sealed for another conversation.
- */
-export async function openFile(
-  conversation: string,
-  key: string,
-  ciphertext: Uint8Array,
-): Promise<Uint8Array> {
-  const wasm = await loadWasm();
-
-  return wasm.conversationOpenFile(conversation, key, ciphertext);
-}
-
 /** What a SealedMessage carries inside `sealed`: what a Message would carry
  *  in the clear. */
 export interface SealedPayload {

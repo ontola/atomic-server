@@ -39,6 +39,7 @@ vi.mock('./FloatingActions', () => ({
   FloatingActions: () => null,
   floatingHoverStyles: '',
 }));
+vi.mock('../../AppBuildingSign', () => ({ AppBuildingSign: () => null }));
 vi.mock('../../Presence/SidebarPresence', () => ({
   SidebarPresence: () => null,
 }));

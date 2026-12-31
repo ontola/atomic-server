@@ -12,6 +12,7 @@ import {
   Collection,
   dataBrowser,
   DataBrowser,
+  type JSONValue,
   Resource,
   unknownSubject,
   useMemberFromCollection,
@@ -21,9 +22,9 @@ import { Cell } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { TableCell } from './TableCell.js';
 import type { TableColumn } from './useTableColumns.js';
 import { styled, keyframes } from 'styled-components';
-import { useTableEditorContext } from '@tomic/table';
+import { CursorMode, useTableEditorContext } from '@tomic/table';
 import { FaTriangleExclamation } from 'react-icons/fa6';
-import { useIsUnsavedDraft } from './draftRow.js';
+import { useIsIncompleteDraft, useIsUnsavedDraft } from './draftRow.js';
 import { useMaterializeWhenDeselected } from './useMaterializeWhenDeselected.js';
 import { withRowDefaults } from './rowDefaults.js';
 
@@ -44,7 +45,7 @@ const WarningIcon = styled(FaTriangleExclamation)`
 
 const TableCellMemo = memo(TableCell);
 
-function useMarkings(row: Resource, index: number) {
+function useMarkings(row: Resource, index: number, incomplete = false) {
   const { setMarkings } = useTableEditorContext();
 
   const addMarkings = useEffectEvent(() => {
@@ -69,7 +70,7 @@ function useMarkings(row: Resource, index: number) {
   });
 
   useEffect(() => {
-    if (row.commitError) {
+    if (row.commitError || incomplete) {
       addMarkings();
     }
 
@@ -78,7 +79,7 @@ function useMarkings(row: Resource, index: number) {
     };
 
     // Markings don't need to be updated when the function address changes...
-  }, [row.commitError, index]);
+  }, [row.commitError, incomplete, index]);
 }
 
 export function TableRow({
@@ -170,6 +171,9 @@ type TableNewRowProps = Omit<TableRowProps, 'collection'> & {
    * draft so the row's on-screen position persists when it materializes
    * (rows are server-sorted by `sortOrder`, falling back to `createdAt`). */
   sortOrder?: number;
+  /** What the view filters on, as values for the row. A stable getter, so a
+   * filter edit does not redraw the rows. */
+  getFilterValues: () => Record<string, JSONValue>;
 };
 
 const resourceOpts = {
@@ -184,6 +188,7 @@ export function TableNewRow({
   isLast,
   addNewRow,
   sortOrder,
+  getFilterValues,
 }: TableNewRowProps): JSX.Element {
   // A draft row: the parent minted it ahead of time with
   // `store.newResource({ deferGenesis: true })`, so it has its final subject
@@ -195,8 +200,11 @@ export function TableNewRow({
   const resource = useResource(subject, resourceOpts);
 
   const isDraft = useIsUnsavedDraft(resource);
+  const { selectedRow, cursorMode } = useTableEditorContext();
+  const inUse = selectedRow === index && cursorMode === CursorMode.Edit;
 
-  useMarkings(resource, index);
+  // Not saved, so say so once the person leaves the row.
+  useMarkings(resource, index, useIsIncompleteDraft(resource) && !inUse);
   useMaterializeWhenDeselected(resource, index);
 
   // Spawn a fresh trailing placeholder the first time *this* (bottom-most) row
@@ -225,10 +233,10 @@ export function TableNewRow({
         void resource.set(dataBrowser.properties.sortOrder, sortOrder, false);
       }
 
-      // The table's row defaults (a Status of Todo, say), for whatever the
-      // user has not filled in themselves.
+      // The view's filters and the table's row defaults (a Status of Todo,
+      // say), for whatever the user has not filled in themselves.
       for (const [property, value] of Object.entries(
-        withRowDefaults(parent, {}),
+        withRowDefaults(parent, getFilterValues()),
       )) {
         if (resource.get(property) === undefined) {
           void resource.set(property, value, false);
@@ -242,7 +250,7 @@ export function TableNewRow({
 
     spawnedRef.current = true;
     addNewRow();
-  }, [addNewRow, resource, sortOrder, parent]);
+  }, [addNewRow, resource, sortOrder, parent, getFilterValues]);
 
   return (
     <>

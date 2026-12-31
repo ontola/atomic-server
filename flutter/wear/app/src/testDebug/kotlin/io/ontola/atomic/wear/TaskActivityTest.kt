@@ -3,11 +3,14 @@ package io.ontola.atomic.wear
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.TextView
 import org.junit.After
 import org.junit.Assert.*
@@ -63,10 +66,17 @@ class TaskActivityTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** With this row in the middle of the screen. */
+    private fun captureAt(name: String, row: View) {
+        root.scrollTo(0, (row.top + row.bottom - root.height) / 2)
+        capture(name)
+    }
+
     private fun children(v: View): List<View> = listOf(v) + if (v is ViewGroup)
         (0 until v.childCount).flatMap { children(v.getChildAt(it)) } else emptyList()
 
-    private fun buttons() = children(root).filterIsInstance<Button>()
+    private fun buttons() = children(root).filterIsInstance<Button>().filter { it !is CheckBox }
+    private fun boxes() = children(root).filterIsInstance<CheckBox>()
     private fun labels() = buttons().map { it.text.toString().replace(".", "") }
 
     @Test fun showsTheWholeTitleAndWhatYouCanDo() {
@@ -101,6 +111,75 @@ class TaskActivityTest {
         assertEquals(Change.SKIP, taps.single().action)
         render("Taak-oefening", call.copy(repeat = null))
         assertEquals(listOf("Klaar", "Open op telefoon"), labels())
+    }
+
+    private val holiday = Item(call.id, "Vakantie voorbereiden", "2099-12-31", repeat = false, subtasks = listOf(
+        Subtask("1", "Paspoorten checken", true), Subtask("2", "Auto laten nakijken", true),
+        Subtask("3", "Kattenoppas regelen", false), Subtask("4", "Koffers pakken", false)))
+
+    @Test fun theSubtasksAreBetweenTheTitleAndTheButtons() {
+        val long = holiday.copy(subtasks = holiday.subtasks.take(2) + Subtask("5",
+            "Kattenoppas regelen voor de hele week en de sleutel bij de buren van nummer 14 langsbrengen", false))
+        for (size in listOf(170, 192, 225)) {
+            render("Taak-lange-subtaak", long, size)
+            captureAt("Taak-lange-subtaak-$size-midden", boxes().last())
+            render("Taak-subtaken", holiday, size)
+            captureAt("Taak-subtaken-$size-midden", boxes()[2])
+            captureAt("Taak-subtaken-$size-knop", buttons().first())
+            assertEquals(holiday.subtasks.map { it.title }, boxes().map { it.text })
+            assertEquals(listOf(true, true, false, false), boxes().map { it.isChecked })
+            assertEquals(listOf(true, true, false, false), boxes().map { it.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG != 0 })
+            val column = root.getChildAt(0) as ViewGroup
+            assertTrue(column.indexOfChild(boxes().last()) < column.indexOfChild(buttons().first()))
+            assertEquals("Hele taak klaar", labels().first())
+            for (box in boxes()) {
+                assertTrue(box.height >= 48 * screen.resources.displayMetrics.density)
+                assertEquals(0, box.layout.getEllipsisCount(box.lineCount - 1))
+            }
+        }
+        render("Taak-subtaken-meer", holiday.copy(cut = 12, cutDone = 3))
+        val more = children(root).first { it is TextView && it.text.toString() == "+12 op je telefoon" }
+        captureAt("Taak-subtaken-meer-192-midden", more)
+    }
+
+    @Test fun aTapOnASubtaskTicksItAndTheNextTapReopensIt() {
+        render("Taak-subtaken", holiday)
+        val box = boxes()[2]
+        for (done in listOf(true, false)) {
+            taps.clear()
+            assertTrue(box.performClick())
+            assertEquals(done, box.isChecked)
+            assertEquals(done, box.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG != 0)
+            assertEquals(Tap(holiday.key("me"), if (done) Change.DONE else Change.REOPEN, subtask = "3",
+                at = taps.single().at), taps.single())
+            screen.saved(taps.single())
+            assertFalse(screen.isFinishing)
+            // Saved: the same rows stay, with the place in them.
+            render("Taak-subtaak-gewisseld", holiday.tick("3", done))
+            assertSame(box, boxes()[2])
+        }
+        // Not saved: it is open again, and that is said.
+        box.performClick()
+        render("Taak-subtaak-mislukt", holiday, failed = true)
+        assertFalse(boxes()[2].isChecked)
+        assertEquals(screen.getString(R.string.failed), children(root).filterIsInstance<TextView>().first().text)
+        // Ticking the last one leaves the task open.
+        render("Taak-subtaken-klaar", holiday.tick("3", true).tick("4", true))
+        assertEquals("Hele taak klaar", labels().first())
+        screen.saved(Tap(holiday.key("me")))
+        assertTrue(screen.isFinishing)
+    }
+
+    @Test fun theCrownScrolls() {
+        controller.start().visible().windowFocusChanged(true)
+        render("Taak-subtaken", holiday)
+        assertTrue(root.isFocused)
+        root.scrollTo(0, 0)
+        val at = MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, -1f) }
+        val turn = MotionEvent.obtain(0, 0, MotionEvent.ACTION_SCROLL, 1, arrayOf(MotionEvent.PointerProperties()),
+            arrayOf(at), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
+        assertTrue(screen.window.superDispatchGenericMotionEvent(turn))
+        assertTrue(root.scrollY > 0)
     }
 
     @Test fun aTaskWithAWebAddressIsNotOpenedOnThePhone() {

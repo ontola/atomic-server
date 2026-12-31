@@ -86,7 +86,7 @@ export interface DropdownMenuProps {
   searchPlaceholder?: string;
   searchLabel?: string;
   /** Non-interactive progress above the choices while more items load. */
-  loadingStatus?: ReactNode;
+  loadingStatus?: ReactNode | ((close: () => void) => ReactNode);
   /** Shown when the filter query matches nothing. */
   noMatchText?: string;
   /**
@@ -653,7 +653,9 @@ export function DropdownMenu({
                 />
               </SearchInputWrapper>
             )}
-            {loadingStatus}
+            {typeof loadingStatus === 'function'
+              ? loadingStatus(handleClose)
+              : loadingStatus}
             {noMatch && !loadingStatus && (
               <NoResults>{noMatchText ?? 'No matching actions'}</NoResults>
             )}
@@ -690,7 +692,9 @@ export function DropdownMenu({
                   data-testid={`menu-item-${id}`}
                   disabled={disabled}
                   key={id}
-                  helper={shortcut ? `${helper} (${shortcut})` : helper}
+                  helper={
+                    helper && shortcut ? `${helper} (${shortcut})` : helper
+                  }
                   label={label}
                   selected={useKeys && effectiveSelectedIndex === i}
                   icon={icon}

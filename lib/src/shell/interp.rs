@@ -918,7 +918,10 @@ impl<H: Host> Shell<H> {
                     .first()
                     .is_some_and(|a| !a.starts_with('-') && !a.starts_with('+'));
             if verb_set {
-                return Ok(self.host.run(name, args, stdin, out, &self.clock).await);
+                return Ok(self
+                    .host
+                    .run_with_files(name, args, stdin, &self.files, out, &self.clock)
+                    .await);
             }
             if let Some(result) = self.builtin(name, args, stdin, out).await {
                 return result;
@@ -928,7 +931,7 @@ impl<H: Host> Shell<H> {
                 return match args.first() {
                     Some(verb) if self.host.has(verb) => Ok(self
                         .host
-                        .run(verb, &args[1..], stdin, out, &self.clock)
+                        .run_with_files(verb, &args[1..], stdin, &self.files, out, &self.clock)
                         .await),
                     Some(verb) if verb == "--help" || verb == "help" => {
                         out.out(&self.help());
@@ -952,9 +955,11 @@ impl<H: Host> Shell<H> {
                     "ls" => {
                         let paths: Vec<&String> =
                             args.iter().filter(|a| !a.starts_with('-')).collect();
+                        // The data verb has `-l` too; other short flags are
+                        // for files only.
                         let file_flags = args
                             .iter()
-                            .any(|a| a.starts_with('-') && !a.starts_with("--"));
+                            .any(|a| a.starts_with('-') && !a.starts_with("--") && a != "-l");
                         // `--limit 5`, `--as json`: only the data verb has
                         // long options, and their values are not paths.
                         let long_options = args
@@ -972,7 +977,10 @@ impl<H: Host> Shell<H> {
                     _ => true,
                 };
             if to_host {
-                return Ok(self.host.run(name, args, stdin, out, &self.clock).await);
+                return Ok(self
+                    .host
+                    .run_with_files(name, args, stdin, &self.files, out, &self.clock)
+                    .await);
             }
             if name == "jq" {
                 if args.iter().any(|a| a == "--help" || a == "-h") {

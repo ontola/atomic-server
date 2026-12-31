@@ -1,5 +1,6 @@
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { propertyId } from './property-identity.js';
 import type { SchemaStore } from './plugin-schema.js';
 import type { JSONValue } from './value.js';
 
@@ -7,7 +8,13 @@ import type { JSONValue } from './value.js';
  * A store that remembers what was written, so the assertions can be about the
  * shape of the subtree rather than about which calls were made.
  */
-export function fakeSchemaStore(): {
+export function fakeSchemaStore(
+  /** What a save does, such as taking a while or failing. */
+  onSave: (
+    subject: string,
+    options?: { localFirst?: boolean },
+  ) => Promise<void> = async () => undefined,
+): {
   store: SchemaStore;
   resources: Map<string, Record<string, JSONValue>>;
 } {
@@ -26,6 +33,7 @@ export function fakeSchemaStore(): {
         [property]: value,
       });
     },
+    loadRights: async () => undefined,
     // Issuing the app's key pushes its DID onto the app's read/write lists.
     push: (property: string, values: string[]) => {
       const existing = resources.get(subject) ?? {};
@@ -37,9 +45,15 @@ export function fakeSchemaStore(): {
         [property]: [...current, ...values] as unknown as JSONValue,
       });
     },
-    save: async () => 'persisted',
+    save: async (options?: { localFirst?: boolean }) => {
+      await onSave(subject, options);
+
+      return 'persisted';
+    },
     destroy: async () => undefined,
-    remove: () => undefined,
+    remove: (property: string) => {
+      delete resources.get(subject)?.[property];
+    },
   });
 
   const store: SchemaStore = {
@@ -57,23 +71,36 @@ export function fakeSchemaStore(): {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     // The new key signs its own profile; this store signs nothing.
     signOwnResourceAs: () => () => undefined,
+    outbox: { discard: () => undefined },
+    removeResource: (subject: string) => resources.delete(subject),
     resources: new Map(),
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,
     isUnhostedSubject: () => true,
+    isDestroyed: () => false,
     getResource: async (subject: string) => wrap(subject),
     newResource: async ({
       subject: given,
       parent,
       isA,
       propVals,
+      contentAddressedProperty,
     }: {
       subject?: string;
       parent: string;
       isA: string[] | string;
       propVals: Record<string, JSONValue>;
+      contentAddressedProperty?: boolean;
     }) => {
-      const subject = given ?? `local:minted-${++minted}`;
+      const subject =
+        given ??
+        (contentAddressedProperty
+          ? propertyId(
+              parent,
+              String(propVals[core.properties.shortname]),
+              String(propVals[core.properties.datatype]),
+            )
+          : `local:minted-${++minted}`);
       resources.set(subject, {
         [core.properties.parent]: parent,
         [core.properties.isA]: isA as unknown as JSONValue,

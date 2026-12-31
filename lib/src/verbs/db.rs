@@ -11,12 +11,14 @@
 //!   have; [`LocalStore`] answers "not found" instead, so a subject or a
 //!   property URL in the data cannot make this process call another host.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 
-use super::Backend;
+use super::{refs, Backend};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{TaskFilter, TaskList};
 use crate::{
     agents::{Agent, ForAgent},
     atoms::Atom,
@@ -178,7 +180,23 @@ pub trait CommitGate {
 
     /// After it was applied, with what applying it returned.
     fn applied(&self, _response: &CommitResponse) {}
+
+    /// See [`Backend::deletes_later`].
+    fn deletes_later(&self, _subject: &str) -> bool {
+        false
+    }
 }
+
+/// What a script of the web app's assistant is told when it tries to share.
+pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
+     (read, write, append) or move a drive. \
+     Open the share settings for the person instead (open_share_settings).";
+
+/// What a script of an app's assistant is told when it writes the files of a
+/// website, which only the tools for websites do: those check them.
+pub const WEBSITE_REFUSED: &str = "A script cannot change the pages of a website. \
+     Use update_website, or create_website for a new one. \
+     Without those tools, tell the person, who can change them in the app.";
 
 /// Whether a commit changes a grant: `read`, `write` or `append` of any
 /// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
@@ -191,9 +209,28 @@ pub trait CommitGate {
 /// tidying up. The rights check still decides whether the agent may write
 /// in both places.
 pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
+    Ok(change_of(db, commit).await?.shares)
+}
+
+/// What a commit would change.
+#[derive(Default)]
+pub struct Change {
+    properties: HashSet<String>,
+    /// See [`changes_sharing`].
+    pub shares: bool,
+}
+
+impl Change {
+    /// Whether the value of this property changes.
+    pub fn touches(&self, property: &str) -> bool {
+        self.properties.contains(property)
+    }
+}
+
+pub async fn change_of(db: &Db, commit: &Commit) -> AtomicResult<Change> {
     // A destroy changes no grant; the store's rights check decides it.
     if commit.destroy == Some(true) && commit.loro_update.is_none() {
-        return Ok(false);
+        return Ok(Change::default());
     }
     let classes = |resource: &Resource| {
         resource
@@ -208,21 +245,22 @@ pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
     };
     let was_drive = classes(&before).iter().any(|c| c == urls::DRIVE);
     let applied = commit.apply_changes(before).await?;
-    let changes = |property: &str| {
-        applied.changed_props.contains(property)
-            || applied.changed_property_keys.iter().any(|k| k == property)
-    };
-    if [urls::READ, urls::WRITE, urls::APPEND]
-        .into_iter()
-        .any(changes)
-    {
-        return Ok(true);
-    }
+    let properties: HashSet<String> = applied
+        .changed_props
+        .iter()
+        .chain(&applied.changed_property_keys)
+        .cloned()
+        .collect();
+    let changes = |property: &str| properties.contains(property);
     let is_drive = was_drive
         || classes(&applied.resource_new)
             .iter()
             .any(|c| c == urls::DRIVE);
-    Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
+    let shares = [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+        || (is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes));
+    Ok(Change { properties, shares })
 }
 
 /// A script with the short refs an assistant is given (`#<start of a
@@ -264,6 +302,32 @@ pub fn expand_refs(db: &Db, script: &str) -> String {
     out
 }
 
+/// The classes defined somewhere inside `scope`, a drive or a folder: those
+/// stamped with that drive and those whose parents lead to it. The query
+/// index only knows the stamp, which is wrong on a class that was moved or
+/// imported from another drive.
+pub fn classes_in(db: &Db, scope: &str) -> AtomicResult<Vec<String>> {
+    let opts = crate::client::search::SearchOpts {
+        limit: Some(1000),
+        parents: Some(vec![scope.to_string()]),
+        filter_pairs: Some(vec![(urls::IS_A.to_string(), urls::CLASS.to_string())]),
+        ..Default::default()
+    };
+    Ok(crate::search::query(db, "", &opts)?
+        .into_iter()
+        .map(|hit| hit.subject.to_string())
+        .collect())
+}
+
+/// A connection has no time zone: its days are UTC.
+#[cfg(not(target_arch = "wasm32"))]
+fn utc_clock() -> crate::host::tasks::Clock {
+    crate::host::tasks::Clock {
+        now: crate::utils::now(),
+        local_day: |ms| ms.div_euclid(86_400_000),
+    }
+}
+
 /// The verbs against a [`Db`], as one agent.
 pub struct DbBackend<'a> {
     store: LocalStore<'a>,
@@ -273,6 +337,12 @@ pub struct DbBackend<'a> {
     /// Who signs. `None`: this connection may only read.
     signer: Option<Agent>,
     drive: Option<String>,
+    /// Every drive this connection works with.
+    drives: Vec<String>,
+    /// Who the agent acts for, when that is somebody else.
+    person: Option<String>,
+    /// Print the start of a subject in listings, and take it back.
+    short_ids: bool,
     /// The URL this node is known by, for subjects in what it prints.
     origin: String,
     exports: Option<&'a dyn Exports>,
@@ -281,6 +351,9 @@ pub struct DbBackend<'a> {
     /// is checked as on the hub, except for who owns the subject and for
     /// writes made at the same time, which a copy expects.
     replica: bool,
+    /// The only drives it reads and writes in, see
+    /// [`DbBackend::with_only_drives`].
+    only: Option<HashSet<String>>,
 }
 
 impl<'a> DbBackend<'a> {
@@ -293,10 +366,14 @@ impl<'a> DbBackend<'a> {
             agent_subject: agent_subject.to_string(),
             signer: None,
             drive: None,
+            drives: Vec::new(),
+            person: None,
+            short_ids: false,
             origin: origin.trim_end_matches('/').to_string(),
             exports: None,
             gate: None,
             replica: false,
+            only: None,
         }
     }
 
@@ -324,6 +401,25 @@ impl<'a> DbBackend<'a> {
         self
     }
 
+    /// Every drive the connection works with, for what looks in all of them.
+    pub fn with_drives(mut self, drives: Vec<String>) -> Self {
+        self.drives = drives;
+        self
+    }
+
+    /// The person the agent acts for.
+    pub fn with_person(mut self, person: &str) -> Self {
+        self.person = Some(person.to_string());
+        self
+    }
+
+    /// Prints short refs in listings, and takes them wherever a subject may
+    /// be given ([`super::refs`]).
+    pub fn with_short_ids(mut self) -> Self {
+        self.short_ids = true;
+        self
+    }
+
     pub fn with_exports(mut self, exports: &'a dyn Exports) -> Self {
         self.exports = Some(exports);
         self
@@ -334,8 +430,105 @@ impl<'a> DbBackend<'a> {
         self
     }
 
+    /// Refuses everything outside these drives, whatever the agent may do
+    /// there. For a store that also holds drives whose current version is on
+    /// another server: its copy of those can be an old one.
+    ///
+    /// Two things without such a drive stay readable: agents, and the
+    /// vocabulary of atomicdata.dev. Naming a class or a property in the
+    /// output is not limited either.
+    pub fn with_only_drives(mut self, drives: &[String]) -> Self {
+        self.only = Some(drives.iter().map(|d| self.drive_key(d)).collect());
+        self
+    }
+
+    fn drive_key(&self, drive: &str) -> String {
+        self.db().normalize_subject(&drive.into()).pure_id()
+    }
+
+    /// Refuses a resource outside [`Self::with_only_drives`]. Both the drive
+    /// its parents lead to and the one it is stamped with count: the app
+    /// routes by the stamp, the store by the parents.
+    async fn within(&self, resource: &Resource, write: bool) -> AtomicResult<()> {
+        let Some(only) = &self.only else {
+            return Ok(());
+        };
+        let drives: Vec<String> = crate::hierarchy::current_drive(&self.store, resource)
+            .await
+            .into_iter()
+            .chain(resource.get_drive())
+            .map(|drive| self.drive_key(drive.as_str()))
+            .collect();
+        let subject = resource.get_subject();
+        let shared = || {
+            let term = subject.as_str().starts_with("https://atomicdata.dev/")
+                && resource
+                    .get(urls::IS_A)
+                    .and_then(|is_a| is_a.to_subjects(None))
+                    .is_ok_and(|classes| {
+                        classes.iter().any(|c| {
+                            [urls::CLASS, urls::PROPERTY, urls::DATATYPE_CLASS]
+                                .contains(&c.as_str())
+                        })
+                    });
+            term || (drives.is_empty() && crate::hierarchy::is_readable_by_id(subject))
+        };
+        if (!drives.is_empty() && drives.iter().all(|drive| only.contains(drive)))
+            || (!write && shared())
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "{subject} is not in a drive that scripts can use here. Its drive is on another server, \
+             or this app could not check where it is, so the copy on this computer may be old. \
+             Nothing of it was read or changed."
+        )
+        .into())
+    }
+
+    /// [`Self::within`] for the drive or folder a command works in.
+    async fn within_scope(&self, scope: &str) -> AtomicResult<()> {
+        match &self.only {
+            Some(only) if !only.contains(&self.drive_key(scope)) => {
+                self.read(scope).await.map(|_| ())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn db(&self) -> &'a Db {
         self.store.0
+    }
+
+    /// The one resource the agent may read whose subject starts with
+    /// `prefix`. A resource it may not read is as absent as one that does
+    /// not exist.
+    async fn starting_with(&self, prefix: String) -> AtomicResult<Option<String>> {
+        let mut found = Vec::new();
+        for subject in self.db().subjects_with_prefix(&prefix, 50) {
+            let Ok(resource) = self.db().get_resource_shallow(&subject.as_str().into()) else {
+                continue;
+            };
+            if crate::hierarchy::check_read(&self.store, &resource, &self.for_agent)
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            if subject == prefix {
+                return Ok(Some(subject));
+            }
+            found.push(subject);
+        }
+        if found.len() > 1 {
+            return Err(format!(
+                "{prefix} is the start of {} subjects: {}. Give more of the one you mean.",
+                found.len(),
+                found.join(", ")
+            )
+            .into());
+        }
+        Ok(found.pop())
     }
 
     /// A store error as a sentence that names the agent and the subject.
@@ -366,7 +559,11 @@ impl<'a> DbBackend<'a> {
             Ok(ResourceResponse::Redirect(_)) => Err(AtomicError::not_found(format!(
                 "{subject} is a file or a redirect, not a resource to read here."
             ))),
-            Ok(response) => Ok(response.to_single()),
+            Ok(response) => {
+                let resource = response.to_single();
+                self.within(&resource, false).await?;
+                Ok(resource)
+            }
             Err(e) => Err(self.readable(e, subject, "read")),
         }
     }
@@ -390,6 +587,146 @@ impl<'a> Backend for DbBackend<'a> {
         self.drive.clone()
     }
 
+    fn deletes_later(&self, subject: &str) -> bool {
+        self.gate.is_some_and(|gate| gate.deletes_later(subject))
+    }
+
+    fn drives(&self) -> Vec<String> {
+        let mut drives: Vec<String> = self.drive.iter().cloned().collect();
+        for drive in &self.drives {
+            if !drives.contains(drive) {
+                drives.push(drive.clone());
+            }
+        }
+        drives
+    }
+
+    fn person(&self) -> AtomicResult<String> {
+        Ok(self
+            .person
+            .clone()
+            .unwrap_or_else(|| self.agent_subject.clone()))
+    }
+
+    async fn short(&self, subject: &str) -> String {
+        match refs::short_ref(subject).filter(|_| self.short_ids) {
+            Some(short) if self.db().subjects_with_prefix(&short, 2).len() == 1 => short,
+            _ => subject.to_string(),
+        }
+    }
+
+    async fn expand(&self, text: &str) -> AtomicResult<String> {
+        if !self.short_ids {
+            return Ok(text.to_string());
+        }
+        refs::expand(text, |prefix| self.starting_with(prefix)).await
+    }
+
+    async fn items(&self, subject: &str) -> Option<Value> {
+        const MOST: usize = 500;
+        let mut query = Query::new_prop_val(urls::PARENT, subject);
+        query.for_agent = self.for_agent.clone();
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        query.limit = Some(1);
+        query.count_limit = Some(MOST);
+        let found = self.db().query(&query).await.ok()?;
+        Some(match found.count_is_lower_bound {
+            true => Value::from(format!("{MOST}+")),
+            false => Value::from(found.count),
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn without(&self) -> &[&str] {
+        &[]
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn tasks(
+        &self,
+        drives: &[String],
+        filter: &TaskFilter,
+        stop: &dyn Fn() -> AtomicResult<()>,
+    ) -> AtomicResult<TaskList> {
+        for drive in drives {
+            self.within_scope(drive).await?;
+        }
+        crate::host::tasks::list_tasks(
+            self.db(),
+            &self.for_agent,
+            &self.person()?,
+            drives,
+            filter,
+            utc_clock(),
+            stop,
+        )
+        .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn mark_done(&self, task: &mut Resource, done: bool) -> AtomicResult<bool> {
+        use crate::host::tasks;
+        if !tasks::is_task(self.db(), task).await {
+            return Err(format!(
+                "{} is not a task: it has no status and nobody is responsible for it. Nothing was saved.",
+                task.get_subject()
+            )
+            .into());
+        }
+        let person = self.person()?;
+        tasks::mark_done(
+            self.db(),
+            task,
+            &self.agent_subject,
+            &person,
+            done,
+            utc_clock(),
+        )
+        .await
+    }
+
+    async fn classes(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        self.within_scope(drive).await?;
+        // A folder that was shared by itself: its rows use the classes of
+        // the drive it is in.
+        let scope = self
+            .db()
+            .get_resource_shallow(&drive.into())
+            .ok()
+            .and_then(|resource| resource.get_drive())
+            .map_or_else(|| drive.to_string(), |root| root.to_string());
+        let mut subjects = classes_in(self.db(), &scope)?;
+        if self.replica {
+            // A tab stores vocabulary without the parents that place it.
+            let params = [
+                ("property", urls::IS_A.to_string()),
+                ("value", urls::CLASS.to_string()),
+                ("page_size", "500".to_string()),
+                ("drive", scope),
+            ];
+            let stamped = self.query(&params, "the classes in the drive").await?;
+            for subject in stamped[urls::COLLECTION_MEMBERS]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(subject) = subject.as_str().map(str::to_string) {
+                    if !subjects.contains(&subject) {
+                        subjects.push(subject);
+                    }
+                }
+            }
+        }
+        let mut classes = Vec::new();
+        for subject in subjects {
+            if let Ok(class) = self.get_json(&subject).await {
+                classes.push(class);
+            }
+        }
+        Ok(classes)
+    }
+
     async fn get_json(&self, subject: &str) -> AtomicResult<Value> {
         let resource = self.read(subject).await?;
         Ok(serde_json::from_str(
@@ -398,6 +735,10 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn query(&self, params: &[(&str, String)], what: &str) -> AtomicResult<Value> {
+        // Said here: the caller leaves out the members it cannot read.
+        for (_, drive) in params.iter().filter(|(key, _)| *key == "drive") {
+            self.within_scope(drive).await?;
+        }
         let encoded = url::form_urlencoded::Serializer::new(String::new())
             // The members are read one by one below, as the agent; nesting
             // them here would read every one twice.
@@ -426,6 +767,7 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn search(&self, text: &str, scope: &str, limit: usize) -> AtomicResult<Vec<Value>> {
+        self.within_scope(scope).await?;
         // More than asked for: some hits may not be readable by this agent.
         let opts = crate::client::search::SearchOpts {
             limit: Some((limit.min(500) * 3) as u32),
@@ -451,6 +793,18 @@ impl<'a> Backend for DbBackend<'a> {
     async fn post_commit(&self, commit: &Commit, what: &str) -> AtomicResult<()> {
         if let Some(gate) = self.gate {
             gate.before(commit).await?;
+        }
+        if self.only.is_some() {
+            // Where it is, and where the commit puts it.
+            let before = match self.store.get_resource(&commit.subject).await {
+                Ok(stored) => {
+                    self.within(&stored, true).await?;
+                    stored
+                }
+                Err(_) => Resource::new(self.db().normalize_subject(&commit.subject).to_string()),
+            };
+            let after = commit.apply_changes(before).await?.resource_new;
+            self.within(&after, true).await?;
         }
         let json = commit
             .clone()

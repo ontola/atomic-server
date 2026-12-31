@@ -6,7 +6,6 @@ import {
   curvePoint,
   deleteElements,
   distanceToCurve,
-  duplicateElements,
   edgePoint,
   handlePosition,
   moveArrowEnd,
@@ -235,45 +234,6 @@ describe('deleteElements', () => {
 
     expect(deleteElements(list, new Set([1]))).toEqual([list[0]]);
     expect(deleteElements(list, new Set())[1]).toBe(list[1]);
-  });
-});
-
-describe('duplicateElements', () => {
-  let n = 0;
-
-  it('gives copies new ids and binds copied arrows to copied shapes', () => {
-    const list = [
-      shape('a', 0, 0),
-      shape('b', 300, 0),
-      arrow({ from: 'a', to: 'b' }),
-    ];
-    const [a2, , ar2] = duplicateElements(
-      list,
-      [0, 1, 2],
-      10,
-      20,
-      () => `n${++n}`,
-    );
-
-    expect(a2.id).not.toBe('a');
-    expect(a2.path[0]).toEqual([10, 20]);
-    expect(ar2.from).toBe(a2.id);
-    expect(ar2.to).toBeDefined();
-    expect(ar2.to).not.toBe('b');
-    expect(list[0].id).toBe('a');
-  });
-
-  it('unbinds an arrow whose shape is not copied, at its drawn position', () => {
-    const list = [
-      shape('a', 0, 0),
-      shape('b', 300, 0),
-      arrow({ from: 'a', to: 'b' }),
-    ];
-    const [ar2] = duplicateElements(list, [2], 5, 5, () => 'x');
-
-    expect(ar2.from).toBeUndefined();
-    expect(ar2.to).toBeUndefined();
-    expect(ar2.path[0]).toEqual([105, 35]);
   });
 });
 

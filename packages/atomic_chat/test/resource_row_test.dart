@@ -36,8 +36,8 @@ void main() {
       'Drive': driveIcon,
       'Table': ClassIcons.table,
       'Canvas': ClassIcons.canvas,
-      'AI chat': Icons.auto_awesome,
-      'ai-chat': Icons.auto_awesome,
+      'AI chat': ClassIcons.aiChat,
+      'ai-chat': ClassIcons.aiChat,
       'Conversation': ClassIcons.comment,
       'ChatRoom': ClassIcons.comment,
       'meeting': ClassIcons.video,
@@ -48,7 +48,7 @@ void main() {
       '': ClassIcons.document,
       'row': ClassIcons.atom,
       'https://atomicdata.dev/01jtjxtsa9syxmfca2zx5gcnmj/class/ai-chat':
-          Icons.auto_awesome,
+          ClassIcons.aiChat,
     };
     for (final e in expected.entries) {
       expect(iconForClass(e.key), e.value, reason: e.key);

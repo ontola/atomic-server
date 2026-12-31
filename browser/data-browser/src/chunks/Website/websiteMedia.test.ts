@@ -1,107 +1,59 @@
 import { describe, expect, it, vi } from 'vitest';
-import { core, dataBrowser, Datatype, server, type Store } from '@tomic/lib';
-import { snapshotWebsiteImage } from './websiteMedia';
-import { buildWebsiteArtifact } from './websiteExport';
-import { starterWebsite } from './websiteModel';
+import { server, type Store } from '@tomic/lib';
+import { snapshotDocumentImage, snapshotWebsiteImage } from './websiteMedia';
 vi.mock('./optimizeWebsiteImage', () => ({
   optimizeWebsiteImage: async (blob: Blob) => blob,
 }));
 
-function fixture() {
-  const resources: Record<
-    string,
-    {
-      title?: string;
-      hasClasses?: (c: string) => boolean;
-      get?: (p: string) => string | undefined;
-    }
-  > = {
-    photo: {
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+const storeWith = (mimetype: string, bytes = PNG) =>
+  ({
+    getResource: async (subject: string) => ({
+      subject,
+      title: 'Photo',
       hasClasses: (c: string) => c === server.classes.file,
       get: (p: string) =>
         ({
-          [server.properties.mimetype]: 'image/png',
+          [server.properties.mimetype]: mimetype,
           'https://atomicdata.dev/properties/blob': `did:ad:blob:${'a'.repeat(64)}`,
         })[p],
-    },
-    table: { hasClasses: (c: string) => c === dataBrowser.classes.table },
-    row: {
-      title: 'Bread',
-      get: (p: string) =>
-        ({
-          [core.properties.parent]: 'table',
-          photoColumn: 'photo',
-          hiddenColumn: 'private',
-        })[p],
-    },
-    photoColumn: {
-      get: (p: string) =>
-        ({
-          [core.properties.datatype]: Datatype.ATOMIC_URL,
-          [core.properties.classtype]: server.classes.file,
-        })[p],
-    },
-  };
-  const getResource = vi.fn(async (subject: string) => ({
-    subject,
-    ...resources[subject],
-  }));
-  const store = {
-    getResource,
-    getClientDb: () => ({
-      getBlob: async () => new Uint8Array([1, 2, 3]),
-      blake3Hash: async () => new Uint8Array(32).fill(170),
-      putBlob: vi.fn(),
     }),
-  } as unknown as Store;
+    getClientDb: () => ({ getBlob: async () => bytes }),
+  }) as unknown as Store;
 
-  return { store, getResource, resources };
-}
-
-describe('website media snapshots', () => {
-  it('packages selected gallery and File cells without exporting other relationships', async () => {
-    const { store, getResource } = fixture();
-    const config = starterWebsite();
-    config.pages[0] = {
-      ...config.pages[0],
-      documents: [],
-      media: [{ subject: 'photo', alt: 'Bread <fresh>' }],
-      tables: [
-        {
-          table: 'table',
-          title: 'Products',
-          layout: 'grid',
-          rows: ['row'],
-          columns: [{ property: 'photoColumn', label: 'Photo' }],
-        },
-      ],
-      sections: [
-        { kind: 'gallery', index: 0, span: 'full', className: '' },
-        { kind: 'table', index: 0, span: 'full', className: '' },
-      ],
-    };
-    const artifact = await buildWebsiteArtifact(store, 'website', config);
-    expect(artifact.files['index.html']).toContain(
-      `/assets/${'aa'.repeat(32)}.png`,
-    );
-    expect(artifact.files['index.html']).not.toContain('data:image');
-    expect(JSON.stringify(artifact)).not.toContain('AQID');
-    expect(artifact.files['index.html'].match(/<img /g)).toHaveLength(2);
-    expect(artifact.files['index.html']).toContain('Bread &lt;fresh&gt;');
-    expect(getResource).not.toHaveBeenCalledWith('private');
-    expect(artifact.files['index.html']).not.toContain('did:ad:blob');
+describe('website images', () => {
+  it('reads a picture from this device', async () => {
+    const image = await snapshotWebsiteImage(storeWith('image/png'), 'photo');
+    expect([image.type, image.size]).toEqual(['image/png', PNG.length]);
   });
   it('rejects non-image files and oversized media', async () => {
-    const { store, resources } = fixture();
-    resources.photo.get = () => 'image/svg+xml';
-    await expect(snapshotWebsiteImage(store, 'photo')).rejects.toThrow('PNG');
-    const second = fixture();
-    second.store.getClientDb = () =>
-      ({
-        getBlob: async () => new Uint8Array(50_000_001),
-      }) as unknown as ReturnType<Store['getClientDb']>;
-    await expect(snapshotWebsiteImage(second.store, 'photo')).rejects.toThrow(
-      '50 MB',
+    await expect(
+      snapshotWebsiteImage(storeWith('image/svg+xml'), 'photo'),
+    ).rejects.toThrow('PNG');
+    await expect(
+      snapshotWebsiteImage(
+        storeWith('image/png', new Uint8Array(50_000_001)),
+        'photo',
+      ),
+    ).rejects.toThrow('50 MB');
+  });
+  it('reads the pictures of a document, not those of another address', async () => {
+    const store = storeWith('');
+    const uploaded = `https://drive.example/download/files/${'a'.repeat(64)}`;
+    expect((await snapshotDocumentImage(store, uploaded)).type).toBe(
+      'image/png',
     );
+    expect(
+      (
+        await snapshotDocumentImage(
+          store,
+          `data:image/png;base64,${btoa(String.fromCharCode(...PNG))}`,
+        )
+      ).type,
+    ).toBe('image/png');
+    await expect(
+      snapshotDocumentImage(store, 'https://other.example/a.png'),
+    ).rejects.toThrow('another address');
   });
 });

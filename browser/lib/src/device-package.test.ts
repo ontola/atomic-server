@@ -14,7 +14,13 @@ import {
 import { Datatype } from './datatypes.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import {
+  installRelease,
+  publishZipRelease,
+  updateInstallationRelease,
+} from './plugin-install.js';
 import { readZipEntries } from './read-zip.js';
+import { StoreEvents } from './store.js';
 import { testStore } from './test-store.js';
 
 /** A zip as archivers write it: local headers, central directory, end record. */
@@ -68,6 +74,43 @@ const PACKAGE = {
   'plugin.json': '{"name":"syncables","viewClasses":["https://example.com/P"]}',
   'ui.js': 'export function view() {}',
 };
+
+it('takes the ui.js out of a zip it publishes, and passes it on when installed', async () => {
+  const { store } = await testStore();
+  const saved: unknown[] = [];
+  store.on(StoreEvents.AppCodeSaved, (...args) => saved.push(args));
+  const { id, subject, code } = await publishZipRelease(
+    store,
+    'atomic:drive',
+    new Blob([zip(PACKAGE, true) as Uint8Array<ArrayBuffer>]),
+    {},
+    (async () =>
+      Response.json({
+        id: 'blake3:zip',
+        subject: 'https://example.com/releases/blake3:zip',
+        release: {},
+      })) as unknown as typeof fetch,
+  );
+  expect(new TextDecoder().decode(code)).toBe(PACKAGE['ui.js']);
+
+  const release = { url: subject, id, code };
+  const installation = await installRelease(store, {
+    drive: 'atomic:drive',
+    release,
+    name: 'syncables',
+    grants: [],
+  });
+  await updateInstallationRelease(store, installation, { release, grants: [] });
+  // One whose code this page never had.
+  await updateInstallationRelease(store, installation, {
+    release: { url: subject, id },
+    grants: [],
+  });
+  expect(saved).toEqual([
+    [installation, code, undefined],
+    [installation, code, undefined],
+  ]);
+});
 
 describe('readViewPackage', () => {
   it.each([false, true])(
@@ -165,13 +208,17 @@ describe('a package installed in a drive no server hosts', () => {
 
   it('runs only while active, and keeps one Release across updates', async () => {
     const { store, posted, drive, publish, releases } = await setup();
+    const saved: unknown[] = [];
+    store.on(StoreEvents.AppCodeSaved, (...args) => saved.push(args));
     const subject = await installCatalogPackage(store, {
       drive,
       published: await publish('1.0.0'),
       grants: ['custom-view'],
     });
     const [first] = await releases();
-    expect(await deviceReleaseSource(store, subject)).toContain('1.0.0');
+    const source = await deviceReleaseSource(store, subject);
+    expect(source).toContain('1.0.0');
+    expect(saved).toEqual([[subject, source, undefined]]);
     expect(await deviceViewClasses(store, subject)).toEqual([
       'https://example.com/P',
     ]);
@@ -185,7 +232,9 @@ describe('a package installed in a drive no server hosts', () => {
     const left = await releases();
     expect(left).toHaveLength(1);
     expect(left).not.toContain(first);
-    expect(await deviceReleaseSource(store, subject)).toContain('2.0.0');
+    const updated = await deviceReleaseSource(store, subject);
+    expect(updated).toContain('2.0.0');
+    expect(saved.slice(1)).toEqual([[subject, updated, undefined]]);
 
     const installation = await store.getResource(subject);
 

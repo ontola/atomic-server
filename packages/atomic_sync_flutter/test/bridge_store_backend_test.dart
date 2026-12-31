@@ -112,6 +112,19 @@ void main() {
       expect(api.waitedStoreMs, 3000);
     });
 
+    test('signCalendarFeed hands the settings to the bridge', () async {
+      expect(
+          await backend.signCalendarFeed(
+              'did:ad:feed',
+              const CalendarFeedSettings(
+                  token: 't',
+                  sources: ['a'],
+                  privateSources: ['b'],
+                  classes: ['c'],
+                  mapping: '{}')),
+          'did:ad:feed t [a] [b] [c] {}');
+    });
+
     test('installOntology hands the bundle to the bridge and maps the report',
         () async {
       final done = await backend.installOntology('[]');
@@ -141,6 +154,12 @@ void main() {
       expect(r.isDestroyed, isTrue);
     });
 
+    test('the private drive is the one of the agent that signs', () async {
+      expect(await backend.privateDriveSubject(), isNull);
+      api.privateDrive = 'atomic:home';
+      expect(await backend.privateDriveSubject(), 'atomic:home');
+    });
+
     test('a bridge error is thrown as a StoreException with the subject', () {
       api.error = const bridge.AtomicError(
           kind: bridge.ErrorKind.notFound, message: 'gone');
@@ -167,6 +186,7 @@ class _FakeApi implements BridgeResourceApi {
       kind: bridge.ResourceEvent.timeout, subject: '');
   int? waitedStoreMs;
   String? installedBundle;
+  String? privateDrive;
 
   Future<T> _run<T>(T Function() f) async {
     final e = error;
@@ -215,6 +235,8 @@ class _FakeApi implements BridgeResourceApi {
         return storeEvent;
       });
   @override
+  Future<String?> privateDriveSubject() => _run(() => privateDrive);
+  @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       _run(() {
         installedBundle = bundle;
@@ -223,4 +245,9 @@ class _FakeApi implements BridgeResourceApi {
             updated: [],
             unchanged: []);
       });
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      _run(() => '$feed ${settings.token} ${settings.sources} '
+          '${settings.privateSources} ${settings.classes} ${settings.mapping}');
 }

@@ -8,6 +8,7 @@ import {
   Store,
   StoreContext,
   type Collection,
+  type JSONValue,
   type Property,
   type Resource,
 } from '@tomic/react';
@@ -33,7 +34,11 @@ const nameColumn = {
   property: { subject: core.properties.name, datatype: Datatype.STRING },
 } as TableColumn;
 
-async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
+async function setup(
+  constraint: object,
+  datatype = Datatype.RESOURCEARRAY,
+  filterValues: Record<string, JSONValue> = {},
+) {
   const store = new Store({ connect: false });
   store.setAgent(await Agent.generateNonExtractable());
 
@@ -63,8 +68,11 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
 
   const rows: Resource[] = [];
   const save = vi.fn().mockResolvedValue('persisted');
-  vi.spyOn(store, 'newResource').mockImplementation(async () => {
-    const row = await add(`${base}/row${rows.length}`, {});
+  vi.spyOn(store, 'newResource').mockImplementation(async ({ propVals }) => {
+    const row = await add(`${base}/row${rows.length}`, {
+      [core.properties.isA]: [tableClass.subject],
+      ...propVals,
+    });
     vi.spyOn(row, 'save').mockImplementation(save);
     rows.push(row);
 
@@ -81,6 +89,7 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
         tableClass,
         vi.fn(),
         vi.fn(),
+        () => filterValues,
       ),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -107,7 +116,7 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
 
   const failNextSave = () => save.mockRejectedValueOnce(new Error('queued'));
 
-  return { crop, paste, failNextSave };
+  return { crop, paste, failNextSave, save, tableClass };
 }
 
 const roots = `${base}/roots`;
@@ -125,6 +134,17 @@ it('pastes rows with a blank select cell, leaving the option unset (#2107)', asy
   ).toEqual([
     ['A', undefined],
     ['B', undefined],
+  ]);
+});
+
+it('gives a pasted row what the view filters on, unless it was pasted', async () => {
+  const { crop, paste } = await setup(options, Datatype.RESOURCEARRAY, {
+    [`${base}/crop`]: [leafy],
+  });
+
+  expect(await paste(crop, [['A'], ['B', 'Root crops']])).toEqual([
+    ['A', [leafy]],
+    ['B', [roots]],
   ]);
 });
 
@@ -193,5 +213,24 @@ it('says once how many values did not fit the range, and pastes the others', asy
   ]);
   expect(toast.error).toHaveBeenCalledExactlyOnceWith(
     '2 values are outside the range of their column and were left out.',
+  );
+});
+
+it('saves a row of a class with required values once it has them', async () => {
+  const { crop, paste, save, tableClass } = await setup(options);
+  await tableClass.set(
+    core.properties.requires,
+    [core.properties.name, crop.subject],
+    false,
+  );
+  await paste(crop, [
+    ['A', 'Root crops'],
+    ['B', ''],
+  ]);
+
+  // The server refuses a first save that lacks a required value.
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    '1 row misses a required value and was left out.',
   );
 });

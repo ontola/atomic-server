@@ -69,6 +69,20 @@ bool sameOrigin(String a, String? b) {
   }
 }
 
+/// Whether `server` is one of `provider`'s own: https, on the provider's host or
+/// a subdomain of it. Decided by the address alone, which certificates protect.
+/// What a server says about itself (`/server`) proves nothing: any server can
+/// claim to be the provider's.
+bool belongsToProvider(String server, String provider) {
+  final uri = Uri.tryParse(server);
+  final host = Uri.tryParse(provider)?.host ?? '';
+
+  return uri != null &&
+      uri.scheme == 'https' &&
+      host.isNotEmpty &&
+      (uri.host == host || uri.host.endsWith('.$host'));
+}
+
 /// A server URL as shown to a person: the bare authority, keeping the port
 /// (which distinguishes two dev servers) and dropping only the scheme.
 String serverLabel(String url) {

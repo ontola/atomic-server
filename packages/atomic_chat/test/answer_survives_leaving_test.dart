@@ -137,4 +137,66 @@ void main() {
     expect(api.store.last.text, 'Answer');
     expect(toasts.toasts, isEmpty);
   });
+
+  group('before the app signs in as somebody else', () {
+    List<(String, String)> saved(_Api api) =>
+        [for (final m in api.store) (m.role, m.text)];
+
+    for (final left in [false, true]) {
+      testWidgets(
+          'the answer ends and is saved, ${left ? 'screen left' : 'on screen'}',
+          (tester) async {
+        final c = StreamController<String>();
+        var asked = 0;
+        final api = _Api(_ai(() {
+          asked++;
+          return c.stream;
+        }));
+        await tester.pumpWidget(_app(ChatScreen(api: api)));
+        await tester.pumpAndSettle();
+        await _send(tester, 'Hi');
+        c.add('Hello ');
+        await tester.pump(const Duration(milliseconds: 100));
+        await _send(tester, 'And then?');
+        if (left) await tester.pumpWidget(_app(const SizedBox()));
+
+        var stopped = false;
+        unawaited(ChatScreen.stopAnswers().then((_) => stopped = true));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(stopped, isTrue);
+        expect(c.hasListener, isFalse);
+        final then = saved(api);
+        expect(then, hasLength(3));
+        expect(then, contains(('user', 'Hi')));
+        expect(then.where((m) => m.$1 == 'assistant').single.$2,
+            startsWith('Hello'));
+        // What waited for the answer is kept, and not asked any more.
+        expect(then, contains(('user', 'And then?')));
+        await tester.pumpAndSettle();
+        expect(asked, 1);
+        expect(saved(api), then);
+      });
+    }
+
+    testWidgets('a save that never ends holds it up for a while only',
+        (tester) async {
+      final c = StreamController<String>();
+      final api = _Api(_ai(() => c.stream))..failWrites = 1000;
+      await tester.pumpWidget(_app(ChatScreen(api: api)));
+      await tester.pumpAndSettle();
+      await _send(tester, 'Hi');
+      c.add('Hello');
+      await tester.pump(const Duration(milliseconds: 100));
+      var stopped = false;
+      unawaited(ChatScreen.stopAnswers(wait: const Duration(milliseconds: 500))
+          .then((_) => stopped = true));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(stopped, isFalse);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(stopped, isTrue);
+      api.failWrites = 0;
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+    });
+  });
 }

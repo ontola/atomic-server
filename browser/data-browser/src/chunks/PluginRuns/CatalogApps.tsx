@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { styled } from 'styled-components';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import {
   catalogAppState,
@@ -14,9 +13,9 @@ import {
   type CatalogPackage,
   type InstalledCatalogApp,
 } from '@tomic/react';
-import { Card } from '@tomic/ui/components/Card';
-import { Column, Row } from '@tomic/ui/components/Row';
+import { Column } from '@tomic/ui/components/Row';
 import { Button } from '@tomic/ui/components/Button';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { ShareLink } from '@components/ShareLink';
 import {
   Dialog,
@@ -29,8 +28,9 @@ import { defaultPluginCatalogUrl } from '@helpers/pluginCatalogUrl';
 import { paths } from '../../routes/paths';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
-import { handOverAppKey } from '@chunks/AppPage/appAgent';
+import { finishNewApp } from '@chunks/AppPage/appAgent';
 import type { CatalogEntry } from './pluginCatalog';
+import { AppAvatar, AppCard, AppGrid, Muted } from './AppCard';
 import { usePackageReview } from './usePackageReview';
 
 /** What a card shows: a drive app or a packaged plugin, read the same way. */
@@ -100,20 +100,23 @@ export function visibleCatalogApps(
 export function CatalogApps({
   entries: apps,
   drive,
-  highlight,
+  bare,
+  full,
 }: {
-  /** An app (shortname) to scroll to and mark, from a shared link. */
-  highlight?: string;
   entries: CatalogEntry[];
   drive: string;
+  /** Only the cards: the New page's search gives them its own heading. */
+  bare?: boolean;
+  /** Whole descriptions, for a page about one app. */
+  full?: boolean;
 }): React.JSX.Element | null {
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const [installed, setInstalled] = useState<InstalledCatalogApp[]>([]);
-  const [busy, setBusy] = useState<string>();
+  // The app being installed or updated, and the step it is at.
+  const [busy, setBusy] = useState<{ id: string; step: Step }>();
   const [sharing, setSharing] = useState<CatalogEntry>();
   const [shareDialogProps, showShare, , shareOpen] = useDialog();
-  const highlighted = useRef<HTMLDivElement>(null);
   const refresh = useCallback(
     () =>
       readInstalledCatalogApps(store, drive, property =>
@@ -125,12 +128,6 @@ export function CatalogApps({
   useEffect(() => {
     refresh().catch(() => setInstalled([]));
   }, [refresh]);
-
-  const found = apps.some(entry => offeredItem(entry).id === highlight);
-
-  useEffect(() => {
-    if (found) highlighted.current?.scrollIntoView?.({ block: 'center' });
-  }, [found]);
 
   // Packaged plugins go through the Installation review. The context is the
   // Installation an update moves, or undefined for a new install.
@@ -163,23 +160,16 @@ export function CatalogApps({
   if (apps.length === 0) return null;
 
   const install = async (app: CatalogApp) => {
-    setBusy(app.id);
+    setBusy({ id: app.id, step: 'download' });
 
     try {
-      const created = await installCatalogApp(store, { drive, app });
+      const created = await installCatalogApp(store, {
+        drive,
+        app,
+        onCreate: () => setBusy({ id: app.id, step: 'create' }),
+      });
 
-      // As for an app from the New menu, failed key handovers stay encrypted
-      // locally and resume when this node reconnects and resources have synced.
-      try {
-        await handOverAppKey(store, {
-          drive,
-          app: created.app,
-          secret: created.secret,
-        });
-      } catch (error) {
-        store.notifyError(error);
-      }
-
+      await finishNewApp(store, drive, created);
       navigate(constructOpenURL(created.app));
     } catch (error) {
       toast.error(String(error instanceof Error ? error.message : error));
@@ -189,7 +179,7 @@ export function CatalogApps({
   };
 
   const reviewPackage = async (pkg: CatalogPackage, subject?: string) => {
-    setBusy(pkg.id);
+    setBusy({ id: pkg.id, step: 'download' });
 
     try {
       await review(pkg, subject);
@@ -201,7 +191,7 @@ export function CatalogApps({
   };
 
   const update = async (app: CatalogApp, subject: string) => {
-    setBusy(app.id);
+    setBusy({ id: app.id, step: 'update' });
 
     try {
       await updateCatalogApp(store, { drive, subject, app });
@@ -216,15 +206,19 @@ export function CatalogApps({
   return (
     <section aria-label='Catalog'>
       <Column gap='0.75rem'>
-        <h2>Catalog</h2>
-        <p>
-          Every app here is a published version, and installing checks its code
-          against the catalog before anything is saved. Some apps run in their
-          own frame and keep their rows in a table of their own. Others are
-          shared plugins that show you what they ask for before you install
-          them.
-        </p>
-        <AppGrid>
+        {!bare && (
+          <>
+            <h2>Catalog</h2>
+            <p>
+              Every app here is a published version, and installing checks its
+              code against the catalog before anything is saved. Some apps run
+              in their own frame and keep their rows in a table of their own.
+              Others are shared plugins that show you what they ask for before
+              you install them.
+            </p>
+          </>
+        )}
+        <AppGrid $single={full}>
           {apps.map(entry => {
             const app = offeredItem(entry);
             const mine = installed.find(i => i.id === app.id);
@@ -233,44 +227,44 @@ export function CatalogApps({
             const sameKind =
               !mine || mine.kind === (entry.plugin ? 'plugin' : 'app');
             const state = sameKind ? catalogAppState(app, mine) : 'other-kind';
+            const progress =
+              busy?.id === app.id ? stepLabel(busy.step) : undefined;
+            const busyElsewhere = !!busy && !progress;
+            // The busy button keeps its colour and focus, so it can be
+            // pressed again; that does nothing.
             const onInstall = () =>
-              entry.plugin ? reviewPackage(entry.plugin) : install(entry.app!);
+              !busy &&
+              (entry.plugin
+                ? reviewPackage(entry.plugin)
+                : install(entry.app!));
             const onUpdate = () =>
-              entry.plugin
+              !busy &&
+              (entry.plugin
                 ? reviewPackage(entry.plugin, mine!.subject)
-                : update(entry.app!, mine!.subject);
+                : update(entry.app!, mine!.subject));
 
             return (
-              <Card
+              <CatalogAppCard
                 key={app.id}
-                data-catalog-app={app.id}
-                highlight={app.id === highlight}
-                data-highlighted={app.id === highlight || undefined}
-                ref={app.id === highlight ? highlighted : undefined}
-              >
-                <Column gap='1rem'>
-                  <Row justify='space-between' center>
-                    <AppAvatar aria-hidden>{app.emoji ?? '🧩'}</AppAvatar>
-                    <Muted>
-                      {!mine
-                        ? `Version ${app.version}`
-                        : sameKind
-                          ? `Installed ${mine.version ?? '(unknown version)'}`
-                          : 'Installed (different kind)'}
-                    </Muted>
-                  </Row>
-                  <div>
-                    <h3>{app.name}</h3>
-                    {app.description && <Muted>{app.description}</Muted>}
-                  </div>
-                  <Row wrapItems gap='0.5rem'>
+                entry={entry}
+                full={full}
+                status={
+                  !mine
+                    ? undefined
+                    : sameKind
+                      ? `Installed ${mine.version ?? '(unknown version)'}`
+                      : 'Installed (different kind)'
+                }
+                actions={
+                  <>
                     {state === 'install' ? (
                       <Button
-                        disabled={busy !== undefined}
+                        disabled={busyElsewhere}
+                        loading={progress}
                         onClick={onInstall}
                         aria-label={`Install ${app.name}`}
                       >
-                        {busy === app.id ? 'Installing…' : 'Install'}
+                        Install
                       </Button>
                     ) : (
                       <Button
@@ -284,10 +278,12 @@ export function CatalogApps({
                       </Button>
                     )}
                     {state === 'update' && (
-                      <Button disabled={busy !== undefined} onClick={onUpdate}>
-                        {busy === app.id
-                          ? 'Updating…'
-                          : `Update to ${app.version}`}
+                      <Button
+                        disabled={busyElsewhere}
+                        loading={progress}
+                        onClick={onUpdate}
+                      >
+                        Update to {app.version}
                       </Button>
                     )}
                     <Button
@@ -300,12 +296,15 @@ export function CatalogApps({
                     >
                       <FaShareNodes /> Share
                     </Button>
-                  </Row>
-                </Column>
-              </Card>
+                  </>
+                }
+              />
             );
           })}
         </AppGrid>
+        <VisuallyHidden role='status'>
+          {busy && stepLabel(busy.step)}
+        </VisuallyHidden>
       </Column>
       <Dialog {...shareDialogProps} width='30rem'>
         {shareOpen && sharing && (
@@ -332,23 +331,48 @@ export function CatalogApps({
   );
 }
 
-export const AppGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
-  align-items: start;
-`;
-export const AppAvatar = styled.div`
-  display: grid;
-  place-items: center;
-  width: 2.8rem;
-  height: 2.8rem;
-  border-radius: ${p => p.theme.radius};
-  background: ${p => p.theme.colors.bg2};
-  font-size: 1.3rem;
-`;
-export const Muted = styled.p`
-  margin: 0;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.9rem;
-`;
+type Step = 'download' | 'create' | 'update';
+
+function stepLabel(step: Step): string {
+  switch (step) {
+    case 'download':
+      return 'Downloading…';
+    case 'create':
+      return 'Creating the app…';
+    case 'update':
+      return 'Updating…';
+  }
+}
+
+/** The card of a catalog entry, with the buttons that fit who looks at it. */
+export function CatalogAppCard({
+  entry,
+  status,
+  full,
+  actions,
+}: {
+  entry: CatalogEntry;
+  /** What this drive has of it. The offered version when it has none. */
+  status?: string;
+  full?: boolean;
+  actions: ReactNode;
+}): React.JSX.Element {
+  const app = offeredItem(entry);
+
+  return (
+    <AppCard
+      data-catalog-app={app.id}
+      icon={<AppAvatar aria-hidden>{app.emoji ?? '🧩'}</AppAvatar>}
+      name={app.name}
+      description={app.description}
+      full={full}
+      status={
+        <>
+          {entry.experimental && <Muted>Experimental</Muted>}
+          <Muted>{status ?? `Version ${app.version}`}</Muted>
+        </>
+      }
+      actions={actions}
+    />
+  );
+}

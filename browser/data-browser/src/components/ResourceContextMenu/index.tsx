@@ -22,6 +22,7 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaEllipsisVertical,
+  FaEye,
   FaFlag,
   FaWpforms,
 } from 'react-icons/fa6';
@@ -31,12 +32,14 @@ import {
 } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { ResourceCodeUsageDialog } from '../../views/CodeUsage/ResourceCodeUsageDialog';
 import { addIf } from '@tomic/resource-ui/helpers/addIf';
-import { resourceActions } from '../../actions/resourceActions';
+import { isDeletable, resourceActions } from '../../actions/resourceActions';
 import { useAppMenuItems } from '../../actions/appMenuItems';
 import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
 import type { ActionDefinition } from '../../actions/types';
-import { usePluginClass } from '@chunks/PluginRuns/useDriveClass';
+import { hasReadGrants } from '@views/PluginView/grantIdentity';
+import { useAppClass, usePluginClass } from '@chunks/PluginRuns/useDriveClass';
+import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { useCustomContextItemsContext } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
 import { MoveResourceDialog } from '../MoveResourceDialog';
 import {
@@ -62,6 +65,11 @@ const RunPluginDialog = lazy(() =>
     default: m.RunPluginDialog,
   })),
 );
+const AppAccessDialog = lazy(() =>
+  import('@chunks/AppPage/AppAccessDialog').then(m => ({
+    default: m.AppAccessDialog,
+  })),
+);
 const ReportAIChatDialog = lazy(() => import('@chunks/AI/ReportAIChatDialog'));
 
 export {
@@ -82,6 +90,7 @@ const PRIMARY_IDS: string[] = [
   'edit',
   'history',
   'share',
+  'appAccess',
   'assign',
   'markDone',
   'copyLink',
@@ -125,15 +134,14 @@ export const ContextMenuOptions = {
   Assign: 'assign',
   AssignMe: 'assignMe',
   MarkDone: 'markDone',
+  AppAccess: 'appAccess',
 } as const;
 
 export type ContextMenuOptionsUnion =
   (typeof ContextMenuOptions)[keyof typeof ContextMenuOptions];
 
-export interface ResourceContextMenuProps {
+export interface ResourceContextMenuProps extends ResourceMenuOptions {
   subject: string;
-  // If given only these options will appear in the list.
-  showOnly?: ContextMenuOptionsUnion[];
   trigger?: DropdownTriggerComponent;
   simple?: boolean;
   /** If it's the primary menu in the navbar. Used for triggering keyboard shortcut */
@@ -175,6 +183,10 @@ export function ResourceContextMenu({
   onAfterDelete,
   anchorPoint,
   searchable = true,
+  drive,
+  items: leading = [],
+  run,
+  readOnly,
 }: ResourceContextMenuProps) {
   const [confirmingAction, setConfirmingAction] = useState<ActionDefinition>();
   const [showCustomDeleteDialog, setShowCustomDeleteDialog] = useState(false);
@@ -193,14 +205,19 @@ export function ResourceContextMenu({
   const [moveOpen, setMoveOpen] = useState<boolean>();
   const [pluginRunOpen, setPluginRunOpen] = useState<boolean>();
   const [reportChatOpen, setReportChatOpen] = useState<boolean>();
+  const [appAccessOpen, setAppAccessOpen] = useState(false);
   const openMoveDialog = useCallback(() => setMoveOpen(true), []);
   const openPluginRun = useCallback(() => setPluginRunOpen(true), []);
-  const [currentDrive] = useDrive();
+  const [openDrive] = useDrive();
+  const currentDrive = drive ?? openDrive;
   const pluginClass = usePluginClass(currentDrive);
+  const appClass = useAppClass(currentDrive);
   const openEmojiPicker = useCallback(() => setEmojiPickerOpen(true), []);
   const openCoverPicker = useCallback(() => setCoverPickerOpen(true), []);
   const ctx = useActionContext(subject, {
     external,
+    drive,
+    readOnly,
     onAfterDelete,
     showCodeUsageDialog: openCodeUsageDialog,
     openEmojiPicker,
@@ -212,7 +229,9 @@ export function ResourceContextMenu({
   const [dataClassSubject] = useString(ctx.resource, core.properties.classtype);
   const [resourceClasses] = useArray(ctx.resource, core.properties.isA);
   const { items: customItems } = useCustomContextItemsContext();
-  const CustomDeleteDialog = getDeleteDialog(ctx.resource.getClasses()[0]);
+  // From the subscribed classes: the compiler keeps what is read off the
+  // resource itself, also what it read before the resource was loaded.
+  const CustomDeleteDialog = getDeleteDialog(resourceClasses[0]);
   const afterDelete = useAfterResourceDelete(subject, onAfterDelete);
   const appMenu = useAppMenuItems();
   const externalApps = useExternalApps(menuOpen ? currentDrive : undefined);
@@ -269,7 +288,7 @@ export function ResourceContextMenu({
     }
 
     if (permanentDeleteOnly && action.id === ContextMenuOptions.Delete) {
-      return ctx.canWrite;
+      return isDeletable(ctx);
     }
 
     return action.available?.(ctx) ?? true;
@@ -314,8 +333,12 @@ export function ResourceContextMenu({
           ? action.searchOnly(ctx)
           : action.searchOnly,
       onClick: () => {
+        const own = run?.[action.id];
+
         // Shift skips the confirmation dialog for danger actions.
-        if (usesCustomDeleteDialog) {
+        if (own) {
+          own();
+        } else if (usesCustomDeleteDialog) {
           setShowCustomDeleteDialog(true);
         } else if (action.danger && action.confirmation && !shiftHeld) {
           setConfirmingAction(action);
@@ -356,6 +379,21 @@ export function ResourceContextMenu({
       label: 'Create form from this table',
       icon: <FaWpforms />,
       onClick: () => setShowCreateTableForm(true),
+    });
+  }
+
+  // An installed package has no such class, and can only have been let to read.
+  if (
+    menuOpen &&
+    ((appClass && resourceClasses.includes(appClass)) ||
+      hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject))
+  ) {
+    items.push({
+      id: ContextMenuOptions.AppAccess,
+      label: 'What it can read and change',
+      helper: 'See and take back what you let this app read and change',
+      icon: <FaEye />,
+      onClick: () => setAppAccessOpen(true),
     });
   }
 
@@ -401,7 +439,11 @@ export function ResourceContextMenu({
 
   if (!showOnly) {
     const idOf = (item: DropdownItem) => (isItem(item) ? item.id : undefined);
-    const primary = PRIMARY_IDS.flatMap(id =>
+    // "Assign…" next to "Reassign" is one choice too many.
+    const primaryIds = leading.some(item => idOf(item) === 'reassign')
+      ? PRIMARY_IDS.filter(id => id !== ContextMenuOptions.Assign)
+      : PRIMARY_IDS;
+    const primary = primaryIds.flatMap(id =>
       allItems.filter(i => idOf(i) === id),
     );
     const danger = allItems
@@ -412,7 +454,7 @@ export function ResourceContextMenu({
     for (const item of allItems) {
       const id = idOf(item);
 
-      if (PRIMARY_IDS.includes(id ?? '') || DANGER_IDS.includes(id ?? '')) {
+      if (primaryIds.includes(id ?? '') || DANGER_IDS.includes(id ?? '')) {
         continue;
       }
 
@@ -462,11 +504,7 @@ export function ResourceContextMenu({
   }
 
   const filteredItems = showOnly
-    ? groupedItems.filter(
-        item =>
-          !isItem(item) ||
-          showOnly.includes(item.id as ContextMenuOptionsUnion),
-      )
+    ? groupedItems.filter(item => !isItem(item) || showOnly.includes(item.id))
     : groupedItems;
 
   const triggerComp =
@@ -483,7 +521,11 @@ export function ResourceContextMenu({
   return (
     <>
       <DropdownMenu
-        items={filteredItems}
+        items={[
+          ...leading,
+          ...addIf(leading.length > 0, DIVIDER),
+          ...filteredItems,
+        ]}
         Trigger={triggerComp}
         isMainMenu={isMainMenu}
         searchable={searchable}
@@ -570,6 +612,14 @@ export function ResourceContextMenu({
             drive={ctx.drive}
             show={pluginRunOpen}
             onShowChange={setPluginRunOpen}
+          />
+        </Suspense>
+      )}
+      {appAccessOpen && (
+        <Suspense fallback={null}>
+          <AppAccessDialog
+            app={subject}
+            onClosed={() => setAppAccessOpen(false)}
           />
         </Suspense>
       )}

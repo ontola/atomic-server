@@ -12,6 +12,7 @@ Run `atomic-cli --help` for the commands, and `atomic-cli <command> --help` for 
 
 ```sh
 atomic-cli ls | jq -r .name
+atomic-cli ls -l atomic:<folder> | jq -r '.modified + " " + .name'
 atomic-cli query --class task --where status=done --sort name | jq -r .name | head -3
 atomic-cli cat --text atomic:<document> | grep -i deadline
 atomic-cli set atomic:<task> status=done due=2026-12-01
@@ -21,6 +22,6 @@ atomic-cli call --list | jq -r '.interface + " " + .function'
 atomic-cli log atomic:<subject> --limit 2 | jq -r .version
 ```
 
-Writes read the resource from the server, change it on top of its current state and post one signed commit, which the server checks against your rights. Property names may be shortnames from the drive's own ontology, and values are read by the property's datatype. `--as pretty` prints a table, `--as json` one JSON value. Errors go to stderr with exit code 1, and name the command that helps. See the [README](https://github.com/ontola/atomic-server/tree/develop/cli) for every option.
+Writes read the resource from the server, change it on top of its current state and post one signed commit, which the server checks against your rights. A row needs no `--class`: `create --parent atomic:<table> name="..."` takes the class of the table and its default values. Property names may be shortnames from the drive's own ontology, and values are read by the property's datatype. `--as pretty` prints a table, `--as json` one JSON value. Errors go to stderr with exit code 1, and name the command that helps. See the [README](https://github.com/ontola/atomic-server/tree/develop/cli) for every option.
 
 [Repository](https://github.com/ontola/atomic-server/tree/develop/cli)

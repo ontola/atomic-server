@@ -3,7 +3,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
 import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf, tOf;
+    show AppColors, AppColorsExt, Perf, Translate, tEn, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'app_top_bar.dart';
@@ -55,6 +55,8 @@ class ConversationScreen extends StatefulWidget {
 
 class _ConversationScreenState extends State<ConversationScreen>
     with WidgetsBindingObserver {
+  Translate get t => tOf(context);
+
   final _input = TextEditingController();
   final _focus = FocusNode();
 
@@ -165,6 +167,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       authorName: '',
       mine: true,
       text: text,
+      shown: text,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       blocked: false,
     );
@@ -186,7 +189,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _error = "Couldn't send: $e");
+          setState(() => _error = "${t("Couldn't send")}: $e");
           if (_input.text.isEmpty) _input.text = text;
         }
       } finally {
@@ -208,9 +211,9 @@ class _ConversationScreenState extends State<ConversationScreen>
                 backgroundColor: c.bgBody,
                 appBar: AppTopBar(
                   compact: true,
-                  title: widget.title.isEmpty ? 'Conversation' : widget.title,
+                  title: widget.title.isEmpty ? t('Conversation') : widget.title,
                   titleWidget: ChatHeader(
-                    title: widget.title.isEmpty ? 'Conversation' : widget.title,
+                    title: widget.title.isEmpty ? t('Conversation') : widget.title,
                     subtitle: _subtitle,
                   ),
                   bottom: ResourceBreadcrumbs(
@@ -256,8 +259,8 @@ class _ConversationScreenState extends State<ConversationScreen>
       for (final m in _window.items)
         if (!m.mine) m.author,
     };
-    if (others.length > 1) return '${others.length + 1} members';
-    return 'Direct message';
+    if (others.length > 1) return t('{n} members', {'n': others.length + 1});
+    return t('Direct message');
   }
 
   Widget _list(AppColors c) {
@@ -278,7 +281,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     if (shown.isEmpty) {
       return Center(
         child:
-            Text('No messages yet', style: ChatTextStyles.of(context).status),
+            Text(t('No messages yet'), style: ChatTextStyles.of(context).status),
       );
     }
     // Others' names show when more than one other person has spoken.
@@ -394,17 +397,18 @@ class _ConversationScreenState extends State<ConversationScreen>
       blocked: m.blocked);
 
   String _nameOf(ConversationMessage m) =>
-      m.authorName.isEmpty ? 'Unknown member' : m.authorName;
+      m.authorName.isEmpty ? t('Unknown member') : m.authorName;
 
   Widget _text(AppColors c, ConversationMessage m) {
     final styles = ChatTextStyles.of(context);
-    return m.text != null
+    final shown = m.shown;
+    return shown != null
         ? m.mine
-            ? SelectableText(m.text!, style: styles.bodyMine)
+            ? SelectableText(shown, style: styles.bodyMine)
             // A long press opens the message's menu (see [_menu]).
-            : Text(m.text!, style: styles.body)
+            : Text(shown, style: styles.body)
         : Text(
-            "This message can't be opened",
+            t("This message can't be opened"),
             style: styles.body.copyWith(
               color: m.mine ? ChatTextStyles.onOwnMuted : c.textSecondary,
               fontStyle: FontStyle.italic,
@@ -451,24 +455,9 @@ class _ConversationScreenState extends State<ConversationScreen>
       );
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 /// "14:05" for today, "3 Oct 14:05" for another day this year, with the year
 /// for an older one.
-String messageTime(int ms, {DateTime? now}) {
+String messageTime(int ms, {DateTime? now, Translate t = tEn}) {
   final at = DateTime.fromMillisecondsSinceEpoch(ms);
   final today = now ?? DateTime.now();
   String two(int n) => n.toString().padLeft(2, '0');
@@ -476,6 +465,6 @@ String messageTime(int ms, {DateTime? now}) {
   if (at.year == today.year && at.month == today.month && at.day == today.day) {
     return clock;
   }
-  final date = '${at.day} ${_months[at.month - 1]}';
+  final date = '${at.day} ${shortMonth(at.month, t)}';
   return at.year == today.year ? '$date $clock' : '$date ${at.year} $clock';
 }

@@ -1,6 +1,7 @@
 import {
   ai,
   canonicalizeScheme,
+  contacts,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
@@ -8,8 +9,10 @@ import {
   notifications,
   type Resource,
   server,
+  standardSlots,
   taskSchema,
 } from '@tomic/lib';
+import { isProfilePicture } from '@tomic/resource-ui/helpers/profilePicture';
 
 /**
  * Classes kept out of child lists (the AI sidebar reaches them), with the
@@ -26,6 +29,15 @@ export const HIDDEN_CLASS_LABELS: Record<string, string> = {
   // that version); its Installation page shows it.
   [server.classes.release]: 'App releases',
 };
+
+/**
+ * Is it a Contact made by an invite (it has `invitedTo`)? Right under a drive
+ * that is a copied link, or one not filed in the Contacts table yet, and it is
+ * hidden there. A Contact somebody made by hand shows.
+ */
+export const isInviteContact = (child: Resource): boolean =>
+  child.hasClasses(contacts.classes.contact) &&
+  !!child.get(contacts.properties.invitedTo);
 
 /**
  * The package Files (`package`, the plugin zip) of the Releases among these
@@ -49,7 +61,8 @@ export function releasePackageFiles(
 
 /**
  * Is a resource hidden from child lists? True for the classes above and for a
- * PlainText about an agent (a private note on that agent, see agentNotes.ts).
+ * PlainText (a private note, see agentNotes.ts) or a File (a profile picture)
+ * about an agent. `is_about_an_agent` in `lib/src/host/lists.rs` is the twin.
  * Any other `about` stays visible: users can set it on their own documents.
  */
 export function isHiddenFromChildLists(
@@ -59,9 +72,10 @@ export function isHiddenFromChildLists(
   if (classes.some(c => c in HIDDEN_CLASS_LABELS)) return true;
 
   return (
-    !!about &&
-    isAgentSubject(about) &&
-    classes.includes(dataBrowser.classes.plainText)
+    isProfilePicture(classes, about) ||
+    (!!about &&
+      isAgentSubject(about) &&
+      classes.includes(dataBrowser.classes.plainText))
   );
 }
 
@@ -76,25 +90,32 @@ export const isItemTask = (child: Resource): boolean =>
 
 const STANDARD_FOLDER_NAMES = ['Trash', 'AI Chats', 'Comments'];
 
-/** A Folder named like a standard location: a copy only if it is empty. */
-export const isStandardNamedFolder = (child: Resource): boolean =>
-  child.hasClasses(dataBrowser.classes.folder) &&
-  STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string);
+/** The Contacts table of a private drive, or a leftover copy of it. */
+export const isContactsTable = (child: Resource): boolean =>
+  child.hasClasses(dataBrowser.classes.table) &&
+  child.get(core.properties.classtype) === contacts.classes.contact &&
+  child.get(core.properties.name) === standardSlots.contacts.name;
+
+/** Named like a standard location: a copy of it only if it is empty. */
+export const isStandardNamedLocation = (child: Resource): boolean =>
+  isContactsTable(child) ||
+  (child.hasClasses(dataBrowser.classes.folder) &&
+    STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string));
 
 /**
  * A leftover copy of a standard location, not the one the drive points to
  * (older clients created one per device or race). Only copies that cannot hold
  * anything a person made: an Inbox (a system class), the default ontology
  * (its exact name and description) while it has no classes, properties or
- * instances, and a Folder named "Trash", "AI Chats" or "Comments" while it has
- * no children (`childCount` 0; unknown, `undefined`, keeps it visible).
+ * instances, and a Folder named "Trash", "AI Chats" or "Comments" or a
+ * Contacts table while it has no children (`childCount` 0; unknown, `undefined`, keeps it visible).
  */
 export function isDuplicateStandardLocation(
   child: Resource,
   childCount?: number,
 ): boolean {
   if (child.hasClasses(notifications.classes.inbox)) return true;
-  if (isStandardNamedFolder(child)) return childCount === 0;
+  if (isStandardNamedLocation(child)) return childCount === 0;
 
   return (
     child.hasClasses(core.classes.ontology) &&

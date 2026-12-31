@@ -10,6 +10,13 @@ pub const RELOAD_ID: &str = "reload";
 /// Ids of the View > Back and Forward items.
 pub const BACK_ID: &str = "back";
 pub const FORWARD_ID: &str = "forward";
+/// Id of the Window > Close Window item on Linux.
+#[cfg(not(target_os = "macos"))]
+pub const CLOSE_ID: &str = "close-window";
+/// Id of the Window > Quit item on Linux. Not every Linux desktop shows a tray,
+/// and closing the window does not quit.
+#[cfg(not(target_os = "macos"))]
+pub const QUIT_ID: &str = "quit-app";
 
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
   match id {
@@ -26,6 +33,19 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         let _ = main.eval(&format!("history.{step}()"));
       }
     }
+    // The launcher window has this menu too, and hides itself when it loses
+    // focus: while it is visible, the shortcut was meant for it.
+    #[cfg(not(target_os = "macos"))]
+    CLOSE_ID => {
+      let launcher_open = app
+        .get_webview_window(crate::launcher::LABEL)
+        .is_some_and(|launcher| launcher.is_visible().unwrap_or(false));
+      if let (false, Some(main)) = (launcher_open, app.get_webview_window("main")) {
+        let _ = main.close();
+      }
+    }
+    #[cfg(not(target_os = "macos"))]
+    QUIT_ID => app.exit(0),
     _ => {}
   }
 }
@@ -59,6 +79,15 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     ],
   )?;
 
+  // Closes the focused window, with Cmd+W. The launcher is a borderless panel,
+  // which ignores it.
+  #[cfg(target_os = "macos")]
+  let close = PredefinedMenuItem::close_window(app, None)?;
+  // GTK menus show the predefined item greyed out.
+  #[cfg(not(target_os = "macos"))]
+  let close = MenuItem::with_id(app, CLOSE_ID, "Close Window", true, Some("CmdOrCtrl+W"))?;
+  #[cfg(not(target_os = "macos"))]
+  let quit = MenuItem::with_id(app, QUIT_ID, "Quit", true, Some("CmdOrCtrl+Q"))?;
   let window_menu = Submenu::with_items(
     app,
     "Window",
@@ -66,6 +95,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     &[
       &PredefinedMenuItem::minimize(app, None)?,
       &PredefinedMenuItem::maximize(app, None)?,
+      &close,
+      #[cfg(not(target_os = "macos"))]
+      &quit,
     ],
   )?;
 

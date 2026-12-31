@@ -54,3 +54,23 @@ export function upsertKnownPeer(nodeDid: string, label?: string): void {
 
   writeKnownPeers(peers);
 }
+
+/** The devices this node is connected to now that nobody paired here: they
+ *  found it themselves. `serverNodeId` is the server that has its own card. */
+export function connectedUnpaired<T extends { nodeId: string; live: boolean }>(
+  reported: T[] | undefined,
+  paired: KnownPeer[],
+  serverNodeId: string | null,
+): T[] {
+  const shown = new Set(
+    [...paired.map(peer => peer.nodeId), serverNodeId ?? ''].map(id =>
+      (nodeHex(id) ?? id).toLowerCase(),
+    ),
+  );
+
+  return (reported ?? []).filter(peer => {
+    const hex = nodeHex(peer.nodeId)?.toLowerCase();
+
+    return peer.live && !!hex && !shown.has(hex);
+  });
+}

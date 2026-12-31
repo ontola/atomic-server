@@ -191,10 +191,11 @@ export const InstallationPage: React.FC<
         id,
         subject,
         release: published,
+        code,
       } = await publishZipRelease(store, drive, file);
       setPending({
         review: readInstallationReview({ ...published, id }),
-        release: { url: subject, id },
+        release: { url: subject, id, code },
         currentConfig: config as JSONValue | undefined,
       });
     } catch (err) {

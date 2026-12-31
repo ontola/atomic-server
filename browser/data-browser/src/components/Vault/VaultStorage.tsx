@@ -52,7 +52,7 @@ export function VaultStorage({
   onCompact?: (includeUndoWindow: boolean) => Promise<CompactResult | null>;
   /** Called after storage was freed, so the host can refresh its numbers. */
   onChanged?: () => void;
-  /** Called once the dialog has closed. The row's "Manage storage" action opens it. */
+  /** Called once the dialog has closed. The "Manage storage" menu item opens it. */
   onClose: () => void;
 }) {
   const titleId = useId();

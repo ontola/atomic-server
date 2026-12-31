@@ -1,4 +1,5 @@
 import type { Resource } from './resource.js';
+import { canonicalizeScheme } from './subject.js';
 
 /** Experimental task vocabulary v1. Embedded in AtomicServer defaults. */
 const base = 'https://atomicdata.dev/task/v1/';
@@ -67,6 +68,36 @@ export function frequency(repeat: unknown): Frequency | undefined {
   const [tag] = [repeat].flat();
 
   return frequencies.find(item => taskSchema.intervals[item] === tag);
+}
+
+/** Whether a row with these class columns is a task. The shared columns, not
+ * the name of its class or table, identify the role. */
+export function isTaskRow(columns: readonly string[], status: unknown) {
+  const props = taskSchema.properties;
+
+  return (
+    columns.includes(props.status) ||
+    columns.includes(props.repeat) ||
+    Object.values(taskSchema.tags).some(tag => [status].flat().includes(tag))
+  );
+}
+
+/** Whether a child of a task is a subtask: it has the class of the task's own
+ * row. The tasks of its comments, chat logs and files are children too, but of
+ * another class or of none. `columns` are those of the shared class. */
+export function isSubtask(
+  types: readonly string[],
+  parentTypes: readonly string[],
+  columns: readonly string[],
+  parentStatus: unknown,
+) {
+  const [row] = parentTypes;
+
+  return (
+    !!row &&
+    types.some(type => canonicalizeScheme(type) === canonicalizeScheme(row)) &&
+    isTaskRow(columns, parentStatus)
+  );
 }
 
 /** The local day of a date, as `YYYY-MM-DD`. */

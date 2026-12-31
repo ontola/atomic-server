@@ -6,7 +6,7 @@
 //! that is already in this file. The file holds environment values, so it is
 //! written readable by the owner only.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -58,6 +58,10 @@ pub struct NewServer {
 /// A missing file is an empty list; an unreadable one is an error, so a
 /// damaged file is never silently overwritten.
 pub fn load(path: &Path) -> Result<Vec<StdioServer>, String> {
+  read_list(path)
+}
+
+pub fn read_list<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, String> {
   match std::fs::read_to_string(path) {
     Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -66,9 +70,14 @@ pub fn load(path: &Path) -> Result<Vec<StdioServer>, String> {
 }
 
 pub fn save(path: &Path, servers: &[StdioServer]) -> Result<(), String> {
+  write_list(path, servers)
+}
+
+/// Replaces the file at once, readable by the owner only.
+pub fn write_list<T: Serialize>(path: &Path, items: &[T]) -> Result<(), String> {
   use std::io::Write;
 
-  let text = serde_json::to_string_pretty(servers).map_err(|e| e.to_string())?;
+  let text = serde_json::to_string_pretty(items).map_err(|e| e.to_string())?;
   let tmp = path.with_extension("json.tmp");
   let mut options = std::fs::OpenOptions::new();
 

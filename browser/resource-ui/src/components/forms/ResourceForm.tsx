@@ -7,8 +7,6 @@ import {
   Client,
   useStore,
   core,
-  commits,
-  dataBrowser,
 } from '@tomic/react';
 import { FaCaretDown, FaCaretRight } from 'react-icons/fa6';
 
@@ -34,7 +32,10 @@ import {
   ResourceFormContext,
 } from './ResourceFormContext.js';
 import { useNavigateWithTransition } from '../../ResourceUIHost.js';
-import { isNeverEditableProp } from '../../helpers/hiddenProperties.js';
+import {
+  isNeverEditableProp,
+  NON_ESSENTIAL_PROPS,
+} from '../../helpers/hiddenProperties.js';
 import { isContentAddressed } from '../../helpers/propertyIdentity.js';
 
 /** Part of a content-addressed Property's ID: the server rejects a change. */
@@ -67,19 +68,13 @@ export interface ResourceFormProps {
   onSave?: () => void;
   onCancel?: () => void;
   onValidationChange?: (valid: boolean) => void;
+  /** Only the columns of the class, for the row of a table. */
+  simple?: boolean;
+  /** What `resource` is a draft of, that is never saved itself. */
+  edits?: string;
+  /** Enter was pressed. Instead of saving, which goes to the resource after. */
+  onSubmit?: (e: React.SyntheticEvent) => void;
 }
-
-const nonEssentialProps: string[] = [
-  core.properties.isA,
-  core.properties.parent,
-  core.properties.write,
-  core.properties.read,
-  // Set by the app (drive membership, import identity), not by the user.
-  'https://atomicdata.dev/properties/drive',
-  core.properties.localId,
-  commits.properties.lastCommit,
-  dataBrowser.properties.subResources,
-];
 
 /** Form for editing and creating a Resource */
 export function ResourceForm({
@@ -89,8 +84,18 @@ export function ResourceForm({
   onSave,
   onCancel,
   onValidationChange,
+  simple,
+  edits,
+  onSubmit,
 }: ResourceFormProps): JSX.Element {
   const isOnline = useOnline();
+  const context = useMemo(
+    () =>
+      simple || edits
+        ? { ...RESOURCE_FORM_CONTEXT_VALUE, simple, edits }
+        : RESOURCE_FORM_CONTEXT_VALUE,
+    [simple, edits],
+  );
   const { constructOpenURL } = useResourceNavigation();
   const navigate = useNavigateWithTransition();
   const [isAArray] = useArray(resource, core.properties.isA);
@@ -145,7 +150,7 @@ export function ResourceForm({
       );
 
       // Non essential properties are not very useful in most cases, only show them if explicitly set
-      const isEssential = !nonEssentialProps.includes(prop);
+      const isEssential = !NON_ESSENTIAL_PROPS.includes(prop);
 
       // Server-managed, immutable properties (e.g. the genesis certificate) are
       // never shown here, not even in the Advanced section — they cannot be
@@ -237,9 +242,9 @@ export function ResourceForm({
   }
 
   return (
-    <ResourceFormContext.Provider value={RESOURCE_FORM_CONTEXT_VALUE}>
+    <ResourceFormContext.Provider value={context}>
       <FormValidationContextProvider onValidationChange={handleValidate}>
-        <form about={resource.subject} onSubmit={save}>
+        <form about={resource.subject} onSubmit={onSubmit ?? save}>
           <Column>
             {classSubject && klass.error && (
               <ErrMessage>
@@ -286,43 +291,52 @@ export function ResourceForm({
               );
             })}
           </Column>
-          <Gutter />
-          <Button
-            title={'show / hide advanced form fields'}
-            clean
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            <Row as='strong' gap='0.4rem' center>
-              {showAdvanced ? <FaCaretDown /> : <FaCaretRight />}
-              <span>Advanced</span>
-            </Row>
-          </Button>
-          <StyledCollapse open={showAdvanced}>
-            <Column>
-              <Field
-                label='Add another property...'
-                helper='In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource.'
+          {simple ? (
+            // Without one, Enter does nothing in a form with more fields.
+            <button type='submit' hidden />
+          ) : (
+            <>
+              <Gutter />
+              <Button
+                title={'show / hide advanced form fields'}
+                clean
+                onClick={() => setShowAdvanced(!showAdvanced)}
               >
-                <div>
-                  <ResourceSelector
-                    value={undefined}
-                    setSubject={set => {
-                      handleAddProp(set);
-                    }}
-                    isA={core.classes.property}
-                  />
-                </div>
-                {newPropErr && <ErrMessage>{newPropErr.message}</ErrMessage>}
-              </Field>
-              {nonEssentialProps.map(prop => (
-                <ResourceField
-                  key={prop}
-                  propertyURL={prop}
-                  resource={resource}
-                />
-              ))}
-            </Column>
-          </StyledCollapse>
+                <Row as='strong' gap='0.4rem' center>
+                  {showAdvanced ? <FaCaretDown /> : <FaCaretRight />}
+                  <span>Advanced</span>
+                </Row>
+              </Button>
+              <StyledCollapse open={showAdvanced}>
+                <Column>
+                  <Field
+                    label='Add another property...'
+                    helper='In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource.'
+                  >
+                    <div>
+                      <ResourceSelector
+                        value={undefined}
+                        setSubject={set => {
+                          handleAddProp(set);
+                        }}
+                        isA={core.classes.property}
+                      />
+                    </div>
+                    {newPropErr && (
+                      <ErrMessage>{newPropErr.message}</ErrMessage>
+                    )}
+                  </Field>
+                  {NON_ESSENTIAL_PROPS.map(prop => (
+                    <ResourceField
+                      key={prop}
+                      propertyURL={prop}
+                      resource={resource}
+                    />
+                  ))}
+                </Column>
+              </StyledCollapse>
+            </>
+          )}
           {variant !== ResourceFormVariant.Dialog && (
             <>
               <Row justify='flex-end' center wrapItems>

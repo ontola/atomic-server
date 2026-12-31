@@ -58,6 +58,10 @@ pub struct AppWriteBody {
     pub url: Option<String>,
     pub filename: Option<String>,
     pub mime_type: Option<String>,
+    /// `importFile`: more hosts that a redirect may go to. The host of `url`
+    /// was allowed by whoever sends this.
+    #[serde(default)]
+    pub import_hosts: Vec<String>,
 }
 
 /// The most a file imported from a URL may weigh: what an app may upload.
@@ -178,6 +182,7 @@ pub(crate) async fn perform(
                     &url,
                     body.filename.as_deref(),
                     body.mime_type.as_deref(),
+                    &body.import_hosts,
                 )
                 .await?),
                 Err(refused) => Err(refused),
@@ -215,9 +220,10 @@ pub(crate) async fn document_markdown(
 /// The caller has checked that the app and the person may write `parent`.
 ///
 /// The fetch is `atomic_lib`'s guarded one: HTTPS only, public addresses only
-/// (also after each redirect), 45 seconds, at most
-/// [`IMPORT_FILE_MAX_BYTES`]. The File is what `/upload` would make of the
-/// bytes, signed by the app like its other writes: the app chose to import it.
+/// (also after each redirect), redirects only on the same host or to one of
+/// `hosts`, 45 seconds, at most [`IMPORT_FILE_MAX_BYTES`]. The File is what
+/// `/upload` would make of the bytes, signed by the app like its other writes:
+/// the app chose to import it.
 async fn import_file(
     host: &StoreApplyHost,
     origin: &str,
@@ -225,11 +231,12 @@ async fn import_file(
     url: &str,
     filename: Option<&str>,
     mime_type: Option<&str>,
+    hosts: &[String],
 ) -> AtomicServerResult<String> {
     if url.len() > IMPORT_URL_MAX_LENGTH {
         return Err(AtomicServerError::bad_request("File URL is too long"));
     }
-    let fetched = fetch_file(url)
+    let fetched = fetch_file(url, hosts)
         .await
         .map_err(|e| AtomicServerError::bad_request(e.to_string()))?;
     if fetched.bytes.is_empty() {
@@ -290,8 +297,9 @@ async fn import_file(
 #[cfg(not(test))]
 async fn fetch_file(
     url: &str,
+    hosts: &[String],
 ) -> atomic_lib::errors::AtomicResult<atomic_lib::client::helpers::PublicFile> {
-    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES).await
+    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES, hosts).await
 }
 
 /// What a test answers for a URL: the bytes and their MIME type.
@@ -310,6 +318,7 @@ thread_local! {
 #[cfg(test)]
 async fn fetch_file(
     url: &str,
+    hosts: &[String],
 ) -> atomic_lib::errors::AtomicResult<atomic_lib::client::helpers::PublicFile> {
     let parsed = url::Url::parse(url).map_err(|_| "Invalid file URL")?;
     atomic_lib::client::helpers::check_public_file_url(&parsed)?;
@@ -322,7 +331,7 @@ async fn fetch_file(
             url: parsed,
         });
     }
-    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES).await
+    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES, hosts).await
 }
 
 /// The name the app gave, else the last segment of the URL's path. Only the

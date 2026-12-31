@@ -4,8 +4,9 @@ import { enableLoro } from './loro-loader.js';
 import { describe, it, vi, afterEach } from 'vitest';
 import { Resource, Store, core, Core, Datatype } from './index.js';
 import { bootstrapCoreVocab } from './test-vocab.js';
+import { agentSubject } from './subject.js';
 import { testStore } from './test-store.js';
-import { isTransportError } from './error.js';
+import { ErrorType, isTransportError } from './error.js';
 
 describe('Store', () => {
   it('settles a background reader at its deadline without poisoning a late result', async ({
@@ -53,6 +54,39 @@ describe('Store', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('tells who waits for a resource at once that it was deleted', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(true);
+    const subject = 'atomic:deleted-while-read';
+    const reply = Promise.withResolvers<Resource>();
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      fetch: vi.fn(() => reply.promise),
+      subscribe: vi.fn(),
+      unsubscribeAgentProfile: vi.fn(),
+      subscribeAgentProfile: vi.fn(),
+    } as never);
+    const soon = (read: Promise<Resource>) =>
+      Promise.race([
+        read,
+        new Promise<undefined>(resolve => setTimeout(resolve, 500)),
+      ]);
+
+    const current = store.getResourceLoading(subject);
+    const waiting = store.getResource(subject);
+    await Promise.resolve();
+    store.removeResource(subject);
+
+    const read = await soon(waiting);
+    expect(read?.error?.type).toBe(ErrorType.NotFound);
+    expect(read?.loading).toBe(false);
+    // The answer that was on its way does not bring it back.
+    reply.resolve(current);
+    expect((await soon(store.getResource(subject)))?.isReady()).toBe(false);
   });
 
   it('settles concurrent readers when a WebSocket GET fails', async ({
@@ -829,9 +863,9 @@ describe('Store', () => {
     expect(drive.get(core.properties.isA)).toContain(
       'https://atomicdata.dev/classes/Drive',
     );
-    expect(drive.get(core.properties.read)).toContain(
-      store.getAgent()!.subject,
-    );
+    expect(drive.get(core.properties.read)).toEqual([
+      agentSubject(await store.getAgent()!.getPublicKey()),
+    ]);
   });
 
   it('renders the populate value', async ({ expect }) => {
@@ -1272,6 +1306,19 @@ describe('Store', () => {
       expect(subjects).toContain(saved.subject);
       expect(subjects).not.toContain(draft.subject);
     }
+  });
+
+  it('does not claim a drive whose lookup failed', async ({ expect }) => {
+    // A peer that hears we hold it, while its rights are unknown here, looks
+    // like one that lost access: the link that brings the first copy ended.
+    const { store } = await testStore();
+    const drive = 'atomic:not-here';
+    store.registerUnhostedDrive(drive);
+    const missing = await store.getResource(drive);
+    expect(missing.error).toBeDefined();
+    expect(missing.getLoroDoc()).toBeDefined();
+
+    expect((await store.computeDriveSyncState(drive)).resources).toEqual({});
   });
 
   it('builds a sparse sync state whose size does not grow with the peer count', async ({

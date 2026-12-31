@@ -145,10 +145,6 @@ const CONVERSATION = [
 /** Invite link that gives whoever opens it write access to the drive. */
 async function driveInvite(page: Page): Promise<string> {
   await topBarShareButton(page).click();
-  // Sharing asks first how you appear to others; the name is already Alex's.
-  await page
-    .getByRole('button', { name: 'Save and continue', exact: true })
-    .click();
   await page
     .getByRole('radiogroup', { name: 'Role for people who join with the link' })
     .getByRole('radio', { name: 'Write' })
@@ -295,9 +291,6 @@ export async function sharing(page: Page, _browser: Browser, drive: string) {
   await open(page, doc);
   await settled(page);
   await topBarShareButton(page).click();
-  await page
-    .getByRole('button', { name: 'Save and continue', exact: true })
-    .click();
   await page
     .getByRole('radiogroup', { name: 'Role for people who join with the link' })
     .getByRole('radio', { name: 'Write' })

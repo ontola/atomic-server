@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, tOf;
+    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, Translate, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -17,10 +17,11 @@ import 'profile_avatar.dart';
 import 'new_document_sheet.dart';
 import 'resource_row.dart' show driveIcon;
 import 'resource_view.dart';
+import 'search_keyboard.dart';
 import 'search_screen.dart';
 
 /// What the New button's list offers.
-enum NewChoice { aiChat, aiVoice, document, chatRoom, drive, other }
+enum NewChoice { task, aiChat, aiVoice, document, chatRoom, drive, other }
 
 /// The web app's full "New" page, in [drive] when given.
 String newResourcePath(String? drive) => drive == null || drive.isEmpty
@@ -48,9 +49,8 @@ const _listDrives = 3;
 /// for a tap) ([HoldFan.opensOnDown]).
 ///
 /// On a tablet ([ShellLayout.split]) the bar is the foot of the sidebar (the
-/// list pane). Menu and Search show what the sidebar holds (Menu on the home
-/// closes the detail page, and opens it again), the others open in the detail pane; Close sidebar
-/// comes last: five equal slots.
+/// list pane). Menu closes the sidebar (or first brings its home back),
+/// Search shows what the sidebar holds, the others open in the detail pane.
 class AppBottomBar extends StatelessWidget {
   final AssistantApi api;
   final ShellController shell;
@@ -63,6 +63,16 @@ class AppBottomBar extends StatelessWidget {
 
   /// The height of the row of buttons, above the system inset.
   static const rowHeight = 56.0;
+
+  /// Where the centre of the first button is in a bar of [width]: the button
+  /// that opens a folded sidebar sits on the same spot.
+  static double menuCenter(double width) {
+    final row = math.min(width - 2 * _padding, maxButtonsWidth);
+    return (width - row) / 2 + row / _slots / 2;
+  }
+
+  static const _padding = 8.0;
+  static const _slots = 4;
 
   const AppBottomBar(
       {super.key, required this.api, required this.shell, this.activity});
@@ -86,7 +96,7 @@ class AppBottomBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: _padding),
           child: SizedBox(
             height: rowHeight,
             child: Center(
@@ -117,40 +127,39 @@ class AppBottomBar extends StatelessWidget {
                           ? shell.searching.value ||
                               (ShellPage.isSearch(list) && !folded)
                           : ShellPage.isSearch(top);
-                      // The drive list replaces the home in the sidebar: Menu
-                      // is then not where you are, and brings the home back.
+                      // The drive list replaces the home: Menu then brings
+                      // the home back. Next to the pages the button closes the
+                      // sidebar, so it never marks where you are.
                       final switching = shell.driveSwitcher.value;
-                      final homeCurrent = !switching &&
-                          (split
-                              ? list == ShellPage.home &&
-                                  !folded &&
-                                  !searchCurrent
-                              : top == ShellPage.home);
-                      // Next to the pages Menu shows the home in the list pane (and
-                      // brings it back when folded); on the home it closes what the
-                      // detail pane shows. In the menu a tap goes back to the
-                      // page it was tapped on.
-                      final VoidCallback? onHome =
-                          split && (folded || list != ShellPage.home)
+                      final homeCurrent =
+                          !split && !switching && top == ShellPage.home;
+                      final closes =
+                          split && !switching && list == ShellPage.home;
+                      // On a phone a tap in the menu goes back to the page it
+                      // was tapped on.
+                      final VoidCallback? onMenu = closes
+                          ? () => shell.setListCollapsed(true)
+                          : split
                               ? () => shell.showList(ShellPage.home)
-                              : switching || !shell.atHome || shell.canReopen
-                                  ? shell.toggleMenu
-                                  : null;
+                              : homeCurrent && !shell.canReopen
+                                  ? null
+                                  : shell.toggleMenu;
+                      final t = tOf(context);
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
-                          label: 'Menu',
+                          label: tOf(context)('Menu'),
                           child: HoldFan<HomeSection>(
-                            tooltip: tOf(context)('Menu'),
+                            tooltip: closes ? t('Close sidebar') : t('Menu'),
                             selected: homeCurrent,
-                            menuLabel: tOf(context)('Menu sections'),
-                            // A tap shows the menu, or goes back to the page
-                            // it was tapped on (without one it opens the
-                            // sections); swipe or hold for a section.
+                            menuLabel: t('Menu sections'),
+                            // On a phone a tap shows the menu, or goes back to
+                            // the page it was tapped on (without one it opens
+                            // the sections); swipe or hold for a section.
                             opensOnDown: true,
-                            tapOpensMenu: onHome == null,
+                            tapOpensMenu: onMenu == null,
                             defaultIndex: null,
-                            onTap: onHome,
+                            onTap: onMenu,
                             items: [
                               for (final e in shell.homeSections.value)
                                 HoldFanItem(
@@ -158,7 +167,7 @@ class AppBottomBar extends StatelessWidget {
                                     icon: homeSectionIcon(e.section),
                                     muted: e.hidden || e.count == 0,
                                     hint: e.hidden
-                                        ? 'hidden'
+                                        ? tOf(context)('hidden')
                                         : e.count == 0
                                             ? '0'
                                             : null),
@@ -169,7 +178,7 @@ class AppBottomBar extends StatelessWidget {
                         ),
                         _Current(
                           current: searchCurrent,
-                          label: 'Search',
+                          label: tOf(context)('Search'),
                           child: _SearchButton(
                             api: api,
                             current: searchCurrent,
@@ -178,22 +187,22 @@ class AppBottomBar extends StatelessWidget {
                         ),
                         _Current(
                           current: newCurrent,
-                          label: 'New',
+                          label: tOf(context)('New'),
                           child: HoldFan<NewChoice>(
-                            tooltip: 'New',
+                            tooltip: tOf(context)('New'),
                             selected: newCurrent,
                             // A tap opens the Create something new page; a
                             // swipe or hold opens the list.
                             onTap: _actions.newOther,
                             opensOnDown: true,
-                            items: newItems,
+                            items: newItems(tOf(context)),
                             onSelected: (choice) => _new(context, choice),
                             child: _barIcon(context, Icons.add, newCurrent),
                           ),
                         ),
                         _Current(
                           current: top == ShellPage.profile,
-                          label: 'Profile',
+                          label: tOf(context)('Profile'),
                           child: _ProfileButton(
                             shell: shell,
                             activity: activity,
@@ -201,23 +210,15 @@ class AppBottomBar extends StatelessWidget {
                             // Next to the pages every slot is the same.
                             wide: roomy && !split,
                             onPressed: onUser,
+                            onSettings: _actions.settings,
                             onViewProfile: _actions.viewProfile,
+                            onSwitchAccount: shell.switchAccount,
                             onFeedback: () => showFeedbackDialog(context,
                                 api: api, source: 'profile-menu'),
                           ),
                         ),
-                        if (split)
-                          // Under the thumb, where the button that opens
-                          // it again is when it is folded.
-                          IconButton(
-                            tooltip: 'Close sidebar',
-                            onPressed: () => shell.setListCollapsed(true),
-                            icon: const Icon(Icons.menu_open),
-                          )
                       ];
-                      // Equal slots across the row: next to the pages five (the
-                      // four pages and Close sidebar, which fit the sidebar's
-                      // narrowest width too), on a phone four.
+                      // Equal slots across the row.
                       return Row(children: [
                         for (final b in buttons)
                           Expanded(child: Center(child: b)),
@@ -262,6 +263,21 @@ class ShellActions {
     );
   }
 
+  /// My tasks with its form for a new task open: the same form, so the date,
+  /// the repeat and the drive it goes to work as they do there.
+  Future<void> newTask() {
+    final drive = shell.drive.value;
+    return shell.openNewPage((_) => ResourceView(
+        api: api,
+        drive: drive,
+        path: panelPagePath('my-tasks', drive, const {'new': 'true'}),
+        typing: true,
+        call: (method, args) => panelPageCall(api, method, args,
+            drive: drive,
+            drives: () => api.drives().catchError((_) => <DriveInfo>[]),
+            onTaskScope: (all) => shell.allTaskDrives.value = all)));
+  }
+
   Future<void> newOther() async {
     final drive = await lastNewResourceDrive() ?? shell.drive.value;
     await shell.openNewPage((_) =>
@@ -269,19 +285,19 @@ class ShellActions {
   }
 
   /// The web app's page for a new drive.
-  Future<void> newDrive() => shell.openNewPage((_) => ResourceView(
+  Future<void> newDrive() => shell.openNewPage((context) => ResourceView(
           api: api,
           drive: shell.drive.value,
-          title: 'New drive',
+          title: tOf(context)('New drive'),
           path: '/app/new-drive'));
 
   /// The web app's form for a new chat room (a conversation) in the drive.
   Future<void> newConversation() {
     final drive = shell.drive.value;
-    return shell.openNewPage((_) => ResourceView(
+    return shell.openNewPage((context) => ResourceView(
             api: api,
             drive: drive,
-            title: 'New chat room',
+            title: tOf(context)('New chat room'),
             path: Uri(path: '/app/new', queryParameters: {
               'classSubject': chatRoomClass,
               if (drive.isNotEmpty) 'parentSubject': drive,
@@ -290,6 +306,8 @@ class ShellActions {
 
   void newOf(BuildContext context, NewChoice choice) {
     switch (choice) {
+      case NewChoice.task:
+        newTask();
       case NewChoice.aiChat:
         newChat();
       case NewChoice.aiVoice:
@@ -314,6 +332,7 @@ class ShellActions {
   /// up ([ShellController.resetSearch]); a new one never has an old query.
   Future<void> search({String? scope, SearchKind of = SearchKind.any}) async {
     final kind = ShellPage.searchFor(scope: scope, kind: of);
+    if (shell.topKind != kind) SearchKeyboard.beforeOpen();
     if (shell.split) {
       // A card over the window; the sidebar and the page stay as they are.
       return showSearchPalette(shell: shell, api: api, scope: scope, kind: of);
@@ -335,6 +354,19 @@ class ShellActions {
             scopeDrive: scope,
             kind: of,
             settings: settings));
+  }
+
+  /// The web app's settings page (the profile menu's "Settings").
+  Future<void> settings() {
+    final drive = shell.drive.value;
+    return shell.openDetail<void>(
+      (context) => ResourceView(
+          api: api,
+          drive: drive,
+          title: tOf(context)('Settings'),
+          path: '/app/settings'),
+      subject: '$drive#settings',
+    );
   }
 
   /// Opens the person's own agent as a resource page (the profile menu's
@@ -362,16 +394,15 @@ class ShellActions {
 }
 
 /// What New offers, the most used first.
-const newItems = [
-  HoldFanItem('AI chat', NewChoice.aiChat, icon: Icons.chat_bubble_outline),
-  HoldFanItem('AI voice', NewChoice.aiVoice, icon: Icons.mic_none),
-  HoldFanItem('Document', NewChoice.document, icon: Icons.description_outlined),
-  HoldFanItem('New chat room', NewChoice.chatRoom, icon: Icons.forum_outlined),
-  HoldFanItem('New drive', NewChoice.drive, icon: driveIcon),
-  HoldFanItem('Other…', NewChoice.other, icon: Icons.add_box_outlined),
+List<HoldFanItem<NewChoice>> newItems(Translate t) => [
+  HoldFanItem(t('New task'), NewChoice.task, icon: Icons.check_box_outlined),
+  HoldFanItem(t('AI chat'), NewChoice.aiChat, icon: Icons.chat_bubble_outline),
+  HoldFanItem(t('AI voice'), NewChoice.aiVoice, icon: Icons.mic_none),
+  HoldFanItem(t('Document'), NewChoice.document, icon: Icons.description_outlined),
+  HoldFanItem(t('New chat room'), NewChoice.chatRoom, icon: Icons.forum_outlined),
+  HoldFanItem(t('New drive'), NewChoice.drive, icon: driveIcon),
+  HoldFanItem(t('Other…'), NewChoice.other, icon: Icons.add_box_outlined),
 ];
-
-/// The icon of a Home section in the Home button's menu.
 
 /// A bar icon drawn by a [HoldFan] (an [IconButton] draws its own): in the
 /// main colour when its page is the current one.
@@ -424,7 +455,7 @@ class _Current extends StatelessWidget {
   }
 }
 
-enum _ProfileChoice { settings, profile, feedback }
+enum _ProfileChoice { settings, profile, accounts, feedback }
 
 /// The widest the name next to the avatar gets.
 const _profileNameWidth = 96.0;
@@ -438,7 +469,13 @@ class _ProfileButton extends StatelessWidget {
   final bool current;
   final bool wide;
   final VoidCallback? onPressed;
+
+  /// "Settings" in the menu.
+  final VoidCallback onSettings;
   final void Function(ProfileIdentity who)? onViewProfile;
+
+  /// See [ShellController.switchAccount].
+  final VoidCallback? onSwitchAccount;
 
   /// "Send feedback" in the menu.
   final VoidCallback onFeedback;
@@ -449,7 +486,9 @@ class _ProfileButton extends StatelessWidget {
     required this.current,
     required this.wide,
     required this.onPressed,
+    required this.onSettings,
     this.onViewProfile,
+    this.onSwitchAccount,
     required this.onFeedback,
   });
 
@@ -466,7 +505,7 @@ class _ProfileButton extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               IconButton(
-                tooltip: 'Profile',
+                tooltip: tOf(context)('Profile'),
                 onPressed: current ? null : onPressed,
                 icon: const Icon(Icons.person_outline),
               ),
@@ -479,7 +518,7 @@ class _ProfileButton extends StatelessWidget {
           );
         }
         final name = who.name?.trim() ?? '';
-        final label = name.isEmpty ? 'Profile' : name;
+        final label = name.isEmpty ? tOf(context)('Profile') : name;
         final showName = wide && name.isNotEmpty;
         // As big as the bar's icons (24 dp); its page on top rings it.
         final ring = Container(
@@ -561,7 +600,8 @@ class _ProfileButton extends StatelessWidget {
             valueListenable: act,
             builder: (context, sync, child) => Semantics(
               button: true,
-              label: label + BackgroundActivityBadge.labelSuffix(sync),
+              label: label + 
+                  BackgroundActivityBadge.labelSuffix(sync, tOf(context)),
               excludeSemantics: true,
               onTap: current ? null : onPressed,
               child: child,
@@ -570,22 +610,27 @@ class _ProfileButton extends StatelessWidget {
             child: HoldFan<_ProfileChoice>(
               opensOnDown: true,
               defaultIndex: null,
-              menuLabel: 'Profile menu',
+              menuLabel: tOf(context)('Profile menu'),
               width: showName ? width : null,
               onTap: current ? null : onPressed,
               items: [
                 if (onPressed != null)
-                  const HoldFanItem('Settings', _ProfileChoice.settings,
+                  HoldFanItem(tOf(context)('Settings'), _ProfileChoice.settings,
                       icon: Icons.settings_outlined),
                 if (view != null && who.subject != null)
-                  const HoldFanItem('View profile', _ProfileChoice.profile,
+                  HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
-                const HoldFanItem('Send feedback', _ProfileChoice.feedback,
+                if (onSwitchAccount != null)
+                  HoldFanItem(tOf(context)('Switch account'),
+                      _ProfileChoice.accounts,
+                      icon: Icons.switch_account_outlined),
+                HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
-                _ProfileChoice.settings => onPressed?.call(),
+                _ProfileChoice.settings => onSettings(),
                 _ProfileChoice.profile => view?.call(who),
+                _ProfileChoice.accounts => onSwitchAccount?.call(),
                 _ProfileChoice.feedback => onFeedback(),
               },
               child: content,
@@ -648,7 +693,7 @@ class _SearchButtonState extends State<_SearchButton> {
   Widget build(BuildContext context) {
     final drives = _drives;
     return HoldFan<String>(
-      tooltip: 'Search',
+      tooltip: tOf(context)('Search'),
       selected: widget.current,
       // Also on the open search: it starts over.
       onTap: () => widget.onSearch(),
@@ -656,13 +701,13 @@ class _SearchButtonState extends State<_SearchButton> {
       opensOnDown: true,
       defaultIndex: null,
       items: [
-        const HoldFanItem('All drives', _allDrives, icon: Icons.search),
+        HoldFanItem(tOf(context)('All drives'), _allDrives, icon: Icons.search),
         for (final d in drives.take(_listDrives))
-          HoldFanItem(d.name.isEmpty ? 'Untitled drive' : d.name, d.subject,
+          HoldFanItem(d.name.isEmpty ? tOf(context)('Untitled drive') : d.name, d.subject,
               emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
-        const HoldFanItem('AI chats', _aiChats,
+        HoldFanItem(tOf(context)('AI chats'), _aiChats,
             icon: Icons.chat_bubble_outline),
-        const HoldFanItem('Messages', _messages, icon: Icons.forum_outlined),
+        HoldFanItem(tOf(context)('Messages'), _messages, icon: Icons.forum_outlined),
       ],
       onSelected: _pick,
       child: _barIcon(context, Icons.search, widget.current),

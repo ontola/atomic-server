@@ -197,6 +197,10 @@ pub struct ExternalChange {
     /// fanning blindly; an HTTP-URL subject is then routed by its own URL and
     /// `parent` chain, as a commit is.
     pub drive: Option<atomic_lib::Subject>,
+    /// The resource, or for a destroy who could read it
+    /// ([`atomic_lib::DbEvent::Destroyed`]): what a subscriber who reads only
+    /// part of the drive is checked against. `None` reaches no such subscriber.
+    pub resource: Option<Arc<atomic_lib::Resource>>,
     /// Full Loro state. `None` for a destroy.
     pub loro_snapshot: Option<Arc<[u8]>>,
     /// The resource's `lastCommit`, when it has one.

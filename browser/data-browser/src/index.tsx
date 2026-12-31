@@ -14,7 +14,10 @@ import App from './App';
 import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
 import { setClientTelemetryAppVersion } from '@tomic/react';
-import { reloadOnStaleChunk } from './helpers/staleChunkReload';
+import {
+  forgetBootRetry,
+  reloadOnStaleChunk,
+} from './helpers/staleChunkReload';
 import {
   afterNextPaint,
   hideBootSplashWhenSettled,
@@ -85,6 +88,7 @@ captureSecretFragment();
 initSentry();
 // Sent with the browser's timings, to a server that asks for them.
 setClientTelemetryAppVersion(__APP_VERSION__);
+forgetBootRetry();
 reloadOnStaleChunk();
 
 const root = createRoot(document.getElementById('root')!, {

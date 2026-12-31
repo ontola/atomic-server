@@ -1,25 +1,22 @@
 import { HostError, isViewRequest } from '@tomic/plugin';
+import { appSourceOf } from '@tomic/lib';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
-  core,
-  deviceReleaseSource,
-  errorMessageFromResponse,
-  server,
-  signRequest,
   useCurrentAgent,
   useResource,
   useStore,
   useTitle,
+  type NativeLookup,
 } from '@tomic/react';
-import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
 import {
   FrameBridge,
   type FrameSession,
 } from '@helpers/extensions/FrameBridge';
 import {
   appChanges,
+  appReads,
   handleRequest,
   isHostRequest,
   isWithinApp,
@@ -37,6 +34,10 @@ import {
   useCreateThemeVars,
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
+import { PillButton, Subtitle } from '@views/getting-started/chrome';
+import { ResourceNotice } from '@views/ResourceNotice';
+import { driveHasServer } from '@helpers/driveData';
+import { isRunningInTauri } from '@helpers/tauri';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
   isPlatformId,
@@ -44,22 +45,27 @@ import {
   type ProxyConnection,
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
-import appFrameUrl from 'virtual:app-frame-url';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
-import {
-  appFrameDocument,
-  appFrameSources,
-  newFrameNonce,
-} from './appFrameDocument';
+import { APP_LOOK } from './appLook';
+import { appFrameSources } from './appFrameDocument';
+import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
+import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { subscribeAppKeyHandover } from './appKeyHandover';
+import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
+import type { TableQuestions } from './tableQuestions';
 import { OpenAppGate } from './OpenAppGate';
+import { AppBuilding } from './AppBuilding';
+import { useAppBuilding } from './useAppBuilding';
 import {
   BackgroundDialog,
   type BackgroundDeclaration,
 } from './BackgroundDialog';
-import { answerWithoutData } from './checkBridge';
+import { checkClient, type FrameCheck } from './appCheck';
+import { appErrorReporter } from './appErrorReporter';
+import { useAppAccess } from './useAppAccess';
+import { addressesSaved, idsLookedUp } from './otherServers';
+import { isReadableById, type AppPlace, type ReadConsent } from './appReads';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -67,84 +73,7 @@ import {
   type CollectionAppFrameProps,
 } from './CollectionAppFrame';
 
-/** Changing installation or destination must discard source tokens and pending replies. */
-export function AppFrame(
-  props: Parameters<typeof AppFrameSession>[0] | CollectionAppFrameProps,
-) {
-  if ('bundle' in props) return <CollectionAppFrame {...props} />;
-
-  return <InstalledAppFrame {...props} />;
-}
-
-function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
-  const store = useStore();
-  const [actor] = useCurrentAgent();
-  const [identityRevision, setIdentityRevision] = useState(0);
-  useEffect(
-    () =>
-      subscribeAppKeyHandover(store, recovered => {
-        if (recovered.app === props.app && recovered.drive === props.drive)
-          setIdentityRevision(revision => revision + 1);
-      }),
-    [store, props.app, props.drive],
-  );
-
-  const session = (
-    <AppFrameSession
-      key={JSON.stringify([
-        props.app,
-        props.drive,
-        props.table,
-        props.view,
-        props.resource,
-        identityRevision,
-        actor?.subject,
-      ])}
-      {...props}
-    />
-  );
-
-  // The automatic check, which nobody is there to answer for.
-  if (props.withoutData) return session;
-
-  return (
-    <OpenAppGate app={props.app} drive={props.drive}>
-      {session}
-    </OpenAppGate>
-  );
-}
-
-/**
- * Renders an app's view, which lives in the drive rather than on the server's
- * filesystem.
- *
- * The iframe is null-origin, so it cannot sign a request for its own source —
- * the authenticated page mints it a short-lived capability instead and puts it
- * in the URL. Loading via `src` rather than `srcdoc` matters for the same
- * reason it does for installed plugins: a `srcdoc`, `blob:` or `data:` frame
- * inherits this page's CSP and the app's script would be blocked.
- *
- * A page with no server (`store.noServer`, the embedded renderer) has nothing
- * to mint a token with or to load from. There the page already holds the
- * source, so it builds the same shell as a `srcdoc` (`appFrameDocument`), whose
- * meta CSP narrows the inherited one to the server's directives. Same sandbox,
- * so the frame is still null-origin. Writing as the app and calling other apps
- * still need a server.
- *
- * A drive no server hosts has no server to mint a token either, but the page
- * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
- * is a file of this build (`appFrameFile`), which the page posts the source to.
- */
-function AppFrameSession({
-  app,
-  drive,
-  table,
-  view,
-  resource: pageOf,
-  onOutcome,
-  silent,
-  withoutData,
-}: {
+interface AppFrameProps {
   app: string;
   drive: string;
   /**
@@ -168,30 +97,224 @@ function AppFrameSession({
    */
   resource?: string;
   /**
-   * Told once, when the app either finishes rendering or fails.
-   *
-   * This is what lets something other than a person watch an app run — the
-   * check that happens right after a model writes one, before it reports
-   * success.
+   * Run the app for this check instead of for a person. Its frame then talks
+   * to the check alone: nothing it asks reaches the store or the host's UI,
+   * as nobody has read its code yet.
    */
-  onOutcome?: (outcome: AppOutcome) => void;
-  /** Report the outcome, but do not draw the error bar. For an unattended run. */
-  silent?: boolean;
-  /**
-   * Run the app with no access to data: its requests are answered by
-   * `answerWithoutData`, never by the store. For the automatic check, which
-   * runs code nobody has read yet.
-   */
-  withoutData?: boolean;
-}): React.JSX.Element {
+  check?: FrameCheck;
+}
+
+/** Changing installation or destination must discard source tokens and pending replies. */
+export function AppFrame(props: AppFrameProps | CollectionAppFrameProps) {
+  if ('bundle' in props) return <CollectionAppFrame {...props} />;
+
+  // The check runs an app to find out whether it is finished.
+  return props.check ? (
+    <InstalledAppFrame {...props} />
+  ) : (
+    <FinishedAppFrame {...props} />
+  );
+}
+
+/** The app, or a screen that says it is still being built. */
+function FinishedAppFrame(props: AppFrameProps) {
+  const { app, drive } = props;
+  const state = useAppBuilding(app, drive);
+  const [openedAnyway, setOpenedAnyway] = useState<string>();
+
+  if (state === 'unknown') return <LoaderBlock />;
+
+  if (state === 'ready' || openedAnyway === app)
+    return <InstalledAppFrame {...props} />;
+
+  return (
+    <AppBuilding
+      app={app}
+      drive={drive}
+      stopped={state === 'stopped'}
+      onOpenAnyway={() => setOpenedAnyway(app)}
+    />
+  );
+}
+
+function InstalledAppFrame(props: AppFrameProps) {
+  const [actor] = useCurrentAgent();
+  // Another one starts the app again, with its new source.
+  const [revision, setRevision] = useState(0);
+
+  return (
+    <LoadedAppFrame
+      key={JSON.stringify([
+        props.app,
+        props.drive,
+        props.table,
+        props.view,
+        props.resource,
+        revision,
+        actor?.subject,
+      ])}
+      {...props}
+      onRefresh={() => setRevision(current => current + 1)}
+    />
+  );
+}
+
+interface RefreshProps {
+  /** Start over with the code this device has by then, through the gate again. */
+  onRefresh: () => void;
+}
+
+/** Finds the app's code, then runs exactly that once the gate lets it. */
+function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
+  const { app, drive, check } = props;
   const store = useStore();
   const [actor] = useCurrentAgent();
-  const [src, setSrc] = useState<string>();
-  const [srcDoc, setSrcDoc] = useState<string>();
-  // The app's code, when `src` is this build's own frame, which waits for it.
-  const [ownSource, setOwnSource] = useState<string>();
-  const [entrypoint, setEntrypoint] = useState<string | null>();
-  const [problem, setProblem] = useState<string>();
+  const [code, setCode] = useState<AppCode | NoAppCode>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadAppCode(store, app, drive, check && checkClient(check)).then(
+      found => {
+        if (!cancelled) setCode(found);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [store, app, drive, check, attempt]);
+
+  // The app never got as far as running: no token, no entry point, no source.
+  // Reported as a failure like any other, so a caller waiting on an outcome
+  // hears now rather than sitting out the timeout for a verdict of "unknown".
+  useEffect(() => {
+    if (code && 'problem' in code) {
+      check?.failed(
+        code.problem ??
+          (code.missing
+            ? /* @wc-ignore */ `Part of this app is not on this device (${code.missing}), so there is nothing to run.`
+            : /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.'),
+      );
+    }
+  }, [check, code]);
+
+  if (!code) return <LoaderBlock />;
+
+  const reload = () => {
+    setCode(undefined);
+    setAttempt(attempt + 1);
+  };
+
+  if ('problem' in code) {
+    if (code.missing)
+      return <IncompleteApp app={app} why={code.missing} onRetry={reload} />;
+
+    return (
+      <Problem>
+        {code.problem ?? (
+          <>This app has no entry point, so there is nothing to open.</>
+        )}
+      </Problem>
+    );
+  }
+
+  const session = <AppFrameSession {...props} code={code} />;
+
+  // The automatic check, which nobody is there to answer for.
+  if (check) return session;
+
+  return (
+    <OpenAppGate
+      // Other code is another question.
+      key={`${code.hash} ${code.src}`}
+      app={app}
+      drive={drive}
+      place={props.table ?? props.resource}
+      account={actor?.subject ?? ''}
+      code={code}
+      onExpired={reload}
+    >
+      {session}
+    </OpenAppGate>
+  );
+}
+
+/** For an app this device holds only part of, which its server did not bring. */
+function IncompleteApp({
+  app,
+  why,
+  onRetry,
+}: {
+  app: string;
+  why: NativeLookup;
+  onRetry: () => void;
+}): React.JSX.Element {
+  const explanation = (() => {
+    if (why === 'unreachable') {
+      return 'Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected.';
+    }
+
+    if (why === 'noServer') {
+      return 'Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it.';
+    }
+
+    if (why === 'refused') {
+      return 'Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you.';
+    }
+
+    return 'Part of this app is not stored on this device, and could not be found. It may have been deleted.';
+  })();
+
+  return (
+    <ResourceNotice
+      title="This app isn't complete on this device yet"
+      subject={app}
+      actions={<PillButton onClick={onRetry}>Retry</PillButton>}
+    >
+      <Subtitle>{explanation}</Subtitle>
+    </ResourceNotice>
+  );
+}
+
+/**
+ * Renders an app's view, which lives in the drive rather than on the server's
+ * filesystem.
+ *
+ * The iframe is null-origin, so it cannot sign a request for its own source —
+ * the authenticated page mints it a short-lived capability instead and puts it
+ * in the URL. Loading via `src` rather than `srcdoc` matters for the same
+ * reason it does for installed plugins: a `srcdoc`, `blob:` or `data:` frame
+ * inherits this page's CSP and the app's script would be blocked.
+ *
+ * A page with no server (`store.noServer`, the embedded renderer) has nothing
+ * to mint a token with or to load from. There the page already holds the
+ * source, so it builds the same shell as a `srcdoc` (`appFrameDocument`), whose
+ * meta CSP narrows the inherited one to the server's directives. Same sandbox,
+ * so the frame is still null-origin. Writing as the app and calling other apps
+ * still need a server.
+ *
+ * A drive no server hosts has no server to mint a token either, but the page
+ * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
+ * is a file of this build (`appFrameFile`), which the page posts the source to.
+ * So it is when the server is another origin than the page, as in the desktop
+ * app: the page gets the source from it, and shows no frame of another origin.
+ */
+function AppFrameSession({
+  app,
+  drive,
+  table,
+  view,
+  resource: pageOf,
+  check,
+  code: { hash, script, src, srcDoc, source: ownSource },
+  onRefresh,
+}: AppFrameProps & RefreshProps & { code: AppCode }): React.JSX.Element {
+  const store = useStore();
+  const [actor] = useCurrentAgent();
+  // This device got other code for the app than what is running.
+  const [outdated, setOutdated] = useState(false);
   const [appError, setAppError] = useState<AppError>();
   // An app asking to connect a proxy platform. Drawn by this page, not the
   // frame, so only a click the person makes here can navigate away.
@@ -205,18 +328,25 @@ function AppFrameSession({
   const frameRef = useRef<HTMLIFrameElement>(null);
   /** Names this open view to the server, which lets one at a time work. */
   const [frameOwner] = useState(() => crypto.randomUUID());
-  // Held in a ref so an inline callback does not tear down the listener — and
-  // with it every subscription — on each render.
-  const onOutcomeRef = useRef(onOutcome);
-  useEffect(() => {
-    onOutcomeRef.current = onOutcome;
-  }, [onOutcome]);
   // Subject to the store's unsubscribe, so a view that re-renders does not
   // accumulate a listener per render and get told about one change N times.
   const bridgeRef = useRef<FrameBridge | undefined>(undefined);
+  /** Set while the frame is asked whether somebody is typing in it. */
+  const startOverRef = useRef<(() => void) | undefined>(undefined);
   const stylesheet = useCreateThemeVars();
+  // What it asks for outside its own data.
+  const {
+    consent,
+    questions,
+    allow,
+    dialog: accessDialog,
+  } = useAppAccess({ app, drive, table, pageOf }, appTitle);
   const hostUI = useHostUI({
     writeRoot: app,
+    onPicked: allow,
+    requireRead: subject =>
+      appReads(store, { app, drive, table, pageOf }, consent).read(subject),
+    contacts: appReads(store, { app, drive, table, pageOf }, consent),
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 
@@ -231,122 +361,58 @@ function AppFrameSession({
   const { handle: handleUI, forwardKey } = hostUI;
   const colorScheme = useFrameColorScheme();
 
-  // Which plugin renders it. Resolved here rather than by each caller: a
-  // table tab and an app page both need it, and two copies would drift.
+  // The copy here can be behind, or the app changed on another device
+  // meanwhile. The person decides when to start over: the page cannot see
+  // what they were typing in the frame.
   useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      const schema = await readSchema(store, drive);
-      // Read through the store rather than from a passed resource, so this
-      // depends on a subject string instead of a proxy whose identity churns.
-      const resource = await store.getResource(app);
-
-      // A packaged plugin's Installation is its own entry point: its code is
-      // the `ui.js` of the Release it pins, which every Installation of that
-      // Release shares, instead of a source string copied into the drive.
-      const classes = resource.get(core.properties.isA);
-
-      if (
-        Array.isArray(classes) &&
-        classes.includes(server.classes.installation)
-      ) {
-        if (!cancelled) setEntrypoint(app);
-
-        return;
-      }
-
-      const value = await schemaValue(store, schema, resource, 'entrypoint');
-      const found = typeof value === 'string' ? value : undefined;
-
-      if (!cancelled) setEntrypoint(found ?? null);
-    })().catch(e => {
-      console.warn('Could not read the entry point of', app, e);
-      if (!cancelled) setEntrypoint(null);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [store, drive, app]);
-
-  useEffect(() => {
-    if (!entrypoint) return;
+    if (!script) return;
 
     let cancelled = false;
 
-    // No node holds an unhosted drive either, so its apps run from the
-    // source this device has.
-    if (store.noServer || store.isUnhostedDrive(drive)) {
-      // An Installation's code is on its Release, a drive app's on its script.
-      (entrypoint === app
-        ? deviceReleaseSource(store, app)
-        : appSourceOf(store, drive, entrypoint)
-      )
+    const compare = () => {
+      appSourceOf(store, drive, script)
         .then(source => {
-          if (cancelled) return;
-
-          if (source === undefined) {
-            setProblem(
-              /* @wc-ignore */ 'This app has no source, so there is nothing to run.',
-            );
-
-            return;
-          }
-
-          if (!store.noServer) {
-            setOwnSource(source);
-            setSrc(appFrameUrl);
-
-            return;
-          }
-
-          setSrcDoc(
-            appFrameDocument({
-              source,
-              client: VIEW_CLIENT_SOURCE,
-              nonce: newFrameNonce(),
-            }),
-          );
+          if (!cancelled && source) setOutdated(hashAppCode(source) !== hash);
         })
-        .catch((e: Error) => {
-          if (!cancelled) setProblem(e.message);
-        });
+        .catch(() => undefined);
+    };
 
-      return () => {
-        cancelled = true;
-      };
-    }
+    // It may also have changed while the question stood.
+    compare();
+    const unfollow = store.subscribe(script, compare);
 
-    mintViewToken(store, drive, entrypoint)
-      .then(result => {
-        if (cancelled) return;
-
-        if (!result.ok) {
-          setProblem(result.error);
-
-          return;
-        }
-
-        const query = new URLSearchParams({
-          drive,
-          plugin: entrypoint,
-          token: result.token,
-          format: 'html',
-          // Ask for the shell that talks over a private port. A server that
-          // predates it ignores this and serves the window shell.
-          transport: 'port',
-        });
-        setSrc(`${store.getServerUrl()}/plugin-ui?${query.toString()}`);
-      })
-      .catch((e: Error) => {
-        if (!cancelled) setProblem(e.message);
-      });
+    // Only the open drive is kept in sync, so ask for this one itself.
+    const elsewhere =
+      !store.noServer &&
+      !store.isUnhostedDrive(drive) &&
+      store.normalizeSubject(drive) !==
+        store.normalizeSubject(store.getDrive() ?? '');
+    const letGo = elsewhere ? store.subscribeLive(script) : undefined;
+    if (elsewhere)
+      void store.fetchResourceFromServer(script).catch(() => undefined);
 
     return () => {
       cancelled = true;
+      unfollow();
+      letGo?.();
     };
-  }, [store, drive, entrypoint, app]);
+  }, [store, drive, script, hash]);
+
+  // The assistant changed it for the person, who should not have to ask for
+  // that. Unless they are typing in it, which only the frame knows.
+  useEffect(() => {
+    if (!script || check) return;
+
+    return onCheckedApp(app, () => {
+      appSourceOf(store, drive, script)
+        .then(source => {
+          if (!source || hashAppCode(source) === hash) return;
+          startOverRef.current = onRefresh;
+          bridgeRef.current?.post({ type: 'atomic.view.typing', version: 1 });
+        })
+        .catch(() => undefined);
+    });
+  }, [store, app, drive, script, hash, check, onRefresh]);
 
   // A layout effect: the bridge has to listen before the frame's document can
   // say anything, because the first ready message decides how it is heard.
@@ -354,7 +420,29 @@ function AppFrameSession({
     const frame = frameRef.current;
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
-    const changes = appChanges(store, drive, app);
+    const changes = appChanges(store, drive, app, questions);
+    // What goes wrong from here on, for the app's author. A check is not
+    // somebody using the app, and without a server there is nobody to tell.
+    const errors =
+      check || store.noServer || !driveHasServer(store, drive)
+        ? undefined
+        : appErrorReporter(async batch => {
+            // The app reads what this person may read, and an error can hold
+            // it. So only who may write the app tells its author; the server
+            // refuses anyone else too.
+            const resource = await store.getResource(app);
+            const [mayWrite] = await resource.canWrite(
+              store.getAgent()?.subject,
+            );
+            if (!mayWrite) throw new Error('Only who may edit the app reports');
+
+            return postSigned(store, '/app-errors', {
+              drive,
+              app,
+              source: hash,
+              errors: batch,
+            });
+          });
 
     const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
@@ -366,31 +454,35 @@ function AppFrameSession({
         : originalSession;
       const message = data as Record<string, unknown>;
 
+      // Before anything that reads, writes, draws host UI or forwards keys.
+      if (check) {
+        check.handle(message, session);
+
+        return;
+      }
+
       if (message.type === '__atomic_plugin_error') {
         const failure: AppError = {
           message: String(message.message ?? 'Something went wrong.'),
           stack: typeof message.stack === 'string' ? message.stack : undefined,
           phase: message.phase === 'load' ? 'load' : 'runtime',
         };
+        errors?.report(failure);
         setAppError(failure);
-        onOutcomeRef.current?.({ ok: false, ...failure });
 
         return;
       }
 
-      if (message.type === '__atomic_plugin_rendered') {
-        onOutcomeRef.current?.({
-          ok: true,
-          children: typeof message.children === 'number' ? message.children : 0,
-        });
+      if (message.type === '__atomic_plugin_console') {
+        errors?.report({ phase: 'console', message: String(message.message) });
 
         return;
       }
 
-      // Before anything that reads, writes, draws host UI or forwards keys.
-      if (withoutData) {
-        if (isHostRequest(data))
-          session.post(answerWithoutData(data, { app, table }));
+      if (message.type === 'atomic.view.typing') {
+        const startOver = startOverRef.current;
+        startOverRef.current = undefined;
+        if (message.typing === false) startOver?.();
 
         return;
       }
@@ -399,165 +491,224 @@ function AppFrameSession({
 
       if (!isHostRequest(data)) return;
 
-      if (
-        handleUI(
-          data as unknown as Parameters<typeof handleUI>[0],
-          session.post,
-          session.isActive,
-        )
-      ) {
-        return;
-      }
-
-      if (data.op === 'proxyConnect') {
-        if (store.noServer) {
-          session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
-
-          return;
-        }
-
-        if (!isPlatformId(data.platform)) {
-          session.post({ id: data.id, error: 'platform is required' });
-
-          return;
-        }
-
-        // One question at a time; a second ask answers the first.
-        const previous = connectAskRef.current;
-        previous?.reply({ id: previous.id, result: { status: 'cancelled' } });
-        const ask: ConnectAsk = {
+      const place: AppPlace = { app, drive, table, pageOf };
+      // The frame gives up on a request after a while, but not on a person.
+      const waiting = () =>
+        originalSession.post({
+          type: 'atomic.view.waiting',
+          version: 1,
           id: data.id,
-          platform: data.platform!,
-          reply: session.post,
-        };
-        connectAskRef.current = ask;
-        setConnectAsk(ask);
+        });
+      const asking: ReadConsent = {
+        ...consent,
+        ask: root => {
+          waiting();
 
-        // Offer a connection the person already has for this platform, so
-        // using it for one more app needs no second trip through OAuth. A
-        // proxy that cannot list them still lets them connect a new one.
-        existingConnections(store, data.platform!)
-          .catch((): ProxyConnection[] => [])
-          .then(existing => {
-            if (connectAskRef.current !== ask) return;
-            const withExisting = { ...ask, existing };
-            connectAskRef.current = withExisting;
-            setConnectAsk(withExisting);
-          });
+          return consent.ask(root);
+        },
+        askContact: origin => {
+          waiting();
 
-        return;
-      }
+          return consent.askContact(origin);
+        },
+      };
 
-      if (data.op === 'execution') {
-        const target = data.subject ?? pageOf ?? table ?? app;
-        const body = { drive, app, target };
-        const post = (op: string, more: Record<string, unknown> = {}) =>
-          postSigned<BackgroundState>(store, '/app-background', {
-            ...body,
-            op,
-            ...more,
-          });
-        const fail = (e: unknown) =>
-          session.post({ id: data.id, error: (e as Error).message });
-
-        if (store.noServer || store.isUnhostedDrive(drive)) {
-          session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
-
+      const serve = () => {
+        if (
+          handleUI(
+            data as unknown as Parameters<typeof handleUI>[0],
+            session.post,
+            session.isActive,
+          )
+        ) {
           return;
         }
 
-        if (data.action !== 'enable') {
-          const known = [
-            'state',
-            'disable',
-            'start',
-            'cancel',
-            'claim',
-            'release',
-          ];
-
-          if (!known.includes(String(data.action))) {
-            session.post({ id: data.id, error: 'Unknown execution action' });
+        if (data.op === 'proxyConnect') {
+          if (store.noServer) {
+            session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
 
             return;
           }
 
-          post(String(data.action), {
-            ...(data.action === 'start' && data.args !== undefined
-              ? { request: data.args }
-              : {}),
-            ...(data.action === 'claim' && typeof data.ttlMs === 'number'
-              ? { ttlMs: data.ttlMs }
-              : {}),
-            ...(data.action === 'claim' || data.action === 'release'
-              ? { owner: frameOwner }
-              : {}),
-          })
-            .then(result => session.post({ id: data.id, result }))
+          if (!isPlatformId(data.platform)) {
+            session.post({ id: data.id, error: 'platform is required' });
+
+            return;
+          }
+
+          // One question at a time; a second ask answers the first.
+          const previous = connectAskRef.current;
+          previous?.reply({ id: previous.id, result: { status: 'cancelled' } });
+          const ask: ConnectAsk = {
+            id: data.id,
+            platform: data.platform!,
+            reply: session.post,
+          };
+          connectAskRef.current = ask;
+          setConnectAsk(ask);
+
+          // Offer a connection the person already has for this platform, so
+          // using it for one more app needs no second trip through OAuth. A
+          // proxy that cannot list them still lets them connect a new one.
+          existingConnections(store, data.platform!)
+            .catch((): ProxyConnection[] => [])
+            .then(existing => {
+              if (connectAskRef.current !== ask) return;
+              const withExisting = { ...ask, existing };
+              connectAskRef.current = withExisting;
+              setConnectAsk(withExisting);
+            });
+
+          return;
+        }
+
+        if (data.op === 'execution') {
+          const target = data.subject ?? pageOf ?? table ?? app;
+          const body = { drive, app, target };
+          const post = (op: string, more: Record<string, unknown> = {}) =>
+            postSigned<BackgroundState>(store, '/app-background', {
+              ...body,
+              op,
+              ...more,
+            });
+          const fail = (e: unknown) =>
+            session.post({ id: data.id, error: (e as Error).message });
+
+          if (store.noServer || store.isUnhostedDrive(drive)) {
+            session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
+
+            return;
+          }
+
+          if (data.action !== 'enable') {
+            const known = [
+              'state',
+              'disable',
+              'start',
+              'cancel',
+              'claim',
+              'release',
+            ];
+
+            if (!known.includes(String(data.action))) {
+              session.post({ id: data.id, error: 'Unknown execution action' });
+
+              return;
+            }
+
+            post(String(data.action), {
+              ...(data.action === 'start' && data.args !== undefined
+                ? { request: data.args }
+                : {}),
+              ...(data.action === 'claim' && typeof data.ttlMs === 'number'
+                ? { ttlMs: data.ttlMs }
+                : {}),
+              ...(data.action === 'claim' || data.action === 'release'
+                ? { owner: frameOwner }
+                : {}),
+            })
+              .then(result => session.post({ id: data.id, result }))
+              .catch(fail);
+
+            return;
+          }
+
+          // Turning it on: ask the person here, with what the package declares.
+          post('state')
+            .then(async state => {
+              if (!state.declared)
+                throw new Error('This plugin declares no background work.');
+              // One question at a time; a second ask answers the first.
+              const previous = backgroundAskRef.current;
+              previous?.reply({ id: previous.id, result: previous.state });
+              const ask: BackgroundAsk = {
+                id: data.id,
+                target,
+                targetTitle: (await store.getResource(target)).title,
+                declared: state.declared,
+                state,
+                platform:
+                  isPlatformId(data.platform) && state.declared.proxy
+                    ? data.platform
+                    : undefined,
+                connectionId: data.connectionId,
+                reply: session.post,
+              };
+              backgroundAskRef.current = ask;
+              setBackgroundAsk(ask);
+            })
             .catch(fail);
 
           return;
         }
 
-        // Turning it on: ask the person here, with what the package declares.
-        post('state')
-          .then(async state => {
-            if (!state.declared)
-              throw new Error('This plugin declares no background work.');
-            // One question at a time; a second ask answers the first.
-            const previous = backgroundAskRef.current;
-            previous?.reply({ id: previous.id, result: previous.state });
-            const ask: BackgroundAsk = {
-              id: data.id,
-              target,
-              targetTitle: (await store.getResource(target)).title,
-              declared: state.declared,
-              state,
-              platform:
-                isPlatformId(data.platform) && state.declared.proxy
-                  ? data.platform
-                  : undefined,
-              connectionId: data.connectionId,
-              reply: session.post,
-            };
-            backgroundAskRef.current = ask;
-            setBackgroundAsk(ask);
-          })
-          .catch(fail);
+        if (data.op === 'subscribe' && typeof data.subject === 'string') {
+          const subject = data.subject;
 
-        return;
-      }
+          // A change says that something is there, so the app must be allowed to
+          // read it, and still be when the change comes.
+          const changed = async () => {
+            const resource = await store.getResource(subject);
+            if (
+              isReadableById(resource) ||
+              (await appReads(store, place, consent).allows(subject))
+            )
+              session.post({ __atomicChanged: subject });
+            else session.unwatch(subject);
+          };
 
-      if (data.op === 'subscribe' && typeof data.subject === 'string') {
-        const subject = data.subject;
-        session.watch(subject, () =>
-          store.subscribe(subject, () =>
-            session.post({ __atomicChanged: subject }),
-          ),
+          appReads(store, place, asking)
+            .read(subject)
+            .then(
+              () => {
+                session.watch(subject, () =>
+                  subscribeWithin(
+                    store,
+                    subject,
+                    () => void changed().catch(() => {}),
+                  ),
+                );
+                session.post({ id: data.id, result: true });
+              },
+              (e: Error) => session.post(failure(data.id, e)),
+            );
+
+          return;
+        }
+
+        if (data.op === 'unsubscribe' && typeof data.subject === 'string') {
+          session.unwatch(data.subject);
+          session.post({ id: data.id, result: true });
+
+          return;
+        }
+
+        void answer(
+          store,
+          app,
+          drive,
+          table,
+          data,
+          session.post,
+          changes,
+          asking,
+          questions,
+          view,
+          pageOf,
         );
-        session.post({ id: data.id, result: true });
+      };
 
-        return;
-      }
+      // The host's own UI loads what the app names too, so nothing of a request
+      // is served before the person allowed the servers it is on.
+      const contacts = [...idsLookedUp(data), ...addressesSaved(data)];
 
-      if (data.op === 'unsubscribe' && typeof data.subject === 'string') {
-        session.unwatch(data.subject);
-        session.post({ id: data.id, result: true });
-
-        return;
-      }
-
-      void answer(
-        store,
-        app,
-        drive,
-        table,
-        data,
-        session.post,
-        changes,
-        view,
-        pageOf,
-      );
+      if (contacts.length === 0) serve();
+      else
+        appReads(store, place, asking)
+          .reachFor(data)
+          .then(serve)
+          .catch((e: Error) => session.post(failure(data.id, e)));
     };
 
     // Both of these shells are this build's own, and always ask for a port.
@@ -569,7 +720,10 @@ function AppFrameSession({
       () => {
         if (ownSource === undefined) return;
         frame.contentWindow?.postMessage(
-          appFrameSources({ source: ownSource, client: VIEW_CLIENT_SOURCE }),
+          appFrameSources({
+            source: ownSource,
+            client: check ? checkClient(check) : VIEW_CLIENT_SOURCE,
+          }),
           '*',
         );
       },
@@ -579,9 +733,11 @@ function AppFrameSession({
 
     return () => {
       bridge.close();
+      errors?.flush();
       bridgeRef.current = undefined;
     };
   }, [
+    hash,
     store,
     app,
     drive,
@@ -593,45 +749,18 @@ function AppFrameSession({
     ownSource,
     handleUI,
     forwardKey,
-    withoutData,
+    check,
     frameOwner,
+    consent,
+    questions,
   ]);
 
   useEffect(() => {
-    bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);
-  }, [stylesheet, colorScheme, src, srcDoc]);
-
-  // The app never got as far as running: no token, no entry point, no source.
-  // Reported as a failure like any other, so a caller waiting on an outcome
-  // hears now rather than sitting out the timeout for a verdict of "unknown".
-  useEffect(() => {
-    if (problem !== undefined) {
-      onOutcomeRef.current?.({ ok: false, phase: 'load', message: problem });
-    } else if (entrypoint === null) {
-      onOutcomeRef.current?.({
-        ok: false,
-        phase: 'load',
-        message:
-          /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
-      });
-    }
-  }, [problem, entrypoint]);
-
-  if (problem !== undefined) {
-    return <Problem>{problem}</Problem>;
-  }
-
-  if (entrypoint === null) {
-    return (
-      <Problem>
-        This app has no entry point, so there is nothing to open.
-      </Problem>
+    bridgeRef.current?.setStyle(
+      `${resetCss}\n${stylesheet}\n${APP_LOOK}`,
+      colorScheme,
     );
-  }
-
-  if (src === undefined && srcDoc === undefined) {
-    return <LoaderBlock />;
-  }
+  }, [stylesheet, colorScheme, src, srcDoc]);
 
   /** Answers `ask`, unless a newer ask took its place and answered it. */
   const finishAsk = (ask: ConnectAsk, used: ProxyConnection | undefined) => {
@@ -672,6 +801,8 @@ function AppFrameSession({
       target: ask.target,
       op: 'enable',
       ...(proxy ? { proxy } : {}),
+      // What the person read in the dialog.
+      importHosts: ask.declared.importHosts ?? [],
     });
   };
 
@@ -732,11 +863,18 @@ function AppFrameSession({
 
   return (
     <Wrapper>
-      {appError && !silent && (
+      {appError && (
         <ErrorBar role='alert'>
-          <ErrorText>
-            <strong>This app hit an error.</strong> {appError.message}
-          </ErrorText>
+          <BarText>
+            <strong>This app hit an error.</strong>{' '}
+            {appError.phase === 'load'
+              ? 'It could not open.'
+              : 'What you just did may not have worked.'}
+            <details>
+              <summary>Details</summary>
+              <pre>{appError.message}</pre>
+            </details>
+          </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
             <Button subtle onClick={() => setAppError(undefined)}>
@@ -745,7 +883,16 @@ function AppFrameSession({
           </Row>
         </ErrorBar>
       )}
+      {outdated && !check && (
+        <Bar role='status'>
+          <BarText>
+            This app was updated. Refresh to use the new version.
+          </BarText>
+          <Button onClick={onRefresh}>Refresh</Button>
+        </Bar>
+      )}
       {hostUI.element}
+      {accessDialog}
       {connectAsk && (
         <ConnectDialog
           app={appTitle}
@@ -779,11 +926,14 @@ function AppFrameSession({
         // false silently — the button does nothing and nothing says why. Still
         // no allow-same-origin, so the frame stays null-origin and cannot
         // touch this page.
-        sandbox='allow-scripts allow-modals'
+        // A check has no person to ask, so there it stays away.
+        sandbox={check ? 'allow-scripts' : 'allow-scripts allow-modals'}
         // So an app can go full screen (`element.requestFullscreen()`); a
         // frame is not allowed to without it. `allow` alone: Chrome warns
-        // that it overrides a legacy `allowfullscreen` next to it.
-        allow='fullscreen'
+        // that it overrides a legacy `allowfullscreen` next to it. Not in the
+        // desktop app: nothing there says that an app fills the screen, so it
+        // could pass for Atomic itself and ask for a secret.
+        allow={check || isRunningInTauri() ? undefined : 'fullscreen'}
         title='App'
       />
     </Wrapper>
@@ -810,13 +960,8 @@ interface BackgroundAsk {
   reply: (reply: HostReply) => void;
 }
 
-/** How a run of an app ended. */
-export type AppOutcome =
-  | { ok: true; children: number }
-  | ({ ok: false } & AppError);
-
 /** What the frame told us went wrong. */
-export interface AppError {
+interface AppError {
   message: string;
   stack?: string;
   /** Whether the app failed to open at all, or broke while being used. */
@@ -835,6 +980,8 @@ async function answer(
   request: Parameters<typeof handleRequest>[3],
   post: (reply: HostReply) => void,
   changes: ViewChanges,
+  consent: ReadConsent,
+  questions: TableQuestions,
   view?: string,
   resource?: string,
 ): Promise<void> {
@@ -851,16 +998,20 @@ async function answer(
         changes,
         view,
         resource,
+        consent,
+        questions,
       ),
     });
   } catch (e) {
-    post({
-      id: request.id,
-      error: (e as Error).message,
-      ...(e instanceof HostError ? { code: e.code } : {}),
-    });
+    post(failure(request.id, e as Error));
   }
 }
+
+const failure = (id: number | string, e: Error): HostReply => ({
+  id,
+  error: e.message,
+  ...(e instanceof HostError ? { code: e.code } : {}),
+});
 
 /** The configured proxy, managed with the signed-in user's key. */
 function proxyConnections(store: ReturnType<typeof useStore>) {
@@ -946,53 +1097,6 @@ interface ConnectAsk {
   existing?: ProxyConnection[];
 }
 
-type MintResult = { ok: true; token: string } | { ok: false; error: string };
-
-/**
- * Asking for the capability, shaped as a result rather than an exception: the
- * React Compiler cannot compile try/catch inside a component, and this is
- * called from one.
- */
-async function mintViewToken(
-  store: ReturnType<typeof useStore>,
-  drive: string,
-  plugin: string,
-): Promise<MintResult> {
-  const agent = store.getAgent();
-
-  if (!agent) return { ok: false, error: 'Sign in to open this app.' };
-
-  const url = `${store.getServerUrl()}/plugin-view-token`;
-
-  try {
-    const payload = JSON.stringify({ drive, plugin });
-    const headers = await signRequest(
-      url,
-      agent,
-      {},
-      { method: 'POST', body: payload },
-    );
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: payload,
-    });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: errorMessageFromResponse(await response.text(), response.status),
-      };
-    }
-
-    const body = (await response.json()) as { token: string };
-
-    return { ok: true, token: body.token };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-}
-
 const Frame = styled.iframe`
   border: none;
   width: 100%;
@@ -1006,7 +1110,7 @@ const Frame = styled.iframe`
   background: ${p => p.theme.colors.bg};
 `;
 
-/** Keeps the frame filling whatever is left once the error bar has taken its height. */
+/** Keeps the frame filling whatever is left once a bar has taken its height. */
 const Wrapper = styled.div`
   display: flex;
   flex-direction: column;
@@ -1019,23 +1123,35 @@ const Wrapper = styled.div`
  * is usually still readable, and throwing away what the user can see is a
  * worse trade than showing a bar over it.
  */
-const ErrorBar = styled.div`
+const Bar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem;
-  border: 1px solid ${p => p.theme.colors.alert};
+  border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
   background-color: ${p => p.theme.colors.bg1};
   margin-bottom: 0.5rem;
 `;
 
-const ErrorText = styled.span`
+const ErrorBar = styled(Bar)`
+  border-color: ${p => p.theme.colors.alert};
+`;
+
+const BarText = styled.div`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;
+  flex: 1 1 20rem;
+
+  pre {
+    margin: 0;
+    max-height: 10rem;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
 `;
 
 const Problem = styled.p`

@@ -87,9 +87,12 @@ function DriveSettingsBody({
           disabled={!canEdit}
         />
       </SettingsSection>
-      <SettingsSection label='Browser sync server' initialState>
+      <SettingsSection label='Direct sync server' initialState>
         <Column gap='0.75rem'>
-          <p>Server members meet through for free browser sync.</p>
+          <p>
+            Helps the devices of members find each other, so that they can sync
+            directly. It does not see your data.
+          </p>
           <InputSwitcher
             commit
             resource={drive}

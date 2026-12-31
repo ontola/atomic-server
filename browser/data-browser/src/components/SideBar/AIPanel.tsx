@@ -9,7 +9,7 @@ import {
   useTitle,
 } from '@tomic/react';
 import type { JSX } from 'react';
-import { FaRegComment } from 'react-icons/fa6';
+import { LuMessageCircle } from 'react-icons/lu';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
@@ -78,6 +78,9 @@ function ChatLink({ subject }: { subject: string }) {
     | undefined;
   const { openChat } = useAISidebar();
 
+  // The full page says that it could not be loaded, and offers to retry.
+  if (resource.error) return null;
+
   return (
     <SideBarMenuItemLink
       subject={subject}
@@ -91,7 +94,7 @@ function ChatLink({ subject }: { subject: string }) {
     >
       <SideBarMenuRow>
         <SideBarMenuRowIcon>
-          {emoji ? <span aria-hidden>{emoji}</span> : <FaRegComment />}
+          {emoji ? <span aria-hidden>{emoji}</span> : <LuMessageCircle />}
         </SideBarMenuRowIcon>
         <SideBarMenuRowLabel>{title || 'Untitled Chat'}</SideBarMenuRowLabel>
       </SideBarMenuRow>

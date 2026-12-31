@@ -41,29 +41,47 @@ import {
   syncOnboardingBoard,
 } from '../../helpers/tasks/onboardingBoard';
 
-const { start: startProp, end: endProp } = workSchema.properties;
+const {
+  start: startProp,
+  end: endProp,
+  project: projectProp,
+} = workSchema.properties;
 
 const ACTIVE_INTERVAL = 'atomic.taskTimer.localInterval';
 
+/** What was found of the agent's Task time table. `failed` when it could not
+ * be read, which says nothing about whether there is one. */
+type TimeLog = {
+  me: string;
+  table?: string;
+  latest?: string;
+  failed?: boolean;
+};
+
 const TaskTimerContext = createContext<{
   timer?: ReturnType<typeof useIntervalState>;
+  log?: TimeLog;
+  find: () => void;
   linking?: string;
   show: (row: Resource) => void;
-}>({ show: () => undefined });
+}>({ show: () => undefined, find: () => undefined });
 
 /**
  * Finds the current agent's newest work interval in their synced Task time
  * table, once for the whole app, and again when a row of that table changes
- * here or arrives from another device.
+ * here, is removed or arrives from another device.
  */
 export function TaskTimerProvider({ children }: PropsWithChildren) {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const me = agent?.subject;
-  const [found, setFound] = useState<{ me: string; latest?: string }>();
-  const table = useRef<string>(undefined);
+  const [found, setFound] = useState<TimeLog>();
+  // What the listeners below compare a changed row with.
+  const known = useRef<TimeLog>(undefined);
   const revision = useRef(0);
-  const latest = found && found.me === me ? found.latest : undefined;
+  const [attempt, setAttempt] = useState(0);
+  const log = found && found.me === me ? found : undefined;
+  const latest = log?.latest;
   // The clock syncs across devices. Only the tab where Play was pressed
   // may label edits, including after a reload of that tab.
   const [localInterval, setLocalInterval] = useState(() =>
@@ -77,50 +95,77 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!me) return;
 
-    table.current = undefined;
+    known.current = undefined;
     let cancelled = false;
     let asking = false;
+    let again = false;
 
     const find = () => {
       const requested = revision.current;
       asking = true;
+      again = false;
 
       findTimeLog(store, me)
-        .then(log => {
+        .then(result => {
           // A fresh start can finish before the collection read triggered
           // by creating its row. Never overwrite it with an older result.
           if (cancelled || requested !== revision.current) return;
-          table.current = log.table?.subject;
-          setFound({ me, latest: log.latest?.subject });
+          known.current = {
+            me,
+            table: result.table?.subject,
+            latest: result.latest?.subject,
+          };
+          setFound(known.current);
         })
         .catch(error => {
-          if (!cancelled) store.notifyError(error as Error);
+          if (cancelled) return;
+          store.notifyError(error as Error);
+          setFound(previous =>
+            previous?.me === me ? previous : { me, failed: true },
+          );
         })
         .finally(() => {
           asking = false;
+          if (again && !cancelled) find();
         });
     };
 
     find();
 
+    const inLog = (resource: Resource) =>
+      typeof resource.get(startProp) === 'number' &&
+      resource.get(dataBrowser.properties.about) !== undefined &&
+      (!known.current?.table ||
+        resource.get(core.properties.parent) === known.current.table ||
+        // It just went to the Trash.
+        resource.subject === known.current.latest);
+
+    // A save or a removal is never the answer to a question asked here, so it
+    // is news also while one is open.
+    const findAgain = () => {
+      if (asking) again = true;
+      else find();
+    };
+
     // A new interval, from this tab, another tab or another device. Loading
     // rows while asking notifies too; those are the answer, not news.
-    const unsubscribe = store.on(StoreEvents.ResourceUpdated, resource => {
-      if (
-        !asking &&
-        typeof resource.get(startProp) === 'number' &&
-        resource.get(dataBrowser.properties.about) !== undefined &&
-        (!table.current ||
-          resource.get(core.properties.parent) === table.current)
-      )
-        find();
-    });
+    const stop = [
+      store.on(StoreEvents.ResourceUpdated, resource => {
+        if (!asking && inLog(resource)) find();
+      }),
+      store.on(StoreEvents.ResourceSaved, resource => {
+        if (inLog(resource)) findAgain();
+      }),
+      store.on(StoreEvents.ResourceRemoved, subject => {
+        if (subject === known.current?.latest) findAgain();
+      }),
+    ];
 
     return () => {
       cancelled = true;
-      unsubscribe();
+      stop.forEach(unsubscribe => unsubscribe());
     };
-  }, [store, me]);
+  }, [store, me, attempt]);
 
   const timer = useIntervalState(latest);
   const runningRow = timer && !timer.paused ? timer.row : undefined;
@@ -158,12 +203,23 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
     <TaskTimerContext
       value={{
         timer,
+        log,
+        find: () => {
+          setFound(previous => (previous?.failed ? undefined : previous));
+          setAttempt(previous => previous + 1);
+        },
         linking,
         show: row => {
           revision.current++;
 
           if (me && me === store.getAgent()?.subject) {
-            setFound({ me, latest: row.subject });
+            const table = row.get(core.properties.parent);
+            known.current = {
+              me,
+              table: typeof table === 'string' ? table : undefined,
+              latest: row.subject,
+            };
+            setFound(known.current);
             setLocalInterval(row.subject);
             sessionStorage.setItem(ACTIVE_INTERVAL, row.subject);
           }
@@ -180,10 +236,20 @@ export function useTaskTimer() {
   return use(TaskTimerContext).timer;
 }
 
+/** The agent's Task time table; no `log` until it was looked for. It stays
+ * known when the newest interval is removed. */
+export function useTimeLog() {
+  const { log, find } = use(TaskTimerContext);
+
+  return { log, find };
+}
+
 function useIntervalState(latest?: string) {
   const row = useResource(latest ?? unknownSubject);
   const [task] = useString(row, dataBrowser.properties.about);
   const [table] = useString(row, core.properties.parent);
+  const [name] = useString(row, core.properties.name);
+  const [drive] = useString(row, projectProp);
   const [startedAt] = useNumber(row, startProp);
   const [endedAt] = useNumber(row, endProp);
   const resource = useResource(task ?? unknownSubject);
@@ -195,6 +261,9 @@ function useIntervalState(latest?: string) {
   return {
     row,
     task,
+    /** What the interval kept of the task, which may not be on this device. */
+    name,
+    drive,
     resource,
     table,
     startedAt,
@@ -204,32 +273,22 @@ function useIntervalState(latest?: string) {
   };
 }
 
-type TaskTimerButtonProps = { me: string } & (
-  | { collapsed: true }
-  | { collapsed?: false; resource: Resource; title: string }
-);
-
-export function TaskTimerButton(options: TaskTimerButtonProps) {
-  const { me, collapsed } = options;
+/** Starts, pauses or resumes the clock of one task. */
+export function useTaskTimerToggle(
+  me: string | undefined,
+  resource: Resource | undefined,
+  title = '',
+) {
   const store = useStore();
   const { timer: latest, show, linking } = use(TaskTimerContext);
   const [pending, setPending] = useState(false);
-  // The folded panel can only pause the current task. Resume in the list.
-  const resource = collapsed ? latest?.resource : options.resource;
-  if (!resource || (collapsed && (latest?.paused || latest?.done))) return null;
-
   const timer =
-    collapsed || latest?.task === resource.subject ? latest : undefined;
-  const running = timer && !timer.paused;
-  const paused = timer?.paused;
-  const linked = running && linking === resource.subject;
-  const label = running
-    ? 'Pause task timer'
-    : paused
-      ? 'Resume task timer'
-      : 'Start task timer';
+    resource && latest?.task === resource.subject ? latest : undefined;
+  const running = !!timer && !timer.paused;
+  const paused = !!timer?.paused;
 
-  const change = async () => {
+  const toggle = async () => {
+    if (!me || !resource) return;
     setPending(true);
 
     try {
@@ -249,8 +308,8 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
             [{ id: 'timer', done: true }],
           );
         }
-      } else if (!collapsed) {
-        const row = await startTaskTimer(store, me, resource, options.title);
+      } else {
+        const row = await startTaskTimer(store, me, resource, title);
         if (!paused)
           await startMappedTask(store, resource).catch(error =>
             store.notifyError(error as Error),
@@ -264,6 +323,41 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
     setPending(false);
   };
 
+  return {
+    timer,
+    running,
+    paused,
+    linked: running && linking === resource?.subject,
+    label: running
+      ? 'Pause task timer'
+      : paused
+        ? 'Resume task timer'
+        : 'Start task timer',
+    disabled: pending || (!running && (resource?.loading || !!resource?.error)),
+    toggle: () => void toggle(),
+  };
+}
+
+type TaskTimerButtonProps = { me: string } & (
+  | { collapsed: true }
+  | {
+      collapsed?: false;
+      resource: Resource;
+      title: string;
+      showLabel?: boolean;
+    }
+);
+
+export function TaskTimerButton(options: TaskTimerButtonProps) {
+  const { me, collapsed } = options;
+  const store = useStore();
+  const latest = useTaskTimer();
+  // The folded panel can only pause the current task. Resume in the list.
+  const resource = collapsed ? latest?.resource : options.resource;
+  const { timer, running, paused, linked, label, disabled, toggle } =
+    useTaskTimerToggle(me, resource, collapsed ? undefined : options.title);
+  if (!resource || (collapsed && (latest?.paused || latest?.done))) return null;
+
   const hint = running
     ? linked
       ? 'Pause timer and stop linking edits in this drive'
@@ -275,8 +369,8 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
     title: hint,
     'aria-label': label,
     'aria-description': hint,
-    disabled: pending || (!running && (resource.loading || !!resource.error)),
-    onClick: () => void change(),
+    disabled,
+    onClick: toggle,
   };
 
   if (collapsed && timer) {
@@ -294,6 +388,15 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
         {linked && <LuLink aria-hidden />}
         <Elapsed start={timer.startedAt} end={timer.endedAt} />
         {running ? <LuPause aria-hidden /> : <LuPlay aria-hidden />}
+      </ClockButton>
+    );
+  }
+
+  if (!collapsed && options.showLabel) {
+    return (
+      <ClockButton ghost {...props}>
+        <LuPlay aria-hidden />
+        Start timer
       </ClockButton>
     );
   }

@@ -20,8 +20,8 @@ use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 
 use super::{
     egress,
-    installation::Scopes,
-    manifest::{CapabilityName, Manifest},
+    installation::{within, Scopes},
+    manifest::{check_contact, CapabilityName, Manifest},
 };
 
 // ---------------------------------------------------------------------------
@@ -139,6 +139,8 @@ pub const JS_YIELD_INTERVAL: u64 = 10_000_000;
 /// `extended-fuel` / `extended-memory` capabilities. JS runs: 20G instructions
 /// and 256 MiB, or 200G and 2000 MiB with the same capabilities, which reach a
 /// JS run through its Installation's grants ([`PluginHost::resource_grants`]).
+/// The operator's ceiling (`--plugin-memory-mb`) goes on top of that, see
+/// [`Limits::with_memory_ceiling`].
 pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
     match runtime {
         Runtime::ClassExtender => Limits {
@@ -193,6 +195,16 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
 }
 
 impl Limits {
+    /// These limits with at most `ceiling_mib` of memory, whatever was
+    /// granted. Not for a background run: its memory is already the operator's
+    /// to set.
+    pub fn with_memory_ceiling(mut self, runtime: Runtime, ceiling_mib: u32) -> Self {
+        if !matches!(runtime, Runtime::Background { .. }) {
+            self.memory_bytes = self.memory_bytes.min(ceiling_mib as usize * MIB);
+        }
+        self
+    }
+
     pub fn store_limits(&self) -> StoreLimits {
         StoreLimitsBuilder::new()
             .memory_size(self.memory_bytes)
@@ -346,6 +358,9 @@ pub struct Grant {
     installation: Option<ForAgent>,
     /// What the Installation's scopes allow on top of its agent's rights.
     scopes: Scopes,
+    /// The drive that bounds a draft, which has no installation identity to
+    /// do so. What anyone may read stays readable.
+    only_in: Option<String>,
     /// The peer node that forwarded this call and vouched for the caller. A
     /// third bound on reads: the call can see nothing the node could not.
     voucher: Option<ForAgent>,
@@ -360,6 +375,7 @@ impl Grant {
             caller,
             installation,
             scopes: Scopes::default(),
+            only_in: None,
             voucher: None,
         })
     }
@@ -391,7 +407,7 @@ impl Grant {
         self.check_installation_read(db, resource).await
     }
 
-    /// The installation half of [`Grant::check_read`], for reads the store has
+    /// The part of [`Grant::check_read`] that is not the caller's, for reads the store has
     /// already authorized for the caller. It holds the node that vouched for a
     /// forwarded call to the same read.
     async fn check_installation_read(&self, db: &Db, resource: &Resource) -> Result<(), String> {
@@ -399,6 +415,18 @@ impl Grant {
             hierarchy::check_read(db, resource, voucher)
                 .await
                 .map_err(|e| format!("the node that forwarded this call may not read it: {e}"))?;
+        }
+        if let Some(drive) = &self.only_in {
+            if !within(db, resource, Some(std::slice::from_ref(drive))).await
+                && hierarchy::check_read(db, resource, &ForAgent::Public)
+                    .await
+                    .is_err()
+            {
+                return Err(format!(
+                    "a draft reads only its own drive, and {} is not in it",
+                    resource.get_subject()
+                ));
+            }
         }
         if let Some(installation) = &self.installation {
             hierarchy::check_read(db, resource, installation)
@@ -481,6 +509,9 @@ pub struct HostCore {
     grant: Grant,
     world: World,
     fetch_policy: FetchPolicy,
+    /// The origins the person allowed. Bounds every fetch, whatever the policy
+    /// admits; `None` when nobody was asked.
+    contacts: Option<Vec<String>>,
 }
 
 impl HostCore {
@@ -502,10 +533,12 @@ impl HostCore {
                 caller: reader,
                 installation: None,
                 scopes: Scopes::default(),
+                only_in: None,
                 voucher: None,
             },
             world: World::ServerExtension,
             fetch_policy: FetchPolicy::SecretOrigins,
+            contacts: None,
         }
     }
 
@@ -551,17 +584,29 @@ impl HostCore {
             None => None,
         };
 
+        let mut grant = Grant::new(caller, installation)?.with_scopes(scopes);
+        if grant.installation.is_none() {
+            grant.only_in = Some(drive.to_string());
+        }
+
         Ok(Self {
             db,
             drive: Some(drive.to_string()),
             plugin: Some(plugin.to_string()),
-            grant: Grant::new(caller, installation)?.with_scopes(scopes),
+            grant,
             world: World::Extension,
             fetch_policy: match manifest {
                 Some(manifest) => FetchPolicy::Operations(manifest),
                 None => FetchPolicy::SecretOrigins,
             },
+            contacts: None,
         })
+    }
+
+    /// The same host, reaching none but these origins (see `contacts`).
+    pub fn only_contacting(mut self, contacts: Option<Vec<String>>) -> Self {
+        self.contacts = contacts;
+        self
     }
 
     /// The same host, for the server's own requests to `origin` and nothing
@@ -773,6 +818,9 @@ impl HostCore {
 
         let url = url::Url::parse(&request.url).map_err(|e| format!("not a URL: {e}"))?;
         let origin = egress::origin_of(&url)?;
+        if let Some(contacts) = &self.contacts {
+            check_contact(&origin, contacts)?;
+        }
 
         match &self.fetch_policy {
             FetchPolicy::Operations(manifest) => {
@@ -996,6 +1044,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_memory_ceiling_lowers_all_but_background_runs() {
+        let wide = ResourceGrants {
+            extended_memory: true,
+            ..Default::default()
+        };
+        let memory = |runtime, grants, ceiling| {
+            limits(runtime, grants)
+                .with_memory_ceiling(runtime, ceiling)
+                .memory_bytes
+        };
+        assert_eq!(memory(Runtime::Js, wide, 2000), 2000 * MIB);
+        assert_eq!(memory(Runtime::Js, wide, 512), 512 * MIB);
+        // Never raises, and also goes under what a run gets without a grant.
+        let none = ResourceGrants::default();
+        assert_eq!(memory(Runtime::Js, none, 2000), 256 * MIB);
+        assert_eq!(memory(Runtime::Js, none, 64), 64 * MIB);
+        let background = Runtime::Background { memory_mib: 256 };
+        assert_eq!(memory(background, none, 64), 256 * MIB);
+        assert_eq!(memory(Runtime::ClassExtender, wide, 64), 64 * MIB);
+        assert_eq!(memory(Runtime::ClassExtender, none, 2000), 50 * MIB);
+        assert_eq!(memory(Runtime::App, wide, 64), 64 * MIB);
+    }
+
     #[actix_rt::test]
     async fn a_js_host_cannot_read_what_its_agent_may_not() {
         let mut fixture = crate::plugins::test_fixture::fixture("host_core_js_read").await;
@@ -1052,6 +1124,61 @@ mod tests {
         .is_err());
     }
 
+    /// A draft has no identity of its own to limit it, so its drive does.
+    #[actix_rt::test]
+    async fn a_draft_reads_its_own_drive_and_what_is_public() {
+        use crate::plugins::test_fixture::genesis;
+        let mut fixture = crate::plugins::test_fixture::fixture("host_core_draft").await;
+        crate::plugins::test_fixture::write_plugin(&mut fixture, "probe").await;
+        let db = Arc::new(fixture.appstate.store.clone());
+        let agent = db.get_default_agent().unwrap().subject;
+        let drive = |read: Vec<atomic_lib::values::SubResource>| {
+            vec![
+                (urls::IS_A, Value::ResourceArray(vec![urls::DRIVE.into()])),
+                (urls::NAME, Value::String("Another drive".into())),
+                (urls::READ, Value::ResourceArray(read)),
+            ]
+        };
+        let private = genesis(&db, drive(vec![agent.to_string().into()])).await;
+        let public = genesis(&db, drive(vec![urls::PUBLIC_AGENT.into()])).await;
+        let named = |parent: &str| {
+            vec![
+                (urls::PARENT, Value::AtomicUrl(parent.into())),
+                (urls::NAME, Value::String("A note".into())),
+            ]
+        };
+        let own = genesis(&db, named(&fixture.drive)).await;
+        let elsewhere = genesis(&db, named(&private)).await;
+        let published = genesis(&db, named(&public)).await;
+
+        let host = HostCore::for_run(
+            db.clone(),
+            &fixture.drive,
+            &fixture.plugin,
+            ForAgent::AgentSubject(agent.clone()),
+            None,
+        )
+        .await
+        .unwrap();
+        for readable in [
+            fixture.drive.as_str(),
+            &own,
+            &published,
+            // Shared vocabulary, and who someone is.
+            fixture.terms.property("plugin-source").unwrap(),
+            urls::NAME,
+            urls::CLASS,
+            agent.as_str(),
+        ] {
+            let read = host.get_resource(readable).await;
+            assert!(read.is_ok(), "{readable}: {read:?}");
+        }
+        for hidden in [&private, &elsewhere] {
+            let error = host.get_resource(hidden).await.unwrap_err();
+            assert!(error.contains("its own drive"), "{error}");
+        }
+    }
+
     #[actix_rt::test]
     async fn a_js_host_does_not_fetch_foreign_subjects_through_the_store() {
         let mut fixture = crate::plugins::test_fixture::fixture("host_core_remote").await;
@@ -1071,6 +1198,39 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.contains("network permission"), "{err}");
+    }
+
+    #[actix_rt::test]
+    async fn what_the_person_allowed_bounds_every_request() {
+        let mut fixture = crate::plugins::test_fixture::fixture("host_core_contacts").await;
+        crate::plugins::test_fixture::write_plugin(&mut fixture, "probe").await;
+        let db = Arc::new(fixture.appstate.store.clone());
+        let origin = "https://api.test".to_string();
+        db.set_plugin_secret(
+            &PluginSecretKey::new(&fixture.drive, &fixture.plugin, "token"),
+            &PluginSecret::new("tok-abc".into(), vec![origin.clone()], 0),
+        )
+        .unwrap();
+        let host = HostCore::for_run(
+            db.clone(),
+            &fixture.drive,
+            &fixture.plugin,
+            ForAgent::AgentSubject(db.get_default_agent().unwrap().subject),
+            None,
+        )
+        .await
+        .unwrap();
+        let allows = |contacts: Option<Vec<String>>| {
+            host.clone()
+                .only_contacting(contacts)
+                .authorize(request("https://api.test/x", &[]), "read")
+                .map(|_| ())
+        };
+        assert_eq!(allows(None), Ok(()));
+        assert_eq!(allows(Some(vec![origin])), Ok(()));
+        // A stored secret does not add its origin.
+        let error = allows(Some(vec![])).unwrap_err();
+        assert!(error.contains("api.test"), "{error}");
     }
 
     #[actix_rt::test]

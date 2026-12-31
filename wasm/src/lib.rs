@@ -12,15 +12,16 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::lane::begin_lane,
     vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment_split, import_vault_batch_into, merge_into_stored, plan_pull,
-        read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
-        stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        blob_chunks, blob_id_hex, commit_lane_state, drive_file_chunks, drive_prefix,
+        drive_releases, export_vault_segment_split, import_vault_batch_into, merge_into_stored,
+        plan_pull, read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
+        seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy,
+        HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -224,6 +225,7 @@ impl ClientDb {
         drive: String,
         expected_peer: Option<String>,
         challenge: String,
+        own_agent: Option<String>,
     ) -> Result<u32, JsError> {
         // Every tab of this origin shares this database, and every drive has
         // its own peer room, so the budget scales with drives, not tabs.
@@ -235,7 +237,8 @@ impl ClientDb {
             expected_peer,
             challenge,
         )
-        .map_err(to_js_err)?;
+        .map_err(to_js_err)?
+        .with_own_agent(own_agent);
         self.next_peer_session = self
             .next_peer_session
             .checked_add(1)
@@ -268,6 +271,17 @@ impl ClientDb {
         }
     }
 
+    /// Whether to send this peer the version vectors of the drive now.
+    #[wasm_bindgen(js_name = "peerReconcileDue")]
+    pub async fn peer_reconcile_due(&mut self, session_id: u32) -> bool {
+        let db = self.db().clone();
+        match self.peer_sessions.get_mut(&session_id) {
+            Some(session) => session.reconcile_due(&db).await,
+            // The link finds out that it is gone when it sends.
+            None => true,
+        }
+    }
+
     #[wasm_bindgen(js_name = "closePeerSession")]
     pub fn close_peer_session(&mut self, session_id: u32) {
         self.peer_sessions.remove(&session_id);
@@ -287,6 +301,7 @@ impl ClientDb {
     }
 
     /// Get a resource by its subject URL. Returns JSON-AD string or null.
+    /// Only from this database: a miss never contacts another server.
     #[wasm_bindgen(js_name = "getResource")]
     pub async fn get_resource(&self, subject: &str) -> Result<JsValue, JsError> {
         // Localized in, localized out: the caller addresses resources by the
@@ -294,7 +309,7 @@ impl ClientDb {
         // `Subject::from` drops the base domain and would look up an
         // `External` subject that does not exist here.
         let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
-        match self.db().get_resource(&subject).await {
+        match self.db().get_held_resource(&subject).await {
             Ok(resource) => {
                 let json = resource_to_json_ad(&resource, &self.origin())?;
                 Ok(JsValue::from_str(&json))
@@ -318,7 +333,7 @@ impl ClientDb {
         let subject = Subject::from_raw(subject, db.get_base_domain().as_deref());
         let json = match db.get_resource_shallow(&subject) {
             Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
-            Err(_) => match db.get_resource(&subject).await {
+            Err(_) => match db.get_held_resource(&subject).await {
                 Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
                 Err(_) => None,
             },
@@ -643,15 +658,19 @@ impl ClientDb {
         self.db().flush().map_err(to_js_err)
     }
 
-    /// Remove a resource by its subject URL.
+    /// Remove a resource by its subject URL. `destroyed_at` (Unix ms) is when
+    /// it was destroyed, which only a slot's tombstone keeps; without it that
+    /// is now.
     #[wasm_bindgen(js_name = "removeResource")]
-    pub async fn remove_resource(&self, subject: &str) -> Result<(), JsError> {
-        let subject = Subject::from(subject);
+    pub async fn remove_resource(
+        &self,
+        subject: &str,
+        destroyed_at: Option<f64>,
+    ) -> Result<(), JsError> {
         self.db()
-            .remove_resource(&subject)
+            .remove_resource_at(&Subject::from(subject), destroyed_at.map(|at| at as i64))
             .await
-            .map_err(to_js_err)?;
-        Ok(())
+            .map_err(to_js_err)
     }
 
     /// Query the local database.
@@ -1708,6 +1727,14 @@ struct VaultImportResult {
     replaced_subjects: Vec<String>,
 }
 
+/// What `vaultLane` decided.
+#[derive(Serialize)]
+struct VaultLane {
+    lane: String,
+    /// The last segment of it this store saw confirmed. The next is one up.
+    segment: u32,
+}
+
 /// What `vaultPullPlan` decided.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1756,6 +1783,21 @@ pub fn vault_wrap_key(drive_key: &[u8], agent_secret: &[u8]) -> Result<String, J
         .map_err(to_js_err)?
         .to_json()
         .map_err(to_js_err)
+}
+
+/// Seal plugin Releases (a `Map` of release id to JSON) as one vault object
+/// that a `ClientDb` takes in with `vaultImport`, which checks each against its
+/// id. For Releases a browser fetched from the drive's server: use a throwaway
+/// key and pseudonym, the object is never uploaded.
+#[wasm_bindgen(js_name = "vaultSealReleases")]
+pub fn vault_seal_releases(
+    key_bytes: &[u8],
+    key_epoch: u32,
+    releases: JsValue,
+) -> Result<Vec<u8>, JsError> {
+    let releases = serde_wasm_bindgen::from_value(releases).map_err(to_js_err)?;
+
+    seal_releases(&drive_key(key_bytes, key_epoch)?, releases).map_err(to_js_err)
 }
 
 /// Recover a drive vault key from its wrapped form.
@@ -2109,6 +2151,26 @@ impl ClientDb {
         self.export_parts.borrow_mut().remove(object_key);
     }
 
+    /// The lane to pull, export and import under, for the vault as
+    /// `GET /state` just described it: `lane_heads` is its `{lane: newest
+    /// segment}` map. Ask before every pass, under the drive's lock and with
+    /// heads read after the last import. See `begin_lane` in
+    /// `lib/src/vault/lane.rs`.
+    #[wasm_bindgen(js_name = "vaultLane")]
+    pub fn vault_lane(
+        &self,
+        drive_pseudonym: &str,
+        lane_heads: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let heads = serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?;
+        let own = begin_lane(self.db(), drive_pseudonym, &heads).map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&VaultLane {
+            lane: own.lane,
+            segment: own.segment,
+        })
+        .map_err(to_js_err)
+    }
+
     /// Record that a sealed segment is durably in the vault.
     ///
     /// Sealing and storing are separate steps here: `vaultExport` produces
@@ -2145,6 +2207,10 @@ impl ClientDb {
     /// `outOfScope`; pass it whenever the caller knows the drive, for a pull
     /// (`vaultPullPlan`'s objects) as much as for a restore. Without it (older
     /// callers) every entry is applied.
+    ///
+    /// An empty `device_pubkey` reads the objects without this device's lane:
+    /// for going back to a snapshot, which has to win over what was deleted
+    /// here since. With the lane, such a deletion wins, as it does in a pull.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -2177,7 +2243,7 @@ impl ClientDb {
             &key,
             &staging,
             &drive_prefix(drive_pseudonym),
-            Some((drive_pseudonym, device_pubkey)),
+            Some((drive_pseudonym, device_pubkey)).filter(|(_, lane)| !lane.is_empty()),
             drive.as_ref(),
         )
         .await
@@ -2262,13 +2328,27 @@ impl ClientDb {
 // `atomic_lib::vault::sync`; JS only moves sealed chunks over the network.
 #[wasm_bindgen]
 impl ClientDb {
-    /// Distinct `File.internalId` hashes (lower-case hex) the drive's File
-    /// resources reference.
-    #[wasm_bindgen(js_name = "vaultFileHashes")]
-    pub async fn vault_file_hashes(&self, drive_subject: &str) -> Vec<String> {
+    /// Every file the drive references: a `Map` of its hash (lower-case hex) to
+    /// the hashes of the chunks it is cut into, none when it is one blob. The
+    /// vault holds each chunk as a file of its own.
+    #[wasm_bindgen(js_name = "vaultFileChunks")]
+    pub async fn vault_file_chunks(&self, drive_subject: &str) -> Result<JsValue, JsError> {
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let files = drive_file_chunks(self.db(), &subject).await;
 
-        drive_file_hashes(self.db(), &subject).await
+        serde_wasm_bindgen::to_value(&files).map_err(to_js_err)
+    }
+
+    /// The plugin Releases the drive's Installations pin and this store holds,
+    /// as a `Map` of release id to JSON. See `vaultSealReleases`.
+    #[wasm_bindgen(js_name = "vaultReleases")]
+    pub async fn vault_releases(&self, drive_subject: &str) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let releases = drive_releases(self.db(), &subject)
+            .await
+            .map_err(to_js_err)?;
+
+        serde_wasm_bindgen::to_value(&releases).map_err(to_js_err)
     }
 
     /// Whether this device already holds the bytes for a hash.
@@ -2394,9 +2474,9 @@ impl ClientDb {
                 status: "restored",
                 hash: Some(hash),
             },
-            BlobGroupOutcome::Unreferenced => VaultBlobRestoreResult {
+            BlobGroupOutcome::Unreferenced(hash) => VaultBlobRestoreResult {
                 status: "unreferenced",
-                hash: None,
+                hash: Some(hash),
             },
             BlobGroupOutcome::Unreadable => VaultBlobRestoreResult {
                 status: "unreadable",

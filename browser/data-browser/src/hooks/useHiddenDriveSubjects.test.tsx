@@ -4,7 +4,14 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createElement, type ReactNode } from 'react';
-import { collections, core, dataBrowser, Resource, Store } from '@tomic/lib';
+import {
+  collections,
+  contacts,
+  core,
+  dataBrowser,
+  Resource,
+  Store,
+} from '@tomic/lib';
 import { StoreContext } from '@tomic/react';
 
 // The browser build loads its WASM over HTTP. jsdom runs the Node build.
@@ -36,6 +43,14 @@ describe('useHiddenDriveSubjects', () => {
     const { result } = renderHook(() => useHiddenDriveSubjects('drive'));
 
     expect(result.current.has('https://drive.test/identities')).toBe(true);
+  });
+
+  it('hides the Contacts table the drive points to', () => {
+    pointers[contacts.properties.contactsTable] = 'https://drive.test/people';
+    const { result } = renderHook(() => useHiddenDriveSubjects('drive'));
+
+    expect(result.current.has('https://drive.test/people')).toBe(true);
+    delete pointers[contacts.properties.contactsTable];
   });
 
   it('leaves a folder with the same name that is not the pointer visible', () => {

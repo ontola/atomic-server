@@ -15,6 +15,7 @@ import {
   openNative,
   reportShown,
   reportSidebarIcons,
+  reportTaskScope,
   SHOW_SIDEBAR_ICONS_KEY,
   reportTheme,
   setActionsHost,
@@ -201,6 +202,20 @@ it('tells the app the theme chosen on the page', () => {
     ['theme', ['light']],
     ['theme', ['auto']],
   ]);
+});
+
+it('reports the drives of My tasks to the app, which may not know the call', async () => {
+  const call = vi.fn().mockResolvedValue('true');
+
+  reportTaskScope('all');
+  setActionsHost({ call });
+  reportTaskScope('all');
+  expect(call.mock.calls).toEqual([['taskScope', ['all']]]);
+
+  call.mockRejectedValue(new Error('unknown'));
+  // Vitest fails on an unhandled rejection.
+  reportTaskScope('drive');
+  await Promise.resolve();
 });
 
 it('reports the sidebar icons choice to the app, which may not know the call', () => {

@@ -146,12 +146,13 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                   children: [
                     part(t('This is deleted'), [
                       t('Your account, linked devices, passkeys, recovery backup and unused AI credits'),
-                      t('Your drives on Cloud Server, also the ones you share: the others lose them too'),
+                      t('Your drives on Cloud Server that only you can open'),
                       t('Your Cloud Vault backups'),
                       t('Your web addresses; someone else can take them'),
                     ]),
                     part(t('Paid subscriptions stop.'), const []),
                     part(t('This stays'), [
+                      t('Drives on Cloud Server that others can open too'),
                       t("Messages and comments you wrote in other people's drives"),
                       t('Data on your own devices'),
                     ]),

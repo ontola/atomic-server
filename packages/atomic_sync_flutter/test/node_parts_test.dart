@@ -6,8 +6,6 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
-import 'package:atomic_sync_flutter/src/agent_secrets.dart'
-    show ArchivedAgents;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -600,8 +598,10 @@ void main() {
       final d =
           discovery({'https://dead.example': 500, 'https://ok.example': 200});
       final connected = <String>[];
-      final found = await d.discover('did:ad:drive',
-          connect: (o) async => connected.add(o));
+      final found = await d.discover('did:ad:drive', agree: (o) async {
+        expect(connected, isEmpty);
+        return o == 'https://ok.example';
+      }, connect: (o) async => connected.add(o));
       expect(found, 'https://ok.example');
       expect(connected, ['https://ok.example']);
       expect(d.log.any((l) => l.contains('HTTP 500')), isTrue);
@@ -609,10 +609,31 @@ void main() {
 
     test('nothing verifies: null, and the log says why', () async {
       final d = discovery({'https://dead.example': 500});
-      expect(await d.discover('did:ad:drive', connect: (_) async => fail('no')),
+      expect(
+          await d.discover('did:ad:drive',
+              agree: (_) async => fail('no'),
+              connect: (_) async => fail('no')),
           isNull);
       expect(d.log.single, 'https://dead.example: HTTP 500');
       expect(await d.verifiedOrigins('did:ad:drive'), isEmpty);
+    });
+
+    test('a server that the app does not agree to is not connected', () async {
+      final d = discovery({'https://ok.example': 200});
+      expect(
+          await d.discover('did:ad:drive',
+              agree: (_) async => false, connect: (_) async => fail('no')),
+          isNull);
+
+      final fake = FakeServerSync()
+        ..servers.add('https://ok.example')
+        ..hosting.add('https://ok.example');
+      expect(await fake.discover('did:ad:drive', agree: (_) async => false),
+          isNull);
+      expect(fake.status.connected, isFalse);
+      expect(await fake.discover('did:ad:drive', agree: (_) async => true),
+          'https://ok.example');
+      expect(fake.status.connected, isTrue);
     });
 
     test('verifiedOrigins keeps every origin that proves it', () async {
@@ -629,6 +650,7 @@ void main() {
       final d = discovery({'https://ok.example': 200});
       await expectLater(
           d.discover('did:ad:drive',
+              agree: (_) async => true,
               connect: (_) async => throw Exception('refused')),
           throwsException);
       expect(d.log.last, contains('refused'));

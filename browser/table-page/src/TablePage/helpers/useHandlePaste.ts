@@ -5,6 +5,7 @@ import {
   Collection,
   commits,
   getEffectiveConstraint,
+  type JSONValue,
 } from '@tomic/react';
 import { useCallback } from 'react';
 import toast from 'react-hot-toast';
@@ -13,7 +14,9 @@ import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
 import { rangeProblem } from '../useColumnConstraint.js';
 import { resolveSelectPaste } from './resolveSelectPaste.js';
+import { hasRequiredValues } from '../draftRow.js';
 import { withRowDefaults } from '../rowDefaults.js';
+import { writtenProperty } from './writtenProperty.js';
 import type { TableColumn } from '../useTableColumns.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
 import {
@@ -28,6 +31,7 @@ export function useHandlePaste(
   tableClass: Resource,
   invalidateCollection: () => void,
   addHistoryItemBatchToStack: (historyItemBatch: HistoryItemBatch) => void,
+  getFilterValues: () => Record<string, JSONValue>,
 ) {
   const store = useStore();
   const { contentLanguage } = useSettings();
@@ -63,7 +67,9 @@ export function useHandlePaste(
               row = await store.newResource({
                 isA: tableClass.subject,
                 parent: table.subject,
+                deferGenesis: true,
                 propVals: withRowDefaults(table, {
+                  ...getFilterValues(),
                   [commits.properties.createdAt]: Date.now(),
                 }),
               });
@@ -83,9 +89,10 @@ export function useHandlePaste(
             continue;
           }
 
-          historyItemBatch.push(
-            createValueChangedHistoryItem(row, property.subject),
-          );
+          const target = writtenProperty(row, property);
+          if (!target) continue;
+
+          historyItemBatch.push(createValueChangedHistoryItem(row, target));
 
           if (property.datatype === Datatype.LOCALIZEDTEXT) {
             // Paste replaces one language and keeps the rest of the map — the
@@ -127,13 +134,17 @@ export function useHandlePaste(
                 continue;
               }
 
-              await row.set(property.subject, paste.value);
+              await row.set(target, paste.value);
             } else if (paste.action === 'clear') {
-              row.remove(property.subject);
+              row.remove(target);
             }
           }
 
-          await row.save({ localFirst: true });
+          // The first save has to hold every required value, or the server
+          // refuses the row. The next cells may still bring them.
+          if (!row.new || hasRequiredValues(row, store)) {
+            await row.save({ localFirst: true });
+          }
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);
         }
@@ -148,12 +159,32 @@ export function useHandlePaste(
         );
       }
 
+      const incomplete = [...resourceMemos.values()].filter(
+        row => row.new && !hasRequiredValues(row, store),
+      );
+
+      if (incomplete.length > 0) {
+        toast.error(
+          plural(incomplete.length, [
+            '# row misses a required value and was left out.',
+            '# rows miss a required value and were left out.',
+          ]),
+        );
+      }
+
       addHistoryItemBatchToStack(historyItemBatch);
 
       if (shouldInvalidate) {
         invalidateCollection();
       }
     },
-    [collection, invalidateCollection, store, contentLanguage, tableClass],
+    [
+      collection,
+      invalidateCollection,
+      store,
+      contentLanguage,
+      tableClass,
+      getFilterValues,
+    ],
   );
 }

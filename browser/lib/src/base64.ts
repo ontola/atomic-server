@@ -53,7 +53,11 @@ export function encodeB64(bytes: Uint8Array): string {
     return Buffer.from(bytes).toString('base64');
   }
 
-  // 2. Browser (via btoa)
+  // 2. Newer browsers, much faster for large values
+  const { toBase64 } = bytes as { toBase64?: () => string };
+  if (typeof toBase64 === 'function') return toBase64.call(bytes);
+
+  // 3. Browser (via btoa)
   if (typeof btoa === 'function') {
     // Convert Uint8Array to binary string
     let binaryString = '';

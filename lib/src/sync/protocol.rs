@@ -104,6 +104,7 @@ pub mod tag {
 ///   client whose `HELLO` lists `commit-pace` (see [`encode_commit_ok_paced`])
 ///   and may refuse commits with `error_code::BUSY` when overloaded.
 /// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
+/// - `missing-blobs`: see [`CAP_MISSING_BLOBS`].
 pub const CAPABILITIES: &[&str] = &[
     "keepalive",
     "commit-ok-slim",
@@ -116,7 +117,13 @@ pub const CAPABILITIES: &[&str] = &[
     CAP_ENVELOPE_REFS,
     #[cfg(target_pointer_width = "64")]
     CAP_ENVELOPE_SNAPSHOT_REFS,
+    CAP_MISSING_BLOBS,
 ];
+
+/// Server capability: after the `SYNC_OK` that answers a `SYNC`, asks
+/// (`BLOB_REQUEST`) for bytes of files in that drive that it still lacks. So
+/// when it asks for nothing there, it found nothing missing.
+pub const CAP_MISSING_BLOBS: &str = "missing-blobs";
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
 /// `SYNC_OK` or `SYNC_RESEND`.
@@ -167,7 +174,8 @@ pub const CAP_ENVELOPE_REFS: &str = "envelope-refs/loro-1.18";
 /// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
 /// compresses to different bytes on a 32-bit target (the browser's WASM), so
 /// neither side can rebuild what the other width signed. Updates are not
-/// compressed and rebuild the same everywhere, which is why a creation now
+/// compressed and rebuild the same everywhere, except on top of concurrent
+/// edits (`AtomicLoroDoc::span_has_merge`), which is why a creation now
 /// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
 /// the creations signed before that.
 pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64/loro-1.18";
@@ -689,12 +697,31 @@ pub fn encode_get(request_id: u16, subject: &str) -> Vec<u8> {
 }
 
 /// Encode a DESTROY message.
-pub fn encode_destroy(request_id: u16, subject: &str) -> Vec<u8> {
+///
+/// Format: `[0x12] [request_id: u16] [subject_utf8]`, and for a slot
+/// `[0x00] [deleted_at, decimal Unix ms]` when `at` is known. Only a slot can be
+/// made again under its id, so only there the time says which copy went. Clients
+/// from before slot ids get the frame they know for everything they know.
+pub fn encode_destroy(request_id: u16, subject: &str, at: Option<i64>) -> Vec<u8> {
     let mut buf = Vec::with_capacity(3 + subject.len());
     buf.push(tag::DESTROY);
     buf.extend_from_slice(&request_id.to_be_bytes());
     buf.extend_from_slice(subject.as_bytes());
+    if let Some(at) = at.filter(|_| crate::identifiers::is_slot_id(subject)) {
+        buf.push(0);
+        buf.extend_from_slice(at.to_string().as_bytes());
+    }
     buf
+}
+
+/// The subject of a DESTROY payload (after the tag byte), and when it was
+/// deleted, for a slot. See [`encode_destroy`].
+pub fn decode_destroy(data: &[u8]) -> Option<(&str, Option<i64>)> {
+    let text = std::str::from_utf8(data.get(2..)?).ok()?;
+    Some(match text.split_once('\0') {
+        Some((subject, at)) => (subject, Some(at.parse().ok()?)),
+        None => (text, None),
+    })
 }
 
 /// Encode a COMMIT message.
@@ -2295,7 +2322,11 @@ mod wire_vectors {
                 "update_snapshot",
                 encode_update(flags::SNAPSHOT, 5, "did:ad:x", None, &[0xff]),
             ),
-            ("destroy", encode_destroy(0, "did:ad:x")),
+            ("destroy", encode_destroy(0, "did:ad:x", Some(1))),
+            (
+                "destroy_slot",
+                encode_destroy(0, "atomic:slot:x", Some(1_700_000_000_000)),
+            ),
             ("commit", encode_commit(9, "{\"a\":1}")),
             ("commit_ok", encode_commit_ok(9, "{\"a\":1}")),
             (
@@ -2413,6 +2444,14 @@ mod wire_vectors {
             vec!["keepalive", "unsub"]
         );
         assert!(decode_auth_ok(&hex_of("auth_ok_bare")[1..]).is_empty());
+        assert_eq!(
+            decode_destroy(&hex_of("destroy")[1..]),
+            Some(("did:ad:x", None))
+        );
+        assert_eq!(
+            decode_destroy(&hex_of("destroy_slot")[1..]),
+            Some(("atomic:slot:x", Some(1_700_000_000_000)))
+        );
         let u = decode_update(&hex_of("update_delta_push")[1..]).unwrap();
         assert_eq!(u.commit_id.as_deref(), Some("did:ad:commit:abc"));
         assert_eq!(u.loro_bytes, &[1, 2, 3]);

@@ -19,6 +19,7 @@ class _Api extends UnimplementedApi {
         authorName: 'A',
         mine: false,
         text: 'Message $i',
+        shown: 'Message $i',
         createdAt: _t0 + i * 600000
       ),
   ];
@@ -32,6 +33,7 @@ class _Api extends UnimplementedApi {
         authorName: 'A',
         mine: false,
         text: 'Line $i',
+        shown: 'Line $i',
         createdAt: _t0 + i * 600000,
         about: null,
         aboutTitle: '',
@@ -158,6 +160,7 @@ void main() {
             authorName: 'A',
             mine: false,
             text: 'Fresh $i',
+            shown: 'Fresh $i',
             createdAt: _t0 + 99999999 + i,
             about: null,
             aboutTitle: '',
@@ -170,6 +173,7 @@ void main() {
             authorName: 'A',
             mine: false,
             text: 'Fresh $i',
+            shown: 'Fresh $i',
             createdAt: _t0 + 99999999 + i,
           ));
         }

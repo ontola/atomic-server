@@ -3,41 +3,47 @@
 import React from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useOllamaModels } from '@components/AI/useOllamaModels';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
 import { AIProvider } from '@components/AI/aiContstants';
+import { OllamaModelSelector } from './OllamaModelSelector';
 
 vi.mock('@tomic/lib', () => ({ pageRequestSignal: () => undefined }));
-vi.mock('@tomic/ui/components/Row', () => ({ Column: 'div' }));
 vi.mock('@tomic/ui/components/Loader', () => ({ LoaderBlock: 'div' }));
 vi.mock('@tomic/resource-ui/components/ErrorLook', () => ({
   ErrorLook: 'span',
 }));
 vi.mock('@components/Tabs', () => ({ TAB_PANEL_HAS_ERROR_CLASS: 'has-error' }));
-vi.mock('@components/ComboBox', () => ({ ComboBox: () => null }));
+vi.mock('@components/ComboBox', () => ({
+  ComboBox: ({ options }: { options: { label: string }[] }) => (
+    <span>{options.map(option => option.label).join()}</span>
+  ),
+}));
 vi.mock('./ModelInfoLayout', () => {
   const ModelInfoLayout = () => null;
   ModelInfoLayout.Empty = 'div';
 
   return { ModelInfoLayout };
 });
+vi.mock('@components/LocalNetworkNotice', () => ({
+  LocalNetworkNotice: () => null,
+}));
+const URL = 'http://localhost:11434';
 vi.mock('@components/AI/AISettingsContext', () => ({
   useAISettings: () => ({
-    ollamaEndpoint: 'http://localhost:11434',
-    isProviderAvailable: () => true,
+    ollamaUrl: URL,
+    ollamaEndpoint: URL,
+    ollamaStatus: useOllamaModels(URL),
   }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.resetModules();
 });
 
-async function renderSelector(fetchImpl: () => Promise<Response>) {
+function renderSelector(fetchImpl: () => Promise<Response>) {
   vi.stubGlobal('fetch', vi.fn(fetchImpl));
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  // A fresh module per test: the selector caches the last model list.
-  const { OllamaModelSelector } = await import('./OllamaModelSelector');
 
   return render(
     <ThemeProvider
@@ -60,14 +66,21 @@ const json = (body: unknown, status = 200) =>
   );
 
 it('lists the models Ollama answers with', async () => {
-  const view = await renderSelector(() =>
+  const view = renderSelector(() =>
     json({ models: [{ name: 'qwen:test', model: 'qwen:test' }] }),
   );
-  await waitFor(() => expect(view.getByText('1 Models')).toBeTruthy());
+  await waitFor(() => expect(view.getByText('qwen:test')).toBeTruthy());
+});
+
+it('says so when Ollama has no models yet', async () => {
+  const view = renderSelector(() => json({ models: [] }));
+  await waitFor(() =>
+    expect(view.getByText(/no models installed yet/)).toBeTruthy(),
+  );
 });
 
 it('shows an error instead of crashing when the answer has no models', async () => {
-  const view = await renderSelector(() => json({ error: 'unexpected' }));
+  const view = renderSelector(() => json({ error: 'unexpected' }));
   await waitFor(() =>
     expect(view.getByRole('alert').textContent).toContain(
       'not with a list of Ollama models',
@@ -76,7 +89,7 @@ it('shows an error instead of crashing when the answer has no models', async () 
 });
 
 it('shows an error for an error status', async () => {
-  const view = await renderSelector(() => json({ error: 'forbidden' }, 403));
+  const view = renderSelector(() => json({ error: 'forbidden' }, 403));
   await waitFor(() =>
     expect(view.getByRole('alert').textContent).toContain(
       'not with a list of Ollama models',
@@ -85,7 +98,7 @@ it('shows an error for an error status', async () => {
 });
 
 it('names OLLAMA_ORIGINS when Ollama cannot be reached', async () => {
-  const view = await renderSelector(() =>
+  const view = renderSelector(() =>
     Promise.reject(new TypeError('Load failed')),
   );
   await waitFor(() =>

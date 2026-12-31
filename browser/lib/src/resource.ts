@@ -28,9 +28,15 @@ import type { Agent } from './agent.js';
 import { Client } from './client.js';
 import type { Collection } from './collection.js';
 import { CollectionBuilder } from './collectionBuilder.js';
-import { CommitBuilder, isCommitSubject, Commit } from './commit.js';
+import {
+  CommitBuilder,
+  getTimestampNow,
+  isCommitSubject,
+  Commit,
+} from './commit.js';
 import {
   isAgentSubject,
+  isSlotSubject,
   isPropertySubject,
   isAtomicIdentifier,
   isNewPlaceholderSubject,
@@ -47,7 +53,11 @@ import {
   Datatype,
   datatypeFromUrl,
 } from './datatypes.js';
-import { isUnauthorized, RequestCancelledError } from './error.js';
+import {
+  isReadOnlyRefusal,
+  isUnauthorized,
+  RequestCancelledError,
+} from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
@@ -77,6 +87,12 @@ import {
 } from './forks.js';
 import { GENESIS, properties, instances } from './urls.js';
 import { withDeadline } from './withDeadline.js';
+import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
+import {
+  buildHomeSeed,
+  takeHiddenHomeEntries,
+  type HomeSeed,
+} from './home-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -1013,7 +1029,7 @@ export class Resource<C extends OptionalClass = any> {
           ? localizeInternalSubjects(normalized, origin)
           : normalized;
 
-        nextCache[key] = dedupeRights(key, localized);
+        nextCache[key] = dedupeSets(key, localized);
       }
     }
 
@@ -1771,6 +1787,25 @@ export class Resource<C extends OptionalClass = any> {
     return this.get(properties.commit.lastCommit)?.toString();
   }
 
+  /**
+   * Whether the next commit brings this resource into being. Without a
+   * `lastCommit` stamp (server-acked, or set by a local save) it does, unless
+   * the document already holds someone else's changes: what arrived from
+   * another device over a peer link has its history but no stamp, and a second
+   * genesis, signed by whoever edits it first here, is refused there.
+   */
+  private isStillToBeCreated(): boolean {
+    if (this.getLastCommitForChain()) return false;
+    if (this.new || this.subject.startsWith('_new:')) return true;
+    const doc = this._loroDoc;
+    if (!doc) return true;
+    const own = doc.peerIdStr;
+
+    return ![...doc.oplogVersion().toJSON()].some(
+      ([peer, counter]) => peer !== own && counter > 0,
+    );
+  }
+
   /** Compare two Loro VersionVectors by their JSON representation. */
   private versionVectorsEqual(a: VersionVector, b: VersionVector): boolean {
     const aj = a.toJSON();
@@ -1965,6 +2000,28 @@ export class Resource<C extends OptionalClass = any> {
           resource._loroVersionAtLastSave.encode(),
         )
       : undefined;
+  }
+
+  /**
+   * Call this before changing who may read or write this resource. The server
+   * adds the creator to `write` itself, and right after a page load the copy on
+   * this device can lack that. A list made here and the one the server made
+   * exclude each other, so one of the two would be lost without an error. A
+   * copy that has a `write` merges, and needs no request. Without a connection
+   * there is only the copy on this device, and this resolves all the same.
+   */
+  public async loadRights(): Promise<void> {
+    if (
+      this.get(core.properties.write) !== undefined ||
+      this.new ||
+      this.store.wasReadFromServer(this.subject) ||
+      // The server does not have it yet, or not all of it.
+      this.hasPendingCommits
+    )
+      return;
+
+    const { error } = await this.store.fetchResourceFromServer(this.subject);
+    if (error) throw error;
   }
 
   /** Checks if the agent has write rights by traversing the graph. Recursive function. */
@@ -2642,6 +2699,10 @@ export class Resource<C extends OptionalClass = any> {
    * resources created before certificates. No commit fetch is required.
    */
   public getCreatedAt(): number | undefined {
+    const mark = this.getSlotMark();
+
+    if (mark) return mark.madeAt;
+
     // The inline certificate is the source of truth for DID resources. The
     // materialized propval exists for queries / JSON-AD compatibility; the
     // Loro change remains a fallback for resources created before certs.
@@ -2682,7 +2743,24 @@ export class Resource<C extends OptionalClass = any> {
     return creator === undefined ? undefined : currentAgentSubject(creator);
   }
 
+  /**
+   * Who made this slot first, and when. `undefined` when this is not a slot.
+   * Read from its history, not from the propvals: another device that made the
+   * same slot earlier may have been merged in since.
+   */
+  private getSlotMark(): SlotMark | undefined {
+    if (!isSlotSubject(this.subject)) return undefined;
+
+    const doc = this.getLoroDoc();
+
+    return doc && slotMarks(doc)[0];
+  }
+
   private getCreatedByRaw(): string | undefined {
+    const mark = this.getSlotMark();
+
+    if (mark) return mark.agent;
+
     const cert = this.getGenesisCertificate();
 
     if (cert) {
@@ -3336,7 +3414,13 @@ export class Resource<C extends OptionalClass = any> {
       );
     }
 
-    const commit = await newCommitBuilder.sign(agent);
+    // A slot that was made after its deletion stays, so by the clock of this
+    // device the deletion may not seem older than the slot it is about.
+    const slotDoc = isSlotSubject(this.subject) ? this.getLoroDoc() : undefined;
+    const commit = await newCommitBuilder.signAt(
+      agent,
+      Math.max(getTimestampNow(), (slotDoc && slotMadeAt(slotDoc)) ?? 0),
+    );
 
     if (this.store.isUnhostedSubject(this.subject)) {
       await this.store.destroyLocalResource(commit);
@@ -3348,7 +3432,7 @@ export class Resource<C extends OptionalClass = any> {
     // true when the `ResourceRemoved` listeners run, so nothing they
     // trigger (a refetch, a SUB push) can bring the resource back.
     this.store.outbox.setDestroyCommit(this.subject, commit);
-    this.store.removeResource(this.subject);
+    this.store.removeResource(this.subject, true, commit.createdAt);
 
     if (!this.store.canCommit) {
       // Queued; the reconnect drain POSTs it. Resolve once the queued
@@ -3367,7 +3451,7 @@ export class Resource<C extends OptionalClass = any> {
     if (entry?.lastAttemptFailure) {
       const cause = entry.lastAttemptFailure.cause;
 
-      if (isNetworkError(cause)) {
+      if (this.isConnectionFailure(cause)) {
         // Transport, not refusal: the delete stays queued for reconnect.
         this.store.setServerConnected(false);
 
@@ -3795,11 +3879,7 @@ export class Resource<C extends OptionalClass = any> {
     this.getLoroDoc();
     this.rebuildCacheFromLoro();
 
-    // Genesis detection uses the lastCommit stamp (server-acked). Under
-    // sign-at-drain there's at most one signed-but-unposted commit
-    // per subject (the optional `signedGenesis` in the outbox).
-    const lastCommit = this.getLastCommitForChain();
-    const isFirstCommit = !lastCommit;
+    const isFirstCommit = this.isStillToBeCreated();
 
     // Stamp the resource's `drive` at genesis (mirrors
     // `lib/src/commit.rs::create_did`). This is the genesis chokepoint that
@@ -3823,49 +3903,12 @@ export class Resource<C extends OptionalClass = any> {
       // to the OWNER's drive. Stamping the guest's own drive (or nothing) would
       // misroute the commit — the drive-scoped fan-out delivers only to the
       // owning drive's subscribers, so the owner never sees it. So the parent's
-      // drive is authoritative: walk the LOCAL parent chain first (sync — the
-      // chain is cached while you're viewing it, and `rebuildCacheFromLoro` now
-      // preserves `drive`/`parent`), and only fall back to the active drive for
-      // a top-level resource or a parent not yet materialized.
+      // drive is authoritative, and only a top-level resource or a parent that
+      // cannot be loaded falls back to the active drive.
       const DRIVE_CLASS = 'https://atomicdata.dev/classes/Drive';
-      let drive: string | undefined;
-
-      if (parentSubject) {
-        let cursor: string | undefined = parentSubject;
-        const seen = new Set<string>();
-
-        while (cursor && !seen.has(cursor)) {
-          seen.add(cursor);
-          const ancestor = this.store.getResourceLoading(cursor);
-          const ancestorDrive = ancestor?.get(DRIVE_PROP) as string | undefined;
-
-          if (ancestorDrive) {
-            drive = ancestorDrive; // ancestor knows its drive (common path)
-            break;
-          }
-
-          const classes =
-            (ancestor?.get(core.properties.isA) as string[] | undefined) ?? [];
-
-          if (classes.includes(DRIVE_CLASS)) {
-            drive = cursor; // the chain reached the Drive root itself
-            break;
-          }
-
-          const grandparent = ancestor?.get(core.properties.parent) as
-            | string
-            | undefined;
-
-          if (!grandparent) {
-            // Inconclusive: a genuine top-level root, or an ancestor not
-            // materialized yet. Don't guess a non-drive ancestor — fall back
-            // to the active drive below.
-            break;
-          }
-
-          cursor = grandparent;
-        }
-      }
+      let drive = parentSubject
+        ? await this.store.driveForChildOf(parentSubject)
+        : undefined;
 
       if (!drive) {
         // A Drive IS its own drive. Its authoritative drive is its own subject
@@ -3928,7 +3971,7 @@ export class Resource<C extends OptionalClass = any> {
     const builder = new CommitBuilder(this.subject);
     builder.setLoroUpdate(loroDelta);
 
-    // Auto-detect genesis: no lastCommit stamp means this is a new resource.
+    // Auto-detect genesis: see `isStillToBeCreated`.
     // The server requires is_genesis=true for DID resources that do not
     // yet exist. Only for DID-eligible subjects (_new: or did:ad:) —
     // HTTP URLs use server-assigned subjects.
@@ -4021,6 +4064,35 @@ export class Resource<C extends OptionalClass = any> {
   /** @internal A first commit still held by this resource, before the outbox takes it. */
   public get hasPendingGenesis(): boolean {
     return this.new || !!this._pendingGenesis;
+  }
+
+  /**
+   * Start this new resource from an already signed genesis, without reading
+   * anything back from the document: another device's copy may be merged into
+   * it at any moment. The first {@link save} sends it.
+   *
+   * @internal used by `ensureSlot` only.
+   */
+  public startFromGenesis(commit: Commit): void {
+    const update = commit.loroUpdate;
+    if (!update) throw new Error('A genesis needs a loroUpdate');
+
+    this.applyRawValue(commits.properties.loroUpdate, update);
+
+    if (!this.getLoroDoc()) throw new Error('Loro is not loaded');
+
+    // Only what the genesis holds is saved by it.
+    this._loroVersionAtLastSave = LoroLoader.Loro.decodeImportBlobMeta(
+      update,
+      false,
+    ).partialEndVersionVector;
+    this._dirty = false;
+    this.appliedCommitSignatures.add(commit.signature);
+    this.loading = false;
+    this.new = false;
+    this.error = undefined;
+    this.store.logPendingCommit(commit);
+    this.stashGenesis(commit);
   }
 
   /** @internal — set by `store.newResource` to hand off the
@@ -4148,10 +4220,22 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  /** Whether a commit failed for want of a connection, not by a refusal. */
+  private isConnectionFailure(e: unknown): boolean {
+    return (
+      isNetworkError(e) ||
+      // WebKit's wording, in the Mac and Linux apps.
+      (this.store.requireOnlineWrites &&
+        e instanceof Error &&
+        /Load failed|Could not connect to the server|network connection was lost/.test(
+          e.message,
+        ))
+    );
+  }
+
   /** Whether a local-first save can stop at the local checkpoint: the
    *  outbox lives in the attached, durable client database. */
   private canCheckpointLocally(): boolean {
-    if (this.store.requireOnlineWrites) return false;
     const db = this.store.getClientDb();
 
     return (
@@ -4209,8 +4293,12 @@ export class Resource<C extends OptionalClass = any> {
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
-      this.commitError =
-        error instanceof Error ? error : new Error(String(error));
+      // Not after a read-only refusal: nothing of the edit is left to retry.
+      this.commitError = isReadOnlyRefusal(error)
+        ? undefined
+        : error instanceof Error
+          ? error
+          : new Error(String(error));
       this.applyToStore('local-pre-push');
       throw error;
     } finally {
@@ -4238,9 +4326,16 @@ export class Resource<C extends OptionalClass = any> {
       this.store.requireOnlineWrites &&
       !this.store.canCommitSubject(this.subject)
     ) {
-      throw new Error(
-        'The local node is not connected; this change was not saved.',
-      );
+      const canQueue = await this.store.canQueueOffline();
+
+      if (agent !== this.store.getAgent())
+        throw new RequestCancelledError('The account changed while saving');
+
+      // It may have connected in the meantime.
+      if (!canQueue && !this.store.canCommitSubject(this.subject))
+        throw new Error(
+          'The server is not connected; this change was not saved.',
+        );
     }
 
     // Class `constraints`, for classes already in the local store. Never
@@ -4428,7 +4523,7 @@ export class Resource<C extends OptionalClass = any> {
 
       return { status: 'persisted', boundary };
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (this.isConnectionFailure(e)) {
         if (
           this.store.serverForSubject(this.subject) ===
           this.store.getServerUrl()
@@ -4436,10 +4531,13 @@ export class Resource<C extends OptionalClass = any> {
           this.store.setServerConnected(false);
         }
 
-        if (this.store.requireOnlineWrites) {
+        if (
+          this.store.requireOnlineWrites &&
+          !(await this.store.canQueueOffline())
+        ) {
           this.commitError = e;
           throw new Error(
-            'The local node disconnected before confirming this save.',
+            'The server disconnected before confirming this save.',
             { cause: e },
           );
         }
@@ -4495,7 +4593,7 @@ export class Resource<C extends OptionalClass = any> {
     // Server sets `createdAt` on apply; unhosted resources need it
     // locally for sorting (mirrors `saveOffline`).
     if (this.get(commits.properties.createdAt) === undefined) {
-      this.setCreatedAtValue(Date.now());
+      this.setCreatedAtValue(this.getSlotMark()?.madeAt ?? Date.now());
     }
 
     for (const commit of settled) {
@@ -4558,7 +4656,7 @@ export class Resource<C extends OptionalClass = any> {
   ): Promise<boolean> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
-      this.setCreatedAtValue(Date.now());
+      this.setCreatedAtValue(this.getSlotMark()?.madeAt ?? Date.now());
     }
 
     const signedGenesis = this.store.outbox.getEntry(
@@ -4722,7 +4820,7 @@ export class Resource<C extends OptionalClass = any> {
       console.info(
         '[persistToClientDb] waiting for the local database to finish opening',
       );
-      await opening.whenOpen(LOCAL_COPY_OPEN_WAIT_MS);
+      await opening.whenOpen?.(LOCAL_COPY_OPEN_WAIT_MS);
     }
 
     if (this.store.getAgent()?.subject !== identity) {
@@ -5016,6 +5114,58 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
+   * Empty this copy of a resource that was deleted, an unsaved edit included,
+   * so the stored document can take its place.
+   *
+   * @internal store-level only.
+   */
+  public dropDocument(): void {
+    this.clearUnsafe();
+    this._dirty = false;
+    this._pendingLocalCommits = [];
+    this._stagedCommitToken = undefined;
+    this._loroDocSwapped = false;
+  }
+
+  /**
+   * Start a new private drive with `seed`, see {@link HomeSeed}. Unlike
+   * {@link importLoroUpdate} this is content that still has to be saved.
+   *
+   * @internal store-level only.
+   */
+  public seedHome(seed: HomeSeed): void {
+    // An earlier look for the home that failed leaves this behind.
+    this.error = undefined;
+    this.loading = false;
+    this.getLoroDoc()!.importBatch(buildHomeSeed(this.subject, seed));
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
+  }
+
+  /**
+   * Put what this device listed on a private drive it made itself on the list
+   * of the real one, now that the two are merged. Returns whether it changed
+   * something, which is then to be saved.
+   *
+   * @internal store-level only.
+   */
+  public listHiddenHomeEntries(): boolean {
+    const doc = this._loroDoc;
+    const hidden = doc ? takeHiddenHomeEntries(this.subject, doc) : [];
+
+    for (const [prop, entries] of hidden) {
+      const listed = new Set(this.getSubjects(prop).map(canonicalizeScheme));
+      this.push(
+        prop,
+        entries.filter(entry => !listed.has(canonicalizeScheme(entry))),
+        true,
+      );
+    }
+
+    return hidden.length > 0;
+  }
+
+  /**
    * Take the local database's document in the place of this one, keeping
    * nothing of what was here: not its Loro ops, not its cached values, not an
    * edit that was not saved yet.
@@ -5034,11 +5184,7 @@ export class Resource<C extends OptionalClass = any> {
     snapshot: Uint8Array,
     lastCommit?: string,
   ): { complete: boolean } {
-    this.clearUnsafe();
-    this._dirty = false;
-    this._pendingLocalCommits = [];
-    this._stagedCommitToken = undefined;
-    this._loroDocSwapped = false;
+    this.dropDocument();
     if (lastCommit) this.setLastCommitValue(lastCommit);
 
     return this.importLoroUpdate(snapshot, true, true);
@@ -5359,14 +5505,20 @@ function parseJsonPropval(value: string): JSONValue {
 }
 
 /**
- * Rights are a set. Concurrent writers can merge a rights list into repeats of
- * every agent; collapse them (first occurrence wins) when reading.
+ * Lists that are sets: rights, and what a person keeps on their private drive.
+ * Concurrent writers can merge one into repeats of an entry; collapse them
+ * (first occurrence wins) when reading.
  */
-function dedupeRights(property: string, value: JSONValue): JSONValue {
-  if (
-    (property === core.properties.read || property === core.properties.write) &&
-    Array.isArray(value)
-  ) {
+const SETS = new Set<string>([
+  core.properties.read,
+  core.properties.write,
+  server.properties.drives,
+  core.properties.sharedWithMe,
+  'https://atomicdata.dev/properties/favorites',
+]);
+
+function dedupeSets(property: string, value: JSONValue): JSONValue {
+  if (SETS.has(property) && Array.isArray(value)) {
     return [...new Set(value as JSONValue[])];
   }
 

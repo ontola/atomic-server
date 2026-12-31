@@ -16,6 +16,7 @@ export enum ConfirmationDialogTheme {
 interface ConfirmationDialogProps {
   title: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm?: () => void;
   confirmDisabled?: boolean;
   onCancel?: () => void;
@@ -27,6 +28,7 @@ interface ConfirmationDialogProps {
 export function ConfirmationDialog({
   title,
   confirmLabel = 'Confirm',
+  cancelLabel,
   onConfirm,
   confirmDisabled,
   onCancel,
@@ -58,8 +60,13 @@ export function ConfirmationDialog({
       </DialogTitle>
       <DialogContent>{children}</DialogContent>
       <DialogActions>
-        <Button onClick={() => hideDialog(false)} subtle>
-          Cancel
+        <Button
+          onClick={() => hideDialog(false)}
+          subtle
+          // A long confirm label must not squeeze it.
+          style={{ flexShrink: 0 }}
+        >
+          {cancelLabel ?? 'Cancel'}
         </Button>
         <Button
           onClick={() => hideDialog(true)}

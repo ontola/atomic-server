@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useSettings } from '../helpers/AppSettings';
 import { saveAgentToIDB } from '../helpers/agentStorage';
+import { getLocalServerOrigin, isRunningInTauri } from '../helpers/tauri';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
@@ -12,7 +13,6 @@ import { useNavigateWithTransition } from './useNavigateWithTransition';
  *  directly — production, dagger CI, or any non-Vite host — we use the
  *  page's own origin so dev-drive talks to the server it came from. */
 export const DEV_SERVER = 'http://localhost:9883';
-export const DEV_DRIVE_TESTID = 'dev-drive-button';
 
 /** In drive description; server `/prunetests` deletes drives containing this. Keep in sync with `prunetests.rs`. */
 export const DEV_DRIVE_PRUNE_MARKER = '[atomic-data:dev-drive]';
@@ -33,7 +33,9 @@ function resolveDevServer(): string {
   // The SPA's own origin IS the server, except on the Vite dev server (which
   // serves the SPA on a separate port). There, `VITE_ATOMIC_SERVER_URL`
   // (see `.env.development`) overrides to the real server — no hardcoded vite
-  // port here.
+  // port here. The desktop app always has its own node, whose port it knows.
+  if (isRunningInTauri()) return getLocalServerOrigin();
+
   return import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin;
 }
 

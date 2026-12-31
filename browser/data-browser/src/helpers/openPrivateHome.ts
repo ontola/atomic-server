@@ -1,4 +1,3 @@
-import toast from 'react-hot-toast';
 import { core, type Store } from '@tomic/lib';
 import { desktopDriveRoute } from './managed/desktopDrive';
 import { deviceHasDriveData } from './driveData';
@@ -7,6 +6,7 @@ import {
   restoreFromVault,
   type VaultRestoreOutcome,
 } from './managed/vaultAutoBackup';
+import { serverURLStorage } from './serverURLStorage';
 import { withDeadline } from './withDeadline';
 
 const pending = new WeakMap<
@@ -56,13 +56,19 @@ async function prepare(
   const outcome =
     recovery ??
     (await withDeadline(restoreFromVault(store, subject), 8_000, undefined));
-  if (outcome?.status === 'partial' && !recovery)
-    toast.error(outcome.error.message);
   if (await deviceHasDriveData(store, subject)) return 'existing';
 
   // A slow or unreadable backup may still contain this drive. Leave recovery
   // available until the vault answers that there is no backup to restore.
   if (outcome?.status !== 'no-backup' || outcome.otherBackupAvailable) return;
+
+  // After "Not now" to a server that has this drive, a new empty one would hide
+  // that: the next sign-in finds it and looks no further.
+  if (
+    agent.subject &&
+    serverURLStorage.getDeclined(agent.subject, subject).length > 0
+  )
+    return;
 
   const name = agent.subject
     ? await ownerName(store, agent.subject)

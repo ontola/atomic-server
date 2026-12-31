@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show showErrorSnack;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show Translate, showErrorSnack, tEn, tOf;
 import 'package:flutter/material.dart';
 
 /// What happened to a local store that could not be opened, as the bridge's
@@ -41,6 +42,8 @@ class StoreRecoveryScreen extends StatefulWidget {
 }
 
 class _StoreRecoveryScreenState extends State<StoreRecoveryScreen> {
+  Translate get t => tOf(context);
+
   bool _sharing = false;
 
   Future<void> _share() async {
@@ -49,7 +52,7 @@ class _StoreRecoveryScreenState extends State<StoreRecoveryScreen> {
       await widget.onShare(widget.notice.keptPath);
     } catch (e) {
       if (mounted) {
-        showErrorSnack(context, 'Could not share the file: $e');
+        showErrorSnack(context, '${t('Could not share the file')}: $e');
       }
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -61,19 +64,19 @@ class _StoreRecoveryScreenState extends State<StoreRecoveryScreen> {
     final notice = widget.notice;
     final theme = Theme.of(context);
     final title = notice.repaired
-        ? 'Your local data was repaired'
-        : 'Your local data could not be opened';
+        ? t('Your local data was repaired')
+        : t('Your local data could not be opened');
     final body = notice.repaired
-        ? 'The app was closed while it was saving, and the data on this '
+        ? t('The app was closed while it was saving, and the data on this '
             'device was damaged. It has been repaired; the last changes '
             'before the app closed may be missing. Changes that reached a '
-            'server or a paired device come back when they sync.'
-        : 'The app was closed while it was saving, and the data on this '
+            'server or a paired device come back when they sync.')
+        : t('The app was closed while it was saving, and the data on this '
             'device was damaged beyond repair. The app starts with an empty '
             'local copy. Your identity is kept, so you stay signed in, and '
             'your drives come back from your server or paired devices when '
             'they sync. Anything that only existed on this device is in the '
-            'damaged file, which is kept.';
+            'damaged file, which is kept.');
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -92,22 +95,22 @@ class _StoreRecoveryScreenState extends State<StoreRecoveryScreen> {
             FilledButton(
               key: const Key('store-recovery-continue'),
               onPressed: widget.onContinue,
-              child: Text(notice.repaired ? 'Continue' : 'Start fresh'),
+              child: Text(notice.repaired ? t('Continue') : t('Start fresh')),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const Key('store-recovery-share'),
               onPressed: _sharing ? null : _share,
               icon: const Icon(Icons.ios_share),
-              label: const Text('Share the damaged file'),
+              label: Text(t('Share the damaged file')),
             ),
             const SizedBox(height: 16),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Details'),
+              title: Text(t('Details')),
               children: [
                 SelectableText(
-                  '${notice.reason}\n\nKept at ${notice.keptPath}',
+                  '${notice.reason}\n\n${t('Kept at {path}', {'path': notice.keptPath})}',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -139,6 +142,8 @@ class StoreOpenFailedScreen extends StatefulWidget {
 }
 
 class _StoreOpenFailedScreenState extends State<StoreOpenFailedScreen> {
+  Translate get t => tOf(context);
+
   late String _error = widget.error;
   bool _retrying = false;
 
@@ -162,18 +167,18 @@ class _StoreOpenFailedScreenState extends State<StoreOpenFailedScreen> {
           children: [
             Icon(Icons.storage, size: 48, color: theme.colorScheme.error),
             const SizedBox(height: 16),
-            Text('The app could not open its local data',
+            Text(t('The app could not open its local data'),
                 style: theme.textTheme.headlineSmall),
             const SizedBox(height: 12),
             Text(
-              storeErrorAdvice(_error),
+              storeErrorAdvice(_error, t),
               style: theme.textTheme.bodyLarge,
             ),
             const SizedBox(height: 24),
             FilledButton(
               key: const Key('store-open-retry'),
               onPressed: _retrying ? null : _retry,
-              child: const Text('Try again'),
+              child: Text(t('Try again')),
             ),
             const SizedBox(height: 16),
             SelectableText(_error, style: theme.textTheme.bodySmall),
@@ -186,15 +191,15 @@ class _StoreOpenFailedScreenState extends State<StoreOpenFailedScreen> {
 
 /// What to tell the person for a store that did not open: a denied write is
 /// not a full disk, and the advice differs.
-String storeErrorAdvice(String error) {
+String storeErrorAdvice(String error, [Translate t = tEn]) {
   final denied = RegExp('Operation not permitted|Permission denied',
           caseSensitive: false)
       .hasMatch(error);
   if (denied) {
-    return "The app isn't allowed to write its data folder. Nothing was "
-        'changed or deleted. Check the folder\'s permissions, then try again.';
+    return t("The app isn't allowed to write its data folder. Nothing was "
+        'changed or deleted. Check the folder\'s permissions, then try again.');
   }
-  return 'Nothing was changed or deleted. This can happen when the '
+  return t('Nothing was changed or deleted. This can happen when the '
       'device is out of storage. Free some space and try again, or '
-      'restart the app.';
+      'restart the app.');
 }

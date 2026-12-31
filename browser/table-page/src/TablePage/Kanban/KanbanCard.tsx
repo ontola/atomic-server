@@ -2,6 +2,7 @@ import { useOptionalResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   Property,
+  type JSONValue,
   core,
   taskSchema,
   useResource,
@@ -24,6 +25,8 @@ import {
 import { LuArrowUpRight } from 'react-icons/lu';
 import { Card as BaseCard } from '@tomic/ui/components/Card';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useTaskDue } from '@tomic/resource-ui/hooks/useTaskDone';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
 import { TaskAssignees } from '../TaskAssignees.js';
 import ValueComp from '@tomic/resource-ui/components/ValueComp';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
@@ -215,6 +218,7 @@ export function KanbanCard({
           </IconButton>
         </CardActions>
       </CardHead>
+      <SubtaskCount resource={resource} />
       {fields.map(field => (
         <CardField key={field.subject} field={field} resource={resource} />
       ))}
@@ -333,12 +337,31 @@ function CardTitleEditor({
   );
 }
 
-function CardField({
-  field,
-  resource,
-}: {
+interface CardFieldProps {
   field: Property;
   resource: ReturnType<typeof useResource>;
+}
+
+function CardField(props: CardFieldProps): JSX.Element | null {
+  const { field, resource } = props;
+
+  return field.subject === taskSchema.properties.dueDate ? (
+    <DueField {...props} />
+  ) : (
+    <ValueField {...props} value={resource.get(field.subject) as JSONValue} />
+  );
+}
+
+function DueField(props: CardFieldProps) {
+  return <ValueField {...props} value={useTaskDue(props.resource).due} />;
+}
+
+function ValueField({
+  field,
+  resource,
+  value,
+}: CardFieldProps & {
+  value: JSONValue | undefined;
 }): JSX.Element | null {
   const property = useProperty(field.subject);
   // The property's own resource, for the name someone gave it. `useProperty`
@@ -368,8 +391,6 @@ function CardField({
       />
     );
   }
-
-  const value = resource.get(field.subject);
 
   // An unticked checkbox says nothing on a card, like an empty field.
   if (

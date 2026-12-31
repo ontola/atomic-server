@@ -3,10 +3,12 @@ package io.ontola.atomic.wear
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.speech.RecognizerIntent
+import android.text.Spannable
+import android.text.style.ImageSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -193,6 +195,9 @@ class TasksActivity : Screen() {
     private fun taskRow(item: Item, key: String): View {
         val title = item.name()
         val details = item.details(this)
+        val subtasks = item.count()
+        val spoken = listOf(title, subtasks?.let { getString(R.string.subtasks, it.first, it.second) }.orEmpty(), details)
+            .filter { it.isNotBlank() }
         val choices = item.choices(this)
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -200,12 +205,8 @@ class TasksActivity : Screen() {
         }
         val check = CheckBox(this).apply {
             isSaveEnabled = false
-            contentDescription = listOf(getString(R.string.mark, title), details)
-                .filter { it.isNotBlank() }.joinToString(", ")
-            // Centre the circle inside its own 48 dp hit target.
-            val icon = getDrawable(R.drawable.task_check)!!
-            val inset = (dp(48) - icon.intrinsicWidth) / 2
-            buttonDrawable = InsetDrawable(icon, inset, 0, inset, 0)
+            contentDescription = (listOf(getString(R.string.mark, title)) + spoken.drop(1)).joinToString(", ")
+            buttonDrawable = circle()
             buttonTintList = null
             background = null
             setOnClickListener {
@@ -218,7 +219,8 @@ class TasksActivity : Screen() {
         }
         row.addView(check, dp(48), dp(48))
         row.addView(TextView(this).apply {
-            text = captioned(title, details)
+            text = if (subtasks == null) captioned(title, details) else counted(title, subtasks, details)
+            contentDescription = spoken.joinToString(", ")
             setTextColor(Look.title)
             textSize = Look.TITLE_SP
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -241,6 +243,18 @@ class TasksActivity : Screen() {
         }
         return SwipeRow(this, row, behind,
             onHold = { holdUntil = SystemClock.uptimeMillis() + it }) { hold(swipe.tap(key)) }
+    }
+
+    /** An icon keeps the [count] of the subtasks apart from a routine's 1/2. */
+    private fun counted(title: String, count: Pair<Int, Int>, details: String): CharSequence {
+        val caption = listOf("\uFFFC\u00a0${count.first}/${count.second}", details).filter { it.isNotBlank() }
+        val text = captioned(title, caption.joinToString(" · ")) as Spannable
+        val icon = getDrawable(R.drawable.subtasks)!!
+        val size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Look.CAPTION_SP, resources.displayMetrics).toInt()
+        icon.setBounds(0, 0, size, size)
+        text.setSpan(ImageSpan(icon, ImageSpan.ALIGN_CENTER), title.length + 1, title.length + 2,
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return text
     }
 
     /** What the swipe does, for who can't swipe. */

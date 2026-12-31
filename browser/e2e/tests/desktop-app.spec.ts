@@ -1,6 +1,8 @@
 import { test, expect } from './fixtures';
 import {
   before,
+  confirmNewDrivePlace,
+  editableTitle,
   FRONTEND_URL,
   pretendToBeTheApp,
   sideBarDriveSwitcher,
@@ -19,13 +21,12 @@ test.describe('desktop app without a browser database', () => {
 
   test('creating a new drive works', async ({ page }) => {
     await pretendToBeTheApp(page);
+    // No embedded node listens here: its HTTP is proxied, its socket stays quiet.
+    await page.routeWebSocket('ws://localhost:9883/ws', () => {});
     await page.goto(`${FRONTEND_URL}/app/welcome`);
     await page.getByRole('button', { name: 'Get started' }).click();
-    await expect(
-      page.getByTestId('tasks-panel').getByRole('checkbox', {
-        name: 'Done Edit the document',
-      }),
-    ).toBeVisible({
+    // They land on the welcome document of the ready-made drive.
+    await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 60_000,
     });
     await expect(page.getByTestId('getting-started')).toHaveCount(0);
@@ -33,6 +34,7 @@ test.describe('desktop app without a browser database', () => {
 
     await sideBarDriveSwitcher(page).click();
     await page.getByTestId('menu-item-new-drive').click();
+    await confirmNewDrivePlace(page);
     // Get started made the personal drive "My drive", so the new one is numbered.
     await expect(page.getByTestId('current-drive-title')).toHaveText(
       'My drive 2',

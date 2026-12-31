@@ -3,12 +3,12 @@ import { useAISettings } from '../AI/AISettingsContext';
 import { useAISidebar } from '../AI/AISidebarContext';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { provideTaskGuideActions } from '../../helpers/tasks/onboardingGuide';
-import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { useAccountState } from '../../hooks/useAccountState';
 
 /** Lets a practice task open what it is about. Its click handler lives above
  * the dialog and panel contexts it needs. */
 export function TaskGuideHost(): null {
-  const linked = useIsLinkedToAccount();
+  const { linked } = useAccountState();
   const { needsAccountForAI } = useAISettings();
   const { setIsOpen, openChat } = useAISidebar();
   const createResource = useNewResourceUI();

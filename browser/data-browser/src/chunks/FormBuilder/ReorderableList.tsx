@@ -52,7 +52,8 @@ const OVERLAY_DRAG_PROPS: ItemDragProps = {
 
 interface ReorderableListProps {
   subjects: string[];
-  onReorder: (next: string[]) => void;
+  /** The new order, and the one item that moved. */
+  onReorder: (next: string[], moved: string) => void;
   renderItem: (
     subject: string,
     index: number,
@@ -122,7 +123,7 @@ export function ReorderableList({
       return;
     }
 
-    onReorder(arrayMove(subjects, oldPos, newPos));
+    onReorder(arrayMove(subjects, oldPos, newPos), active.id as string);
   };
 
   return (

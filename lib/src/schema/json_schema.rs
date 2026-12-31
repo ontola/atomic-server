@@ -14,7 +14,7 @@
 //! [`ontology_to_json_schema`] writes an ontology back out as a JSON Schema,
 //! with the same output as the TypeScript twin.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{
     de::{self, MapAccess, SeqAccess, Visitor},
@@ -89,6 +89,10 @@ pub struct ClassPlan {
     /// the class's constraints alone, an empty map clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraints: Option<BTreeMap<String, Map<String, Json>>>,
+    /// The class this was exported from (`x-atomic-subject`). Only tells apart
+    /// classes of one ontology that share a shortname, see [`exported_class`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -256,7 +260,8 @@ const ANNOTATIONS: [&str; 6] = [
     "writeOnly",
 ];
 
-/// Atomic identity, written on export for readers. Never trusted on import.
+/// Atomic identity, written on export for readers. Import only uses a class's
+/// subject to tell apart classes that share a shortname, see [`exported_class`].
 const INFORMATIONAL: [&str; 2] = ["x-atomic-subject", "x-atomic-property"];
 
 const CONSTRAINT_PASSTHROUGH: [&str; 9] = [
@@ -1065,6 +1070,10 @@ fn read_class(
         requires,
         recommends,
         constraints: Some(constraints),
+        subject: schema
+            .get("x-atomic-subject")
+            .and_then(Node::as_str)
+            .map(canonicalize_scheme),
     })
 }
 
@@ -1220,6 +1229,7 @@ pub(super) struct CheckedClass {
     pub(super) recommends: Vec<String>,
     /// `None`: leave the class's constraints alone.
     pub(super) constraints: Option<BTreeMap<String, Map<String, Json>>>,
+    subject: Option<String>,
 }
 
 pub(super) struct CheckedPlan {
@@ -1310,7 +1320,7 @@ pub(super) fn check_plan(plan: &OntologyPlan) -> AtomicResult<CheckedPlan> {
         }
     }
 
-    let mut classes = Vec::new();
+    let mut classes: Vec<CheckedClass> = Vec::new();
     for class in &plan.classes {
         let place = format!("class '{}'", class.shortname);
         let requires = unique(&class.requires);
@@ -1372,6 +1382,11 @@ pub(super) fn check_plan(plan: &OntologyPlan) -> AtomicResult<CheckedPlan> {
             requires,
             recommends,
             constraints,
+            // A definition copied to start another class still names the original.
+            subject: class
+                .subject
+                .clone()
+                .filter(|s| !classes.iter().any(|c| c.subject.as_ref() == Some(s))),
         });
     }
 
@@ -1405,6 +1420,37 @@ fn def_key(name: Option<&str>, shortname: &str) -> String {
         Some(name) if identifier && slugify(name).as_deref() == Some(shortname) => name.to_string(),
         _ => shortname.to_string(),
     }
+}
+
+/// Gives classes that share a shortname a key of their own: the first keeps
+/// its key, the next become `item-2`, `item-3`. A key is judged by its
+/// shortname, because two that become one shortname do not import.
+fn number_duplicate_keys(classes: &mut [LoadedClass]) {
+    let own: HashSet<String> = classes.iter().map(|c| c.shortname.clone()).collect();
+    let mut taken = HashSet::new();
+    for class in classes {
+        if taken.insert(class.shortname.clone()) {
+            continue;
+        }
+        let mut n = 2;
+        while own.contains(&format!("{}-{n}", class.shortname))
+            || !taken.insert(format!("{}-{n}", class.shortname))
+        {
+            n += 1;
+        }
+        class.key = format!("{}-{n}", class.shortname);
+    }
+}
+
+/// Whether `shortname` is what [`ontology_to_json_schema`] may have called a
+/// class whose own shortname is `own`.
+fn exported_as(own: &str, shortname: &str) -> bool {
+    shortname
+        .strip_prefix(own)
+        .is_some_and(|rest| match rest.strip_prefix('-') {
+            Some(n) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            None => rest.is_empty(),
+        })
 }
 
 struct LoadedProperty {
@@ -1639,13 +1685,7 @@ pub async fn ontology_to_json_schema(
         classes.push(load_class(store, &subject).await?);
     }
 
-    let mut keys: Vec<&str> = Vec::new();
-    for class in &classes {
-        if keys.contains(&class.key.as_str()) {
-            return Err(format!("two classes would both be $defs/{}", class.key).into());
-        }
-        keys.push(&class.key);
-    }
+    number_duplicate_keys(&mut classes);
     let key_by_subject: BTreeMap<&str, &str> = classes
         .iter()
         .map(|c| (c.subject.as_str(), c.key.as_str()))
@@ -1854,6 +1894,23 @@ fn same_subjects(a: &[String], b: &[String]) -> bool {
             .all(|(x, y)| canonicalize_scheme(x) == canonicalize_scheme(y))
 }
 
+/// The class a definition was exported from: the listed class with that
+/// subject, when the definition's shortname is one the export gives it. The
+/// subject alone is no proof, as people copy a definition to start a new class.
+async fn exported_class(
+    store: &impl Storelike,
+    ontology: &crate::Resource,
+    subject: &str,
+    shortname: &str,
+) -> Option<String> {
+    let listed = subjects_of(ontology, urls::CLASSES)
+        .into_iter()
+        .find(|s| canonicalize_scheme(s) == subject)?;
+    let class = store.get_resource(&listed.as_str().into()).await.ok()?;
+    let own = string_of(&class, urls::SHORTNAME)?;
+    exported_as(&own, shortname).then_some(listed)
+}
+
 /// A listed class of the ontology with this shortname, else one saved with this localId.
 async fn find_class(
     store: &impl Storelike,
@@ -1889,7 +1946,8 @@ async fn find_class(
 ///
 /// Idempotent, like `ensureOntology` in `@tomic/lib`: the Ontology is found
 /// again by its shortname under `parent`, a Property by its subject, a Class by
-/// its shortname in the ontology. On an existing class `requires`, `recommends`
+/// its shortname in the ontology (or its `x-atomic-subject`, when several
+/// classes there share the shortname). On an existing class `requires`, `recommends`
 /// and (when the plan has `constraints`) the constraints are brought back in
 /// line; names and descriptions are left alone. Errors before writing anything
 /// when the plan is inconsistent.
@@ -1940,6 +1998,10 @@ pub struct EnsureTarget {
     /// `store` cannot query the server for the ontology's `localId`, so this
     /// is how a re-run finds it again. `None` looks it up under `parent`.
     pub ontology: Option<String>,
+    /// Properties the ontology already has under another datatype than the
+    /// plan's, by shortname: they are used as they are, instead of getting a
+    /// second property with the same shortname next to them.
+    pub keep: BTreeMap<String, String>,
 }
 
 /// [`ensure_ontology`] with a choice of where the commits go, see [`EnsureTarget`].
@@ -1993,6 +2055,10 @@ pub async fn ensure_ontology_with(
     // The properties: their subject follows from ontology, shortname and datatype.
     let mut properties = BTreeMap::new();
     for property in &checked.properties {
+        if let Some(kept) = target.keep.get(&property.shortname) {
+            properties.insert(property.shortname.clone(), kept.clone());
+            continue;
+        }
         let id = property_id(&ontology, &property.shortname, &property.datatype)?;
         if store.get_resource(&id.as_str().into()).await.is_err() {
             // A property's subject follows from its datatype, so a changed
@@ -2091,7 +2157,17 @@ pub async fn ensure_ontology_with(
             .map(|n| properties[n].clone())
             .collect();
 
-        let subject = match find_class(store, &ontology_resource, &class.shortname).await? {
+        let exported = match &class.subject {
+            Some(subject) => {
+                exported_class(store, &ontology_resource, subject, &class.shortname).await
+            }
+            None => None,
+        };
+        let found = match exported {
+            Some(subject) => Some(subject),
+            None => find_class(store, &ontology_resource, &class.shortname).await?,
+        };
+        let subject = match found {
             Some(subject) => {
                 let existing = store.get_resource(&subject.as_str().into()).await?;
                 let mut set = Vec::new();
@@ -2514,6 +2590,102 @@ mod tests {
                 without_subjects(&mut exported);
                 assert_eq!(exported, expected(case), "{name} (second round)");
             }
+        }
+
+        #[tokio::test]
+        async fn classes_that_share_a_name_export_and_import_again() {
+            for case in &cases("duplicates") {
+                let name = text(case, "name");
+                let (store, parent, agent) = setup().await;
+                let ensured = ensure_ontology(&store, &parent, &import(case).unwrap(), &agent)
+                    .await
+                    .unwrap();
+                let Some(Node::Object(renames)) = case.get("rename") else {
+                    panic!("{name}: no rename")
+                };
+                for (class, to) in renames {
+                    let set = [(urls::SHORTNAME, "shortname"), (urls::NAME, "name")].map(
+                        |(property, key)| {
+                            let value = text(to, key);
+                            (
+                                property,
+                                match key {
+                                    "shortname" => Value::Slug(value),
+                                    _ => Value::String(value),
+                                },
+                            )
+                        },
+                    );
+                    let target = EnsureTarget::default();
+                    edit(&store, &agent, &target, &ensured.classes[class], set.into())
+                        .await
+                        .unwrap();
+                }
+
+                let exported = ontology_to_json_schema(&store, &ensured.ontology)
+                    .await
+                    .unwrap();
+                let mut bare = exported.clone();
+                without_subjects(&mut bare);
+                assert_eq!(bare, expected(case), "{name}");
+                for subject in ensured.classes.values() {
+                    assert!(class_in_json_schema(&exported, subject).is_some());
+                }
+
+                // Importing it into the same ontology finds the same classes.
+                let plan = ontology_from_json_schema(&exported, &ImportOptions::default()).unwrap();
+                let again = ensure_ontology(&store, &parent, &plan, &agent)
+                    .await
+                    .unwrap();
+                let subjects = |e: &EnsuredOntology| {
+                    e.classes
+                        .values()
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>()
+                };
+                assert_eq!(subjects(&again), subjects(&ensured), "{name}");
+                assert_eq!(
+                    ontology_to_json_schema(&store, &ensured.ontology)
+                        .await
+                        .unwrap(),
+                    exported,
+                    "{name}"
+                );
+
+                // And elsewhere, where the subjects mean nothing, it is a fixed point.
+                let (store, parent, agent) = setup().await;
+                let second = ensure_ontology(&store, &parent, &plan, &agent)
+                    .await
+                    .unwrap();
+                let mut exported = ontology_to_json_schema(&store, &second.ontology)
+                    .await
+                    .unwrap();
+                without_subjects(&mut exported);
+                assert_eq!(exported, expected(case), "{name} (elsewhere)");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_copied_definition_with_another_name_is_a_new_class() {
+            let (store, parent, agent) = setup().await;
+            let plan = shop_plan();
+            let first = ensure_ontology(&store, &parent, &plan, &agent)
+                .await
+                .unwrap();
+            let mut plan = plan;
+            for shortname in ["quote", "customer-2"] {
+                let mut copy = plan.classes[0].clone();
+                copy.shortname = shortname.into();
+                copy.subject = Some(canonicalize_scheme(&first.classes["customer"]));
+                plan.classes.push(copy);
+            }
+            plan.classes[0].subject = Some(canonicalize_scheme(&first.classes["customer"]));
+            let second = ensure_ontology(&store, &parent, &plan, &agent)
+                .await
+                .unwrap();
+            assert_eq!(second.classes["customer"], first.classes["customer"]);
+            assert_ne!(second.classes["quote"], first.classes["customer"]);
+            assert_ne!(second.classes["customer-2"], first.classes["customer"]);
         }
 
         #[tokio::test]

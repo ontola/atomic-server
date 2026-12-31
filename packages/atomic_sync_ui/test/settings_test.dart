@@ -18,10 +18,14 @@ class TestBackend extends AtomicSettingsBackend {
   bool failInvite = false;
   bool opening = false;
   String? openedInvite;
+
+  /// Set: opening the invite waits for it.
+  Completer<void>? inviteOpens;
   @override
   Future<String> Function(String linkOrToken)? get openInvite => opening
       ? (link) async {
           openedInvite = link;
+          await inviteOpens?.future;
           return 'You can now read "Music", and it is open.';
         }
       : null;
@@ -332,7 +336,10 @@ void main() {
 
   testWidgets('Open an invite asks for a link and says what it did',
       (tester) async {
-    final backend = TestBackend()..opening = true;
+    final found = Completer<void>();
+    final backend = TestBackend()
+      ..opening = true
+      ..inviteOpens = found;
     await showSettings(tester, backend);
     await tester.tap(find.text('Open an invite'));
     await tester.pumpAndSettle();
@@ -340,9 +347,54 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(backend.openedInvite, 'atomic:invite?token=abc');
+    expect(find.text('Opening the invite…'), findsOneWidget);
+    found.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Opening the invite…'), findsNothing);
     expect(
         find.text('You can now read "Music", and it is open.'), findsOneWidget);
   });
+
+  for (final works in [true, false]) {
+    testWidgets(
+        'an invite goes on when the person leaves the page, works: $works',
+        (tester) async {
+      final found = Completer<void>();
+      final backend = TestBackend()
+        ..opening = true
+        ..inviteOpens = found;
+      var opened = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator, home: const Scaffold(body: Text('Home'))));
+      unawaited(navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+              body: AtomicUserPanel(
+                  backend: backend, onInviteOpened: () => opened++)))));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Open an invite'));
+      await tester.tap(find.text('Open an invite'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'atomic:invite?token=abc');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(AtomicUserPanel), findsNothing);
+      expect(opened, 0);
+
+      works ? found.complete() : found.completeError(Exception('No route'));
+      await tester.pumpAndSettle();
+      expect(opened, works ? 1 : 0);
+      expect(find.text('Opening the invite…'), findsNothing);
+      expect(
+          find.text(works
+              ? 'You can now read "Music", and it is open.'
+              : 'Could not open the invite: No route'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   Future<void> openDialog(WidgetTester tester, TestBackend backend) async {
     await tester.pumpWidget(MaterialApp(

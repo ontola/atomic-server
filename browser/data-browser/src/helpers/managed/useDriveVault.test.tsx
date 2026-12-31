@@ -3,6 +3,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDriveVault } from './useDriveVault';
+import { hasDriveTransfer } from '../driveTransfers';
 import { getManagedEnrollments } from './enrollmentApi';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
 
@@ -24,7 +25,10 @@ const store = {
   getServerUrl: () => 'https://node1.example',
 };
 
-vi.mock('@tomic/react', () => ({ useStore: () => store }));
+vi.mock('@tomic/react', () => ({
+  useStore: () => store,
+  pageDatabaseOf: () => undefined,
+}));
 const vaultInputs = vi.hoisted(() => ({
   last: undefined as
     | { driveReadable?: (d: string) => Promise<boolean> }
@@ -84,6 +88,15 @@ describe('useDriveVault restore', () => {
     vi.mocked(getManagedEnrollments).mockResolvedValue([]);
     await restore();
     expect(store.registerUnhostedDrive).toHaveBeenCalledWith(DRIVE);
+  });
+
+  it('counts the drive as being fetched until it is reopened', async () => {
+    const { result } = renderHook(() => useDriveVault(DRIVE));
+    const running = result.current.restore();
+    const agent = store.getAgent().subject;
+    expect(hasDriveTransfer(agent, DRIVE)).toBe(true);
+    await running;
+    expect(hasDriveTransfer(agent, DRIVE)).toBe(false);
   });
 
   it('leaves a hosted drive on its node', async () => {

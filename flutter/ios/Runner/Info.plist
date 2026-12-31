@@ -5,6 +5,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>audio</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
@@ -12,6 +13,16 @@
 	</array>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<!-- The languages of the app (flutter/lib/languages.dart). -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>nl</string>
+		<string>de</string>
+		<string>fr</string>
+		<string>es</string>
+		<string>id</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>
@@ -21,9 +32,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDisplayName</key>
-	<string>atomic.place</string>
+	<string>$(APP_DISPLAY_NAME)</string>
 	<key>CFBundleName</key>
-	<string>atomic.place</string>
+	<string>$(APP_DISPLAY_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -55,13 +66,23 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera is used to scan QR codes for device pairing and for video calls in meetings</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos you choose are used as your profile picture or attached to a chat</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Speech recognition turns what you say into a chat message</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>The microphone is used to dictate chat messages and for calls in meetings</string>
+	<string>The microphone is used to dictate chat messages, to talk with the assistant and for calls in meetings</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- Push is Android only (lib/atomic/push.dart), but the Firebase plugins are
+	     linked here too: they must not touch the app delegate or register. -->
+	<key>FirebaseAppDelegateProxyEnabled</key>
+	<false/>
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<key>FirebaseDataCollectionDefaultEnabled</key>
+	<false/>
 </dict>
 </plist>

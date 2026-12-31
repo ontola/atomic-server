@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { LuHistory } from 'react-icons/lu';
 import {
   isTaskActivityKey,
@@ -23,16 +23,14 @@ import { Dialog, useDialog, type InternalDialogProps } from '../Dialog';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 import { supportsTaskActivity } from '../../helpers/tasks/taskTimer';
 
-export function TaskHistoryButton({
-  resource,
-  title,
-}: {
-  resource: Resource;
-  title: string;
-}) {
+/** `show` is missing for a task that no edits can be linked to. */
+export function useTaskHistory(
+  resource: Resource,
+  title: string,
+  triggerRef: RefObject<HTMLButtonElement | null>,
+) {
   const store = useStore();
   const [agent] = useCurrentAgent();
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogProps, show, , visible] = useDialog({ triggerRef });
   const [key] = useString(resource, taskSchema.properties.activityKey);
   if (
@@ -40,7 +38,31 @@ export function TaskHistoryButton({
     !isTaskActivityKey(key) ||
     !supportsTaskActivity(store, resource)
   )
-    return null;
+    return {};
+
+  return {
+    show,
+    dialog: visible && (
+      <TaskHistory
+        key={agent.subject + resource.subject}
+        subject={resource.subject}
+        title={title}
+        dialogProps={dialogProps}
+      />
+    ),
+  };
+}
+
+export function TaskHistoryButton({
+  resource,
+  title,
+}: {
+  resource: Resource;
+  title: string;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { show, dialog } = useTaskHistory(resource, title, triggerRef);
+  if (!show) return null;
 
   return (
     <>
@@ -55,14 +77,7 @@ export function TaskHistoryButton({
       >
         <LuHistory aria-hidden />
       </IconButton>
-      {visible && (
-        <TaskHistory
-          key={agent.subject + resource.subject}
-          subject={resource.subject}
-          title={title}
-          dialogProps={dialogProps}
-        />
-      )}
+      {dialog}
     </>
   );
 }

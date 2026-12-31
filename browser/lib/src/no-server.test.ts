@@ -5,7 +5,6 @@ import {
   NativeCryptoProvider,
   type NativeChannel,
 } from './client-db.native.js';
-import type { ClientDbWorker } from './client-db.js';
 import { isNotFound, NOT_IN_HOST_STORE_MESSAGE } from './error.js';
 import { createApp } from './plugin-app.js';
 import { core } from './ontologies/core.js';
@@ -27,6 +26,15 @@ const driveJsonAd = JSON.stringify({
   [core.properties.write]: [AGENT],
 });
 
+/** A class of an ontology that is not in this build. */
+const FAR_CLASS = 'https://far.example/class/skill';
+const farClassJsonAd = JSON.stringify({
+  '@id': FAR_CLASS,
+  [core.properties.isA]: [core.classes.class],
+  [core.properties.shortname]: 'skill',
+  [core.properties.description]: 'Something to learn',
+});
+
 /**
  * The Flutter app's embedded renderer: the page runs in a web view (a
  * browser: `window`, `document.cookie`), and a host app holds the store and
@@ -37,6 +45,7 @@ const driveJsonAd = JSON.stringify({
 async function embeddedPage(opts: { noServer: boolean; agent?: Agent }) {
   const refused: string[] = [];
   const queries: unknown[] = [];
+  const lookups: string[] = [];
   const stored = new Map<string, string>([[DRIVE, driveJsonAd]]);
   const channel: NativeChannel = {
     async call(method, args) {
@@ -50,9 +59,18 @@ async function embeddedPage(opts: { noServer: boolean; agent?: Agent }) {
 
         case 'getResourcesWithSnapshots':
           return (args[0] as string[]).map(s => ({
-            jsonAd: s === DRIVE ? driveJsonAd : null,
+            jsonAd:
+              s === DRIVE
+                ? driveJsonAd
+                : lookups.includes(s) && s === FAR_CLASS
+                  ? farClassJsonAd
+                  : null,
             snapshot: null,
           }));
+        case 'fetchMissing':
+          lookups.push(args[0] as string);
+
+          return args[0] === FAR_CLASS ? 'found' : 'notFound';
         case 'getResource':
           return args[0] === DRIVE ? driveJsonAd : null;
         case 'query':
@@ -74,14 +92,14 @@ async function embeddedPage(opts: { noServer: boolean; agent?: Agent }) {
     agent: opts.agent ?? new Agent(new NativeCryptoProvider(channel), AGENT),
     commitTransport: db.commitTransport,
   });
-  store.setClientDb(db as unknown as ClientDbWorker);
+  store.setClientDb(db);
   await db.waitForInit();
   const fetch = vi.fn(async () => {
     throw new Error('test: no network in the embed');
   });
   store.injectFetch(fetch);
 
-  return { store, refused, fetch, queries, stored };
+  return { store, refused, fetch, queries, stored, lookups };
 }
 
 const g = globalThis as Record<string, unknown>;
@@ -144,6 +162,26 @@ describe('a store with no server (the embedded renderer)', () => {
     const missing = await store.getResource('did:ad:not-on-this-device');
 
     expect(isNotFound(missing.error)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('lets the host fetch a web address, but not for a local read', async () => {
+    const { store, fetch, lookups } = await embeddedPage({ noServer: true });
+
+    await expect(store.getLocalResource(FAR_CLASS)).rejects.toThrow();
+    expect(lookups).toEqual([]);
+
+    const found = await store.getResource(FAR_CLASS);
+    expect(found.error).toBeUndefined();
+    expect(found.get(core.properties.shortname)).toBe('skill');
+    await store.fetchResourceFromServer(FAR_CLASS);
+    expect(lookups).toEqual([FAR_CLASS]);
+
+    const gone = await store.getResource('https://far.example/gone');
+    expect(isNotFound(gone.error)).toBe(true);
+    // Only what is at a web address.
+    await store.getResource('atomic:not-on-this-device');
+    expect(lookups).toEqual([FAR_CLASS, 'https://far.example/gone']);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -244,7 +282,7 @@ describe('a document read before Loro has loaded', () => {
       agent: new Agent(new NativeCryptoProvider(channel), AGENT),
       commitTransport: db.commitTransport,
     });
-    store.setClientDb(db as unknown as ClientDbWorker);
+    store.setClientDb(db);
     await db.waitForInit();
 
     // The page's lazy `loro-crdt` import has not landed yet.

@@ -57,6 +57,11 @@ pub struct AutoApplyGrant {
     pub release: Option<String>,
 }
 
+/// The `last_error` of a schedule or trigger whose plugin is no longer what the
+/// person who turned it on agreed to.
+pub const CODE_CHANGED: &str =
+    "The code of this plugin changed. Review the code and turn it on again.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginSchedule {
     /// How often to run, in seconds.

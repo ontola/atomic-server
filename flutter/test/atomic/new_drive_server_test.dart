@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:atomic_app/atomic/atomic_auth.dart';
+import 'package:atomic_app/atomic/drive_server.dart';
 import 'package:atomic_app/atomic/new_drive_server.dart';
 import 'package:atomic_app/atomic/server_info.dart';
+import 'package:atomic_app/atomic/session.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _drive = 'atomic:new';
 const _home = 'atomic:home';
@@ -15,7 +20,7 @@ void main() {
         newDriveServers(
           known: () async => infos.keys.toList(),
           active: () async => active,
-          info: (server) => infos[server]!,
+          info: (server, _) => infos[server]!,
           timeout: const Duration(milliseconds: 20),
         );
 
@@ -50,6 +55,27 @@ void main() {
           ServerInfo.fromJsonAd({ServerProps.version: '1'}).acceptsNewDrives,
           isTrue);
     });
+
+    test('asks each server as the signed-in agent', () async {
+      final asked = <String, AtomicAgent?>{};
+      final agent = AtomicAgent.fromSecret(base64Encode(utf8.encode(
+          jsonEncode({
+        'privateKey': base64Encode(List<int>.filled(32, 7)),
+        'subject': 'atomic:agent:me',
+      }))));
+      await newDriveServers(
+        known: () async => ['https://owned.example'],
+        active: () async => null,
+        info: (server, asker) async {
+          asked[server] = asker;
+          return const ServerInfo(version: '1');
+        },
+        agentOf: () async => agent,
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(asked['https://owned.example']?.subject, 'atomic:agent:me');
+    });
   });
 
   group('putting the drive there', () {
@@ -80,7 +106,7 @@ void main() {
             await copy?.call();
           },
           hosts: (to, drive) async => hosted && drive == _drive,
-          connect: (to, drive) async => connected.add('$drive on $to'),
+          connect: () async => connected.add('$active'),
           timeout: const Duration(milliseconds: 20),
         );
 
@@ -88,7 +114,44 @@ void main() {
       await put();
       expect(copied, ['$_drive to $_server']);
       expect(active, _drive);
-      expect(connected, ['$_drive on $_server']);
+      expect(connected, [_drive]);
+    });
+
+    test('moves the connection to its server, away from the one in use',
+        () async {
+      const other = 'https://other.example';
+      SharedPreferences.setMockInitialValues({
+        'atomic_server_url': other,
+        'atomic_known_servers': [other, _server],
+      });
+      final servers = {_home: other};
+      final opened = <String>[];
+      late Future<void> moved;
+      Future<void> connect() => connectDriveServer(
+          activeDrive: () => active,
+          driveServer: (drive) => servers[drive],
+          account: () async => 'me',
+          answers: (_) async => true,
+          open: (url, {required chosen}) async => opened.add(url));
+
+      await putDriveOnServer(
+        _drive,
+        _server,
+        activeDrive: () => active,
+        // The app connects at every switch of drive; nothing is recorded yet.
+        setActiveDrive: (d) async {
+          active = d;
+          await connect();
+          expect(opened, isEmpty);
+        },
+        copy: (to) async => servers[active!] = to,
+        hosts: (_, __) async => true,
+        connect: () => moved = connect(),
+      );
+      await moved.timeout(const Duration(seconds: 1));
+      expect(opened, [_server]);
+      expect(await AtomicSession.activeServer(), _server);
+      expect(servers[_home], other);
     });
 
     Future<void> fails(Future<void> Function() put, Matcher why) async {

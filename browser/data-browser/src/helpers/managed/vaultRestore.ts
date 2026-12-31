@@ -1,5 +1,6 @@
 import { LoroDoc } from 'loro-crdt';
 import {
+  blobHashHex,
   canonicalizeScheme,
   core,
   dataBrowser,
@@ -13,12 +14,15 @@ import {
   mergeImportedIntoStore,
   readVaultSnapshot,
   restoreDrive,
-  restoreDriveBlobs,
+  restoreDriveFiles,
   type BlobRestoreOutcome,
   type RestoreOutcome,
   type ScratchVaultDb,
   type VaultCapableDb,
+  type VaultKeyOps,
 } from './vault';
+import { addFile, type VaultFiles } from './vaultFiles';
+import { storeReleases } from './vaultReleases';
 
 type Json = unknown;
 
@@ -136,15 +140,18 @@ export function newTopLevelSubjects(
 }
 
 const BLOB_PROP = 'https://atomicdata.dev/properties/blob';
+const CHUNKS_PROP = 'https://atomicdata.dev/properties/chunks';
 const INTERNAL_ID_PROP = 'https://atomicdata.dev/properties/internalId';
+const BLAKE3_HEX = /^[0-9a-f]{64}$/;
 
 /**
  * The files a snapshot's File resources reference: plain BLAKE3 hashes from
- * `internalId`. The snapshot, not the drive as it is now, decides which file
- * bytes a restore to it needs.
+ * `internalId`, with those of its `chunks` (a list of blob references). The
+ * snapshot, not the drive as it is now, decides which file bytes a restore to
+ * it needs.
  */
-export function snapshotFileHashes(states: Iterable<Uint8Array>): string[] {
-  const hashes = new Set<string>();
+export function snapshotFiles(states: Iterable<Uint8Array>): VaultFiles {
+  const files: VaultFiles = new Map();
 
   for (const bytes of states) {
     const doc = new LoroDoc();
@@ -154,18 +161,23 @@ export function snapshotFileHashes(states: Iterable<Uint8Array>): string[] {
       string,
       unknown
     >;
-    const id = properties[INTERNAL_ID_PROP];
+    const id = String(properties[INTERNAL_ID_PROP]).toLowerCase();
+    if (properties[BLOB_PROP] === undefined || !BLAKE3_HEX.test(id)) continue;
 
-    if (
-      properties[BLOB_PROP] !== undefined &&
-      typeof id === 'string' &&
-      /^[0-9a-fA-F]{64}$/.test(id)
-    ) {
-      hashes.add(id.toLowerCase());
-    }
+    const refs = properties[CHUNKS_PROP];
+    const chunks = (Array.isArray(refs) ? refs : [])
+      .map(ref => blobHashHex(String(ref))?.toLowerCase() ?? '')
+      .filter(hash => BLAKE3_HEX.test(hash));
+
+    addFile(files, id, chunks);
   }
 
-  return [...hashes];
+  return files;
+}
+
+/** The package hashes of plugin Releases, given as JSON. */
+function releasePackages(releases: Iterable<string>): string[] {
+  return [...releases].flatMap(json => JSON.parse(json).package ?? []);
 }
 
 export type SnapshotRestoreOutcome = RestoreOutcome & {
@@ -192,11 +204,11 @@ export async function restoreDriveToSnapshot({
   db,
   drive,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   keyEpoch,
   snapshotId,
   openScratchDb,
+  sealReleases,
   listDriveSubjects,
   onProgress,
 }: {
@@ -204,11 +216,12 @@ export async function restoreDriveToSnapshot({
   db: VaultCapableDb;
   drive: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch: number;
   snapshotId: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
+  /** Without it, plugin Releases are not brought back. */
+  sealReleases?: VaultKeyOps['vaultSealReleases'];
   listDriveSubjects: (drive: string) => Promise<string[]>;
   /** 0 to 1 over reading the snapshot and applying it. */
   onProgress?: (fraction: number) => void;
@@ -216,13 +229,12 @@ export async function restoreDriveToSnapshot({
   await enableLoro();
 
   drive = pureId(drive);
-  const { state, leftOut, sealed } = await readVaultSnapshot({
+  const { state, leftOut, releases, sealed } = await readVaultSnapshot({
     driveSubject: drive,
     drivePseudonym,
     snapshotId,
     driveKey,
     keyEpoch,
-    devicePubkey,
     openScratchDb,
     onProgress: (done, total) => onProgress?.(0.2 * (total ? done / total : 1)),
   });
@@ -265,7 +277,9 @@ export async function restoreDriveToSnapshot({
       db,
       driveSubject: drive,
       drivePseudonym,
-      devicePubkey,
+      // Not as this device's lane: to that, the snapshot is older than what
+      // was permanently deleted since, and would lose to it.
+      ownLane: false,
       driveKey,
       keyEpoch,
       source: async () => sealed,
@@ -285,6 +299,11 @@ export async function restoreDriveToSnapshot({
 
     outcome.packsRead = imported.packsRead;
     outcome.resourcesRestored += missing.length;
+  }
+
+  // An Installation rolled back to an older Release needs that one here again.
+  if (releases.size > 0 && sealReleases) {
+    await storeReleases(db, releases, sealReleases);
   }
 
   const failures: string[] = [];
@@ -355,13 +374,18 @@ export async function restoreDriveToSnapshot({
   // The snapshot's resources name its files; their bytes come from the vault.
   // Done before reporting failures so a partial restore still brings back the
   // files it can.
-  outcome.blobs = await restoreDriveBlobs({
+  const files = snapshotFiles(snapshots.values());
+
+  for (const hash of releasePackages(releases.values()))
+    addFile(files, hash, []);
+
+  outcome.blobs = await restoreDriveFiles({
     db,
     driveSubject: drive,
     drivePseudonym,
     driveKey,
     keyEpoch,
-    hashes: snapshotFileHashes(snapshots.values()),
+    files,
   });
 
   onProgress?.(1);

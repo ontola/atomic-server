@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { type Agent, core, Resource, Store } from '@tomic/lib';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { StoreContext, useCanWrite } from './hooks.js';
+import { StoreContext, useCanWrite, useWriteAccess } from './hooks.js';
 
 const me = 'atomic:agent:A';
 const other = 'atomic:agent:B';
@@ -174,5 +174,54 @@ describe('useCanWrite', () => {
       expect((await cyclic.canWrite(me))[0]).toBe(false);
     });
     expect(result.current).toBe(false);
+  });
+});
+
+describe('useWriteAccess', () => {
+  const append = 'https://atomicdata.dev/properties/append';
+
+  const inDrive = (rights: Parameters<Resource['applyHydratedValues']>[0]) => {
+    const { store, add, wrapper } = setup();
+    if (rights) add('atomic:drive', rights);
+    else vi.spyOn(store, 'getResource').mockRejectedValue(new Error('offline'));
+    const page = add('atomic:page', [[core.properties.parent, 'atomic:drive']]);
+
+    return renderHook(() => useWriteAccess(page), { wrapper }).result;
+  };
+
+  it.each([
+    ['write', [[core.properties.write, [other, me]]]],
+    ['read', [[core.properties.write, [other]]]],
+    [
+      'append',
+      [
+        [core.properties.write, [other]],
+        [append, [me]],
+      ],
+    ],
+  ] as const)('is %s', async (access, rights) => {
+    const result = inDrive(rights as never);
+    expect(result.current).toBeUndefined();
+    await waitFor(() => expect(result.current).toBe(access));
+  });
+
+  it.each([
+    ['the drive is not here', undefined],
+    ['the drive does not say who may write', []],
+  ])('is not known when %s', async (_, rights) => {
+    const result = inDrive(rights as never);
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+    expect(result.current).toBeUndefined();
+  });
+
+  it('is not known for someone who is not signed in', async () => {
+    const { store, add, wrapper } = setup();
+    const drive = add('atomic:drive', [[core.properties.write, [other]]]);
+    store.setAgent(undefined);
+    const { result } = renderHook(() => useWriteAccess(drive), { wrapper });
+    await act(async () => undefined);
+    expect(result.current).toBeUndefined();
   });
 });

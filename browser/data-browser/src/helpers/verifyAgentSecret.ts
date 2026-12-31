@@ -22,16 +22,17 @@ export function isAgentSecret(value: string): boolean {
  * URL, and with the key in base64 or base64url, padded or not.
  */
 export function sameAgentKey(a: string, b: string): boolean {
-  const keyOf = (subject: string) => {
-    const canonical = canonicalIdentifier(currentAgentSubject(subject));
+  return agentKey(a) === agentKey(b);
+}
 
-    return (agentPublicKey(canonical) ?? canonical)
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
-  };
+/** One spelling of the key an agent subject names. */
+export function agentKey(subject: string): string {
+  const canonical = canonicalIdentifier(currentAgentSubject(subject));
 
-  return keyOf(a) === keyOf(b);
+  return (agentPublicKey(canonical) ?? canonical)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
 /** Thrown when a valid secret belongs to another agent than the expected one. */

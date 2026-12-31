@@ -3,7 +3,8 @@
 //! A Release is content-addressed, so where it comes from does not matter for
 //! integrity: the caller recomputes the id and compares it with the pinned one.
 //! It can be a release id already in this node's KV cache, a `Release` resource
-//! on this node, or a `Release` resource on another server, fetched through the
+//! on this node (also when the URL still has a name the server had before), or
+//! a `Release` resource on another server, fetched through the
 //! same SSRF-guarded client as a plugin's `downloadURL`. A remote release is
 //! cached in the KV store under its id once fetched, so later runs pinned to
 //! the id find it locally.
@@ -46,12 +47,9 @@ pub async fn resolve(
     }
     let subject = Subject::from_raw(reference, db.get_base_domain().as_deref());
     let release = if subject.is_local() {
-        let resource = db
-            .get_resource_extended(&subject, false, for_agent)
-            .await?
-            .to_single();
-        let package = local_package(db, &resource, for_agent).await?;
-        PluginRelease::from_resource(&resource, package)?
+        local_release(db, &subject, for_agent).await?
+    } else if let Some(release) = held_under_other_origin(db, reference, for_agent).await {
+        release
     } else {
         let resource = fetch_remote_resource(reference, db).await?;
         let package = remote_package(db, &resource).await?;
@@ -60,6 +58,51 @@ pub async fn resolve(
     // Cache under its own id; publishing is idempotent for identical content.
     db.publish_plugin_release(&release)?;
     Ok(release)
+}
+
+async fn local_release(
+    db: &Db,
+    subject: &Subject,
+    for_agent: &ForAgent,
+) -> AtomicResult<PluginRelease> {
+    let resource = db
+        .get_resource_extended(subject, false, for_agent)
+        .await?
+        .to_single();
+    let package = local_package(db, &resource, for_agent).await?;
+    PluginRelease::from_resource(&resource, package)
+}
+
+/// The release an external `<origin>/releases/<id>` names, when this node
+/// holds it: an Installation made before the server changed its public name
+/// still pins the old one.
+///
+/// Another origin's URL may only be answered from here because the id is the
+/// hash of the content, so that is checked. `None` for every other reason too,
+/// a missing read right included: the caller then fetches the URL, and the
+/// answer does not tell that the release is here.
+async fn held_under_other_origin(
+    db: &Db,
+    reference: &str,
+    for_agent: &ForAgent,
+) -> Option<PluginRelease> {
+    let id = release_id_in_url(reference)?;
+    let release = local_release(db, &release_subject(&id), for_agent)
+        .await
+        .ok()?;
+    (release.id().ok()? == id).then_some(release)
+}
+
+/// The id in an http(s) URL that is exactly `<origin>/releases/<id>`. The id's
+/// colon is never percent-encoded: [`release_subject`] writes it as it is.
+fn release_id_in_url(reference: &str) -> Option<String> {
+    let url = url::Url::parse(reference).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.query().is_some() {
+        return None;
+    }
+    let id = url.path().strip_prefix("/releases/")?;
+    package_hash(id.strip_prefix("blake3:")?).ok()?;
+    Some(id.to_string())
 }
 
 /// Bytes of a wasip2 package, from this node's blob store.
@@ -749,6 +792,27 @@ mod tests {
         });
         let again = serde_json::json!(Manifest::parse(full.clone()).unwrap().unwrap());
         assert_eq!(again, full);
+    }
+
+    #[test]
+    fn only_an_exact_release_url_names_an_id() {
+        let id = format!("blake3:{}", "ab".repeat(32));
+        for origin in ["https://node1.example", "http://localhost:9883"] {
+            let url = release_subject(&id).resolve(origin);
+            assert_eq!(release_id_in_url(&url), Some(id.clone()), "{url}");
+        }
+        for other in [
+            format!("https://node1.example/nested/releases/{id}"),
+            format!("https://node1.example/releases/{id}/more"),
+            format!("https://node1.example/releases/{id}?a=b"),
+            format!("https://node1.example/listings/{id}"),
+            "https://node1.example/releases/blake3:ab".into(),
+            "https://node1.example/releases/1".into(),
+            format!("ftp://node1.example/releases/{id}"),
+            id,
+        ] {
+            assert_eq!(release_id_in_url(&other), None, "{other}");
+        }
     }
 
     #[test]

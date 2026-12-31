@@ -63,6 +63,17 @@ fn delay_until(at: i64) -> std::time::Duration {
 /// Marks a recorded server the app found by itself ([`Outbox::may_serve`]).
 const FOUND: &str = "found:";
 
+/// The name `origin` goes by now. One server answers under its old name as
+/// well; a drive recorded there is on the same machine. Twin of
+/// `publicNodeOrigin` in the data-browser's `discoverHomeServer.ts`. This exact
+/// name only: other `atomicserver.eu` hosts may have no new one.
+pub fn public_node_origin(origin: &str) -> &str {
+    match origin {
+        "https://node1.atomicserver.eu" => "https://node1.atomic.place",
+        _ => origin,
+    }
+}
+
 /// One dirty subject.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutboxEntry {
@@ -98,8 +109,16 @@ pub struct OutboxEntry {
     pub last_attempt_at: Option<i64>,
     #[serde(default)]
     pub last_error: Option<String>,
+    /// The [`error_code`] of the last refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_code: Option<u16>,
+    /// Tried again after a sync of its drive since the last edit
+    /// ([`Outbox::retry_missing_parent`]): that happens once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retried: bool,
     /// Parked after a refusal retrying cannot fix. Stays visible; skipped by
-    /// the drain until a fresh local edit re-arms it.
+    /// the drain until a fresh local edit re-arms it, or a sync that may have
+    /// brought the parent it was refused for.
     #[serde(default)]
     pub blocked: bool,
 }
@@ -296,10 +315,11 @@ impl Outbox {
             return Ok(None);
         };
         let value = String::from_utf8(value).map_err(|_| "Invalid outbox server")?;
-        Ok(Some(match value.strip_prefix(FOUND) {
-            Some(origin) => (origin.to_string(), false),
-            None => (value, true),
-        }))
+        let (origin, chosen) = match value.strip_prefix(FOUND) {
+            Some(origin) => (origin, false),
+            None => (value.as_str(), true),
+        };
+        Ok(Some((public_node_origin(origin).to_string(), chosen)))
     }
 
     /// The server this account's edits to `drive` go to, also while offline.
@@ -318,6 +338,7 @@ impl Outbox {
     /// on the connected server) fills in a missing one or corrects an earlier
     /// find, and never replaces a chosen one.
     pub fn may_serve(db: &Db, drive: &str, origin: &str, chosen: bool) -> AtomicResult<bool> {
+        let origin = public_node_origin(origin);
         Ok(chosen
             || Self::route(db, drive)?
                 .is_none_or(|(current, was_chosen)| current == origin || !was_chosen))
@@ -332,6 +353,7 @@ impl Outbox {
         origin: &str,
         chosen: bool,
     ) -> AtomicResult<bool> {
+        let origin = public_node_origin(origin);
         let key = Self::route_prefix(db)? + &pure(drive);
         let guard = db.subject_locks.lock(&key).await;
         if !Self::may_serve(db, drive, origin, chosen)? {
@@ -342,6 +364,7 @@ impl Outbox {
         let value = format!("{}{origin}", if chosen { "" } else { FOUND });
         db.kv
             .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())?;
+        super::ws_apply::forget_found(db, drive)?;
         db.flush()?;
         drop(guard);
         if before.is_none_or(|(server, _)| server != origin) {
@@ -355,30 +378,58 @@ impl Outbox {
     /// Call it after the new server is stored: a drain that still talks to the
     /// old one then records nothing any more.
     async fn retry_refused(db: &Db, drive: &str) -> AtomicResult<()> {
+        Self::retry_where(db, drive, false, |entry| entry.failures > 0)
+            .await
+            .map(|_| ())
+    }
+
+    /// A sync of `drive` with whoever refused its edits has finished, which may
+    /// have brought a parent that was not there. Edits parked for that are
+    /// tried once more; one that is refused again waits for the next edit.
+    /// Returns how many there are.
+    pub async fn retry_missing_parent(db: &Db, drive: &str) -> AtomicResult<usize> {
+        Self::retry_where(db, &pure(drive), true, |entry| {
+            entry.blocked && !entry.retried && entry.last_code == Some(error_code::MISSING_PARENT)
+        })
+        .await
+    }
+
+    async fn retry_where(
+        db: &Db,
+        drive: &str,
+        retried: bool,
+        wanted: impl Fn(&OutboxEntry) -> bool,
+    ) -> AtomicResult<usize> {
+        let mut count = 0;
         for queue in Self::all_signers(db) {
             for entry in queue.entries()? {
-                if entry.failures == 0 || entry.owner(db).await.as_deref() != Some(drive) {
+                if !wanted(&entry) || entry.owner(db).await.as_deref() != Some(drive) {
                     continue;
                 }
                 let _guard = db.subject_locks.lock(&entry.subject).await;
-                if let Some(mut current) = queue.get(&entry.subject)? {
+                if let Some(mut current) = queue.get(&entry.subject)?.filter(&wanted) {
                     current.blocked = false;
                     current.failures = 0;
                     current.last_error = None;
+                    current.last_code = None;
+                    current.retried = retried;
                     queue.put(&current)?;
+                    count += 1;
                 }
             }
         }
-        Ok(())
+        Ok(count)
     }
 
     /// The drives of this account whose server is `origin`.
     pub fn drives_on(db: &Db, origin: &str) -> AtomicResult<BTreeSet<String>> {
         let prefix = Self::route_prefix(db)?;
+        let origin = public_node_origin(origin);
         let mut drives = BTreeSet::new();
         for row in db.kv.scan_prefix(Tree::PluginMeta, prefix.as_bytes()) {
             let (key, value) = row?;
-            if value.strip_prefix(FOUND.as_bytes()).unwrap_or(&value) == origin.as_bytes() {
+            let server = String::from_utf8_lossy(&value);
+            if public_node_origin(server.strip_prefix(FOUND).unwrap_or(&server)) == origin {
                 drives.insert(String::from_utf8_lossy(&key[prefix.len()..]).into_owned());
             }
         }
@@ -437,6 +488,7 @@ impl Outbox {
     /// server in use is `origin`. `None` when everything can be sent as soon
     /// as there is a connection.
     pub async fn undelivered(db: &Db, origin: Option<&str>) -> AtomicResult<Option<String>> {
+        let origin = origin.map(public_node_origin);
         let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
         for (entry, drive, server) in Self::routed_entries(db).await? {
             let reason = match (drive, server, origin) {
@@ -473,6 +525,7 @@ impl Outbox {
         drives: impl IntoIterator<Item = impl AsRef<str>>,
         origin: Option<&str>,
     ) -> AtomicResult<Option<std::time::Duration>> {
+        let origin = origin.map(public_node_origin);
         let drives: HashSet<String> = drives.into_iter().map(|d| pure(d.as_ref())).collect();
         let mut next: Option<i64> = None;
         for (entry, drive, server) in Self::routed_entries(db).await? {
@@ -590,6 +643,23 @@ impl Outbox {
         })
     }
 
+    /// `subject`, parked for a parent that is not there.
+    #[cfg(all(test, any(feature = "ws", feature = "iroh")))]
+    pub(crate) fn park_for_missing_parent(&self, subject: &str) {
+        let mut entry = self.get(subject).unwrap().unwrap();
+        entry.blocked = true;
+        entry.failures = BLOCK_AFTER_FAILURES;
+        entry.last_code = Some(error_code::MISSING_PARENT);
+        self.put(&entry).unwrap();
+    }
+
+    #[cfg(all(test, feature = "ws"))]
+    pub(crate) fn is_parked(&self, subject: &str) -> bool {
+        self.get(subject)
+            .unwrap()
+            .is_some_and(|entry| entry.blocked)
+    }
+
     fn put(&self, entry: &OutboxEntry) -> AtomicResult<()> {
         self.db.kv.apply_batch(&[self.insert(entry)?])
     }
@@ -698,6 +768,8 @@ impl Outbox {
             failures: 0,
             last_attempt_at: None,
             last_error: None,
+            last_code: None,
+            retried: false,
             blocked: false,
         });
 
@@ -733,6 +805,8 @@ impl Outbox {
         entry.blocked = false;
         entry.failures = 0;
         entry.last_error = None;
+        entry.last_code = None;
+        entry.retried = false;
         self.insert(&entry).map(Some)
     }
 
@@ -789,7 +863,7 @@ impl Outbox {
         // Capture the dirty entry and snapshot under the same lock as
         // apply_commit. Release it for the network round trip.
         loop {
-            if Self::drive_server(&self.db, drive)?.as_deref() != transport.server_origin() {
+            if Self::drive_server(&self.db, drive)?.as_deref() != server_of(transport) {
                 return Ok(SubjectOutcome::Sent(sent));
             }
             let (json, exported) = if let Some(json) = &entry.envelope_json {
@@ -805,7 +879,7 @@ impl Outbox {
             let result = transport.post_commit(&json).await;
             guard = self.db.subject_locks.lock(&subject).await;
             // A transfer can complete while a previous recipient is replying.
-            if Self::drive_server(&self.db, drive)?.as_deref() != transport.server_origin() {
+            if Self::drive_server(&self.db, drive)?.as_deref() != server_of(transport) {
                 return Ok(SubjectOutcome::Sent(sent));
             }
             if result.is_ok() {
@@ -838,6 +912,7 @@ impl Outbox {
                     entry.envelope_json = None;
                     entry.failures = 0;
                     entry.last_error = None;
+                    entry.last_code = None;
                     self.put(&entry)?;
                 }
                 Err(refused) if !(entry.destroy && refused.code == error_code::DESTROY_SETTLED) => {
@@ -900,6 +975,7 @@ impl Outbox {
         entry.failures += 1;
         entry.last_attempt_at = Some(crate::utils::now());
         entry.last_error = Some(refused.message.clone());
+        entry.last_code = Some(refused.code);
         if refused.is_blocking() && entry.failures >= BLOCK_AFTER_FAILURES {
             entry.blocked = true;
             self.put(&entry)?;
@@ -913,6 +989,22 @@ impl Outbox {
         self.put(&entry)?;
         Ok(SubjectOutcome::Deferred)
     }
+}
+
+/// [`Outbox::retry_missing_parent`], for a sync that is done whatever comes of
+/// it. Returns how many edits can be sent again.
+#[cfg(any(feature = "ws", feature = "iroh"))]
+pub(crate) async fn retry_after_sync(db: &Db, drive: &str) -> usize {
+    Outbox::retry_missing_parent(db, drive)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("outbox: edits of {drive} could not be tried again: {e}");
+            0
+        })
+}
+
+fn server_of(transport: &impl CommitTransport) -> Option<&str> {
+    transport.server_origin().map(public_node_origin)
 }
 
 enum SubjectOutcome {
@@ -1406,6 +1498,8 @@ mod tests {
                 failures: 0,
                 last_attempt_at: None,
                 last_error: None,
+                last_code: None,
+                retried: false,
                 blocked: false,
             })
             .unwrap();
@@ -1471,6 +1565,52 @@ mod tests {
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert!(!entry.blocked);
         assert_eq!(entry.failures, 0);
+    }
+
+    /// An edit parked for a parent that is not there is tried once more after a
+    /// sync of its drive. Any other refusal is not.
+    #[tokio::test]
+    async fn a_missing_parent_is_tried_again_once_after_a_sync() {
+        let device = Db::init_temp("outbox_missing_parent").await.unwrap();
+        let (_alice, drive) = device.setup("Alice").await.unwrap();
+        let (subject, edit) = create_and_edit(&device, &drive).await;
+        let outbox = Outbox::new(device.clone());
+        let entry = || outbox.get(&subject).unwrap().unwrap();
+        let park = async |code: u16| {
+            let mut transport = Refusing(CommitRefused {
+                code,
+                message: "wording is irrelevant".into(),
+            });
+            for _ in 0..BLOCK_AFTER_FAILURES {
+                let mut entry = outbox.get(&subject).unwrap().unwrap();
+                assert!(!entry.blocked);
+                entry.last_attempt_at = Some(0);
+                outbox.put(&entry).unwrap();
+                drain(&device, &mut transport).await.unwrap();
+            }
+            assert!(outbox.get(&subject).unwrap().unwrap().blocked);
+        };
+        let again = async |drive: &str| Outbox::retry_missing_parent(&device, drive).await;
+
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::UNAUTHORIZED_WRITE).await;
+        assert_eq!(again(&drive).await.unwrap(), 0);
+
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again("did:ad:another").await.unwrap(), 0);
+        assert!(entry().blocked);
+        assert_eq!(again(&drive).await.unwrap(), 1);
+        assert_eq!((entry().blocked, entry().failures), (false, 0));
+
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again(&drive).await.unwrap(), 0);
+        // Until the next edit.
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again(&drive).await.unwrap(), 1);
+        let report = drain(&device, &mut Recording::default()).await.unwrap();
+        assert_eq!(report.remaining, 0, "{report:?}");
     }
 
     #[tokio::test]
@@ -1778,6 +1918,95 @@ mod tests {
         assert!(confirm(a, false).await);
     }
 
+    /// A phone recorded this server under its old name, as chosen. Its new name
+    /// is the same server: nothing moves, and the edits go out.
+    #[tokio::test]
+    async fn the_old_name_of_a_server_is_the_same_server() {
+        let db = Db::init_temp("outbox_old_name").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let old = "https://node1.atomicserver.eu";
+        let new = "https://node1.atomic.place";
+        let key = Outbox::route_prefix(&db).unwrap() + &pure(&drive);
+        let store = |value: &str| {
+            db.kv
+                .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())
+                .unwrap()
+        };
+        let here = BTreeSet::from([pure(&drive)]);
+
+        for stored in [old.to_string(), format!("{FOUND}{old}")] {
+            store(&stored);
+            assert_eq!(
+                Outbox::drive_server(&db, &drive).unwrap().as_deref(),
+                Some(new)
+            );
+            for origin in [old, new] {
+                assert!(Outbox::may_serve(&db, &drive, origin, false).unwrap());
+                assert_eq!(Outbox::drives_on(&db, origin).unwrap(), here);
+                assert_eq!(Outbox::undelivered(&db, Some(origin)).await.unwrap(), None);
+            }
+        }
+
+        // Sends over either name, as the drain compares the two.
+        let queue = Outbox::new(db.clone());
+        for connected in [old, new] {
+            store(old);
+            let edit = OutboxEntry {
+                subject: "did:ad:edit".into(),
+                drive: Some(pure(&drive)),
+                enqueued_at: 0,
+                generation: 1,
+                base_version: None,
+                envelope_json: Some("{}".into()),
+                destroy: true,
+                failures: 0,
+                last_attempt_at: None,
+                last_error: None,
+                last_code: None,
+                retried: false,
+                blocked: false,
+            };
+            queue.put(&edit).unwrap();
+            let mut server = At(connected, Recording::default());
+            Outbox::drain_drives(&db, &mut server, [&drive])
+                .await
+                .unwrap();
+            assert!(!server.1 .0.is_empty(), "over {connected}");
+            assert!(!queue.has_pending(&edit.subject));
+        }
+
+        // Connecting by the new name is no new choice, and keeps the old one.
+        store(old);
+        assert!(Outbox::confirm_server(&db, &drive, new, false)
+            .await
+            .unwrap());
+        assert_eq!(
+            db.kv
+                .get(Tree::PluginMeta, key.as_bytes())
+                .unwrap()
+                .unwrap(),
+            new.as_bytes()
+        );
+        let other = "https://other.test";
+        assert!(!Outbox::may_serve(&db, &drive, other, false).unwrap());
+
+        // Removing it by either name forgets it.
+        for origin in [old, new] {
+            store(old);
+            Outbox::forget_server(&db, origin).unwrap();
+            assert_eq!(Outbox::drive_server(&db, &drive).unwrap(), None);
+        }
+
+        // Only this name.
+        for untouched in [
+            "https://node2.atomicserver.eu",
+            "http://node1.atomicserver.eu",
+            "https://atomicserver.eu",
+        ] {
+            assert_eq!(public_node_origin(untouched), untouched);
+        }
+    }
+
     #[tokio::test]
     async fn another_server_gets_the_edits_the_old_one_refused() {
         let db = Db::init_temp("outbox_refused_then_moved").await.unwrap();
@@ -1799,6 +2028,8 @@ mod tests {
             failures: BLOCK_AFTER_FAILURES,
             last_attempt_at: Some(crate::utils::now()),
             last_error: Some("No write right".into()),
+            last_code: Some(error_code::UNAUTHORIZED_WRITE),
+            retried: false,
             blocked: true,
         };
         let (mine, elsewhere) = (
@@ -1895,6 +2126,8 @@ mod tests {
                 failures: 0,
                 last_attempt_at: None,
                 last_error: None,
+                last_code: None,
+                retried: false,
                 blocked: false,
             };
             queue.put(&entry).unwrap();

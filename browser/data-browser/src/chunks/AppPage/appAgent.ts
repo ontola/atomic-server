@@ -1,17 +1,24 @@
 import {
   errorMessageFromResponse,
+  isDefiniteRefusal,
   requireActive,
   server,
   signRequest,
+  type LocalFirstApp,
   type Store,
 } from '@tomic/react';
 import { noServerHost } from './noServer';
-import { handOverAppKey as handOverServerAppKey } from './appKeyHandover';
+import {
+  handOverAppKey as handOverServerAppKey,
+  hasPendingAppKey,
+  issueKeptAppKey,
+} from './appKeyHandover';
+import { appDelivered, giveFirstAppKey, resumeAppKey } from './missingAppKey';
 
 /** Device-only apps keep their key in the host; server apps retain a retryable handover. */
 export async function handOverAppKey(
   store: Store,
-  options: { drive: string; app: string; secret: string },
+  options: { drive: string; app: string; secret: string; agent?: string },
 ): Promise<void> {
   if (store.noServer) {
     await noServerHost(store).setAppAgent(
@@ -29,6 +36,65 @@ export async function handOverAppKey(
   if (store.isUnhostedDrive(options.drive)) return;
 
   await handOverServerAppKey(store, options);
+}
+
+/**
+ * Gives an app made by `createLocalFirstApp` its key. On a drive that a server
+ * hosts that happens in the background, so the app opens at once; its writes
+ * wait for it. The person is told when the server turns out to refuse the app.
+ *
+ * Waits, and rejects with that refusal, where it is likely (someone who may not
+ * write the drive), where every write is confirmed by the local node, and where
+ * no server is involved.
+ */
+export async function finishNewApp(
+  store: Store,
+  drive: string,
+  created: LocalFirstApp,
+): Promise<void> {
+  const { app } = created;
+
+  if (
+    store.noServer ||
+    store.isUnhostedDrive(drive) ||
+    store.requireOnlineWrites ||
+    !(await mayWrite(store, drive))
+  ) {
+    const key = await issueKeptAppKey(store, drive, created.deliver);
+
+    // The app remains usable when handing its identity to the node fails: that
+    // stays encrypted here and resumes when the node is reachable.
+    try {
+      await handOverAppKey(store, { drive, app, ...key });
+    } catch (error) {
+      store.notifyError(error);
+    }
+
+    return;
+  }
+
+  giveFirstAppKey(store, drive, created).catch(error => {
+    // Anything else, such as a lost connection, is tried again.
+    if (!isDefiniteRefusal(error)) {
+      console.warn('The new app has no key yet', error);
+
+      return;
+    }
+
+    store.notifyError(
+      new Error(
+        `The server refused the new app, so it is only on this device: ${(error as Error).message}`,
+      ),
+    );
+  });
+}
+
+async function mayWrite(store: Store, drive: string): Promise<boolean> {
+  const [allowed] = await (
+    await store.getResource(drive)
+  ).canWrite(store.getAgent()?.subject);
+
+  return allowed;
 }
 
 /**
@@ -63,6 +129,9 @@ export async function refuseInactive(
   }
 }
 
+/** The one that was asked has no agent for the app: an answer, no failure. */
+export class NoAppAgentError extends Error {}
+
 /**
  * The agent an app acts as (`atomic:agent:…` or the older `did:ad:agent:…`),
  * as the node that holds its key reports it. Integration-proxy connections
@@ -95,24 +164,38 @@ export async function appAgentOf(
     const agent = store.getAgent();
 
     if (!agent) throw new Error('Sign in to use integration connections.');
+    // Its key may still be on its way. What went wrong with that shows below.
+    await appDelivered(store, options).catch(() => undefined);
 
-    const url = new URL('/app-agent', store.getServerUrl());
-    url.searchParams.set('drive', options.drive);
-    url.searchParams.set('app', options.app);
-    const headers = await signRequest(url.href, agent, {});
-    const response = await fetch(url.href, { headers });
+    const ask = async (): Promise<{ agent?: unknown } | null> => {
+      const url = new URL('/app-agent', store.getServerUrl());
+      url.searchParams.set('drive', options.drive);
+      url.searchParams.set('app', options.app);
+      const headers = await signRequest(url.href, agent, {});
+      const response = await fetch(url.href, { headers });
 
-    if (!response.ok) {
-      throw new Error(
-        errorMessageFromResponse(await response.text(), response.status),
-      );
-    }
+      if (!response.ok) {
+        throw new Error(
+          errorMessageFromResponse(await response.text(), response.status),
+        );
+      }
 
-    info = (await response.json()) as { agent?: unknown } | null;
+      return await response.json();
+    };
+
+    info = await ask();
+
+    // A reload held its key up: this device still has it.
+    if (
+      !info?.agent &&
+      (await hasPendingAppKey(store, options)) &&
+      (await resumeAppKey(store, options))
+    )
+      info = await ask();
   }
 
   if (typeof info?.agent !== 'string' || !info.agent) {
-    throw new Error(
+    throw new NoAppAgentError(
       'This app has no identity of its own yet, so it cannot be given an integration connection.',
     );
   }

@@ -87,7 +87,7 @@ impl Io for Streams<'_> {
 #[async_trait::async_trait(?Send)]
 impl<B: Backend> Host for ShellHost<B> {
     fn has(&self, name: &str) -> bool {
-        VERBS.contains(&name)
+        VERBS.contains(&name) && !self.backend.without().contains(&name)
     }
 
     async fn run(
@@ -121,6 +121,13 @@ impl<B: Backend> Host for ShellHost<B> {
     }
 
     fn overview(&self) -> String {
-        HELP.to_string()
+        let without = self.backend.without();
+        HELP.lines()
+            .filter(|line| {
+                let verb = line.split_whitespace().next().unwrap_or_default();
+                !without.contains(&verb)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }

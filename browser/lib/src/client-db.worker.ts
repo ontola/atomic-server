@@ -124,6 +124,13 @@ export interface VaultPullPlan {
   anchor?: string | null;
 }
 
+/** The lane this database writes in one vault; see `lib/src/vault/lane.rs`. */
+export interface VaultLane {
+  lane: string;
+  /** The last segment of it that is recorded as stored, 0 for a new lane. */
+  segment: number;
+}
+
 /** What `init` is asked to open, and with what. */
 export interface ClientDbInitRequest {
   wasmUrl: string;
@@ -144,6 +151,13 @@ export interface ClientDbInitRequest {
    *  server hosts gets its pages from the server. */
   unhostedDrives?: string[];
 }
+
+/**
+ * For each item of a batch why it was not stored, or null when it was. Only
+ * given when the sender asked for it with `perItem`: a tab from before it
+ * exists would take the answer for a success, so there the batch fails.
+ */
+export type BatchErrors = (string | null)[];
 
 /**
  * THE method list of the worker RPC. Each entry is `[request fields, result]`.
@@ -168,8 +182,8 @@ export interface ClientDbRpc {
   ];
   /** Written in one transaction and made durable by one flush. */
   putResourcesWithSnapshots: [
-    { items: RpcReq<'putResourceWithSnapshot'>[] },
-    void,
+    { items: RpcReq<'putResourceWithSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
   ];
   /** A resource written from its Loro snapshot alone: the WASM side derives the
    *  row and the indexes from the doc, in one transaction, and the outbox rows
@@ -187,12 +201,15 @@ export interface ClientDbRpc {
     void,
   ];
   /** Written in one transaction and made durable by one flush. */
-  putLoroSnapshots: [{ items: RpcReq<'putLoroSnapshot'>[] }, void];
+  putLoroSnapshots: [
+    { items: RpcReq<'putLoroSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
+  ];
   outboxEntries: [{ agent: string }, string[] | null];
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
   applyPeerCommit: [{ commitJsonAd: string }, void];
-  removeResource: [{ subject: string }, void];
+  removeResource: [{ subject: string; destroyedAt?: number }, void];
   query: [ClientDbQueryOpts, ClientDbQueryResult];
   search: [
     {
@@ -208,6 +225,8 @@ export interface ClientDbRpc {
   allSubjects: [object, string[]];
   populate: [object, void];
   flush: [object, void];
+  /** Flush, close the database file and end this worker. */
+  release: [object, void];
   exportAllResources: [object, string];
   importAllResources: [{ jsonArray: string }, number];
   getLoroSnapshot: [{ subject: string }, Uint8Array | null];
@@ -238,7 +257,12 @@ export interface ClientDbRpc {
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
-    { drive: string; expectedPeer?: string; challenge: string },
+    {
+      drive: string;
+      expectedPeer?: string;
+      challenge: string;
+      ownAgent?: string;
+    },
     number,
   ];
   handlePeerFrame: [
@@ -246,6 +270,7 @@ export interface ClientDbRpc {
     { frames: number[][]; changed: string[]; ephemeral?: number[] },
   ];
   canSendPeerFrame: [{ session: number; subject: string }, boolean];
+  peerReconcileDue: [{ session: number }, boolean];
   closePeerSession: [{ session: number }, void];
   // Cloud Vault. These live in the worker because it holds the only Db handle;
   // the network half stays on the main thread, where the control-plane session
@@ -281,6 +306,10 @@ export interface ClientDbRpc {
     },
     VaultImportSummary,
   ];
+  vaultLane: [
+    { drivePseudonym: string; laneHeads: Record<string, number> },
+    VaultLane,
+  ];
   vaultPullPlan: [
     {
       drivePseudonym: string;
@@ -298,7 +327,7 @@ export interface ClientDbRpc {
   ];
   // File bytes (`planning/vault-file-blobs.md`): hashing, chunking, sealing
   // and opening are Rust; the main thread only moves sealed chunks.
-  vaultFileHashes: [{ driveSubject: string }, string[]];
+  vaultFileChunks: [{ driveSubject: string }, Map<string, string[]>];
   vaultBlobPresent: [{ hash: string }, boolean];
   vaultBlobOpen: [
     { hash: string; key: Uint8Array; keyEpoch: number },
@@ -339,10 +368,14 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
   );
 }
 
-/** Message types sent from worker back to main thread */
-export type WorkerResponse =
-  | { id: number; type: 'ok'; data?: unknown; t?: WorkerTiming }
-  | { id: number; type: 'error'; message: string; t?: WorkerTiming };
+/** Message types sent from worker back to main thread. `clean`: every write so
+ *  far is on disk, so ending the worker loses nothing. A periodic flush says so
+ *  too, with a `flushed` message. */
+export type WorkerResponse = {
+  id: number;
+  clean?: boolean;
+  t?: WorkerTiming;
+} & ({ type: 'ok'; data?: unknown } | { type: 'error'; message: string });
 
 /** How long a message waited in {@link workQueue} before its handler ran
  *  (`q`) and how long the handler took (`w`), in milliseconds. Measured here
@@ -371,6 +404,56 @@ function flushSnapshots(items: { outbox?: ClientDbOutboxWrite }[]): void {
   flushNow();
 }
 
+const putOne = {
+  putResourceWithSnapshot: (m: RpcReq<'putResourceWithSnapshot'>) =>
+    m.snapshot
+      ? db!.putResourceWithSnapshot(m.jsonAd, m.snapshot)
+      : db!.putResource(m.jsonAd),
+  putLoroSnapshot: (m: RpcReq<'putLoroSnapshot'>) =>
+    db!.putLoroSnapshot(
+      m.subject,
+      m.snapshot,
+      m.lastCommit ?? null,
+      m.replace ?? null,
+    ),
+};
+
+/**
+ * Store a batch with one flush. The database refuses a whole batch for one bad
+ * item, so then the items are stored one by one and only the bad ones fail.
+ * That happens here and not in the tab, so nothing sent later (a removal, a
+ * newer write) can get in between. Storing an item again is harmless, and its
+ * outbox rows were not written yet: those only follow a stored item.
+ */
+async function putBatch<T extends { outbox?: ClientDbOutboxWrite }>(
+  { items, perItem }: { items: T[]; perItem?: boolean },
+  putAll: () => Promise<void>,
+  put: (item: T) => Promise<void>,
+): Promise<BatchErrors> {
+  const errors: BatchErrors = items.map(() => null);
+
+  try {
+    await putAll();
+  } catch (batchError) {
+    // After a trap nothing works until the page replaced this worker.
+    if (!perItem || batchError instanceof WebAssembly.RuntimeError)
+      throw batchError;
+
+    for (const [i, item] of items.entries()) {
+      try {
+        await put(item);
+      } catch (e) {
+        if (e instanceof WebAssembly.RuntimeError) throw e;
+        errors[i] = errorMessage(e);
+      }
+    }
+  }
+
+  flushSnapshots(items.filter((_, i) => errors[i] === null));
+
+  return errors;
+}
+
 type Handlers = {
   [K in RpcType]: (req: RpcReq<K>) => RpcRes<K> | Promise<RpcRes<K>>;
 };
@@ -393,8 +476,9 @@ const handlers: Handlers = {
     return initPromise;
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
+  peerReconcileDue: m => db!.peerReconcileDue(m.session),
   createPeerSession: m =>
-    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
+    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge, m.ownAgent),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),
   closePeerSession: m => db!.closePeerSession(m.session),
   getResource: m => db!.getResource(m.subject),
@@ -427,35 +511,35 @@ const handlers: Handlers = {
     dirty = true;
   },
   putResourceWithSnapshot: async m => {
-    if (m.snapshot) await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
-    else await db!.putResource(m.jsonAd);
+    await putOne.putResourceWithSnapshot(m);
     flushSnapshots([m]);
   },
-  putResourcesWithSnapshots: async ({ items }) => {
-    await db!.putResourcesWithSnapshots(
-      items.map(item => item.jsonAd),
-      items.map(item => item.snapshot ?? null),
-    );
-    flushSnapshots(items);
-  },
+  putResourcesWithSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putResourcesWithSnapshots(
+          m.items.map(item => item.jsonAd),
+          m.items.map(item => item.snapshot ?? null),
+        ),
+      putOne.putResourceWithSnapshot,
+    ),
   putLoroSnapshot: async m => {
-    await db!.putLoroSnapshot(
-      m.subject,
-      m.snapshot,
-      m.lastCommit ?? null,
-      m.replace ?? null,
-    );
+    await putOne.putLoroSnapshot(m);
     flushSnapshots([m]);
   },
-  putLoroSnapshots: async ({ items }) => {
-    await db!.putLoroSnapshots(
-      items.map(item => item.subject),
-      items.map(item => item.snapshot),
-      items.map(item => item.lastCommit ?? null),
-      items.map(item => !!item.replace),
-    );
-    flushSnapshots(items);
-  },
+  putLoroSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putLoroSnapshots(
+          m.items.map(item => item.subject),
+          m.items.map(item => item.snapshot),
+          m.items.map(item => item.lastCommit ?? null),
+          m.items.map(item => !!item.replace),
+        ),
+      putOne.putLoroSnapshot,
+    ),
   outboxEntries: m => db!.outboxEntries(m.agent) as string[],
   outboxWrite: m => {
     writeOutbox(m);
@@ -474,7 +558,7 @@ const handlers: Handlers = {
     dirty = true;
   },
   removeResource: async m => {
-    await db!.removeResource(m.subject);
+    await db!.removeResource(m.subject, m.destroyedAt);
     dirty = true;
   },
   query: m =>
@@ -514,6 +598,22 @@ const handlers: Handlers = {
   flush: () => {
     db!.flush();
     dirty = false;
+  },
+  // The last message a worker gets, when its page goes into the back/forward
+  // cache. Dropping the database closes its OPFS handle at once: a worker that
+  // is frozen before it ends would otherwise keep the file locked.
+  release: async () => {
+    // An open that failed left nothing to close.
+    await initPromise?.catch(() => undefined);
+    const open = db;
+    if (!open) return;
+
+    try {
+      flushNow();
+    } finally {
+      db = null;
+      open.free();
+    }
   },
   exportAllResources: () => db!.exportAllResources(),
   importAllResources: async m => {
@@ -586,6 +686,7 @@ const handlers: Handlers = {
 
     return summary;
   },
+  vaultLane: m => db!.vaultLane(m.drivePseudonym, m.laneHeads),
   vaultPullPlan: m =>
     db!.vaultPullPlan(
       m.drivePseudonym,
@@ -602,7 +703,7 @@ const handlers: Handlers = {
     db!.vaultCommitSegment(m.drivePseudonym, m.devicePubkey, m.segment);
     flushNow();
   },
-  vaultFileHashes: m => db!.vaultFileHashes(m.driveSubject),
+  vaultFileChunks: m => db!.vaultFileChunks(m.driveSubject),
   vaultBlobPresent: m => db!.vaultBlobPresent(m.hash),
   vaultBlobOpen: m => db!.vaultBlobOpen(m.hash, m.key, m.keyEpoch),
   vaultBlobChunk: m => db!.vaultBlobChunk(m.hash, m.key, m.keyEpoch, m.index),
@@ -675,8 +776,9 @@ const handlers: Handlers = {
     db!.getVersionVectorsForSubjects(m.subjects),
 };
 
-/** `init` creates the database, and `flush` has always run without waiting for it. */
-const WITHOUT_DB = new Set<RpcType>(['init', 'flush']);
+/** `init` creates the database, `flush` has always run without waiting for it,
+ *  and `release` also ends a worker whose open failed. */
+const WITHOUT_DB = new Set<RpcType>(['init', 'flush', 'release']);
 
 async function handleMessage(msg: WorkerRequest): Promise<unknown> {
   const handler = handlers[msg.type] as
@@ -929,16 +1031,18 @@ let dirty = false;
 setInterval(() => {
   if (!dirty || !db) return;
 
-  dirty = false;
   // Route the flush through the same queue as writes so it never races an
   // in-flight mutation against the single redb instance.
   workQueue = workQueue.then(async () => {
+    // Flushed since, or closed by a `release`.
+    if (!dirty || !db) return;
+
     try {
-      db!.flush();
+      flushNow();
+      self.postMessage({ type: 'flushed' });
     } catch (e) {
-      // Re-arm so the next tick retries; a transient flush failure shouldn't
-      // permanently strand un-persisted writes.
-      dirty = true;
+      // Still dirty, so the next tick retries; a transient flush failure
+      // shouldn't permanently strand un-persisted writes.
       console.error('[ClientDb] OPFS flush failed:', e);
       reportTrap(e);
     }
@@ -1037,9 +1141,10 @@ function respond(
           id,
           type: 'error',
           message: errorMessage(outcome.error),
+          clean: !dirty,
           t,
         }
-      : { id, type: 'ok', data: outcome.data, t };
+      : { id, type: 'ok', data: outcome.data, clean: !dirty, t };
 
   self.postMessage(response);
 }
@@ -1058,6 +1163,9 @@ async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
     respond(msg.id, { error }, timing());
     reportTrap(error);
   }
+
+  // Ending closes the file too, should the release itself have failed.
+  if (msg.type === 'release') self.close();
 }
 
 /** Take the oldest background request, unless it arrived after a request that

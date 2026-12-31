@@ -1,25 +1,51 @@
-import { isNotFound } from './error.js';
+import { Datatype } from './datatypes.js';
+import { ai } from './ontologies/ai.js';
 import { core } from './ontologies/core.js';
-import type { Resource } from './resource.js';
+import type { SaveOptions } from './resource.js';
+import { createSlotSeed, isSlotOrigin } from './slot.js';
+import {
+  ensureSlot,
+  followPointer,
+  isSlotMintingEnabled,
+} from './slot-ensure.js';
+import {
+  slotValues,
+  standardSlots,
+  type StandardSlot,
+} from './standard-slots.js';
 import type { Store } from './store.js';
+
+export interface DriveLocationOptions {
+  /**
+   * Make a new location when the current one is in the Trash, for things that
+   * must not be filed there. By default the trashed one stays in use.
+   */
+  replaceTrashed?: boolean;
+  /** How a location made here is saved. */
+  save?: SaveOptions;
+}
 
 /**
  * Standard locations are well-known resources inside a Drive (the Comments
- * folder, the default ontology, the tag list, …) that clients find by
- * following a dedicated property on the Drive itself — never by name or by
- * guessing subjects. This helper is the generic get-or-create for such a
- * pointer: read the property, or create the resource and set the pointer.
+ * folder, the default ontology, …) that clients find by following a dedicated
+ * property on the Drive itself, never by name. This is the get-or-create for
+ * such a pointer.
  *
- * Creation is client-side and signed by the current agent (requires write on
- * the drive). Calls in one store are single-flight. Two devices racing on
- * first use can still each create a resource and LWW decides which pointer
- * wins; the loser stays a child (the child lists hide such copies).
+ * What it makes is a slot (`planning/slot-ids.md`): two devices that each make
+ * one while offline make the same one. While slots are not made yet
+ * ({@link isSlotMintingEnabled}), and in a drive with an address instead of an
+ * Atomic ID, it is an ordinary resource. Two devices then each make one and
+ * last-writer-wins picks the pointer; the child lists hide the other copy.
+ *
+ * Creation is client-side and signed by the current agent. Calls in one store
+ * are single-flight.
  */
 export function getOrCreateDriveLocation(
   store: Store,
   driveSubject: string,
   pointerProperty: string,
-  create: { isA: string; name: string },
+  location: StandardSlot,
+  options: DriveLocationOptions = {},
 ): Promise<string> {
   // Single-flight per (drive, pointer): callers in one tab (a menu, a panel and
   // a drop handler at once) would otherwise each find no pointer, each create
@@ -36,7 +62,13 @@ export function getOrCreateDriveLocation(
 
   if (pending) return pending;
 
-  const request = findOrCreate(store, driveSubject, pointerProperty, create);
+  const request = findOrCreate(
+    store,
+    driveSubject,
+    pointerProperty,
+    location,
+    options,
+  );
   requests.set(key, request);
   // Settled either way: a later call re-reads the (now set) pointer, or retries.
   const forget = () => requests.delete(key);
@@ -50,72 +82,57 @@ const inflight = new WeakMap<Store, Map<string, Promise<string>>>();
 async function findOrCreate(
   store: Store,
   driveSubject: string,
-  pointerProperty: string,
-  create: { isA: string; name: string },
+  pointer: string,
+  location: StandardSlot,
+  { replaceTrashed, save }: DriveLocationOptions,
 ): Promise<string> {
-  // An unhosted drive has no server to ask: only this device's copy answers
-  // (filled by a Cloud Vault restore or a paired device, when there is one).
-  const isUnhosted = store.isUnhostedSubject(driveSubject);
-  const askServer = store.serverConnected && !isUnhosted;
-  let drive = await store.getResource(driveSubject);
-  let existing = drive.get(pointerProperty) as string | undefined;
+  const found = isSlotOrigin(driveSubject)
+    ? await ensureSlot(
+        store,
+        createSlotSeed({ origin: driveSubject, ...location }),
+        { pointer, replaceTrashed, save },
+      )
+    : (await followPointer(store, driveSubject, { pointer, replaceTrashed }))
+        .target;
 
-  // The pointer may have been set by another device after this one loaded the
-  // drive, and a drive that is not the open one is not pushed here. Creating
-  // now would add a second location and move the pointer to it, so ask the
-  // server before concluding there is none.
-  if (!existing && askServer) {
-    drive = await refetched(store, driveSubject, drive);
-    existing = drive.get(pointerProperty) as string | undefined;
-  }
+  if (found) return found;
 
-  if (existing) {
-    let target = await store.getResource(existing);
-
-    if (target.error && askServer) {
-      target = await refetched(store, existing, target);
-    }
-
-    if (!target.error) {
-      return existing;
-    }
-
-    // Only a target the server does not have is a stale pointer, to be
-    // overwritten below. A read that failed for another reason (offline,
-    // unauthorized, not synced yet) says nothing about it: creating a new
-    // location then would orphan the real one and what is in it.
-    if (!isNotFound(target.error) || (!askServer && !isUnhosted)) {
-      throw target.error;
-    }
-  }
-
+  const [isA] = location.isA;
   const resource = await store.newResource({
     parent: driveSubject,
-    isA: create.isA,
-    propVals: { [core.properties.name]: create.name },
+    isA,
+    propVals: {
+      [core.properties.name]: location.name,
+      ...slotValues(location.extra),
+    },
   });
-  await resource.save();
+  await resource.save(save);
   store.notifyResourceManuallyCreated(resource);
 
-  await drive.set(pointerProperty, resource.subject);
-  await drive.save();
+  // Every pointer is a link. Saying so keeps the write working, and tagged, on
+  // a server that predates the property and cannot tell.
+  const drive = await store.getResource(driveSubject);
+  await drive.set(pointer, resource.subject, true, Datatype.ATOMIC_URL);
+  await drive.save(save);
 
   return resource.subject;
 }
 
-/** The server's copy of a resource, or `fallback` when it cannot be asked. */
-async function refetched<T extends Resource>(
+/**
+ * Where a new AI chat goes: the "AI Chats" folder of the private drive, or the
+ * drive itself while slots are not made yet. Older chats stay where they are,
+ * and lists of chats go by class.
+ */
+export async function aiChatsParent(
   store: Store,
-  subject: string,
-  fallback: T,
-): Promise<T> {
-  try {
-    return (await store.fetchResourceFromServer(subject)) as T;
-  } catch {
-    return fallback;
-  }
-}
+  privateDrive: string,
+): Promise<string> {
+  if (!isSlotMintingEnabled()) return privateDrive;
 
-/** Description of the auto-created default ontology; marks it as not user-made. */
-export const DEFAULT_ONTOLOGY_DESCRIPTION =
-  'The default ontology of this drive. Classes and properties created in this drive are organized here.';
+  return getOrCreateDriveLocation(
+    store,
+    privateDrive,
+    ai.properties.aiChatsFolder,
+    standardSlots.aiChats,
+  );
+}

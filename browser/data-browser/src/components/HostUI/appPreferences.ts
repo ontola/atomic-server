@@ -1,7 +1,9 @@
 // @wc-ignore-file
+import type { JSONValue } from '@tomic/react';
+import { preferenceMistake } from '@chunks/AppPage/checkAnswers.js';
+
 const maxEntries = 64;
 const maxKeyLength = 128;
-const maxValueLength = 16_384;
 const maxSerializedLength = 65_536;
 
 type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -15,20 +17,14 @@ export function appPreferences(
   const namespace =
     'atomic:view-preferences:v1:' + JSON.stringify([account, app]);
 
-  function read(): Map<string, string> {
+  function read(): Map<string, JSONValue> {
     const saved = storage.getItem(namespace);
-    if (!saved) return new Map();
-    const entries = Object.entries(JSON.parse(saved));
 
-    return new Map(
-      entries.filter(
-        (pair): pair is [string, string] => typeof pair[1] === 'string',
-      ),
-    );
+    return new Map(saved ? Object.entries(JSON.parse(saved)) : []);
   }
 
   return {
-    all: (): Record<string, string> => Object.fromEntries(read()),
+    all: (): Record<string, JSONValue> => Object.fromEntries(read()),
     set(key: unknown, value: unknown): void {
       if (
         typeof key !== 'string' ||
@@ -38,16 +34,12 @@ export function appPreferences(
         throw new Error('Invalid app preference key');
       }
 
-      if (
-        value !== null &&
-        (typeof value !== 'string' || value.length > maxValueLength)
-      ) {
-        throw new Error('Invalid app preference value');
-      }
+      const mistake = preferenceMistake(value);
+      if (mistake) throw new Error(mistake);
 
       const entries = read();
       if (value === null) entries.delete(key);
-      else entries.set(key, value);
+      else entries.set(key, value as JSONValue);
       const serialized = JSON.stringify(Object.fromEntries(entries));
 
       if (

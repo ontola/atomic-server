@@ -199,6 +199,28 @@ void main() {
     expect(await improve(make()), isTrue);
   });
 
+  test('an answer is not written as the account that signed in meanwhile',
+      () async {
+    final ai = make(
+        hosted: () async => HostedAi(
+              status: status,
+              completions: (_, __, ___) async* {
+                agent = 'other';
+                yield {
+                  'choices': [
+                    {
+                      'delta': {'content': good}
+                    }
+                  ]
+                };
+              },
+              enable: () async => {},
+            ));
+    await remember(ai, 'one');
+    expect(await improve(ai), isFalse);
+    expect(written, isEmpty);
+  });
+
   test('only a complete and sensible answer is used', () {
     String json(Object? title, Object? due, Object? repeat) =>
         jsonEncode({'title': title, 'due': due, 'repeat': repeat});

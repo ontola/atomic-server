@@ -27,11 +27,6 @@ export {
   type QuickAddSpec,
 } from '@tomic/table';
 
-/** Whether pressing the button can do anything yet. */
-export function isQuickAddComplete(spec: QuickAddSpec): boolean {
-  return spec.label !== '';
-}
-
 /**
  * Creates one row from a quick-add, and saves it.
  *
@@ -48,11 +43,14 @@ export async function createQuickAddRow(
     typed?: string;
     /** The row class's properties, so a preset knows the datatype it writes. */
     properties: Property[];
+    /** What the view filters on; the typed value and the presets win. */
+    filterValues?: Record<string, JSONValue>;
   },
 ): Promise<Resource> {
-  const { table, rowClass, spec, typed, properties } = opts;
+  const { table, rowClass, spec, typed, properties, filterValues } = opts;
 
   const propVals: Record<string, JSONValue> = {
+    ...filterValues,
     [commits.properties.createdAt]: Date.now(),
   };
 

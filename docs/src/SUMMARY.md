@@ -86,6 +86,7 @@
   - [Sync performance](atomic-sync/performance.md)
   - [Browser peer sync (WebRTC)](browser-peer-sync.md)
   - [Remote peers](atomic-sync/remote-peers.md)
+  - [Calendar feeds](calendar-feeds.md)
 
 - [atomic.place](all-in-one-workspace.md)
   - [Run it: hosted, desktop or your own server](atomicserver/gui.md)
@@ -98,6 +99,7 @@
   - [Connect AI agents (MCP)](app/connect-ai-agents.md)
   - [Canvas](app/canvas.md)
   - [Folders and drives](app/folders-and-drives.md)
+  - [Back up to a folder](app/backup-folder.md)
   - [Sharing](app/sharing.md)
   - [Interface language](app/language.md)
   - [Apps](app/apps.md)
@@ -121,6 +123,7 @@
       - [Classes](schema/classes.md)
       - [Datatypes](schema/datatypes.md)
       - [Property identity](schema/property-identity.md)
+      - [Slot ids](schema/slot-ids.md)
       - [Lenses](schema/lenses.md)
       - [JSON Schema](schema/json-schema.md)
       - [Translations & Localization](schema/translations.md)
@@ -141,6 +144,7 @@
     - [IPFS](interoperability/ipfs.md)
     - [SQL](interoperability/sql.md)
     - [Graph Databases](interoperability/graph-database.md)
+    - [Publication feeds](interoperability/sync-feed.md)
 
 ---
 

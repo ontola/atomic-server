@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { StoreSyncStatus } from '@tomic/lib';
+import type { Store, StoreSyncStatus } from '@tomic/lib';
 import {
   deriveNodeStatuses,
+  driveContents,
   currentDriveSync,
   currentDriveValue,
   driveHostedByNode,
@@ -33,6 +34,56 @@ describe('drive-specific server status', () => {
     } as StoreSyncStatus;
     expect(deriveNodeStatuses(status, false).server).toBe('synced');
     expect(deriveNodeStatuses(status, true).server).toBe('unsynced');
+  });
+});
+
+describe('what an empty list in a drive means', () => {
+  const drive = 'https://node.example/drive';
+  // The store of someone who may read only a part of the drive: its finished
+  // sync does not count as a complete one.
+  const store = {
+    hasServer: true,
+    getServerUrl: () => 'https://node.example',
+    isUnhostedDrive: () => false,
+    isLiveSyncedDrive: () => true,
+    hasCompletedDriveSyncFor: () => false,
+    normalizeSubject: (subject: string) => subject,
+    outbox: { getEntry: () => undefined },
+  } as unknown as Store;
+  const status = (over: Partial<StoreSyncStatus>) =>
+    ({ drive, serverConnected: true, ...over }) as StoreSyncStatus;
+  const synced = { drive, count: 3, timestamp: 100 };
+
+  it('waits for the first sync', () => {
+    expect(driveContents(store, drive, status({}))).toBe('starting');
+    expect(
+      driveContents(store, drive, status({ serverConnected: false })),
+    ).toBe('unreachable');
+  });
+
+  it('is known after the sync of a partly readable drive', () => {
+    const lastDriveSync = synced as StoreSyncStatus['lastDriveSync'];
+
+    for (const serverConnected of [true, false])
+      expect(
+        driveContents(store, drive, status({ lastDriveSync, serverConnected })),
+      ).toBe('known');
+  });
+
+  it('does not take the sync of another drive for its own', () => {
+    const other = 'https://node.example/other';
+    const lastDriveSync = {
+      ...synced,
+      drive: other,
+    } as StoreSyncStatus['lastDriveSync'];
+
+    expect(
+      driveContents(
+        store,
+        drive,
+        status({ drive: other, lastDriveSync, serverConnected: false }),
+      ),
+    ).toBe('unreachable');
   });
 });
 

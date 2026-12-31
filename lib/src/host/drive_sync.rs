@@ -61,6 +61,9 @@ pub enum State {
     Syncing,
     /// The last exchange completed.
     Done,
+    /// Linked to a device over a transport that does not say how far it is
+    /// ([`add_linked`]). Changes cross by themselves.
+    Connected,
     /// The last attempt got no connection.
     Unreachable,
     /// The last attempt connected, but ended before it was complete.
@@ -78,6 +81,7 @@ impl State {
             State::Connecting => "connecting",
             State::Syncing => "syncing",
             State::Done => "done",
+            State::Connected => "connected",
             State::Unreachable => "unreachable",
             State::Stopped => "stopped",
             State::NotTaken => "not_taken",
@@ -160,12 +164,12 @@ struct Failure {
     retrying: bool,
 }
 
-/// A change of `subject` that is on the other side: the state it has there (a
-/// version vector), or none when it was deleted there.
+/// A change of `subject` that is on the other side: the state it has there, as
+/// a version vector.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     subject: String,
-    version: Option<HashMap<String, i32>>,
+    version: HashMap<String, i32>,
 }
 
 impl Change {
@@ -174,28 +178,18 @@ impl Change {
     pub fn update(store: &crate::Db, subject: &str, update: &[u8]) -> Option<Self> {
         Some(Self {
             subject: pure(store, subject),
-            version: Some(crate::loro::AtomicLoroDoc::vv_map_from_snapshot(update).ok()?),
+            version: crate::loro::AtomicLoroDoc::vv_map_from_snapshot(update).ok()?,
         })
-    }
-
-    pub fn deletion(store: &crate::Db, subject: &str) -> Self {
-        Self {
-            subject: pure(store, subject),
-            version: None,
-        }
     }
 
     /// Whether `store` does not have it.
     pub fn is_missing_from(&self, store: &crate::Db) -> bool {
-        let Some(version) = &self.version else {
-            return store.has_stored_resource(&self.subject.as_str().into());
-        };
         if crate::sync::tombstones::is_tombstoned(store, &self.subject) {
             return false;
         }
         let here = crate::db::version_vectors::read(&*store.kv, self.subject.as_bytes())
             .unwrap_or_default();
-        version
+        self.version
             .iter()
             .any(|(peer, counter)| here.get(peer).is_none_or(|have| have < counter))
     }
@@ -347,16 +341,12 @@ impl Registry {
             .find(|c| c.subject == change.subject);
         match earlier {
             // One entry per resource, however often it changes.
-            Some(Change {
-                version: Some(earlier),
-                ..
-            }) if change.version.is_some() => {
-                for (peer, counter) in change.version.into_iter().flatten() {
-                    let known = earlier.entry(peer).or_default();
+            Some(earlier) => {
+                for (peer, counter) in change.version {
+                    let known = earlier.version.entry(peer).or_default();
                     *known = counter.max(*known);
                 }
             }
-            Some(earlier) => *earlier = change,
             None => left.changes.push(change),
         }
     }
@@ -680,6 +670,16 @@ pub fn change_not_taken(drive: &str, node_id: &str, change: Change, connect_to_g
     with(|r| r.change_not_taken(drive, party, change, connect_to_get, now));
 }
 
+/// Whether `drive` may be here in part: an exchange about it is under way, or
+/// the last one broke off after the other side answered.
+pub fn is_arriving(drive: &str) -> bool {
+    with(|r| {
+        r.drives.get(&key(drive)).is_some_and(|d| {
+            d.runs.iter().any(|run| run.connected) || d.failures.values().any(|f| f.connected)
+        })
+    })
+}
+
 /// Forget the changes that were not taken and that `store` has by now: they
 /// arrived by another route. Call it before [`snapshot`].
 pub fn settle(store: &crate::Db) {
@@ -779,6 +779,30 @@ pub fn snapshot(known: impl Fn(&str, &Party) -> Known) -> Vec<Status> {
     with(|r| r.snapshot(crate::utils::now(), &known))
 }
 
+/// Adds that a device is linked now for each of `drives`, over a transport that
+/// does not report here (`sync::webrtc`). Such a link carries all of the drive,
+/// so it says more than an exchange with another side that is over, failed or
+/// did not start. One that runs, or left something out, says more than the link.
+pub fn add_linked(statuses: &mut Vec<Status>, drives: impl IntoIterator<Item = String>) {
+    for drive in drives {
+        let known = statuses.iter().position(|s| key(&s.drive) == key(&drive));
+        let earlier = known.map(|i| &statuses[i]);
+        if earlier.is_some_and(|s| s.connected || s.state == State::NotTaken) {
+            continue;
+        }
+        let linked = Status {
+            state: State::Connected,
+            connected: true,
+            last_ok_ms: earlier.and_then(|s| s.last_ok_ms),
+            ..Status::waiting(drive)
+        };
+        match known {
+            Some(i) => statuses[i] = linked,
+            None => statuses.push(linked),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -874,7 +898,7 @@ mod tests {
         let (mac, server) = (Party::device("mac"), Party::server("https://a.example"));
         let change = |subject: &str| Change {
             subject: subject.into(),
-            version: Some(HashMap::from([("1".to_string(), 3)])),
+            version: HashMap::from([("1".to_string(), 3)]),
         };
         // An older success with the same device.
         let id = connected(&mut r, &mac, 0);
@@ -908,13 +932,13 @@ mod tests {
         for counter in [3, 7, 5] {
             let change = Change {
                 subject: "a".into(),
-                version: Some(HashMap::from([("1".to_string(), counter)])),
+                version: HashMap::from([("1".to_string(), counter)]),
             };
             r.change_not_taken(DRIVE, mac.clone(), change, false, 10);
         }
         let left = &r.drives[&key(DRIVE)].not_taken[&mac].changes;
         assert_eq!(left.len(), 1, "one entry per resource");
-        assert_eq!(left[0].version.as_ref().unwrap()["1"], 7);
+        assert_eq!(left[0].version["1"], 7);
         let s = see(&r, 11);
         assert_eq!((s.state, s.connect_to_get), (State::NotTaken, false));
 
@@ -965,6 +989,43 @@ mod tests {
         let id = r.begin(DRIVE, Party::device("mac"), 4);
         r.end(id, false, 5);
         assert_eq!(see(&r, 6).state, State::Unreachable);
+    }
+
+    #[test]
+    fn a_linked_device_says_more_than_one_that_is_away() {
+        let status = |drive: &str, state, connected| Status {
+            state,
+            connected,
+            ..Status::waiting(drive.into())
+        };
+        let mut all = vec![
+            status("did:ad:away", State::Unreachable, false),
+            status("did:ad:earlier", State::Done, false),
+            status("did:ad:missing", State::Waiting, false),
+            status("did:ad:live", State::Done, true),
+            status("did:ad:busy", State::Syncing, true),
+            status("did:ad:left-out", State::NotTaken, false),
+            status("did:ad:not-linked", State::Unreachable, false),
+        ];
+        let linked = ["away", "earlier", "missing", "live", "busy", "left-out"];
+        // The other spelling, and one nothing was known about.
+        let linked = linked.iter().chain(&["new"]).map(|d| format!("atomic:{d}"));
+        add_linked(&mut all, linked);
+        let states: Vec<State> = all.iter().map(|s| s.state).collect();
+        assert_eq!(
+            states,
+            [
+                State::Connected,
+                State::Connected,
+                State::Connected,
+                State::Done,
+                State::Syncing,
+                State::NotTaken,
+                State::Unreachable,
+                State::Connected,
+            ]
+        );
+        assert!(all[0].connected);
     }
 
     // The process-wide registry: a drive of its own per test.

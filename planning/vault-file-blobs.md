@@ -18,6 +18,28 @@ end-to-end encryption as the rest of the vault.
   growing in whole MiB past 64 chunks (`blob_chunks`, a pure function of the
   length; at most 63 MiB per chunk, so about 4 GiB per file). A sealed chunk is
   `BLOB_SEAL_OVERHEAD` (46) bytes larger.
+- **A file in chunks goes chunk by chunk.** The desktop app's virtual drive
+  cuts a file over 4 MiB with FastCDC (`chunks` on the File) and stores nothing
+  under the hash of the whole. Each chunk is a vault file of its own, addressed
+  by its own hash, as in the backup folder (`host/folder_backup.rs`). An edit
+  uploads the chunks it changed, and a restore checks each chunk by its hash.
+  The envelope, the layout and the control plane do not know about this.
+  - A File resource is named by the hash of its whole everywhere, with its
+    chunks next to it: `drive_file_chunks` in Rust, `vaultFileChunks` over
+    WASM and Tauri, `VaultFiles` in `helpers/managed/vaultFiles.ts`. What a
+    person reads counts those files, never the blobs.
+    A file that is one blob is in there with an empty list. Each call reads the
+    whole drive, so a repair makes one per batch of downloads.
+  - A file in chunks can also be here, or in the vault, as one blob: from
+    before it was cut, say. A backup sends the whole when that is all a device
+    has, and a restore takes either. The backup folder does the same, writes
+    nothing for a file it has complete in one form, and removes neither form
+    while the drive refers to the file. So every reader of `chunks` falls back to
+    the whole (`read_blob` in `desktop/src/vfs.rs`, `localFileBytes` in
+    `@tomic/lib`).
+  - Not the same cut as `blob_chunks`, which splits any vault file into
+    objects of 8 MiB by position; a FastCDC chunk is at most 4 MiB, so one
+    object.
 - **Control plane (atomic-saas `main`).** Objects of kind `blob` with
   `content_hash` = the keyed id and `chunk_index`; `size_bytes` is the sealed
   size and is what the vault is charged. `upload-urls` answers `already_stored`
@@ -38,7 +60,7 @@ end-to-end encryption as the rest of the vault.
   multi-chunk file, same file twice in one vault uploads one blob, two vaults
   with identical bytes have unrelated ids and independent restores, missing and
   corrupt files are counted, chunk swap/reorder/short/wrong-key fail.
-- WASM `ClientDb`: `vaultFileHashes`, `vaultBlobPresent`, `vaultBlobOpen(hash,
+- WASM `ClientDb`: `vaultFileChunks`, `vaultBlobPresent`, `vaultBlobOpen(hash,
   key, epoch)` (verifies the bytes against their hash, derives the id, returns
   the plan with sealed sizes), `vaultBlobChunk` (returns the sealed chunk),
   `vaultBlobClose`, `vaultBlobRestore(key, epoch, id, sealedChunks, wanted)`.
@@ -46,12 +68,21 @@ end-to-end encryption as the rest of the vault.
 - Browser (`helpers/managed/vault.ts`): `backupDrive` runs `backupBlobs` after
   the history pass (and when the history had nothing new). `restoreDrive` and
   `restoreDriveToSnapshot` (the snapshot picker) run `restoreDriveBlobs`; the
-  snapshot path wants the snapshot's own files (read from `internalId` in its
-  resources), not the drive's current ones. Outcomes are reported as restored /
-  present / missing / unreadable.
+  snapshot path wants the snapshot's own files (read from `internalId` and
+  `chunks` in its resources), not the drive's current ones. Outcomes are reported as restored /
+  present / missing / unreadable. The desktop app also runs it by itself for the
+  files it lacks (`fetchMissingFiles`).
+- A drive opens once its documents are in; the files follow
+  (`filesInBackground`, `followRestoredFiles`), small ones four at a time. The
+  first backup pass after an interruption goes on with them. Everything that
+  fetches files (a restore, a snapshot, `fetchMissingFiles`, "Recover from Cloud
+  Vault" in `vaultFileRepair.ts`) goes through one queue per database
+  (`restoreDriveFiles`), so no file is fetched twice, and the Sync page calls
+  none missing while they come in. A backup meanwhile only skips the files that
+  are not here yet; it tells the vault nothing about them.
 - A small localStorage cache (plain hash to keyed id, per drive) saves reading
-  every file on each pass just to learn an id the vault already holds. Pure
-  speed: a missing or wrong entry only means the file is read.
+  every file on each pass just to learn an id the vault already holds, and
+  downloading a stored file only to learn it is one this device has.
 - VaultPanel and the docs say files are included, encrypted on the device like
   everything else, and counted toward this backup's storage.
 
@@ -76,8 +107,16 @@ history only.
    whole file sits in WASM memory while it is uploaded or restored (restore also
    holds its chunks in JS). A ranged read in the blob store would remove that.
 3. A restore from a downloaded backup file does not carry files.
-4. Restore opens every stored file once to learn its plain hash, including files
-   deleted since. A per-vault index of keyed id to plain hash, sealed in a
+4. Restore opens stored files to learn their plain hash until it has all it
+   wants, including files deleted since, unless this device knows the hash. A per-vault index of keyed id to plain hash, sealed in a
    checkpoint, would avoid that.
-5. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
+5. Files in chunks sync chunk by chunk since 27 Dec 2026: whoever receives the
+   File asks for each chunk by its own hash (`lib/src/sync/wanted_blobs.rs`,
+   "Blobs" in `docs/src/websockets.md`). Left:
+   - The app shows nothing when a synced drive still lacks bytes of files.
+     `ReplicateOutcome::files_missing` knows it; `/replicate-drive` says it in
+     its text, which the app does not read.
+   - The virtual drive reads files from this device only, so one that was taken
+     from a host cannot be opened there, in chunks or not.
+6. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
    prefix. Vault objects live under `vault/`, so keep them out of its scope.

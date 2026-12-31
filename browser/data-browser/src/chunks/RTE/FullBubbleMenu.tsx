@@ -1,7 +1,10 @@
-import { BubbleMenu } from '@tomic/resource-ui/chunks/RTE/BubbleMenu';
+import {
+  BubbleMenu,
+  type BubbleMenuProps,
+} from '@tomic/resource-ui/chunks/RTE/BubbleMenu';
 import { useTipTapEditor } from '@tomic/resource-ui/chunks/RTE/TiptapContext';
 
-export const FullBubbleMenu: React.FC = () => {
+export const FullBubbleMenu: React.FC<BubbleMenuProps> = props => {
   const editor = useTipTapEditor();
 
   // A destroyed editor keeps its `view` — TipTap flips `isDestroyed` instead
@@ -11,5 +14,5 @@ export const FullBubbleMenu: React.FC = () => {
     return null;
   }
 
-  return <BubbleMenu />;
+  return <BubbleMenu {...props} />;
 };

@@ -5,8 +5,10 @@ mod ai_chat_migration;
 #[cfg(test)]
 mod ai_chat_migration_test;
 pub mod app_agent;
+pub mod app_errors;
 pub mod blob_backend;
 pub mod blob_gc;
+mod blob_refs;
 pub mod bring_along;
 mod canonical_scheme;
 mod chat_migration;
@@ -18,7 +20,9 @@ mod compressed_kv;
 pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
+pub mod feed_log;
 mod index_keys;
+pub mod kept_drives;
 pub mod kv_store;
 #[cfg(feature = "db-sled")]
 mod migrations;
@@ -34,6 +38,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+pub mod removed_drives;
 mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
@@ -64,6 +69,7 @@ mod val_prop_sub_index;
 pub mod version_vectors;
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -150,6 +156,39 @@ struct RemovedSubject {
     subject: Subject,
     /// See [`DbEvent::Destroyed::drive`]: read before the resource was gone.
     drive: Option<Subject>,
+    /// See [`DbEvent::Destroyed::rights`].
+    rights: Arc<PropVals>,
+}
+
+/// Who could read `resource`, as the properties a rights check looks at. The
+/// ancestors removed with it (`above`) are folded in, because they are gone
+/// when the check runs: their grants join its own, and its parent becomes the
+/// first ancestor that stays.
+fn rights_of_removed(resource: &Resource, above: Option<&PropVals>) -> PropVals {
+    let mut readers: Vec<String> = [
+        resource.get(urls::READ).ok(),
+        resource.get(urls::WRITE).ok(),
+        above.and_then(|above| above.get(urls::READ)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|grants| grants.to_subjects(None).ok())
+    .flatten()
+    .collect();
+    readers.sort_unstable();
+    readers.dedup();
+    let mut rights = PropVals::new();
+    rights.insert(urls::READ.into(), readers.into());
+    for prop in [urls::PARENT, urls::DRIVE_PROP] {
+        let value = match above {
+            Some(above) => above.get(prop),
+            None => resource.get(prop).ok(),
+        };
+        if let Some(value) = value {
+            rights.insert(prop.into(), value.clone());
+        }
+    }
+    rights
 }
 
 /// Event emitted when a resource is created, updated, or deleted.
@@ -185,6 +224,11 @@ pub enum DbEvent {
         /// clients subscribe per drive and not per resource, a `None` here
         /// means no client is ever told.
         drive: Option<Subject>,
+        /// Who could read this resource, read before it was removed: `read`,
+        /// `parent` and `drive` as a rights check needs them now that it and
+        /// the ancestors removed with it are gone. `None` when a commit did it;
+        /// its response carries the resource.
+        rights: Option<Arc<PropVals>>,
         /// Optional transport/source identity for echo suppression.
         source_id: Option<String>,
         /// See [`DbEvent::Changed::from_commit`].
@@ -425,7 +469,20 @@ impl DriveFilters {
 #[cfg(not(target_arch = "wasm32"))]
 pub const DURABLE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
-type PendingBlobRequests = HashMap<[u8; 32], (String, web_time::Instant)>;
+/// Which apps (pure ids) this node knows an agent of.
+#[derive(Default)]
+struct AppIndex {
+    /// Per agent key, the apps it is or was the agent of.
+    by_agent: HashMap<String, Vec<String>>,
+    /// Per drive (pure id), the apps in it.
+    by_drive: HashMap<String, Vec<String>>,
+}
+
+impl AppIndex {
+    fn knows(&self, app: &str) -> bool {
+        self.by_drive.values().flatten().any(|known| known == app)
+    }
+}
 
 /// **Internal:** embedded Atomic Data storage with indexed queries and persistence.
 ///
@@ -453,6 +510,8 @@ pub struct Db {
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
     /// Only on a private handle for a local save. Never shared with nested writes.
     local_signer: Option<Arc<crate::agents::Agent>>,
+    /// See [`Db::fetching_only_vocabulary`].
+    fetches_only_vocabulary: bool,
     /// The key this node wraps stored secrets with, set once at startup.
     ///
     /// Held here rather than passed to each call so it cannot be forgotten at
@@ -499,6 +558,10 @@ pub struct Db {
     /// a commit and a sync apply cannot replace each other's snapshot. Per
     /// store, not global — see [`crate::subject_lock`].
     pub(crate) subject_locks: crate::subject_lock::SubjectLocks,
+    /// `Tree::AppAgent` and `Tree::AppAgentNames` the other way round. Read
+    /// once, and again after one of them was written, so asking whether a
+    /// signer is an app costs no store read.
+    app_agents: Arc<RwLock<Option<Arc<AppIndex>>>>,
     plugin_locks: crate::subject_lock::SubjectLocks,
     /// One query index build at a time per filter, keyed by query id.
     query_build_locks: crate::subject_lock::SubjectLocks,
@@ -507,6 +570,9 @@ pub struct Db {
     drive_event_seq: Arc<std::sync::Mutex<HashMap<String, u64>>>,
     /// Drives that log events (they have an app). See [`drive_events`].
     drive_events_on: Arc<RwLock<std::collections::HashSet<String>>>,
+    /// Whether this node keeps publication feed logs. Off by default: only a
+    /// server that serves `/sync-feed` needs them. See [`feed_log`].
+    serves_feeds: Arc<std::sync::atomic::AtomicBool>,
     /// Where the DB is stored on disk.
     #[allow(dead_code)]
     path: std::path::PathBuf,
@@ -521,20 +587,13 @@ pub struct Db {
     /// (`crate::envelopes`). `Latest` by default; a node that wants a signed
     /// audit log runs `All`.
     envelope_retention: Arc<RwLock<crate::envelopes::EnvelopeRetention>>,
-    /// Short-lived hash → (drive-subject, requested-at) map for blob hashes
-    /// the server has asked a peer for (via `BLOB_REQUEST`, emitted from
-    /// `import_sync_push` for an already-admitted drive). Consulted when
-    /// the matching `BLOB_RESPONSE` arrives — a frame with no matching
-    /// entry here was never requested and is rejected outright; one with a
-    /// match is gated through `sync_policy().admit_drive_write` before the
-    /// bytes are stored (planning/unified-sync.md F4). Node-wide rather
-    /// than per-connection: cloning `Db` shares the same `Arc`, so it
-    /// works uniformly whether the response arrives over the WS or Iroh
-    /// transport. Entries are normally consumed (removed) on first use; a
-    /// peer that never responds would otherwise leak one entry per missing
-    /// blob forever, so `note_pending_blob_request` also lazily prunes
-    /// anything older than `PENDING_BLOB_REQUEST_TTL`.
-    pending_blob_requests: Arc<RwLock<PendingBlobRequests>>,
+    /// Bytes of files that this node asked other devices for, or still has to
+    /// (`crate::sync::wanted_blobs`). A `BLOB_RESPONSE` without an entry here
+    /// is refused. Node-wide rather than per connection, so it works the same
+    /// over WebSocket and Iroh.
+    pub(crate) wanted_blobs: Arc<std::sync::Mutex<crate::sync::wanted_blobs::WantedBlobs>>,
+    /// Sizes of blobs, so storage figures ask the backend for each only once.
+    blob_sizes: Arc<std::sync::Mutex<blob_refs::BlobSizes>>,
     /// How often the full-decode vs propvals-only fetch paths ran. Shared
     /// across clones; used by tests to pin query-path cost to call counts
     /// rather than wall clock (snapshots in a fresh store are too small
@@ -569,12 +628,6 @@ struct FetchCounters {
 fn default_fetch_counters() -> Arc<FetchCounters> {
     Arc::new(FetchCounters::default())
 }
-
-/// How long an unanswered `BLOB_REQUEST` stays in `pending_blob_requests`
-/// before lazy pruning drops it. Generous relative to a realistic peer
-/// round trip (seconds) — this bounds a slow leak from peers that vanish
-/// mid-sync, not a normal-latency budget.
-const PENDING_BLOB_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// How long a remote 404/410 is remembered before the subject is asked for again.
 const REMOTE_NOT_FOUND_TTL: std::time::Duration = std::time::Duration::from_secs(300);
@@ -681,6 +734,7 @@ impl Db {
             probe_cache: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
             local_signer: None,
+            fetches_only_vocabulary: false,
             node_key: Arc::new(std::sync::OnceLock::new()),
             endpoints: vec![],
             class_extenders: Arc::new(RwLock::new(vec![])),
@@ -690,14 +744,17 @@ impl Db {
             watched_queries_by_drive: Arc::new(RwLock::new(HashMap::new())),
             filter_drive_roots: Arc::new(RwLock::new(HashMap::new())),
             subject_locks: Default::default(),
+            app_agents: Default::default(),
             plugin_locks: Default::default(),
             query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
             drive_events_on: Default::default(),
+            serves_feeds: Default::default(),
             base_domain,
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
-            pending_blob_requests: Arc::new(RwLock::new(HashMap::new())),
+            wanted_blobs: Default::default(),
+            blob_sizes: Default::default(),
             fetch_counters: default_fetch_counters(),
             lenses: Default::default(),
             pending_lenses: Default::default(),
@@ -894,8 +951,9 @@ impl Db {
             let mut transaction = Transaction::new();
             let built = self
                 .build_projection_tx(
-                    &resource,
+                    &mut Cow::Owned(resource),
                     ProjectionOptions::REPLICA,
+                    None,
                     snapshot,
                     &mut transaction,
                 )
@@ -1088,8 +1146,19 @@ impl Db {
                     },
                     ..ProjectionOptions::REPLICA
                 };
+                if self.is_deleted_slot(&resource, snapshot.as_deref())? {
+                    tracing::debug!("not storing {key}: deleted here after it was made");
+                    continue;
+                }
+                let mut resource = Cow::Owned(resource);
                 let changed = self
-                    .build_projection_tx(&resource, options, snapshot, &mut transaction)
+                    .build_projection_tx(
+                        &mut resource,
+                        options,
+                        admitted_drive,
+                        snapshot,
+                        &mut transaction,
+                    )
                     .await?;
                 if let Some(changed) = changed {
                     events.extend(
@@ -1103,10 +1172,13 @@ impl Db {
                         .await,
                     );
                 }
-                batched.push(resource);
+                batched.push(resource.into_owned());
             }
             if !batched.is_empty() {
                 self.apply_transaction_with_source(&mut transaction, None, events, false)?;
+                for resource in &batched {
+                    self.lift_slot_tombstone(resource);
+                }
             }
             batched
         };
@@ -1143,8 +1215,42 @@ impl Db {
         } else {
             None
         };
+        if self.is_deleted_slot(resource, snapshot.as_deref())? {
+            tracing::debug!(
+                "not storing {}: deleted here after it was made",
+                resource.get_subject()
+            );
+            return Ok(());
+        }
         self.persist_resource_projection(resource, false, true, true, snapshot)
-            .await
+            .await?;
+        self.lift_slot_tombstone(resource);
+        Ok(())
+    }
+
+    /// Whether replicated state is a stale copy of a slot that was destroyed
+    /// here. Unlike other ids, a slot's comes back when it is made again, so
+    /// both an old copy and a new one can arrive under a tombstone.
+    fn is_deleted_slot(&self, resource: &Resource, snapshot: Option<&[u8]>) -> AtomicResult<bool> {
+        let subject = resource.get_subject().pure_id();
+        if !crate::identifiers::is_slot_id(&subject)
+            || !crate::sync::tombstones::is_tombstoned(self, &subject)
+        {
+            return Ok(false);
+        }
+        let made_at = match snapshot {
+            Some(snapshot) => crate::slot::made_at_of(snapshot),
+            None => crate::slot::made_at(&resource.build_state_doc()?),
+        };
+        Ok(!crate::sync::tombstones::outlives(self, &subject, made_at))
+    }
+
+    /// A slot that is stored again is not deleted any more.
+    fn lift_slot_tombstone(&self, resource: &Resource) {
+        let subject = resource.get_subject().pure_id();
+        if crate::identifiers::is_slot_id(&subject) {
+            crate::sync::tombstones::clear_tombstone(self, &subject);
+        }
     }
 
     async fn persist_resource_projection(
@@ -1156,9 +1262,10 @@ impl Db {
         snapshot: Option<Vec<u8>>,
     ) -> AtomicResult<()> {
         let mut transaction = Transaction::new();
+        let mut resource = Cow::Borrowed(resource);
         let changed = self
             .build_projection_tx(
-                resource,
+                &mut resource,
                 ProjectionOptions {
                     check_required_props,
                     overwrite_existing,
@@ -1168,10 +1275,12 @@ impl Db {
                         ProjectionIndex::Skip
                     },
                 },
+                None,
                 snapshot,
                 &mut transaction,
             )
             .await?;
+        let resource = &*resource;
         let event = match changed {
             Some(changed) => drive_events::PendingEvent::new(self, resource, false, changed).await,
             None => None,
@@ -1201,11 +1310,14 @@ impl Db {
 
     /// Everything [`Self::persist_resource_projection`] writes for one
     /// resource, appended to `transaction` instead of applied: the index
-    /// entries, the Loro snapshot and the row.
+    /// entries, the Loro snapshot and the row. The row gets the drive the
+    /// resource is in, also when its document has an older one
+    /// ([`Self::drive_past_stamp`]); `resource` is left as the row is.
     async fn build_projection_tx(
         &self,
-        resource: &Resource,
+        resource: &mut Cow<'_, Resource>,
         options: ProjectionOptions,
+        admitted_drive: Option<&str>,
         snapshot: Option<Vec<u8>>,
         transaction: &mut Transaction,
     ) -> AtomicResult<Option<std::collections::BTreeSet<String>>> {
@@ -1213,6 +1325,16 @@ impl Db {
         // However, add_atom uses set_propvals, which skips the validation.
         let subject = self.normalize_subject(resource.get_subject());
         let subject_str = subject.pure_id();
+        let existing = self
+            .get_propvals_canonical(&subject_str)
+            .ok()
+            .map(|(_, pv)| pv);
+        if let Some(drive) = self.drive_past_stamp(resource, existing.as_ref(), admitted_drive) {
+            resource
+                .to_mut()
+                .insert_propval_raw(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()));
+        }
+        let resource: &Resource = resource;
         // Lenses derive values the doc does not hold; the stored row and the
         // indexes carry them like real ones. Only a resource that holds a lens
         // property is copied.
@@ -1231,10 +1353,6 @@ impl Db {
         } else {
             resource
         };
-        let existing = self
-            .get_propvals_canonical(&subject_str)
-            .ok()
-            .map(|(_, pv)| pv);
         if !options.overwrite_existing && existing.is_some() {
             return Err(format!(
                 "Failed to add: '{}', already exists, should not be overwritten.",
@@ -1333,6 +1451,43 @@ impl Db {
         Ok(changed)
     }
 
+    /// The drive a replicated resource is in, when its `drive` stamp names
+    /// another. Moving a folder to another drive leaves the stamps of what is
+    /// in it, until each gets its next commit. Lists, search and rights go by
+    /// the row, so the row gets the right drive now. The document is not
+    /// touched: that would be an edit by this device, which nobody signed and
+    /// every other device would have to take over.
+    ///
+    /// `admitted` is the drive an import found the resource to be in. A later
+    /// write without one keeps the drive of the row for as long as the parents
+    /// still lead there.
+    fn drive_past_stamp(
+        &self,
+        resource: &Resource,
+        existing: Option<&PropVals>,
+        admitted: Option<&str>,
+    ) -> Option<String> {
+        use crate::sync::engine::{chain_to_drive, pure_value, Chain};
+        let stamp = pure_value(self, resource, urls::DRIVE_PROP)?;
+        if stamp == self.normalize_subject(resource.get_subject()).pure_id() {
+            return None;
+        }
+        let drive = match (admitted, existing) {
+            (Some(admitted), _) => admitted.to_string(),
+            (None, Some(row)) => row.get(urls::DRIVE_PROP)?.to_string(),
+            (None, None) => return None,
+        };
+        let drive = self.normalize_subject(&drive.into()).pure_id();
+        let in_drive = || {
+            admitted.is_some()
+                || pure_value(self, resource, urls::PARENT).is_some_and(|parent| {
+                    let chain = chain_to_drive(self, parent, &drive, &|_| None);
+                    matches!(chain, Chain::InDrive)
+                })
+        };
+        (drive != stamp && in_drive()).then_some(drive)
+    }
+
     /// Install a sync admission/quota policy (managed nodes). The default is
     /// [`crate::sync::policy::OpenPolicy`] (allow everything, no quotas).
     pub fn set_sync_policy(&self, policy: Arc<dyn crate::sync::policy::SyncPolicy>) {
@@ -1380,39 +1535,6 @@ impl Db {
             .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
             .flatten()
             .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
-    }
-
-    /// Record that the server asked a peer for `hash` while importing a
-    /// `SYNC_PUSH` for `drive` (already admission-checked at that point).
-    /// Consulted by the `BLOB_RESPONSE` handler (planning/unified-sync.md
-    /// F4) so it can gate the write against that same drive instead of
-    /// accepting arbitrary blob bytes unconditionally.
-    pub fn note_pending_blob_request(&self, hash: [u8; 32], drive: String) {
-        if let Ok(mut guard) = self.pending_blob_requests.write() {
-            let now = web_time::Instant::now();
-            guard.retain(|_, (_, requested_at)| {
-                now.duration_since(*requested_at) < PENDING_BLOB_REQUEST_TTL
-            });
-            guard.insert(hash, (drive, now));
-        }
-    }
-
-    /// Consume (remove) the drive a pending `BLOB_REQUEST` for `hash` was
-    /// issued for, if any. `None` means this hash was never requested by
-    /// this node (or the request expired — see `PENDING_BLOB_REQUEST_TTL`)
-    /// — the caller should reject the response outright.
-    pub fn take_pending_blob_request(&self, hash: &[u8; 32]) -> Option<String> {
-        let (drive, requested_at) = self
-            .pending_blob_requests
-            .write()
-            .ok()
-            .and_then(|mut guard| guard.remove(hash))?;
-
-        if requested_at.elapsed() < PENDING_BLOB_REQUEST_TTL {
-            Some(drive)
-        } else {
-            None
-        }
     }
 
     /// Creates a new store at the specified path, or opens the store if it already exists.
@@ -1813,6 +1935,18 @@ impl Db {
         clone
     }
 
+    /// A handle that reads what this node holds and contacts no other server
+    /// for a subject that is not here, whatever asks for it: a lookup, a
+    /// property or class while a commit is checked, an endpoint. Only the
+    /// vocabulary published on atomicdata.dev is still fetched
+    /// ([`Subject::is_published_vocabulary`]). For work nobody is present at.
+    pub fn fetching_only_vocabulary(&self) -> Db {
+        Db {
+            fetches_only_vocabulary: true,
+            ..self.clone()
+        }
+    }
+
     /// Create a temporary Db backed by ReDB. Useful for testing.
     #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
     pub async fn init_temp(id: &str) -> AtomicResult<Db> {
@@ -1964,6 +2098,11 @@ impl Db {
             .with_outbox_for(agent)
     }
 
+    /// Whether what is written through this handle goes on to a server.
+    pub(crate) fn delivers_writes(&self) -> bool {
+        self.local_signer.is_some()
+    }
+
     /// An embedded app signs explicitly. Keep the node's identity for rights
     /// checks even when the delivery queue belongs to the app.
     pub(crate) fn with_outbox_for(&self, agent: crate::agents::Agent) -> Db {
@@ -2056,11 +2195,22 @@ impl Db {
     /// default one. The agent needs its private key.
     ///
     /// Another device may hold the same drive with content. The genesis made
-    /// here merges with it, but nothing is written to its `drives` list until
-    /// the two have synced (see [`Self::holds_private_drive`]).
+    /// here gives way to it when they merge (see `home_seed`), and nothing is
+    /// written to its `drives` list until the two have synced (see
+    /// [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
+    ) -> AtomicResult<String> {
+        self.make_private_drive(agent, false).await
+    }
+
+    /// `new_key`: the key was made a moment ago, so no other device has this
+    /// drive and it is written the ordinary way.
+    async fn make_private_drive(
+        &self,
+        agent: &crate::agents::Agent,
+        new_key: bool,
     ) -> AtomicResult<String> {
         let agent = agent.clone();
         let private_key = agent
@@ -2077,24 +2227,18 @@ impl Db {
             .map_err(|_| "Agent public key must be 32 bytes")?;
         let cert = crate::genesis::GenesisCert::for_private_drive(signer_pubkey);
 
+        // Not `agent.subject`: an older secret spells the same person
+        // differently, and every device has to seed the same home.
+        let me = crate::identifiers::agent_subject(&crate::agents::encode_base64(&signer_pubkey));
+
         let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
-        builder.set(
-            urls::IS_A.into(),
-            Value::ResourceArray(vec![urls::DRIVE.into()]),
-        );
-        builder.set(urls::NAME.into(), Value::String("My drive".into()));
-        builder.set(
-            urls::WRITE.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::READ.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::DESCRIPTION.into(),
-            Value::String("Your personal drive.".into()),
-        );
+        if new_key {
+            for (prop, value) in crate::home_seed::content(&me) {
+                builder.set(prop.into(), value);
+            }
+        } else {
+            builder.set_loro_update(crate::home_seed::home_seed(&me)?);
+        }
 
         let commit =
             crate::commit::Commit::create_did_with_cert(builder, &agent, self, Some(cert)).await?;
@@ -2105,7 +2249,9 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
-        self.mark_private_drive_unsynced(&did)?;
+        if !new_key {
+            self.mark_private_drive_unsynced(&did)?;
+        }
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
@@ -2164,6 +2310,41 @@ impl Db {
         Ok(did)
     }
 
+    /// Stores the profile of `agent`, so that `list_drives` can read its
+    /// `drives`. What the store already holds wins, with its history: a new
+    /// document in its place would refuse what a page builds on the old one.
+    /// An error, and nothing written, when what it holds can't be read.
+    async fn complete_profile(&self, agent: &crate::agents::Agent) -> AtomicResult<()> {
+        let from_agent = agent.to_resource()?;
+        let key = self.normalize_subject(&agent.subject).pure_id();
+        match self.get_propvals_canonical(&key) {
+            Ok(_) => {}
+            Err(e) if e.error_type == crate::errors::AtomicErrorType::NotFoundError => {
+                return self
+                    .add_resource_opts(&from_agent, false, false, true)
+                    .await;
+            }
+            Err(e) => return Err(e),
+        }
+
+        let mut stored = self.get_resource(&agent.subject).await?;
+        // Then this is only the row beside a history that can't be read.
+        if stored.loaded_oplog_vv().is_none() && self.get_loro_snapshot_bytes(&key).is_some() {
+            return Err("its history can't be read".into());
+        }
+        let mut changed = false;
+        for (property, value) in from_agent.get_propvals().iter() {
+            if stored.get(property).is_err() {
+                stored.set_unsafe(property.clone(), value.clone())?;
+                changed = true;
+            }
+        }
+        if changed {
+            self.add_resource_opts(&stored, false, false, true).await?;
+        }
+        Ok(())
+    }
+
     /// Load an agent from a secret and set it as the default agent.
     /// Persists the agent resource so its `drives` property is queryable.
     /// If the secret contains a drive DID, sets it as the active drive.
@@ -2178,24 +2359,18 @@ impl Db {
         // again on the device that made the agent (every app start does) used
         // to replace its stored resource with this nameless one, so the
         // agent showed as "Someone" and the embedded page found no name.
-        // What the store already holds wins; the secret fills in the rest.
-        let stored = self.get_resource_shallow(&agent.subject).ok();
         if agent.name.is_none() {
-            if let Some(Ok(Value::String(name))) = stored.as_ref().map(|r| r.get(urls::NAME)) {
+            let stored = self.get_resource_shallow(&agent.subject);
+            if let Ok(Ok(Value::String(name))) = stored.as_ref().map(|r| r.get(urls::NAME)) {
                 agent.name = Some(name.clone());
             }
         }
         self.set_default_agent(agent.clone());
 
-        // Persist so list_drives() can read the agent's `drives` property
-        let mut agent_resource = agent.to_resource()?;
-        if let Some(stored) = stored {
-            for (property, value) in stored.get_propvals().iter() {
-                agent_resource.set_unsafe(property.clone(), value.clone())?;
-            }
+        // A profile that can't be read is no reason to keep its owner out.
+        if let Err(e) = self.complete_profile(&agent).await {
+            tracing::warn!("Left the stored profile of the agent as it is: {e}");
         }
-        self.add_resource_opts(&agent_resource, false, false, true)
-            .await?;
 
         let mut drive_needs_sync = false;
 
@@ -2231,53 +2406,15 @@ impl Db {
 
     /// List drives belonging to the current agent.
     /// Falls back to the active drive if the agent resource has no `drives` property.
+    ///
+    /// Also names the drives taken off the list that this device still holds:
+    /// they go on syncing.
     pub async fn list_drives(&self) -> AtomicResult<Vec<DriveInfo>> {
-        let agent = self.get_default_agent()?;
-        // A device signed in with the secret of another one may not hold the
-        // agent yet; the private home below still lists the drives then.
-        let agent_resource = self.get_resource(&agent.subject).await.ok();
-
-        // Keep legacy Agent.drives entries, then include the private home where
-        // create_drive records new drives. Read both during the migration.
-        let mut subjects = match agent_resource.as_ref().map(|a| a.get(urls::DRIVES)) {
-            Some(Ok(Value::ResourceArray(arr))) => {
-                arr.iter().map(|s| s.to_string()).collect::<Vec<_>>()
-            }
-            _ => vec![],
-        };
-        if let Ok(personal) = self.private_drive_subject() {
-            if let Ok(home) = self.get_resource(&personal.as_str().into()).await {
-                if !subjects.contains(&personal) {
-                    subjects.push(personal);
-                }
-                if let Ok(Value::ResourceArray(listed)) = home.get(urls::DRIVES) {
-                    for subject in listed {
-                        let subject = subject.to_string();
-                        if !subjects.contains(&subject) {
-                            subjects.push(subject);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(personal) = self.private_drive_subject() {
-            for waiting in self.waiting_drives(&personal) {
-                if !subjects.contains(&waiting) {
-                    subjects.push(waiting);
-                }
-            }
-        }
-        if let Some(active) = self.get_active_drive() {
-            if !subjects.contains(&active) {
-                subjects.push(active);
-            }
-        }
-        // Drives opened here that no list names (the Welcome drive).
-        for opened in self.opened_drives() {
-            if !subjects.contains(&opened) {
-                subjects.push(opened);
-            }
-        }
+        let mut subjects = self.listed_drives().await?;
+        subjects.extend(self.held_removed_drives());
+        // `did:ad:` and `atomic:` name one drive: the first spelling stays.
+        let mut seen = HashSet::new();
+        subjects.retain(|s| seen.insert(kept_drives::key_of(s)));
 
         let mut drives = Vec::with_capacity(subjects.len());
         for subject in subjects {
@@ -2292,6 +2429,38 @@ impl Db {
         }
 
         Ok(drives)
+    }
+
+    /// The drives that a list names or that were opened here, with repeats.
+    /// Not one that is here only because it was taken off the list.
+    async fn listed_drives(&self) -> AtomicResult<Vec<String>> {
+        let agent = self.get_default_agent()?;
+        // A device signed in with the secret of another one may not hold the
+        // agent yet; the private home below still lists the drives then.
+        let agent_resource = self.get_resource(&agent.subject).await.ok();
+
+        // Keep legacy Agent.drives entries, then include the private home where
+        // create_drive records new drives. Read both during the migration.
+        let mut subjects = match agent_resource.as_ref().map(|a| a.get(urls::DRIVES)) {
+            Some(Ok(Value::ResourceArray(arr))) => {
+                arr.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            }
+            _ => vec![],
+        };
+        if let Ok(personal) = self.private_drive_subject() {
+            let waiting = self.waiting_drives(&personal);
+            if let Ok(home) = self.get_resource(&personal.as_str().into()).await {
+                subjects.push(personal);
+                if let Ok(Value::ResourceArray(listed)) = home.get(urls::DRIVES) {
+                    subjects.extend(listed.iter().map(|s| s.to_string()));
+                }
+            }
+            subjects.extend(waiting);
+        }
+        subjects.extend(self.get_active_drive());
+        // Drives opened here that no list names (the Welcome drive).
+        subjects.extend(self.opened_drives());
+        Ok(subjects)
     }
 
     /// Every Drive this node stores.
@@ -2417,11 +2586,7 @@ impl Db {
                     loro_bytes: 0,
                 },
             );
-            let ds: crate::Subject = drive_subject.as_str().into();
-            // The drive root resource itself is part of the drive;
-            // collect_drive_subjects only walks its children.
-            subject_to_drive.insert(ds.pure_id(), drive_subject.clone());
-            for subject in crate::sync::engine::collect_drive_subjects(self, &ds).await {
+            for subject in self.drive_subjects_for_usage(drive_subject).await {
                 subject_to_drive.insert(subject, drive_subject.clone());
             }
         }
@@ -2431,9 +2596,7 @@ impl Db {
         // drive makes this O(store) rather than O(drive) — measured at ~4s for a
         // 43-resource drive on a multi-GB store, and it is paid on every Sync
         // page load.
-        let mut seen_blobs: HashSet<(&str, [u8; 32])> = HashSet::new();
-        // Share metadata lookups, not quota attribution, across drives.
-        let mut blob_sizes: HashMap<[u8; 32], Option<u64>> = HashMap::new();
+        let mut blobs: HashMap<&str, HashSet<[u8; 32]>> = HashMap::new();
 
         for (subject, drive) in &subject_to_drive {
             let Some(row) = usage.get_mut(drive) else {
@@ -2444,54 +2607,45 @@ impl Db {
                 row.loro_bytes += snapshot.len() as u64;
             }
 
-            // Propvals only — the materialized state carries `blob`, and a Loro
+            // Propvals only — the materialized state names the blobs, and a Loro
             // decode per resource would put the cost right back.
             let Ok(propvals) = self.get_propvals(subject) else {
                 continue;
             };
 
             row.resource_count += 1;
+            blobs
+                .entry(drive)
+                .or_default()
+                .extend(blob_refs::named_blobs(&propvals));
+        }
 
-            let Some(blob_val) = propvals.get(urls::BLOB) else {
-                continue;
-            };
-            let Some(hash) = crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-            else {
-                continue;
-            };
-            if !seen_blobs.insert((drive.as_str(), hash)) {
-                continue;
-            }
-            let size = match blob_sizes.get(&hash) {
-                Some(size) => *size,
-                None => {
-                    let size = self.blob_size_for_usage(&hash).await;
-                    blob_sizes.insert(hash, size);
-                    size
-                }
-            };
-            if let Some(size) = size {
-                row.blob_bytes += size;
+        // Share metadata lookups, not quota attribution, across drives.
+        let all: HashSet<[u8; 32]> = blobs.values().flatten().copied().collect();
+        let sizes = self.sizes_of_blobs(all).await;
+        for (drive, blobs) in blobs {
+            if let Some(row) = usage.get_mut(drive) {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
             }
         }
 
         Ok(usage.into_values().collect())
     }
 
-    /// A blob's size for usage accounting. A blob whose size cannot be read
-    /// (object storage answering 403 to one HEAD) counts as unknown instead of
-    /// failing the whole usage report; the error is logged so it is still seen.
-    async fn blob_size_for_usage(&self, hash: &[u8; 32]) -> Option<u64> {
-        match self.blob_size(hash).await {
-            Ok(size) => size,
-            Err(e) => {
-                tracing::error!(
-                    blob = %hex::encode(hash),
-                    "Could not read blob size for drive usage, not counting it: {e}"
-                );
-                None
+    /// The resources of a drive (`pure_id`s, the drive itself included), with
+    /// those that only say so themselves: they name the drive, and going up
+    /// from them ends at a resource without a parent or one that is not here.
+    async fn drive_subjects_for_usage(&self, drive_subject: &str) -> HashSet<String> {
+        use crate::sync::engine;
+
+        let drive: Subject = drive_subject.into();
+        let mut subjects = engine::collect_drive_subjects(self, &drive).await;
+        for subject in engine::subjects_stamped_with(self, &drive).await {
+            if !subjects.contains(&subject) && engine::is_outside_every_drive(self, &subject) {
+                subjects.insert(subject);
             }
         }
+        subjects
     }
 
     /// Per-resource storage of one drive: Loro snapshot bytes (history) and the
@@ -2501,10 +2655,8 @@ impl Db {
         &self,
         drive_subject: &str,
     ) -> AtomicResult<Vec<ResourceUsage>> {
-        use std::collections::HashSet;
-
-        let ds: crate::Subject = drive_subject.into();
-        let mut subjects: Vec<String> = crate::sync::engine::collect_drive_subjects(self, &ds)
+        let mut subjects: Vec<String> = self
+            .drive_subjects_for_usage(drive_subject)
             .await
             .into_iter()
             .collect();
@@ -2522,29 +2674,29 @@ impl Db {
                 .map(|s| s.len() as u64)
                 .unwrap_or(0);
 
-            let mut blob_bytes = 0;
-            if let Some(blob_val) = propvals.get(urls::BLOB) {
-                if let Some(hash) =
-                    crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-                {
-                    if seen_blobs.insert(hash) {
-                        blob_bytes = self.blob_size_for_usage(&hash).await.unwrap_or(0);
-                    }
-                }
-            }
+            let mut blobs = blob_refs::named_blobs(&propvals);
+            blobs.retain(|hash| seen_blobs.insert(*hash));
 
             let text = |prop: &str| propvals.get(prop).map(|v| v.to_string());
-            rows.push(ResourceUsage {
+            let row = ResourceUsage {
                 name: text(urls::NAME).or_else(|| text(urls::FILENAME)),
                 parent: text(urls::PARENT),
                 is_a: text(urls::IS_A).and_then(|c| c.split(',').next().map(str::to_string)),
                 subject,
                 loro_bytes,
-                blob_bytes,
-            });
+                blob_bytes: 0,
+            };
+            rows.push((row, blobs));
         }
 
-        Ok(rows)
+        let sizes = self.sizes_of_blobs(seen_blobs).await;
+        Ok(rows
+            .into_iter()
+            .map(|(mut row, blobs)| {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
+                row
+            })
+            .collect())
     }
 
     /// Get children of a resource, optionally filtered by class.
@@ -2588,9 +2740,7 @@ impl Db {
     pub async fn setup(&self, agent_name: &str) -> AtomicResult<(crate::agents::Agent, String)> {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
-        let drive = self.ensure_private_drive().await?;
-        // The key was made a moment ago, so no other device has this drive.
-        self.mark_private_drive_synced(&drive)?;
+        let drive = self.make_private_drive(&agent, true).await?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
@@ -2785,6 +2935,26 @@ impl Db {
             .unwrap_or(false)
     }
 
+    /// An error for a subject that only another server could answer, which
+    /// [`Storelike::get_resource`] would fetch from there.
+    fn require_held(&self, subject: &Subject) -> AtomicResult<()> {
+        if self.hosts_subject(subject) || self.has_stored_resource(subject) {
+            return Ok(());
+        }
+        Err(AtomicError::not_found(format!(
+            "{} is not here, and is not fetched from another server.",
+            subject.as_str()
+        )))
+    }
+
+    /// [`Storelike::get_resource`] for a client's own database, where a miss
+    /// says "not on this device". It never contacts another server: whoever
+    /// asks decides that, because the person may have to allow it first.
+    pub async fn get_held_resource(&self, subject: &Subject) -> AtomicResult<Resource> {
+        self.require_held(subject)?;
+        self.get_resource(subject).await
+    }
+
     /// Resolves a subject for a client request (HTTP handlers). Never makes the
     /// server fetch another host on a caller's behalf: an external subject is
     /// answered from the local store or refused.
@@ -2794,15 +2964,7 @@ impl Db {
         origin: &str,
         for_agent: &ForAgent,
     ) -> AtomicResult<ResourceResponse> {
-        if !subject.is_local()
-            && !self.is_own_authority(subject.as_str())
-            && !self.has_stored_resource(subject)
-        {
-            return Err(AtomicError::not_found(format!(
-                "{} is not hosted here. This server does not fetch external resources for requests.",
-                subject.as_str()
-            )));
-        }
+        self.require_held(subject)?;
 
         if subject.is_blob_did() {
             if let Some(hash) = subject.blob_hash_hex() {
@@ -2973,17 +3135,25 @@ impl Db {
         Ok(())
     }
 
-    /// Every host → Drive mapping in this store, sorted by host.
     /// The first stored subject that starts with `prefix`, if any. For the
     /// short refs an AI writes (`#<start of the subject>`), see
     /// `browser/lib/src/subject-refs.ts`.
     pub fn subject_with_prefix(&self, prefix: &str) -> Option<String> {
+        self.subjects_with_prefix(prefix, 1).pop()
+    }
+
+    /// The first `limit` stored subjects that start with `prefix`. Says
+    /// nothing about who may read them.
+    pub fn subjects_with_prefix(&self, prefix: &str, limit: usize) -> Vec<String> {
         self.kv
             .scan_prefix(Tree::Resources, prefix.as_bytes())
             .flatten()
-            .find_map(|(key, _)| String::from_utf8(key.to_vec()).ok())
+            .filter_map(|(key, _)| String::from_utf8(key.to_vec()).ok())
+            .take(limit)
+            .collect()
     }
 
+    /// Every host → Drive mapping in this store, sorted by host.
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
@@ -3540,6 +3710,30 @@ impl Db {
         Ok(removed)
     }
 
+    /// [`Storelike::remove_resource`] for something that was destroyed at `at`
+    /// (Unix ms). Only a slot's tombstone keeps a time: without one it is now,
+    /// and the clock of this device may be ahead of who makes it again. A slot
+    /// that was made after `at` is another one than what was destroyed, and stays.
+    pub async fn remove_resource_at(&self, subject: &Subject, at: Option<i64>) -> AtomicResult<()> {
+        let id = subject.pure_id();
+        if let Some(at) = at.filter(|_| crate::identifiers::is_slot_id(&id)) {
+            let made_at = self
+                .get_loro_snapshot_bytes(&id)
+                .and_then(|copy| crate::slot::made_at_of(&copy));
+            if made_at.is_some_and(|made| made > at) {
+                return Ok(());
+            }
+            let known = crate::sync::tombstones::is_tombstoned(self, &id);
+            crate::sync::tombstones::record_tombstone_at(self, &id, at);
+            let result = self.remove_resource(subject).await;
+            if result.is_err() && !known {
+                crate::sync::tombstones::clear_tombstone(self, &id);
+            }
+            return result;
+        }
+        self.remove_resource(subject).await
+    }
+
     /// Subscribe to all DB events (changes, deletions).
     pub fn subscribe_events(&self) -> tokio::sync::broadcast::Receiver<DbEvent> {
         self.db_events.subscribe()
@@ -3868,14 +4062,371 @@ impl Db {
 
     /// Describes every secret a plugin has. Never their values.
     /// Records the key an app signs with, wrapped like every other secret.
+    /// Errors when the key is another agent's than the one it is named after.
     pub fn set_app_agent(&self, key: &AppAgentKey, agent: &AppAgent) -> AtomicResult<()> {
+        if let Ok(signer) = crate::agents::Agent::from_secret(&agent.secret) {
+            let named = crate::identifiers::agent_subject(&signer.public_key);
+            if !crate::agents::same_agent(&agent.agent, &named) {
+                return Err("This key belongs to another agent than it names".into());
+            }
+        }
         let mut stored = agent.clone();
         stored.secret = self.wrap_secret(&agent.secret)?;
         stored.revoked = false;
 
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &stored.encode()?)?;
+        self.put_app_agent(key, stored)
+    }
+
+    /// Writes the row of an app, and keeps the name of the agent it had and of
+    /// the one it gets: both stay an app's agent, whatever becomes of the row.
+    fn put_app_agent(&self, key: &AppAgentKey, stored: AppAgent) -> AtomicResult<()> {
+        let mut index = self.app_agents.write().map_err(|e| e.to_string())?;
+        let key = key.encode()?;
+        let insert = |tree, key, val| Operation {
+            tree,
+            method: Method::Insert,
+            key,
+            val: Some(val),
+        };
+        let last = self.kv.get(Tree::AppAgent, &key)?;
+        let last = last.and_then(|bin| AppAgent::from_bytes(&bin).ok());
+        let mut batch = Transaction::new();
+        for agent in last.iter().chain([&stored]).map(|row| &row.agent) {
+            if let Some(name) = crate::agents::agent_key(agent) {
+                let name = [&key[..], b"\0", name.as_bytes()].concat();
+                batch.push(insert(
+                    Tree::AppAgentNames,
+                    name,
+                    agent.clone().into_bytes(),
+                ));
+            }
+        }
+        batch.push(insert(Tree::AppAgent, key, stored.encode()?));
+        self.kv.apply_batch(&batch)?;
+        *index = None;
         Ok(())
+    }
+
+    /// As on a node that never had a key for this app.
+    #[cfg(test)]
+    pub(crate) fn forget_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
+        let key = key.encode()?;
+        for row in self
+            .kv
+            .scan_prefix(Tree::AppAgentNames, &[&key[..], b"\0"].concat())
+        {
+            self.kv.remove(Tree::AppAgentNames, &row?.0)?;
+        }
+        self.kv.remove(Tree::AppAgent, &key)?;
+        *self.app_agents.write().map_err(|e| e.to_string())? = None;
+        Ok(())
+    }
+
+    /// Every agent an app has or had on this node, as `(drive, app, agent)`.
+    fn app_agent_names(&self) -> AtomicResult<Vec<(String, String, String)>> {
+        let mut names = Vec::new();
+        for tree in [Tree::AppAgent, Tree::AppAgentNames] {
+            for row in self.kv.scan_prefix(tree, b"") {
+                let (key, value) = row?;
+                let agent = match tree {
+                    Tree::AppAgent => AppAgent::from_bytes(&value).ok().map(|row| row.agent),
+                    _ => String::from_utf8(value).ok(),
+                };
+                let mut parts = key.split(|b| *b == 0).map(std::str::from_utf8);
+                let (Some(Ok(drive)), Some(Ok(app)), Some(agent)) =
+                    (parts.next(), parts.next(), agent)
+                else {
+                    continue;
+                };
+                // A revoked row names nobody.
+                if !agent.is_empty() {
+                    names.push((drive.to_string(), app.to_string(), agent));
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    fn app_index(&self) -> AtomicResult<Arc<AppIndex>> {
+        if let Some(index) = &*self.app_agents.read().map_err(|e| e.to_string())? {
+            return Ok(index.clone());
+        }
+        let mut slot = self.app_agents.write().map_err(|e| e.to_string())?;
+        let mut index = AppIndex::default();
+        let add = |apps: &mut Vec<String>, app: &String| {
+            if !apps.contains(app) {
+                apps.push(app.clone());
+            }
+        };
+        for (drive, app, agent) in self.app_agent_names()? {
+            let app = Subject::from(app).pure_id();
+            let drive = Subject::from(drive).pure_id();
+            add(index.by_drive.entry(drive).or_default(), &app);
+            if let Some(agent) = crate::agents::agent_key(&agent) {
+                add(index.by_agent.entry(agent).or_default(), &app);
+            }
+        }
+        let index = Arc::new(index);
+        *slot = Some(index.clone());
+        Ok(index)
+    }
+
+    /// What `agent` is the app agent of on this node, by pure id. A revoked
+    /// or replaced identity stays one. Empty for a person.
+    pub fn apps_of_agent(&self, agent: &str) -> AtomicResult<Vec<String>> {
+        let Some(agent) = crate::agents::agent_key(agent) else {
+            return Ok(Vec::new());
+        };
+        let index = self.app_index()?;
+        Ok(index.by_agent.get(&agent).cloned().unwrap_or_default())
+    }
+
+    /// The apps that `agent` is the agent of, to judge a change of `resource`
+    /// by. Empty for a person.
+    ///
+    /// This node knows the agents of the apps it holds a key of. For another
+    /// Installation it goes by the `pluginAgent` stored on it, unless that
+    /// names someone who is known to be a person ([`Self::is_maker`]).
+    async fn apps_of(&self, agent: &str, resource: Option<&Resource>) -> AtomicResult<Vec<String>> {
+        let mut apps = self.apps_of_agent(agent)?;
+        let Some(resource) = resource else {
+            return Ok(apps);
+        };
+        let named = resource
+            .get(urls::PLUGIN_AGENT)
+            .is_ok_and(|named| crate::agents::same_agent(&named.to_string(), agent));
+        if named
+            && resource.has_class(urls::INSTALLATION)
+            && !self.app_index()?.knows(&resource.get_subject().pure_id())
+            && !self.is_maker(agent, resource).await
+        {
+            apps.push(resource.get_subject().pure_id());
+        }
+        Ok(apps)
+    }
+
+    /// The other apps this node knows in the drives of `apps` and of
+    /// `resource`. The names come from memory; the drive of `resource` is read.
+    async fn other_apps(&self, apps: &[String], resource: &Resource) -> AtomicResult<Vec<String>> {
+        let index = self.app_index()?;
+        let mut drives = vec![resource.get_subject().pure_id()];
+        for drive in [
+            resource.get_drive(),
+            crate::hierarchy::current_drive(self, resource).await,
+        ] {
+            drives.extend(drive.map(|drive| drive.pure_id()));
+        }
+        let mut others: Vec<String> = index
+            .by_drive
+            .iter()
+            .filter(|(drive, known)| {
+                drives.contains(drive) || known.iter().any(|app| apps.contains(app))
+            })
+            .flat_map(|(_, known)| known)
+            .filter(|app| !apps.contains(app))
+            .cloned()
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        Ok(others)
+    }
+
+    /// Refuses a change by an app (`apps`, the pure ids of what `agent` is the
+    /// agent of) that only a person makes: to an app or Installation, or to who
+    /// may do what with one, where it is and whether it is there by way of what
+    /// holds it. `before` is absent for something new, `after` for a deletion.
+    ///
+    /// Which other apps there are is only asked when something is deleted or
+    /// moved, or its rights change.
+    pub async fn refuse_installed(
+        &self,
+        apps: &[String],
+        agent: &str,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> Result<(), String> {
+        crate::app_rights::refuse_installed(self, apps, agent, before, after).await?;
+        match before {
+            Some(before) if crate::app_rights::changes_what_it_holds(before, after) => {
+                self.refuse_over_others(apps, before).await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn refuse_over_others(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        let others = self
+            .other_apps(apps, resource)
+            .await
+            .map_err(|e| e.to_string())?;
+        crate::app_rights::refuse_over_others(self, apps, &others, resource).await
+    }
+
+    /// Refuses what gives an app a say over what is installed by way of
+    /// `resource`: that itself, or what holds an app.
+    async fn refuse_over_apps(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        crate::app_rights::refuse_over_installed(self, apps, resource).await?;
+        self.refuse_over_others(apps, resource).await
+    }
+
+    /// Whether `agent` is this node's own, or signed the genesis of
+    /// `installation` or of the drive it is in: an app does neither.
+    async fn is_maker(&self, agent: &str, installation: &Resource) -> bool {
+        let is_agent = |who: String| crate::agents::same_agent(&who, agent);
+        let made = |resource: &Resource| {
+            resource
+                .genesis_signer()
+                .or_else(|| crate::envelopes::genesis_signer(self, resource.get_subject().as_str()))
+                .is_some_and(is_agent)
+        };
+        if self
+            .get_default_agent()
+            .is_ok_and(|own| is_agent(own.subject.to_string()))
+            || made(installation)
+        {
+            return true;
+        }
+        match crate::hierarchy::current_drive(self, installation).await {
+            Some(drive) => self.get_resource(&drive).await.is_ok_and(|d| made(&d)),
+            None => false,
+        }
+    }
+
+    /// Refuses that an app (`apps`, the pure ids of what `agent` is the agent
+    /// of) changes who may do what with something outside its own data, or
+    /// moves that into it.
+    async fn refuse_outside_own_data(
+        &self,
+        apps: &[String],
+        agent: &str,
+        change: (Option<&Resource>, &Resource),
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
+    ) -> Result<(), crate::app_rights::Refused> {
+        use crate::app_rights::{refuse_moving_in, refuse_sharing};
+        let index = self.app_index().map_err(|e| e.to_string())?;
+        let drive_of = |app: &str| {
+            let mut drives = index.by_drive.iter();
+            drives
+                .find(|(_, known)| known.iter().any(|known| known == app))
+                .map(|(drive, _)| drive.clone())
+        };
+        refuse_sharing(self, apps, agent, change, staged, &drive_of).await?;
+        refuse_moving_in(self, apps, agent, change, staged, &drive_of).await
+    }
+
+    /// What an app may do is changed only by a person, whichever way the
+    /// commit came ([`Self::refuse_installed`]), and so is who may do what
+    /// outside its own data ([`Self::refuse_outside_own_data`]). Nothing is
+    /// read from the store for a commit that is not signed by an app.
+    ///
+    /// Not asked of a copy of what another node accepted: a local cache, which
+    /// checks nothing, and a deletion passed on by someone who may delete it.
+    async fn refuse_app_commit(
+        &self,
+        response: &crate::commit::CommitResponse,
+        opts: &CommitOpts,
+    ) -> AtomicResult<()> {
+        if !(opts.validate_signature || opts.validate_rights || opts.validate_schema) {
+            return Ok(());
+        }
+        let commit = &response.commit;
+        let before = response.resource_old.as_ref();
+        let apps = self.apps_of(commit.signer.as_str(), before).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        let after = response
+            .resource_new
+            .as_ref()
+            .filter(|_| commit.destroy != Some(true));
+        let agent = commit.signer.as_str();
+        let mut judged = self
+            .refuse_installed(&apps, agent, before, after)
+            .await
+            .map_err(Into::into);
+        if let (Ok(()), Some(after)) = (&judged, after) {
+            judged = self
+                .refuse_outside_own_data(&apps, agent, (before, after), None)
+                .await;
+        }
+        let Err(refusal) = judged else {
+            return Ok(());
+        };
+        if let (None, Some(before), Some(by)) =
+            (after, before, crate::sync::ws_apply::passed_on_by())
+        {
+            let is_app = match &by {
+                ForAgent::AgentSubject(agent) => {
+                    !self.apps_of(agent.as_str(), Some(before)).await?.is_empty()
+                }
+                _ => false,
+            };
+            if !is_app
+                && crate::hierarchy::check_write(self, before, &by)
+                    .await
+                    .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err(refusal.into())
+    }
+
+    /// The same for state that `agent` sends without a commit. Such state does
+    /// not say who made it, so of what is installed an app's agent sends none.
+    /// `after` is absent while it is not known yet, or not all of it: then the
+    /// same goes for what holds an app. `staged` says the parent of what is
+    /// written together with it.
+    pub(crate) async fn refuse_app_state(
+        &self,
+        agent: &ForAgent,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
+    ) -> AtomicResult<()> {
+        let ForAgent::AgentSubject(agent) = agent else {
+            return Ok(());
+        };
+        let apps = self.apps_of(agent.as_str(), before).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        if before.is_some_and(|before| crate::app_rights::is_installed(&apps, before)) {
+            return Err(AtomicError::unauthorized(
+                "An app sends changes to what is installed as commits.".into(),
+            ));
+        }
+        let agent = agent.as_str();
+        let Some(after) = after else {
+            return match before {
+                Some(before) => self
+                    .refuse_over_apps(&apps, before)
+                    .await
+                    .map_err(AtomicError::unauthorized),
+                None => Ok(()),
+            };
+        };
+        self.refuse_installed(&apps, agent, before, Some(after))
+            .await
+            .map_err(AtomicError::unauthorized)?;
+        self.refuse_outside_own_data(&apps, agent, (before, after), staged)
+            .await
+            .map_err(AtomicError::from)
+    }
+
+    /// Refuses an invite signed by the agent of an app, unless it is to that
+    /// app's own data. Nothing more is read for one signed by a person. A
+    /// device without a server only accepts invites of its own agent
+    /// (`sync::invite_grant`), which is a person's.
+    pub async fn refuse_app_invite(&self, signer: &str, target: &Subject) -> AtomicResult<()> {
+        let target = self.get_resource(target).await?;
+        let apps = self.apps_of(signer, Some(&target)).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        crate::app_rights::refuse_invite(self, &apps, &target)
+            .await
+            .map_err(AtomicError::unauthorized)
     }
 
     /// Which DID an app writes as, without opening its key.
@@ -3893,15 +4444,16 @@ impl Db {
     pub fn app_agents_in_drive(&self, drive: &str) -> Vec<String> {
         let canonical = |drive: &str| Subject::from(drive.to_string()).pure_id();
         let want = canonical(drive);
-        self.kv
-            .scan_prefix(Tree::AppAgent, b"")
-            .flatten()
-            .filter(|(key, _)| {
-                let drive_part = key.split(|b| *b == 0).next().unwrap_or_default();
-                std::str::from_utf8(drive_part).is_ok_and(|d| canonical(d) == want)
-            })
-            .filter_map(|(_, bin)| Some(AppAgent::from_bytes(&bin).ok()?.agent))
-            .collect()
+        let mut agents: Vec<String> = self
+            .app_agent_names()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(drive, _, _)| canonical(drive) == want)
+            .map(|(_, _, agent)| agent)
+            .collect();
+        agents.sort_unstable();
+        agents.dedup();
+        agents
     }
 
     /// Read identity and lifecycle atomically, so revocation cannot look legacy
@@ -3976,10 +4528,10 @@ impl Db {
     pub fn delete_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
         // Replace the encrypted key and state in one KV write. Keep no secret,
         // but remember that this installation must not use the legacy signer.
+        // Whose identity it was stays in `Tree::AppAgentNames`.
         let mut tombstone = AppAgent::new(String::new(), String::new(), 0);
         tombstone.revoked = true;
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &tombstone.encode()?)?;
+        self.put_app_agent(key, tombstone)?;
         self.flush()?;
         Ok(())
     }
@@ -4554,8 +5106,13 @@ impl Db {
             .drive_event_seq
             .lock()
             .map_err(|_| "drive event lock poisoned")?;
-        for event in events {
-            self.queue_drive_event(event, &mut sequence, transaction)?;
+        for mut event in events {
+            for change in std::mem::take(&mut event.feed) {
+                self.queue_feed_change(change, &mut sequence, transaction)?;
+            }
+            if event.logs_drive_event() {
+                self.queue_drive_event(event, &mut sequence, transaction)?;
+            }
         }
         if durable {
             self.kv.apply_durable_batch(transaction)?;
@@ -5410,6 +5967,7 @@ impl Db {
             transaction,
             removed,
             inherited_drive,
+            None,
             events,
             &mut visited,
         )
@@ -5418,13 +5976,16 @@ impl Db {
 
     /// [`Self::recursive_remove`] with the set of subjects this cascade has
     /// already queued. Each subject is removed once, so the cascade ends even
-    /// when parent links form a loop.
+    /// when parent links form a loop. `above` is [`rights_of_removed`] of the
+    /// parent this cascade came from.
+    #[allow(clippy::too_many_arguments)]
     async fn recursive_remove_visiting(
         &self,
         subject: &Subject,
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        above: Option<&PropVals>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
         visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
@@ -5440,6 +6001,7 @@ impl Db {
             let resource = Resource::from_propvals(found, subject.clone());
             transaction.push(Operation::remove_resource(&found_key));
             transaction.push(Operation::remove_loro_snapshot(&found_key));
+            transaction.push(Operation::remove_app_errors(&found_key));
             // Read the drive now, while the resource still exists: a listener
             // reacting to the removal cannot look it up any more.
             let drive = resource.get_drive().or(inherited_drive);
@@ -5450,9 +6012,11 @@ impl Db {
                         .await,
                 );
             }
+            let rights = Arc::new(rights_of_removed(&resource, above));
             removed.push(RemovedSubject {
                 subject: subject.without_params(),
                 drive: drive.clone(),
+                rights: rights.clone(),
             });
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
@@ -5462,6 +6026,7 @@ impl Db {
                     transaction,
                     removed,
                     drive.clone(),
+                    Some(rights.as_ref()),
                     events.as_deref_mut(),
                     visited,
                 ))
@@ -5495,6 +6060,7 @@ impl Db {
             let _ = self.db_events.send(DbEvent::Destroyed {
                 subject: r.subject.clone(),
                 drive: r.drive.clone(),
+                rights: Some(r.rights.clone()),
                 source_id: None,
                 from_commit: false,
                 commit_json: None,
@@ -5671,6 +6237,7 @@ impl Db {
         }
 
         let commit_response = commit.validate_and_build_response(opts, store).await?;
+        store.refuse_app_commit(&commit_response, opts).await?;
 
         if let Some(old) = &commit_response.resource_old {
             if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {
@@ -5989,7 +6556,11 @@ impl Db {
         // stale copy. Only after the transaction above succeeded: a tombstone
         // for a resource that is still present would suppress it forever.
         for r in &removed {
-            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
+            crate::sync::tombstones::record_tombstone_at(
+                store,
+                &r.subject.pure_id(),
+                commit_response.commit.created_at,
+            );
         }
 
         // Announce the cascade-deleted children now that the removal has
@@ -6013,6 +6584,7 @@ impl Db {
                     .resource_old
                     .as_ref()
                     .and_then(|old| old.get_drive()),
+                rights: None,
                 source_id: commit_response.source_id.clone(),
                 from_commit: true,
                 commit_json,
@@ -6298,6 +6870,8 @@ impl Storelike for Db {
             // id of the envelope the last signed commit kept. Re-applying the
             // doc below rebuilds the propvals, so hold it aside.
             let stored_last_commit = propvals.get(urls::LAST_COMMIT).cloned();
+            // Nor is a `drive` the document is behind on, see `drive_past_stamp`.
+            let stored_drive = propvals.get(urls::DRIVE_PROP).cloned();
             let mut resource = Resource::from_propvals(propvals, res_subject);
             // Authoritative merged CRDT state (full oplog) lives in LoroSnapshots.
             // Propvals may carry a smaller incremental `loroUpdate` from the last commit.
@@ -6323,6 +6897,10 @@ impl Storelike for Db {
                                 error = %e,
                                 "Failed to apply stored Loro snapshot; serving the stored propvals instead"
                             );
+                        }
+                        if let (Some(drive), Ok(_)) = (stored_drive, resource.get(urls::DRIVE_PROP))
+                        {
+                            resource.insert_propval_raw(urls::DRIVE_PROP.into(), drive);
                         }
                     }
                     Err(e) => tracing::warn!(
@@ -6423,6 +7001,9 @@ impl Storelike for Db {
                     || crate::identifiers::is_identifier_path_form(&resolved_url)
                     || crate::identifiers::is_atomic_identifier(&resolved_url)
                 {
+                    if crate::identifiers::is_slot_id(&resolved_url) {
+                        return Err(crate::slot::not_found(&resolved_url));
+                    }
                     return Err(AtomicError::not_found(format!(
                         "DID Resource {} not found locally",
                         resolved_url
@@ -6456,6 +7037,12 @@ impl Storelike for Db {
                         self.get_default_agent().ok().as_ref(),
                     )
                     .await;
+            }
+
+            if self.fetches_only_vocabulary && !Subject::is_published_vocabulary(&resolved_url) {
+                return Err(AtomicError::not_found(format!(
+                    "{resolved_url} is not on this server, and is not fetched from another one here"
+                )));
             }
 
             if self.is_remote_not_found(&resolved_url) {
@@ -7318,61 +7905,6 @@ mod drive_mapping_tests {
 }
 
 #[cfg(test)]
-mod pending_blob_request_ttl_tests {
-    use super::*;
-
-    /// F4 follow-up: a `BLOB_REQUEST` the server issued but the peer never
-    /// answers must not sit in `pending_blob_requests` forever — that's an
-    /// unbounded leak, one entry per missing blob a peer never delivers.
-    /// `note_pending_blob_request` lazily prunes anything older than
-    /// `PENDING_BLOB_REQUEST_TTL` on every insert; this reaches the private
-    /// map directly to backdate an entry past the TTL without an actual
-    /// 300s sleep, then drives the prune through the public API.
-    #[tokio::test]
-    async fn stale_entry_is_pruned_on_next_insert() {
-        let db = Db::init_temp("pending_blob_ttl_prune").await.unwrap();
-
-        let stale_hash = [1u8; 32];
-        let backdated = web_time::Instant::now()
-            .checked_sub(PENDING_BLOB_REQUEST_TTL + std::time::Duration::from_secs(1))
-            .expect("test host must have been up longer than the TTL");
-        db.pending_blob_requests.write().unwrap().insert(
-            stale_hash,
-            ("https://example.com/old-drive".into(), backdated),
-        );
-
-        // Insert a second, fresh entry — this is what triggers the prune.
-        let fresh_hash = [2u8; 32];
-        db.note_pending_blob_request(fresh_hash, "https://example.com/new-drive".into());
-
-        assert!(
-            db.take_pending_blob_request(&stale_hash).is_none(),
-            "an entry older than the TTL must be pruned, not returned"
-        );
-        assert_eq!(
-            db.take_pending_blob_request(&fresh_hash),
-            Some("https://example.com/new-drive".to_string()),
-            "a fresh entry inserted in the same call must survive its own prune"
-        );
-    }
-
-    /// Sanity check for the inverse: a request answered promptly (the
-    /// normal case) is unaffected by the TTL machinery.
-    #[tokio::test]
-    async fn fresh_entry_survives_take() {
-        let db = Db::init_temp("pending_blob_ttl_fresh").await.unwrap();
-
-        let hash = [3u8; 32];
-        db.note_pending_blob_request(hash, "https://example.com/drive".into());
-
-        assert_eq!(
-            db.take_pending_blob_request(&hash),
-            Some("https://example.com/drive".to_string())
-        );
-    }
-}
-
-#[cfg(test)]
 mod private_drive_tests {
     use super::*;
     use crate::Storelike;
@@ -7530,6 +8062,40 @@ mod remote_not_found_tests {
         }
 
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_handle_that_fetches_only_vocabulary_contacts_no_other_server() {
+        crate::client::helpers::allow_private_fetch_on_this_thread();
+        let db = Db::init_temp("fetches_only_vocabulary").await.unwrap();
+        let (server, hits) = serve("404 Not Found");
+        let quiet = db.fetching_only_vocabulary();
+        let property = format!("{server}/properties/speaker");
+
+        assert!(quiet.get_property(&property).await.is_err());
+        assert!(quiet.get_class(&property).await.is_err());
+        let error = quiet
+            .get_resource(&property.as_str().into())
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("is not on this server"), "{error}");
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+        // What is here is read, and the handle it came from still fetches.
+        assert!(quiet.get_property(crate::urls::NAME).await.is_ok());
+        assert!(db.get_property(&property).await.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        for (url, published) in [
+            ("https://atomicdata.dev/properties/name", true),
+            ("https://atomicdata.dev/Folder/x/y", true),
+            ("https://atomicdata.dev/search?q=x", false),
+            ("https://atomicdata.dev.example/properties/name", false),
+            ("https://atomicdata.dev@example.com/properties/name", false),
+            ("https://sub.atomicdata.dev/properties/name", false),
+            ("http://atomicdata.dev/properties/name", false),
+        ] {
+            assert_eq!(Subject::is_published_vocabulary(url), published, "{url}");
+        }
     }
 
     #[tokio::test]

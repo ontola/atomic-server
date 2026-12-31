@@ -1,6 +1,8 @@
 import 'package:atomic_app/atomic/get_started.dart';
+import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_chat/atomic_chat.dart' show WelcomeDrive;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late List<String> calls;
@@ -40,7 +42,10 @@ void main() {
             },
       );
 
-  setUp(() => calls = []);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    calls = [];
+  });
 
   test(
       'makes the identity and personal drive, keeps the secret, then builds '
@@ -54,6 +59,8 @@ void main() {
     expect(made.drive, 'did:ad:welcome');
     expect(made.landing, 'did:ad:doc');
     expect(made.secretStored, isTrue);
+    // Until it gets an account or a server, its work comes along on sign-in.
+    expect(await AtomicSession.isGuest('did:ad:agent:a'), isTrue);
     // The identity is kept on the device before anything slow runs; the app
     // opens the Welcome drive; no server is set, so nothing is unhosted
     // flagged or sent.

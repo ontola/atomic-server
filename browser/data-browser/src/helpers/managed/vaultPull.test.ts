@@ -24,6 +24,12 @@ import {
 
 const PSEUDONYM = 'loopback';
 const ME = 'aa'.repeat(32);
+
+/** A database that writes `ME` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: ME,
+  segment: lanes[ME] ?? 0,
+});
 const OTHER = 'bb'.repeat(32);
 const prefix = `vault/${PSEUDONYM}`;
 const segmentKey = (lane: string, n: number) =>
@@ -161,6 +167,7 @@ function pullingDb(imported: Record<string, number>) {
   const db = {
     vaultExport: vi.fn(async () => null),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
     vaultPullPlan: vi.fn(
       async (
         _pseudonym: string,
@@ -220,7 +227,6 @@ const DRIVE = 'did:ad:pulleddrive';
 const pullArgs = {
   driveSubject: DRIVE,
   drivePseudonym: PSEUDONYM,
-  devicePubkey: ME,
   driveKey: new Uint8Array(32).fill(7),
   driveKeyEpoch: 1,
 };
@@ -314,6 +320,7 @@ describe('pullDrive', () => {
     const db = {
       vaultExport: vi.fn(async () => null),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
       vaultPullPlan: vi.fn(
         async (
           _p: string,
@@ -383,6 +390,7 @@ describe('pullDrive', () => {
       vaultCommitSegment: vi.fn(),
       // As `plan_pull`: without a listing the published number decides, with
       // one the newest listed checkpoint above the applied one is fetched.
+      vaultLane,
       vaultPullPlan: vi.fn(
         async (
           _p: string,
@@ -464,6 +472,7 @@ describe('pullDrive', () => {
     const db = {
       vaultExport: vi.fn(async () => null),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
       vaultPullPlan: vi.fn(async () => ({
         behind: true,
         objects: [segmentKey(OTHER, 2)],
@@ -680,19 +689,6 @@ describe('pullDrive', () => {
     expect(db.vaultImport).toHaveBeenCalledOnce();
     expect(beforeImport).toHaveBeenCalledTimes(2);
   });
-
-  it('does nothing on a database that cannot pull', async () => {
-    const db: VaultCapableDb = {
-      vaultExport: vi.fn(async () => null),
-      vaultImport: vi.fn(),
-      vaultCommitSegment: vi.fn(),
-    };
-    const calls = await acrossHttp(vaultRoutes([], {}), async () => {
-      expect((await pullDrive({ ...pullArgs, db })).status).toBe('up-to-date');
-    });
-
-    expect(calls).toEqual([]);
-  });
 });
 
 /** `navigator.locks` for one origin: holders of a name run one after another. */
@@ -723,6 +719,8 @@ describe('one Cloud Vault writer per drive across tabs', () => {
    */
   async function twoTabsBackUp() {
     const lanes: Record<string, number> = {};
+    // The row both tabs share: heads read outside the lock would not match it.
+    const own = { lane: ME, segment: 0 };
     const events: string[] = [];
 
     const route: Route = async (req, body, origin) => {
@@ -786,6 +784,11 @@ describe('one Cloud Vault writer per drive across tabs', () => {
       vi.resetModules();
       const vault = await import('./vault');
       const db: VaultCapableDb = {
+        vaultLane: (_drive, heads) =>
+          (heads[ME] ?? 0) === own.segment
+            ? { ...own }
+            : { lane: OTHER, segment: 0 },
+        vaultPullPlan: vi.fn(),
         vaultExport: vi.fn(async (...args: unknown[]) => {
           const segment = args[5] as number;
           events.push(`${name} exports segment ${segment}`);
@@ -802,6 +805,7 @@ describe('one Cloud Vault writer per drive across tabs', () => {
         }),
         vaultImport: vi.fn(),
         vaultCommitSegment: vi.fn(async (_p, _d, segment) => {
+          own.segment = segment;
           events.push(`${name} commits segment ${segment}`);
         }),
       };
@@ -811,7 +815,6 @@ describe('one Cloud Vault writer per drive across tabs', () => {
           db,
           driveSubject: 'did:ad:drive',
           drivePseudonym: PSEUDONYM,
-          devicePubkey: ME,
           driveKey: new Uint8Array(32).fill(7),
           driveKeyEpoch: 1,
         });

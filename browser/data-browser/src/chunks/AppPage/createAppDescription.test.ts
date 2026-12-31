@@ -47,11 +47,9 @@ describe('the app-building instructions', () => {
     // looking at rung 2.
     const template = CREATE_APP_DESCRIPTION.indexOf('1. A READY-MADE TEMPLATE');
     const table = CREATE_APP_DESCRIPTION.indexOf('2. A TABLE WITH VIEWS');
-    const app = CREATE_APP_DESCRIPTION.indexOf('3. THIS TOOL');
 
     expect(template).toBeGreaterThan(-1);
     expect(table).toBeGreaterThan(template);
-    expect(app).toBeGreaterThan(table);
   });
 
   it('sends the row-shaped requests to the table tools instead', () => {
@@ -71,11 +69,15 @@ describe('the app-building instructions', () => {
     );
   });
 
-  it('gives a test for when an app IS the right answer', () => {
-    // Without a rule it can apply, "last resort" is just a tone, and the model
-    // will decide its own case is the exception every time.
-    expect(CREATE_APP_DESCRIPTION).toContain('LAST RESORT');
-    expect(CREATE_APP_DESCRIPTION).toContain('lost something real');
+  it('says first that who asks for an app, or a tool to use, gets an app', () => {
+    // Told that an app was the last resort, a model answered "make a seating
+    // plan" with two tables and an empty dashboard.
+    const app = CREATE_APP_DESCRIPTION.indexOf('AN APP, OR A TOOL');
+
+    expect(app).toBeGreaterThan(-1);
+    expect(app).toBeLessThan(CREATE_APP_DESCRIPTION.indexOf('TO KEEP A LIST'));
+    expect(CREATE_APP_DESCRIPTION).toContain('a seating plan');
+    expect(CREATE_APP_DESCRIPTION).not.toContain('LAST RESORT');
   });
 
   it('does not promise a way to attach an app to an existing table', () => {

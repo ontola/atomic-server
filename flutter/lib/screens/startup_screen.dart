@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:atomic_chat/atomic_chat.dart' show AppThemeMode;
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicSpinner, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../languages.dart';
 import '../theme.dart';
 
 /// The first thing the app paints, before the native library and the store are
@@ -19,6 +20,8 @@ class StartupScreen extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: AppThemeMode.mode,
         builder: (context, mode, _) => MaterialApp(
+          supportedLocales: appLocales,
+          localizationsDelegates: appLocalizations,
           debugShowCheckedModeBanner: false,
           themeMode: mode,
           themeAnimationDuration: Duration.zero,
@@ -91,7 +94,7 @@ class _StartupViewState extends State<StartupView> {
                     opacity: _slow ? 1 : 0,
                     duration: const Duration(milliseconds: 300),
                     child: Text(
-                      _slow ? 'Preparing your data\u2026' : '',
+                      _slow ? tOf(context)('Preparing your data\u2026') : '',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13, color: c.textSecondary),
                     ),

@@ -96,6 +96,25 @@ const assistant = (id: string, text: string): AtomicUIMessage => ({
 });
 
 describe('message <-> entry', () => {
+  it('round-trips a quote from a document', () => {
+    const quote = {
+      type: 'quote' as const,
+      subject: 'did:ad:doc',
+      text: 'Two\nlines',
+    };
+    const entry = messageToEntry(
+      {
+        ...user('u', 'What does this mean?'),
+        metadata: { userContext: [{ ...quote, id: 'q' }] },
+      },
+      AGENT,
+      1,
+    );
+    expect(entryToMessage('u', entry)?.metadata?.userContext).toEqual([
+      { ...quote, id: expect.any(String) },
+    ]);
+  });
+
   it('round-trips parts, tool calls, context and errors', () => {
     const message: AtomicUIMessage = {
       ...assistant('a', 'hello'),

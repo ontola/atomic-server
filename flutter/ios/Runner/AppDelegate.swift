@@ -1,5 +1,7 @@
 import UIKit
 import Flutter
+import Network
+import UserNotifications
 import workmanager_apple
 
 @UIApplicationMain
@@ -7,12 +9,18 @@ import workmanager_apple
   /// The Universal Link the app was opened with, until Dart asks for it.
   private var initialLink: String?
   private var linkChannel: FlutterMethodChannel?
+  private var liveAudio: LiveAudio?
+  private let networkMonitor = NWPathMonitor()
+  /// Mobile data, a hotspot or Low Data Mode. Nil until iOS told.
+  private var metered: Bool?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    // Taps on a notification (lib/atomic/notifications.dart).
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     // Background sync (lib/atomic/background_sync.dart): the plugins the
     // background engine needs, and the task identifier, which must also be in
     // Info.plist (BGTaskSchedulerPermittedIdentifiers) and match
@@ -47,6 +55,24 @@ import workmanager_apple
         }
       }
       linkChannel = channel
+      liveAudio = LiveAudio(messenger: controller.binaryMessenger)
+      // As in Android's MainActivity (lib/atomic/network_meter.dart).
+      let network = FlutterMethodChannel(
+        name: "app.atomicdata.app/network", binaryMessenger: controller.binaryMessenger)
+      network.setMethodCallHandler { [weak self] call, result in
+        if call.method == "isMetered" {
+          result(self?.metered)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+      networkMonitor.pathUpdateHandler = { [weak self] path in
+        let now = path.status == .satisfied ? path.isExpensive || path.isConstrained : nil
+        guard let self = self, now != self.metered else { return }
+        self.metered = now
+        network.invokeMethod("changed", arguments: nil)
+      }
+      networkMonitor.start(queue: .main)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

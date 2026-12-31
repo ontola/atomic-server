@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `arrived`, `db_event_to_json`, `dial_all`, `drive_key`, `drive_resource_exists`, `drives_to_fetch`, `failure_summary`, `fetch_drive_from_peer`, `fetch_missing_from_peers`, `fetch_other_drive`, `find_missing_drives_now`, `follow_listed_drives_if_missing`, `follow_listed_drives`, `listed_drives`, `live_and_paired_ids`, `log_check_once`, `look_for_missing_again`, `pkarr_peers`, `private_drive_changed`, `resume_session_on`, `retry_missing_soon`, `same_drive`, `short_id`, `should_look_for_missing`, `show_missing`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `unique_drives`, `while_it_moves`
+// These functions are ignored because they are not marked as `pub`: `arrived`, `catch_up_held_drives`, `db_event_to_json`, `dial_all`, `drive_key`, `drive_resource_exists`, `drives_to_fetch`, `failure_summary`, `fetch_drive_from_peer`, `fetch_missing_from_peers`, `fetch_other_drive`, `find_missing_drives_now`, `follow_listed_drives_if_missing`, `follow_listed_drives`, `listed_drives`, `live_and_paired_ids`, `log_check_once`, `look_for_missing_again`, `pkarr_peers`, `private_drive_changed`, `publish_encryption_keys`, `resume_origin`, `resume_session_on`, `retry_missing_soon`, `same_drive`, `short_id`, `should_look_for_missing`, `show_missing`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `unique_drives`, `while_it_moves`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `Quiet`, `SyncConnectivityReport`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `eq`, `fmt`
 
@@ -23,9 +23,28 @@ Future<void> openWsSync({required String serverUrl, required bool chosen}) =>
 Future<void> forgetServer({required String serverUrl}) =>
     RustLib.instance.api.crateApiSimpleSyncForgetServer(serverUrl: serverUrl);
 
+/// The server the edits of `drive` go to, for the signed-in account. Null when
+/// none is recorded.
+String? driveServer({required String drive}) =>
+    RustLib.instance.api.crateApiSimpleSyncDriveServer(drive: drive);
+
+/// The drives on this device whose server is `server_url`, for the signed-in
+/// account.
+List<String> drivesOnServer({required String serverUrl}) =>
+    RustLib.instance.api.crateApiSimpleSyncDrivesOnServer(serverUrl: serverUrl);
+
 /// Close the WebSocket sync session.
 Future<void> closeWsSync() =>
     RustLib.instance.api.crateApiSimpleSyncCloseWsSync();
+
+/// A number for one background run, for [`resume_app_session`] and
+/// [`close_sync_run`].
+int newSyncRun() => RustLib.instance.api.crateApiSimpleSyncNewSyncRun();
+
+/// Close the session that the background run `run` opened. Does nothing when
+/// the app had a session before it, or took it over in the meantime.
+Future<void> closeSyncRun({required int run}) =>
+    RustLib.instance.api.crateApiSimpleSyncCloseSyncRun(run: run);
 
 /// Push the active drive to a server, so it is hosted there as well as here.
 ///
@@ -46,12 +65,31 @@ Future<int> syncDriveToServer({required String serverUrl}) =>
 /// Restore agent + drive on app start. Opens WS sync, fetches drive from server when missing,
 /// then falls back to Iroh discover / known peers (previous "auto pair on boot" behaviour).
 /// Returns `"ok"` or `"needs_sync"`.
+///
+/// `run`: for a background run ([`new_sync_run`]). It then does nothing and
+/// returns `"in_foreground"` when the app is in the foreground, which has, or
+/// is about to open, a session of its own.
 Future<String> resumeAppSession(
         {required String serverUrl,
         required String secret,
-        String? driveHint}) =>
+        String? driveHint,
+        int? run}) =>
     RustLib.instance.api.crateApiSimpleSyncResumeAppSession(
-        serverUrl: serverUrl, secret: secret, driveHint: driveHint);
+        serverUrl: serverUrl, secret: secret, driveHint: driveHint, run: run);
+
+/// Whether only the person's own devices, and the ones they paired, may supply
+/// `drive` while it is not on this device. For somebody who did not want the
+/// server that the public record of the drive names: the record names the
+/// devices of that server as well, without saying whose they are.
+void onlyFromOwnDevices({required String drive, required bool only}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncOnlyFromOwnDevices(drive: drive, only: only);
+
+/// The servers that the person said "Not now" to, all of them. While a drive is
+/// not on this device and its public record names one of these, it only comes
+/// from the person's own devices and the ones they paired.
+void setDeclinedServers({required List<String> servers}) =>
+    RustLib.instance.api.crateApiSimpleSyncSetDeclinedServers(servers: servers);
 
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 Future<String> syncConnectivityNow() =>

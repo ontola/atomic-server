@@ -83,6 +83,10 @@ scripts/deploy_release.sh --no-build SERIAL  # the APK that is there
 
 It builds the arm64 release APK (cargokit builds the Rust library with `--release`: fat LTO, one codegen unit), refuses an APK with `kernel_blob.bin` (a debug build), installs with `adb install -r`, starts the app and checks it is not `DEBUGGABLE`. Release builds are signed with the debug key, so they replace a debug install from the same machine in place; a device with the app signed by another key fails the install, and the script never uninstalls (that would wipe the store and identity). A debug build is much slower: on the Tablet_A35 emulator a cold start took 1.7 s to the painted home in debug and 0.95 s in a profile build, each Home list read 240 ms against 11-18 ms (`scripts/perf_android.sh --only cold,scroll`).
 
+### Cloud Vault
+
+With a linked account the app takes part in the Cloud Vault backups that the account has of the person's own drives: it sends changes and gets those of their other devices, every minute while it is open, on resume, and after edits. A drive without a backup is off until the person switches it on on the User page, because they may have declined it on another device. The contents of files go only over a network that is not metered, unless **Send files only on wifi** is off; `lib/atomic/network_meter.dart` asks Android or iOS, a phone that does not say counts as metered and a computer never does. `lib/atomic/vault_backup_host.dart` runs one `VaultBackup` (see the [package README](../packages/atomic_sync_flutter/README.md)) for whoever is signed in. The background sync task does not. Not in the web build.
+
 ### Sync / Pairing
 
 Devices sync via [Iroh](https://iroh.computer) (QUIC peer-to-peer, works through NAT).
@@ -114,8 +118,9 @@ Three layers, each usable without the next:
 2. **`packages/atomic_sync`**: a pure Dart `Store`/`Resource` that rhymes with
    `@tomic/lib` (see its README), over an injectable `StoreBackend`. The app's
    backend is `BridgeStoreBackend` in `packages/atomic_sync_flutter`.
-3. **App-specific APIs**: `AssistantApi` (`packages/atomic_chat`, implemented
-   in `lib/assistant/atomic_assistant_api.dart`) for the screens, and
+3. **App-specific APIs**: `AssistantApi` (`packages/atomic_chat`) for the
+   screens, implemented over an `AtomicStore` in `packages/atomic_chat_store`
+   and completed in `lib/assistant/atomic_assistant_api.dart`, and
    `AtomicClient` (`lib/atomic/`) for sign-in, servers and sync.
 
 The generated bridge files are checked in and CI regenerates them with the
@@ -138,7 +143,7 @@ The typed resource functions, the assistant and home lists (`list_children`,
 `move_resource`, ... in `api/assistant.rs`), `setup`, `load_agent` and the sync
 calls are its methods. The free functions are wrappers over the default
 handle, which `open_db` creates and `state::default_store()` holds
-(`state::db()` is its `Db`), so there is one code path and screens that have
+(`state::db()` is its `Db`; `AtomicStore.defaultStore()` in Dart), so there is one code path and screens that have
 not moved keep working.
 
 ```dart
@@ -194,3 +199,9 @@ such an install stays a separate app until you remove it. A device
 that had a debug-key build under `io.ontola.atomic` cannot install the Play
 version ("another user has already installed an incompatible version") until
 that build is removed for every user on the device.
+
+On iOS the build configuration decides: Debug and Profile are
+`io.ontola.atomic.debug`, "atomic.place (debug)", and Release is the store
+identity. Run on a device with automatic signing: Xcode registers the debug App
+ID for your team the first time. A mailed sign-in link opens the store version,
+because atomic.place names only that one in its `apple-app-site-association`.

@@ -1,5 +1,23 @@
 ## Unreleased
 
+* `DriveSyncState.connected`: syncing live with a device that does not tell when
+  it is up to date, such as a browser. A connected device without a node ID is
+  shown as "Another device". **Changed:** a `switch` over all values needs a case
+  for it.
+* **Changed:** `AtomicServerBackend.discoverServers` only returns the servers it
+  found, and no longer adds them to the known ones. `ServerSettingsSection` shows
+  them as not in use while it is open; choosing one is `moveDriveTo`.
+* `AtomicAccountClient.requestEmailCode` and `loginWithEmailCode`: sign in with
+  the 6-digit code in the sign-in email, next to its link. `EmailCodeField` is
+  the field for it. `requestEmailSignIn` still asks for an email with only the
+  link, so an app without the field needs no change.
+* "Open an invite" says that it is busy while it looks for the other device.
+* Removing an account from the device says that its data stays there.
+* `AtomicUserPanel.addAccount`: "Add account", below the accounts of the
+  device, which now show their picture (`AccountRow`, `SyncRow.leading`) or,
+  without a name, their ID. `onAccountSwitched` is for a host that starts over as
+  the other account. A second tap while switching does nothing, and accounts that
+  cannot be read no longer hide the rest of the panel.
 * `AtomicUserPanel.driveSync`: how the sync of each drive stands
   (`DriveSyncStatus`), on the row of the drive in use and under "Other drives".
   `DriveSyncState.notTaken` is for a device that has changes this one did not
@@ -20,6 +38,8 @@
 * Replace `AtomicStrings` with `t('English sentence')` and `locales/*.po` catalogs (nl, de, fr, es, id; see the README). `AtomicStrings.override` is now `AtomicLocale.override`, a language code.
 
 * `signInWithAccountProvider` also offers a secret key (`offerSecret`, on by default); the identity it returns then has an empty `address`. `AtomicAccountLinkDialog.onSecret` and `parsePastedSecret` are the parts.
+* `ServerSettingsSection` has two groups: the server of the open drive, and the paired devices. "In use" is `AtomicServerBackend.driveServer`, by default the `activeServer`; `hasOtherDrives` and `changes` are optional too.
+* A recommended hosting service among the servers: `hostingProvider`, `driveHosting` and `moveDriveTo` of `AtomicServerBackend`, all optional, and `openHostingProvider` of `AtomicUserPanel` and `ServerSettingsSection`. Its servers show as one card on top, with one button to switch to it; other servers are called self-hosted. **Switch to this** on any other server calls `moveDriveTo` too, by default `switchTo`.
 * `AtomicSystemBars` for `MaterialApp.builder`: readable system bars in light and dark, edge to edge.
 * The user panel lists the other accounts of the device (`otherAccounts`, `switchAccount`, `forgetAccount`, `createAccount`, `signOutAndKeep` of `AtomicSettingsBackend`, all optional) and an app's demo (`openDemo`). `showAtomicUserDialog` closes after signing out.
 

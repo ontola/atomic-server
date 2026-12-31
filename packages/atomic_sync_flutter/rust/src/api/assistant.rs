@@ -15,7 +15,9 @@ use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
 use crate::host::ShortWaitPusher;
-use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks};
+use crate::readable::Readable;
+use atomic_lib::host::news::Sources;
+use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks, Lookup};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -102,6 +104,9 @@ fn activity_entry(a: lists::ActivityRow) -> ActivityEntry {
     }
 }
 
+/// How many chats are looked at a time to fill a page.
+const SCAN: usize = 50;
+
 impl AtomicStore {
     /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
     /// have one. For rows that do not carry their icon themselves (the activity
@@ -115,11 +120,69 @@ impl AtomicStore {
     /// (`last_activity` in ms, 0 when empty). A page shorter than `limit` is the
     /// last. Read from the recents index, not rebuilt from the chats' pages.
     pub async fn list_ai_chats(&self, limit: u32, offset: u32) -> Result<String, AtomicError> {
-        let list =
-            lists::list_ai_chats_page(&self.db, &self.recents, offset as usize, limit as usize)
+        let (limit, mut skip) = (limit as usize, offset as usize);
+        let readable = Readable::new(&self.db);
+        let mut list = Vec::new();
+        let mut from = 0;
+        while list.len() < limit {
+            let page = lists::list_ai_chats_page(&self.db, &self.recents, from, SCAN)
                 .await
                 .map_err(AtomicError::from)?;
+            from += page.len();
+            let last = page.len() < SCAN;
+            for chat in page {
+                if list.len() == limit {
+                    break;
+                }
+                if !readable
+                    .has(chat["subject"].as_str().unwrap_or_default())
+                    .await
+                {
+                    continue;
+                }
+                if skip > 0 {
+                    skip -= 1;
+                } else {
+                    list.push(chat);
+                }
+            }
+            if last {
+                break;
+            }
+        }
         json(&list)
+    }
+
+    /// The newest `limit` entries after `before` that the person may see.
+    async fn activity_rows(
+        &self,
+        mut before: Option<(i64, String)>,
+        limit: usize,
+        include_own: bool,
+    ) -> Vec<ActivityEntry> {
+        let readable = Readable::new(&self.db);
+        let mut out = Vec::new();
+        loop {
+            let page = lists::list_activity_page(
+                &self.db,
+                &self.recents,
+                &self.profiles,
+                before.as_ref().map(|(at, s)| (*at, s.as_str())),
+                limit,
+                include_own,
+            )
+            .await;
+            let last = page.len() < limit;
+            before = page.last().map(|row| (row.at, row.subject.clone()));
+            for row in page {
+                if out.len() < limit && readable.has_event(&row.subject, &row.drive).await {
+                    out.push(activity_entry(row));
+                }
+            }
+            if last || out.len() >= limit {
+                return out;
+            }
+        }
     }
 
     /// The notifications in the Inbox of the person's private drive (what the web
@@ -148,12 +211,96 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// The person opens a notification: it is read
+    /// ([`Self::mark_notification_read`]), and what it says was shared with them
+    /// goes on their lists, as an invite they accept does. Not when it cannot be
+    /// read (any more). Also for one that was read before.
+    pub async fn open_notification(&self, subject: String) -> Result<(), AtomicError> {
+        use atomic_lib::Storelike;
+
+        self.mark_notification_read(subject.clone()).await?;
+        let Some(target) = notifications::shared_by(&self.db, &subject).await else {
+            return Ok(());
+        };
+        // Tapping a system notification can be what starts the app.
+        let mut waits = 0;
+        while self.sync.origin().is_none() && waits < 20 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            waits += 1;
+        }
+        match self.sync.fetch_missing(&self.db, &target, None).await {
+            Lookup::NotFound | Lookup::Refused | Lookup::Deleted => return Ok(()),
+            // Offline, what this device holds counts.
+            _ if !self.db.has_stored_resource(&target.as_str().into()) => return Ok(()),
+            _ => {}
+        }
+        self.list_shared(&target).await?;
+        // The rest of it, now rather than at the next start.
+        if let Err(e) = self.sync.follow_and_catch_up(&self.db, &target).await {
+            tracing::debug!("[shared] {target} is not followed yet: {e}");
+        }
+        Ok(())
+    }
+
+    /// Puts what was shared with the person on their lists.
+    #[frb(ignore)]
+    pub(crate) async fn list_shared(&self, target: &str) -> Result<(), AtomicError> {
+        // Finding a server or another device can take half a minute. The list is
+        // stored and queued by then, and nobody has to wait for that.
+        lists::list_shared(&self.node(), &ShortWaitPusher(self.pusher()), target)
+            .await
+            .map_err(AtomicError::from)
+    }
+
+    /// What is new for the person since they were last told, for system
+    /// notifications: `atomic_lib::host::news::News::list`, as JSON. Hand its
+    /// `token` to [`Self::acknowledge_news`] once shown.
+    pub async fn list_news(&self) -> Result<String, AtomicError> {
+        json(
+            &self
+                .news
+                .list(self.news_sources(&self.node(), &ShortWaitPusher(self.pusher())), local_clock())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// The news of `token` was shown; it is not told again.
+    pub async fn acknowledge_news(&self, token: u32) -> Result<(), AtomicError> {
+        self.news.acknowledge(&self.db, token.into()).map_err(AtomicError::from)
+    }
+
+    /// Everything on this device counts as told: the person has the app open.
+    pub async fn skip_news(&self) -> Result<(), AtomicError> {
+        self.news
+            .skip(self.news_sources(&self.node(), &ShortWaitPusher(self.pusher())), local_clock())
+            .await
+            .map_err(AtomicError::from)
+    }
+
+    /// What a look for news reads. It puts comments addressed to the person in
+    /// their Inbox, like an open web app.
+    #[frb(ignore)]
+    fn news_sources<'a>(
+        &'a self,
+        node: &'a atomic_lib::runtime::AtomicNode,
+        pusher: &'a ShortWaitPusher,
+    ) -> Sources<'a> {
+        Sources {
+            node,
+            pusher,
+            conversations: &self.conversations,
+            chat_rooms: &self.chat_rooms,
+            profiles: &self.profiles,
+        }
+    }
+
     /// My tasks: the open resources whose `task/v1/assignees` name this
     /// device's agent, in every drive on this device, by due date (none last)
     /// then oldest first, as the web app's My tasks lists them. JSON
     /// `[{subject, title, class_name, class_url, status, due, repeat,
-    /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
-    /// image_url?}]`.
+    /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+    /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
     /// Empty without an agent.
     pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
         use atomic_lib::Storelike;
@@ -182,6 +329,20 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// Adds a subtask named `title` at the end of the task `parent` and returns
+    /// its subject. Synced like any other edit.
+    pub async fn add_subtask(&self, parent: String, title: String) -> Result<String, AtomicError> {
+        tasks::add_subtask(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            &title,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
     /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
     /// so it counts once. False when there was nothing to write.
     pub async fn check_off_task(
@@ -195,6 +356,20 @@ impl AtomicStore {
             &ShortWaitPusher(self.pusher()),
             &subject,
             &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+    /// written, when it is open or was done after that.
+    pub async fn reopen_task(&self, subject: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::reopen(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
             at,
             local_clock(),
         )
@@ -335,13 +510,9 @@ impl AtomicStore {
     /// Pauses the running timer. Answers as [`Self::task_timer`].
     pub async fn pause_task_timer(&self) -> Result<String, AtomicError> {
         json(
-            &tasks::pause_task_timer(
-                &self.node(),
-                self.pusher().as_ref(),
-                local_clock(),
-            )
-            .await
-            .map_err(AtomicError::from)?,
+            &tasks::pause_task_timer(&self.node(), self.pusher().as_ref(), local_clock())
+                .await
+                .map_err(AtomicError::from)?,
         )
     }
 
@@ -359,12 +530,10 @@ impl AtomicStore {
         if self.db.get_default_agent().is_err() {
             return Ok(false);
         }
-        Ok(onboarding::sync_onboarding(
-            &self.node(),
-            self.pusher().as_ref(),
-            local_clock(),
+        Ok(
+            onboarding::sync_onboarding(&self.node(), self.pusher().as_ref(), local_clock())
+                .await?,
         )
-        .await?)
     }
 
     /// What changed lately in every drive, newest first, by whom. Read from the
@@ -378,16 +547,7 @@ impl AtomicStore {
     ) -> Result<Vec<ActivityEntry>, AtomicError> {
         // Other agents' changes (the person's own are Recents, unless asked for),
         // each named: by the store, the server's profile, or the start of its key.
-        let rows = lists::list_activity_with(
-            &self.db,
-            &self.recents,
-            &self.profiles,
-            None,
-            limit as usize,
-            include_own,
-        )
-        .await;
-        Ok(rows.into_iter().map(activity_entry).collect())
+        Ok(self.activity_rows(None, limit as usize, include_own).await)
     }
 
     /// One page of the full Activity feed, newest first: the entries after the
@@ -402,16 +562,9 @@ impl AtomicStore {
         include_own: bool,
     ) -> Result<Vec<ActivityEntry>, AtomicError> {
         let before = before_at.map(|at| (at, before_subject.unwrap_or_default()));
-        let rows = lists::list_activity_page(
-            &self.db,
-            &self.recents,
-            &self.profiles,
-            before.as_ref().map(|(at, s)| (*at, s.as_str())),
-            limit as usize,
-            include_own,
-        )
-        .await;
-        Ok(rows.into_iter().map(activity_entry).collect())
+        Ok(self
+            .activity_rows(before, limit as usize, include_own)
+            .await)
     }
 
     /// Record that this device opened `subject` in `drive`. Local to the device:
@@ -816,10 +969,30 @@ impl AtomicStore {
         limit: u32,
         classes: Vec<String>,
     ) -> Result<String, AtomicError> {
-        let rows =
-            lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
+        let limit = limit as usize;
+        let readable = Readable::new(&self.db);
+        // More hits than asked for, while those of another account of this
+        // device are in the way.
+        let mut fetch = limit;
+        loop {
+            let hits = lists::search_classes(&self.db, drive.as_deref(), &query, fetch, &classes)
                 .map_err(AtomicError::from)?;
-        rows_json(self, rows).await
+            let last = hits.len() < fetch || fetch >= limit * 16;
+            let mut rows = Vec::new();
+            for hit in hits {
+                if rows.len() < limit
+                    && readable
+                        .has(hit["subject"].as_str().unwrap_or_default())
+                        .await
+                {
+                    rows.push(hit);
+                }
+            }
+            if last || rows.len() >= limit {
+                return rows_json(self, rows).await;
+            }
+            fetch *= 4;
+        }
     }
 
     /// Read the search index once so the first keystroke is not cold. Call it
@@ -997,6 +1170,37 @@ impl AtomicStore {
             .await
             .map_err(AtomicError::from)
     }
+
+    /// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+    /// on this handle's store and as its agent. `drive` is `$DRIVE`, where
+    /// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+    /// `write` every change is refused. Answers `{text, exitCode, changed}`:
+    /// `text` is what the model reads. It runs on a thread of its own, within
+    /// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+    /// is queued and pushed like any other local write. What the model is told
+    /// about it is [`shell_tool_description`].
+    pub async fn run_shell(
+        &self,
+        script: String,
+        drive: Option<String>,
+        drives: Vec<String>,
+        write: bool,
+    ) -> Result<String, String> {
+        let node = super::simple::state::node_as_now(&self.db);
+        let call = shell::Script {
+            script,
+            drive: drive.filter(|d| !d.is_empty()),
+            drives,
+            write,
+        };
+        let ran = shell::run(&node, self.pusher(), call).await?;
+        Ok(serde_json::json!({
+            "text": ran.text(),
+            "exitCode": ran.exit_code,
+            "changed": ran.changed,
+        })
+        .to_string())
+    }
 }
 
 /// Conversations are drives of their own, listed in neither `drives` nor (for
@@ -1006,25 +1210,52 @@ impl AtomicStore {
 /// one the connected server finds the person in (`GET /conversations`, as the
 /// web app asks), fetch it when missing, subscribe, and ask for what was said
 /// while this device was away. Errors (no session, no endpoint) are left for
-/// the next run.
+/// the next run. The same server is asked what others shared with the person
+/// (`GET /shared-with-me`), for their Inbox.
 pub(crate) fn follow_conversations_in_background(store: &AtomicStore) {
     use std::sync::atomic::Ordering;
     if store.following.swap(true, Ordering::SeqCst) {
         return;
     }
-    let (db, sync, running) = (
-        store.db.clone(),
-        store.sync.clone(),
-        store.following.clone(),
-    );
+    let store = store.another();
     tokio::spawn(async move {
         let _busy = atomic_lib::host::activity_status::begin(
             atomic_lib::host::activity_status::Kind::Drives,
         );
-        let followed = follow_conversations(&db, &sync).await;
+        let followed = follow_conversations(&store.db, &store.sync).await;
         tracing::info!("[conversations] followed {followed}");
-        running.store(false, Ordering::SeqCst);
+        if let Err(e) = store.record_shares().await {
+            tracing::debug!("[shared] not asked: {e}");
+        }
+        store.following.store(false, Ordering::SeqCst);
     });
+}
+
+impl AtomicStore {
+    /// Puts what the connected server says was shared with the person in their
+    /// Inbox.
+    #[frb(ignore)]
+    async fn record_shares(&self) -> Result<(), String> {
+        let Some(origin) = self.sync.origin() else {
+            return Ok(());
+        };
+        let agent = atomic_lib::Storelike::get_default_agent(self.db.as_ref()).ok();
+        let url = format!("{}/shared-with-me", origin.trim_end_matches('/'));
+        let answer = atomic_lib::client::fetch_body(&url, "application/json", agent.as_ref())
+            .await
+            .map_err(|e| e.to_string())?;
+        // The person changed while the server answered.
+        if atomic_lib::Storelike::get_default_agent(self.db.as_ref()).ok().map(|a| a.subject)
+            != agent.map(|a| a.subject)
+        {
+            return Ok(());
+        }
+        let (node, pusher) = (self.node(), ShortWaitPusher(self.pusher()));
+        self.news
+            .record_shares(self.news_sources(&node, &pusher), &answer)
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 async fn follow_conversations(store: &Arc<atomic_lib::Db>, sync: &SyncSession) -> usize {
@@ -1103,6 +1334,26 @@ pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
 }
 
+/// [`AtomicStore::open_notification`] on the default store.
+pub async fn open_notification(subject: String) -> Result<(), String> {
+    store()?.open_notification(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_news`] on the default store.
+pub async fn list_news() -> Result<String, String> {
+    store()?.list_news().await.map_err(msg)
+}
+
+/// [`AtomicStore::acknowledge_news`] on the default store.
+pub async fn acknowledge_news(token: u32) -> Result<(), String> {
+    store()?.acknowledge_news(token).await.map_err(msg)
+}
+
+/// [`AtomicStore::skip_news`] on the default store.
+pub async fn skip_news() -> Result<(), String> {
+    store()?.skip_news().await.map_err(msg)
+}
+
 /// [`AtomicStore::list_my_tasks`] on the default store.
 pub async fn list_my_tasks() -> Result<String, String> {
     store()?.list_my_tasks().await.map_err(msg)
@@ -1113,9 +1364,19 @@ pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
     store()?.set_task_done(subject, done).await.map_err(msg)
 }
 
+/// [`AtomicStore::add_subtask`] on the default store.
+pub async fn add_subtask(parent: String, title: String) -> Result<String, String> {
+    store()?.add_subtask(parent, title).await.map_err(msg)
+}
+
 /// [`AtomicStore::check_off_task`] on the default store.
 pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
     store()?.check_off_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::reopen_task`] on the default store.
+pub async fn reopen_task(subject: String, at: i64) -> Result<bool, String> {
+    store()?.reopen_task(subject, at).await.map_err(msg)
 }
 
 /// [`AtomicStore::add_task`] on the default store.
@@ -1436,34 +1697,14 @@ pub async fn import_ai_chat(name: String, entries_json: String) -> Result<String
         .map_err(msg)
 }
 
-/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
-/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
-/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
-/// `write` every change is refused. Answers `{text, exitCode, changed}`:
-/// `text` is what the model reads. It runs on a thread of its own, within
-/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
-/// is queued and pushed like any other local write.
+/// [`AtomicStore::run_shell`] on the default store.
 pub async fn run_shell(
     script: String,
     drive: Option<String>,
     drives: Vec<String>,
     write: bool,
 ) -> Result<String, String> {
-    let store = store()?;
-    let node = atomic_lib::runtime::AtomicNode::from_db((*store.db).clone());
-    let call = shell::Script {
-        script,
-        drive: drive.filter(|d| !d.is_empty()),
-        drives,
-        write,
-    };
-    let ran = shell::run(&node, store.pusher(), call).await?;
-    Ok(serde_json::json!({
-        "text": ran.text(),
-        "exitCode": ran.exit_code,
-        "changed": ran.changed,
-    })
-    .to_string())
+    store()?.run_shell(script, drive, drives, write).await
 }
 
 /// What the model is told about the tool that calls [`run_shell`].

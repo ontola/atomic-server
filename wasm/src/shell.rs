@@ -17,7 +17,10 @@ use atomic_lib::{
     agents::{Agent, HeldKey, KeyHolder},
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{changes_sharing, expand_refs, CommitGate, DbBackend, ShellHost},
+    verbs::{
+        change_of, expand_refs, CommitGate, DbBackend, ShellHost, WEBSITE_REFUSED,
+        WEB_SHARING_REFUSED,
+    },
     Commit, Db, Storelike,
 };
 use wasm_bindgen::prelude::*;
@@ -30,13 +33,6 @@ const MAX_MILLIS: i64 = 10_000;
 const SCRIPT_BYTES: usize = 64 * 1024;
 const SCRATCH_BYTES: usize = 512 * 1024;
 const SCRATCH_FILES: usize = 32;
-
-const DESTROY_REFUSED: &str = "A script cannot delete. \
-     Use delete_resource, which asks the person first.";
-
-const SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
-     (read, write, append) or move a drive. \
-     Open the share settings for the person instead (open_share_settings).";
 
 thread_local! {
     /// The scratch files of the last agent that ran a script, kept between
@@ -61,24 +57,31 @@ fn key_holder(sign: js_sys::Function) -> KeyHolder {
     })
 }
 
-/// Refuses a delete and a commit that changes a grant (both stay with the
-/// person, in the app), and keeps the commits that were applied, as JSON-AD,
-/// for the tab.
+/// Refuses a commit that changes a grant (that stays with the person, in the
+/// app), and keeps for the tab what the script wants deleted and the commits
+/// that were applied, as JSON-AD. The tab asks the person before it deletes.
 struct Gate<'a> {
     db: &'a Db,
     origin: String,
     pending: RefCell<Option<String>>,
     applied: RefCell<Vec<String>>,
+    deletes: RefCell<Vec<String>>,
 }
 
 #[atomic_lib::verbs::async_trait(?Send)]
 impl CommitGate for Gate<'_> {
+    fn deletes_later(&self, subject: &str) -> bool {
+        self.deletes.borrow_mut().push(subject.to_string());
+        true
+    }
+
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
-        if commit.destroy == Some(true) {
-            return Err(DESTROY_REFUSED.into());
+        let change = change_of(self.db, commit).await?;
+        if change.shares {
+            return Err(WEB_SHARING_REFUSED.into());
         }
-        if changes_sharing(self.db, commit).await? {
-            return Err(SHARING_REFUSED.into());
+        if change.touches(atomic_lib::website::DESIGN) {
+            return Err(WEBSITE_REFUSED.into());
         }
         let json = commit
             .clone()
@@ -107,12 +110,14 @@ struct Ran {
     truncated: bool,
     /// The commits the script made, in order, as JSON-AD.
     commits: Vec<String>,
+    /// What the script asked to delete. Nothing of it is deleted yet.
+    deletes: Vec<String>,
 }
 
 #[wasm_bindgen]
 impl ClientDb {
     /// Runs `script` in the agent shell as `agent` and returns
-    /// `{ stdout, stderr, output, exitCode, truncated, commits }` as JSON.
+    /// `{ stdout, stderr, output, exitCode, truncated, commits, deletes }` as JSON.
     ///
     /// `sign` is how the script signs what it writes: a function from the
     /// message (`Uint8Array`) to a promise of the agent's raw Ed25519
@@ -136,10 +141,18 @@ impl ClientDb {
             origin: origin.clone(),
             pending: RefCell::new(None),
             applied: RefCell::new(Vec::new()),
+            deletes: RefCell::new(Vec::new()),
         };
         let mut backend = DbBackend::new(db, agent, &origin)
             .as_replica()
             .with_drive(drive.clone())
+            .with_drives(
+                drives
+                    .iter()
+                    .flat_map(|drives| drives.split_whitespace())
+                    .map(str::to_string)
+                    .collect(),
+            )
             .with_commit_gate(&gate);
         let mut _held = None;
         if let Some(sign) = sign {
@@ -184,6 +197,7 @@ impl ClientDb {
             exit_code: result.exit_code,
             truncated: result.truncated,
             commits,
+            deletes: gate.deletes.take(),
         })
         .map_err(to_js_err)
     }

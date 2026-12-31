@@ -49,27 +49,15 @@
   );
   overflow: hidden;
 }
-.atomic-service-primary {
-  background: var(--service-accent, var(--color-main, #204ce4));
-  color: white;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 7px 12px;
-  font: inherit;
-  cursor: pointer;
-}
-.atomic-service-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
-/* AccountSignIn. Styled completely here, so the portal's global button and
-   input rules and the app's unstyled defaults end up looking the same. */
+/* AccountSignIn. Styled completely here, so every host's defaults end
+   up looking the same. */
 .atomic-signin {
   container: atomic-signin / inline-size;
   display: grid;
   gap: 12px;
   text-align: left;
+  --signin-danger: var(--service-danger, #b3261e);
 }
 .atomic-signin-option,
 .atomic-signin-submit,
@@ -124,9 +112,14 @@
   padding-inline: 8px;
   gap: 8px;
 }
-/* Three names side by side need about 330px; narrower, one per line. */
+/* Four options: two lines of two, not four squeezed names. */
+.atomic-signin-row:has(> :nth-child(4)) > * {
+  flex-basis: calc(50% - 4px);
+}
+/* Three names side by side need about 330px; narrower, one per line. Two by
+   two still fits there. */
 @container atomic-signin (max-width: 330px) {
-  .atomic-signin-row {
+  .atomic-signin-row:not(:has(> :nth-child(4))) {
     flex-direction: column;
   }
 }
@@ -165,7 +158,8 @@
   background: var(--service-input-bg, var(--color-bg-1, #fff));
   color: var(--service-text, var(--color-text, #111));
 }
-.atomic-signin-email input:focus {
+/* Strong enough to win from the dark theme's border below. */
+.atomic-signin .atomic-signin-email input:not(:disabled):focus {
   outline: none;
   border-color: var(--service-accent, var(--color-main, #204ce4));
 }
@@ -182,6 +176,9 @@
 /* Google's dark button, and the passkey's with it. An explicit host theme
    overrides the system one, as on .atomic-product-background. */
 @media (prefers-color-scheme: dark) {
+  .atomic-signin:not([data-signin-theme='light']) {
+    --signin-danger: var(--service-danger, #f2b8b5);
+  }
   .atomic-signin:not([data-signin-theme='light']) .atomic-signin-option {
     background: #131314;
     border-color: #8e918f;
@@ -193,6 +190,9 @@
   .atomic-signin:not([data-signin-theme='light']) .atomic-signin-email input {
     border-color: #8e918f;
   }
+}
+.atomic-signin[data-signin-theme='dark'] {
+  --signin-danger: var(--service-danger, #f2b8b5);
 }
 .atomic-signin[data-signin-theme='dark'] .atomic-signin-option {
   background: #131314;
@@ -206,6 +206,22 @@
   border-color: #8e918f;
 }
 
+/* The six digits from the email, spaced so they are easy to compare. */
+.atomic-signin-code input {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+.atomic-signin
+  .atomic-signin-email.atomic-signin-code
+  input[aria-invalid='true'] {
+  border-color: var(--signin-danger, #b3261e);
+}
+.atomic-signin-error {
+  margin: 0;
+  color: var(--signin-danger, #b3261e);
+  font-size: 14px;
+}
 .atomic-signin-info-open,
 .atomic-signin-link {
   justify-self: center;

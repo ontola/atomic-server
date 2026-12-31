@@ -1,3 +1,4 @@
+import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { isDev } from '../config';
 import { isAccountServiceNode } from './managed/cloudSync';
 
@@ -16,6 +17,15 @@ const KnownServersKEY = 'knownServers';
  * storage unless we record which one it was.
  */
 const ServerURLExplicitKEY = 'serverUrlExplicit';
+/**
+ * Per server that a refused drive was found on: where the app was before. One
+ * drive moves the whole app there, also after a reload, and a drive that no one
+ * names a server for would then be asked of a server that never had it.
+ */
+const ServerBeforeKEY = 'serverUrlBefore';
+/** `[agent, drive, server]` for each server the person did not want to open a
+ * drive on. */
+const DeclinedServersKEY = 'serverUrlDeclined';
 
 // Atomic-Server URLs must be fetchable over HTTP/HTTPS.
 // Anything else — notably `tauri://localhost` left over from earlier buggy builds —
@@ -23,6 +33,28 @@ const ServerURLExplicitKEY = 'serverUrlExplicit';
 const isValidServerUrl = (url: unknown): url is string =>
   typeof url === 'string' &&
   (url.startsWith('http://') || url.startsWith('https://'));
+
+function readServersBefore(): Record<string, unknown> {
+  try {
+    return JSON.parse(localStorage.getItem(ServerBeforeKEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function readDeclinedServers(): [string, string, string][] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DeclinedServersKEY) ?? '[]');
+
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A drive has two spellings, and each route has its own. */
+const sameDrive = (a: string, b: string) =>
+  canonicalizeScheme(a) === canonicalizeScheme(b);
 
 export const serverURLStorage = {
   /**
@@ -63,13 +95,74 @@ export const serverURLStorage = {
    * such a node as chosen by itself (the sign-in check repointed the app to
    * the node hosting the current drive), and the embedded node syncs with it
    * anyway. Indistinguishable from choosing it by hand, so that loses too.
+   *
+   * Neither does a server on this machine in a development build. All of those
+   * share the storage of vite's origin, so it is the node of another build, or
+   * of the installed app: the window would show that app's data while the native
+   * half works in its own.
    */
   chosenOverEmbeddedNode(): string | undefined {
     const url = this.get();
 
-    return url && this.wasExplicitlyChosen() && !isAccountServiceNode(url)
+    return url &&
+      this.wasExplicitlyChosen() &&
+      !isAccountServiceNode(url) &&
+      !(isDev() && isLoopbackHost(new URL(url).hostname))
       ? url
       : undefined;
+  },
+  /** One drive takes the app from `current` to `found`. */
+  setBefore(found: string, current: string) {
+    const before = this.getBefore(current) ?? current;
+    if (before === found) return;
+
+    localStorage.setItem(
+      ServerBeforeKEY,
+      JSON.stringify({ ...readServersBefore(), [found]: before }),
+    );
+  },
+  /** The server the app was on before one drive took it to `url`. Not when the
+   * person has since chosen `url` themselves. */
+  getBefore(url: string): string | undefined {
+    if (this.wasExplicitlyChosen() && this.get() === url) return undefined;
+    const before = readServersBefore()[url];
+
+    return isValidServerUrl(before) ? before : undefined;
+  },
+  /** `url` is where the person works from now on, not only for one drive. */
+  forgetBefore(url: string) {
+    const { [url]: before, ...rest } = readServersBefore();
+    if (before) localStorage.setItem(ServerBeforeKEY, JSON.stringify(rest));
+  },
+  /** The person did not want to open `drive` on `url`. */
+  decline(agent: string, drive: string, url: string) {
+    localStorage.setItem(
+      DeclinedServersKEY,
+      JSON.stringify([
+        ...readDeclinedServers().filter(
+          ([a, d, u]) => a !== agent || !sameDrive(d, drive) || u !== url,
+        ),
+        [agent, drive, url],
+      ]),
+    );
+  },
+  /** The servers that this person did not want to open `drive` on, the last
+   * one at the end. */
+  getDeclined(agent: string, drive: string): string[] {
+    return readDeclinedServers()
+      .filter(([a, d]) => a === agent && sameDrive(d, drive))
+      .map(([, , url]) => url)
+      .filter(isValidServerUrl);
+  },
+  forgetDeclined(agent: string, drive: string) {
+    localStorage.setItem(
+      DeclinedServersKEY,
+      JSON.stringify(
+        readDeclinedServers().filter(
+          ([a, d]) => a !== agent || !sameDrive(d, drive),
+        ),
+      ),
+    );
   },
   get(): string | undefined {
     try {

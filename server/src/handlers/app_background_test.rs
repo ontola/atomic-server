@@ -25,10 +25,12 @@ export function view() {}
 async function act(ctx, step) {
   switch (step.op) {
     case 'create':
-      return (await ctx.store.newResource({ parent: step.parent ?? ctx.target, propVals: { [NAME]: 'made in the background' } })).subject;
+      return (await ctx.store.newResource({ parent: step.parent ?? ctx.target, isA: step.isA, propVals: { [NAME]: 'made in the background', ...step.propVals } }))['@id'];
+    case 'query': return ctx.store.query({ property: NAME, value: step.value });
     case 'save': {
       const resource = await ctx.store.getResource(step.subject);
       for (const [property, value] of Object.entries(step.propVals)) resource.set(property, value);
+      for (const property of step.remove ?? []) resource.remove(property);
       await resource.save();
       return 'saved';
     }
@@ -103,7 +105,8 @@ fn package(version: &str, extra: serde_json::Value, with_wasm: bool) -> Vec<u8> 
             "reason": "It keeps the rows up to date.",
             "proxy": {
                 "writeReason": "It sends your edits."
-            }
+            },
+            "importHosts": ["files.example"]
         }
     });
     for (key, value) in extra.as_object().expect("an object") {
@@ -558,6 +561,11 @@ async fn the_declaration_is_validated() {
             false,
             "unknown field",
         ),
+        (
+            json!({ "background": { "intervalSeconds": 60, "reason": "x", "importHosts": ["https://files.example/a"] } }),
+            false,
+            "importHosts",
+        ),
     ] {
         let error =
             crate::plugins::release::publish_package(db, &package("2.0.0", extra, with_wasm), None)
@@ -728,6 +736,7 @@ async fn the_actor_losing_write_midway_stops_the_next_write() {
         &setup.key,
         &colleague.subject.to_string().into(),
         None,
+        Vec::new(),
     )
     .await
     .unwrap();
@@ -821,16 +830,73 @@ async fn a_run_keeps_to_data_and_to_the_write_scope() {
             { "op": "create" },
             { "op": "save", "subject": table, "propVals": { urls::DESCRIPTION: "more data" } },
             { "op": "create", "parent": table },
+            { "op": "query" },
         ]),
     )
     .await;
-    assert!(done[0].is_string(), "{done:?}");
-    for step in &done[1..] {
+    assert!(
+        done[0].as_str().unwrap().starts_with("did:ad:")
+            || done[0].as_str().unwrap().starts_with("atomic:"),
+        "{done:?}"
+    );
+    // It would find everything that has a name.
+    assert!(
+        done[3]["message"]
+            .as_str()
+            .unwrap()
+            .contains("`value` is undefined"),
+        "{done:?}"
+    );
+    for step in &done[1..3] {
         let message = step["message"].as_str().unwrap_or_default();
         assert!(message.contains("outside its write scope"), "{done:?}");
     }
     let held = db.get_resource(&table.as_str().into()).await.unwrap();
     assert_eq!(held.get(urls::DESCRIPTION).unwrap().to_string(), "data");
+}
+
+/// Nobody can be asked during a run: it imports only from the hosts that the
+/// person was shown when they turned it on.
+#[actix_rt::test]
+async fn a_run_imports_files_only_from_hosts_allowed_beforehand() {
+    crate::handlers::app_write::TEST_FILES
+        .with(|files| *files.borrow_mut() = Some(|_| Some((b"some bytes".to_vec(), "text/plain"))));
+    let setup = setup("background_import_hosts", "once").await;
+    let (status, state) = ask(&setup, "state", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(state["declared"]["importHosts"], json!(["files.example"]));
+    // Only what the package declares can be allowed.
+    let (status, _) = ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["other.example"] }),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let import = |url: &str| json!([{ "op": "import", "url": url, "parent": setup.key.target }]);
+    let refused = |done: &[serde_json::Value], host: &str| {
+        assert_eq!(done[0]["code"], "forbidden", "{done:?}");
+        let message = done[0]["message"].as_str().unwrap();
+        assert!(message.contains(host), "{message}");
+        assert!(message.contains("allowed first"), "{message}");
+    };
+
+    // Turned on without the hosts, as before this was asked.
+    ask(&setup, "enable", json!({})).await;
+    let done = steps(&setup, import("https://files.example/a.txt")).await;
+    refused(&done, "files.example");
+
+    ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["files.example"] }),
+    )
+    .await;
+    let done = steps(&setup, import("https://files.example/a.txt")).await;
+    assert!(done[0].is_string(), "{done:?}");
+    let done = steps(&setup, import("https://other.example/a.txt")).await;
+    refused(&done, "other.example");
 }
 
 /// A run writes a body and imports a file as the view would, signed by the
@@ -845,7 +911,12 @@ async fn a_run_writes_bodies_and_imports_files_as_the_installation() {
     });
     let setup = setup("background_bodies", "once").await;
     let db = &setup.fixture.appstate.store;
-    ask(&setup, "enable", json!({})).await;
+    ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["files.example"] }),
+    )
+    .await;
     let page = genesis(
         db,
         vec![
@@ -1038,18 +1109,22 @@ async fn net_fetch_cannot_carry_a_key_grant() {
 #[actix_rt::test]
 async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
     let mut setup = setup("background_budget", "once").await;
-    // Three writes a minute, for the person and for what runs as them alike:
-    // turning it on is the first.
-    setup.fixture.appstate.write_rate_limiter =
-        std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
-    ask(&setup, "enable", json!({})).await;
+    let (_, state) = ask(&setup, "enable", json!({})).await;
     script(
         &setup,
         json!([{ "op": "create" }, { "op": "create" }, { "op": "create" }, { "op": "create" }]),
     )
     .await;
+    // Three writes a minute, for the person and for what runs as them alike:
+    // the person makes the first.
+    let limiter = std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
+    setup.fixture.appstate.write_rate_limiter = limiter.clone();
     let before = atomic_lib::utils::now();
+    limiter
+        .check(state["actor"].as_str().unwrap(), false)
+        .unwrap();
     assert!(slice(&setup).await, "the run goes on");
+    let after = atomic_lib::utils::now();
     assert_eq!(made(&setup).await, 2);
     let (_, state) = ask(&setup, "state", json!({})).await;
     assert!(state["lastError"].is_null(), "{state}");
@@ -1057,9 +1132,289 @@ async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
     let steps = state["result"]["steps"].as_array().unwrap();
     assert!(refused(&steps[2], "rate-limited"), "{state}");
     assert!(refused(&steps[3], "rate-limited"), "{state}");
-    // Not at once: when the budget has a write again (20 s at 3 a minute).
-    let wait = state["nextRunAt"].as_i64().unwrap() - before;
-    assert!((10_000..=30_000).contains(&wait), "{wait}: {state}");
+    // Not at once: when the budget has a write again, 20 s after the first at
+    // 3 a minute. How long the slice took is in between.
+    let next = state["nextRunAt"].as_i64().unwrap();
+    assert!(next >= before + 20_000, "{before}: {state}");
+    assert!(next <= after + 21_000, "{after}: {state}");
     // And until then it is a run that is not done, not an idle one.
     assert_eq!(state["queued"], true, "{state}");
+}
+
+/// A document under the target, which a run may write.
+async fn page_in(setup: &Setup) -> String {
+    let isa = Value::ResourceArray(vec![urls::DOCUMENT_V2.into()]);
+    let parent = Value::AtomicUrl(setup.key.target.as_str().into());
+    genesis(
+        &setup.fixture.appstate.store,
+        vec![
+            (urls::IS_A, isa),
+            (urls::PARENT, parent),
+            (urls::NAME, Value::String("Page".into())),
+        ],
+    )
+    .await
+}
+
+/// Turned on by a person who was shown `files.example`.
+async fn turned_on(name: &str) -> (Setup, String) {
+    let setup = setup(name, "once").await;
+    let hosts = json!({ "importHosts": ["files.example"] });
+    let (status, state) = ask(&setup, "enable", hosts).await;
+    assert_eq!(status, 200, "{state}");
+    let page = page_in(&setup).await;
+    (setup, page)
+}
+
+const ICON: &str = "https://atomicdata.dev/properties/icon";
+
+/// What the page looks up or loads when it shows a value is only on servers
+/// that the person was shown. A refused write changes nothing.
+#[actix_rt::test]
+async fn a_run_saves_only_what_is_on_servers_allowed_beforehand() {
+    let (setup, page) = turned_on("background_other_servers").await;
+    let db = &setup.fixture.appstate.store;
+    let there = |host: &str, path: &str| format!("https://{host}/{path}");
+    let on = |host: &str| {
+        let x = there(host, "x");
+        vec![
+            (ICON, json!(x)),
+            (urls::CLASSTYPE_PROP, json!(x)),
+            (urls::RECOMMENDS, json!([urls::NAME, x])),
+            (urls::COLLECTION_VALUE, json!(x)),
+            (urls::DOWNLOAD_URL, json!(x)),
+            (urls::IMAGE_URL, json!(x)),
+            (urls::DESCRIPTION, json!(format!("Look: ![a]({x})"))),
+            (urls::DESCRIPTION, json!(format!("![a][b]\n\n[b]: {x}"))),
+            (urls::DESCRIPTION, json!(format!("<img src=\"{x}\">"))),
+            (
+                urls::DESCRIPTION,
+                json!(format!("[@id=\"https:/{host}/x\" label=\"Ann\"]")),
+            ),
+        ]
+    };
+    let own = setup.fixture.appstate.config.get_origin();
+    let mut elsewhere = on("other.example");
+    // This server is asked to look up what is there.
+    elsewhere.push((
+        urls::IMAGE_URL,
+        json!(format!("{own}/path?path=https%3A%2F%2Fother.example%2Fx")),
+    ));
+    let elsewhere: Vec<_> = elsewhere
+        .into_iter()
+        .map(|(property, value)| json!({ property: value, urls::NAME: "Renamed" }))
+        .collect();
+    let mut tries: Vec<_> = elsewhere
+        .iter()
+        .map(|values| json!({ "op": "save", "subject": page, "propVals": values, "remove": [urls::IS_A] }))
+        .collect();
+    tries.push(json!({ "op": "create", "propVals": { ICON: there("other.example", "x") } }));
+    tries.push(json!({ "op": "create", "isA": [there("other.example", "x")] }));
+    tries.push(json!({ "op": "create", "parent": there("other.example", "x") }));
+    for (step, done) in tries.iter().zip(steps(&setup, json!(tries)).await) {
+        assert!(refused(&done, "forbidden"), "{step}: {done}");
+        let message = done["message"].as_str().unwrap();
+        assert!(message.contains("other.example"), "{step}: {message}");
+        // Allowing a server does not make its resources this one's to write to.
+        let says = if step["parent"].is_null() {
+            "background.importHosts"
+        } else {
+            "not on this server"
+        };
+        assert!(message.contains(says), "{step}: {message}");
+    }
+    let now = db.get_resource(&page.as_str().into()).await.unwrap();
+    assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Page");
+    assert!(now.get(urls::IS_A).is_ok());
+    assert_eq!(made(&setup).await, 0);
+
+    // The same on the host that was shown, and what is no contact at all.
+    let mut fine = on("files.example");
+    let link = there("other.example", "x");
+    fine.extend([
+        (urls::DESCRIPTION, json!(format!("[a]({link}), <{link}>"))),
+        (urls::NAME, json!(link)),
+        (ICON, json!("did:ad:nobodyhasthis")),
+        (urls::IMAGE_URL, json!(format!("{own}/download/x.png?w=40"))),
+    ]);
+    let tries: Vec<_> = fine
+        .into_iter()
+        .map(|(property, value)| json!({ "op": "save", "subject": page, "propVals": { property: value } }))
+        .collect();
+    for (step, done) in tries.iter().zip(steps(&setup, json!(tries)).await) {
+        assert_eq!(done, "saved", "{step}");
+    }
+}
+
+/// What this node holds is no contact for a relation, but the browser loads an
+/// address itself. What was there already, or goes away, is not new.
+#[actix_rt::test]
+async fn a_run_may_name_what_is_here_and_leave_what_was_there() {
+    let (setup, page) = turned_on("background_held").await;
+    let db = &setup.fixture.appstate.store;
+    let there = "https://other.example/held";
+    let mut held = atomic_lib::Resource::new(there.into());
+    held.set_unsafe(urls::NAME.into(), Value::String("Held".into()))
+        .unwrap();
+    db.add_resource_opts(&held, false, true, true)
+        .await
+        .unwrap();
+    let save =
+        |values: serde_json::Value| json!({ "op": "save", "subject": page, "propVals": values });
+    let done = steps(
+        &setup,
+        json!([
+            save(json!({ urls::CLASSTYPE_PROP: there })),
+            save(json!({ urls::DOWNLOAD_URL: there })),
+        ]),
+    )
+    .await;
+    assert_eq!(done[0], "saved", "{done:?}");
+    assert!(refused(&done[1], "forbidden"), "{done:?}");
+
+    // A person put these there.
+    let (a, b) = ("https://other.example/a", "https://other.example/b");
+    let picture = format!("![a]({a})");
+    edit(&setup, &page, |page| {
+        for (property, value) in [
+            (ICON, Value::AtomicUrl(a.into())),
+            (urls::RECOMMENDS, Value::ResourceArray(vec![a.into()])),
+            (urls::DESCRIPTION, Value::Markdown(picture.clone())),
+        ] {
+            page.set_unsafe(property.into(), value).unwrap();
+        }
+        let doc = page.live_doc().unwrap();
+        atomic_lib::document_markdown::write_document_text(doc.doc(), &picture).unwrap();
+    })
+    .await;
+    let done = steps(
+        &setup,
+        json!([
+            save(json!({ ICON: a, urls::NAME: "Again" })),
+            save(json!({ urls::RECOMMENDS: [a, urls::NAME] })),
+            save(json!({ urls::RECOMMENDS: [a, b] })),
+            save(json!({ urls::DESCRIPTION: format!("{picture} edited") })),
+            { "op": "save", "subject": page, "propVals": {}, "remove": [ICON] },
+            { "op": "setMarkdown", "subject": page, "markdown": format!("{picture}\n\n![b]({b})") },
+            { "op": "read", "subject": page },
+        ]),
+    )
+    .await;
+    for saved in [0, 1, 3, 4] {
+        assert_eq!(done[saved], "saved", "{done:?}");
+    }
+    assert!(refused(&done[2], "forbidden"), "{done:?}");
+    assert_eq!(
+        done[6]["markdown"],
+        format!("{picture}\n\n[b]({b})"),
+        "{done:?}"
+    );
+}
+
+/// Published sync packages save this address with every row. It is left out,
+/// and the row is saved.
+#[actix_rt::test]
+async fn a_row_is_saved_without_its_address_at_the_service() {
+    let (setup, page) = turned_on("background_open_target").await;
+    let db = &setup.fixture.appstate.store;
+    let target = "https://atomicdata.dev/syncables/v1/properties/syncable-open-target";
+    let mut property = atomic_lib::Resource::new(target.into());
+    for (name, value) in [
+        (
+            urls::IS_A,
+            Value::ResourceArray(vec![urls::PROPERTY.into()]),
+        ),
+        (urls::SHORTNAME, Value::Slug("syncable-open-target".into())),
+        (urls::DESCRIPTION, Value::Markdown("Where it is".into())),
+        (
+            urls::DATATYPE_PROP,
+            Value::AtomicUrl(urls::ATOMIC_URL.into()),
+        ),
+    ] {
+        property.set_unsafe(name.into(), value).unwrap();
+    }
+    db.add_resource_opts(&property, false, true, true)
+        .await
+        .unwrap();
+    let row =
+        |host: &str, name: &str| json!({ target: format!("https://{host}/row"), urls::NAME: name });
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "create", "propVals": row("other.example", "Made") },
+            { "op": "save", "subject": page, "propVals": row("files.example", "First") },
+            { "op": "save", "subject": page, "propVals": row("other.example", "Second") },
+        ]),
+    )
+    .await;
+    assert_eq!(done[2], "saved", "{done:?}");
+    let made = done[0].as_str().unwrap_or_else(|| panic!("{done:?}"));
+    let made = db.get_resource(&made.into()).await.unwrap();
+    assert_eq!(made.get(urls::NAME).unwrap().to_string(), "Made");
+    assert!(made.get(target).is_err());
+    let page = db.get_resource(&page.as_str().into()).await.unwrap();
+    assert_eq!(page.get(urls::NAME).unwrap().to_string(), "Second");
+    assert_eq!(
+        page.get(target).unwrap().to_string(),
+        "https://files.example/row"
+    );
+}
+
+/// A sync goes on when a page has one picture elsewhere: it becomes a link.
+#[actix_rt::test]
+async fn a_picture_elsewhere_in_a_body_a_run_writes_becomes_a_link() {
+    let (setup, page) = turned_on("background_pictures").await;
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "setMarkdown", "subject": page, "markdown": "Before ![a](https://other.example/a.png) after\n\n> ![](https://other.example/b.png)\n\n- one\n  ![c](//other.example/c.png)\n\n![d](https://files.example/d.png)" },
+            { "op": "read", "subject": page },
+        ]),
+    )
+    .await;
+    assert_eq!(done[0], "written", "{done:?}");
+    let markdown = done[1]["markdown"].as_str().unwrap();
+    for link in [
+        "[a](https://other.example/a.png)",
+        "[https://other.example/b.png](https://other.example/b.png)",
+        "[c](//other.example/c.png)",
+        "![d](https://files.example/d.png)",
+    ] {
+        assert!(markdown.contains(link), "{link}: {markdown}");
+    }
+    assert_eq!(markdown.matches("![").count(), 1, "{markdown}");
+}
+
+/// This node asks no other server for what a run names. Run it with
+/// `ATOMIC_ALLOW_PRIVATE_FETCH=true`, or the address guard refuses first.
+#[actix_rt::test]
+async fn a_run_does_not_make_this_node_contact_another_server() {
+    let (setup, page) = turned_on("background_no_contact").await;
+    let (origin, seen) = stub_proxy(false).await;
+    let there = |path: &str| format!("{origin}/a/b/c/{path}");
+    let own = setup.fixture.appstate.config.get_origin();
+    let isa = |class: String| json!({ urls::IS_A: [class] });
+    let tries = json!([
+        { "op": "get", "subject": there("read") },
+        { "op": "get", "subject": format!("{own}/path?path={}%20{}", there("path"), urls::NAME) },
+        { "op": "query", "value": there("query") },
+        { "op": "save", "subject": there("subject"), "propVals": { urls::NAME: "x" } },
+        { "op": "setMarkdown", "subject": there("body"), "markdown": "x" },
+        { "op": "save", "subject": page, "propVals": { (there("property")): "x" } },
+        { "op": "save", "subject": page, "propVals": { urls::PARENT: there("parent") } },
+        { "op": "save", "subject": page, "propVals": isa(there("class")) },
+        { "op": "save", "subject": page, "propVals": { urls::CLASSTYPE_PROP: there("relation") } },
+        { "op": "create", "parent": there("under") },
+        { "op": "create", "isA": [there("made")] },
+        { "op": "create", "propVals": { (there("column")): "x" } },
+        { "op": "import", "url": there("file"), "parent": page },
+    ]);
+    let done = steps(&setup, tries.clone()).await;
+    for (step, done) in tries.as_array().unwrap().iter().zip(done) {
+        assert!(
+            step["op"] == "query" || done["message"].is_string(),
+            "{step}: {done}"
+        );
+    }
+    assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
 }

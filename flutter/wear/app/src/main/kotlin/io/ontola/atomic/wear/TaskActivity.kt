@@ -2,10 +2,13 @@ package io.ontola.atomic.wear
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Paint
 import android.net.Uri
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.TextView
 import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.google.android.gms.tasks.Tasks
@@ -13,24 +16,38 @@ import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** One task, named by the extra [ID]: its whole title and what you can do with
- * it. Closes after an action; the list or tile it came from shows the result. */
+/** One task, named by the extra [ID]: its whole title, its subtasks to tick and
+ * what you can do with it. Closes after an action, not after a subtask; the
+ * list or tile it came from shows the result. */
 class TaskActivity : Screen() {
     private val id by lazy { intent.getStringExtra(ID).orEmpty() }
 
     /** What became of opening it on the phone. */
     private var phone = 0
 
-    override fun saved(tap: Tap) {
+    /** What is on the screen: not drawn again when a tick is saved, so that a
+     * next tick and a screen reader keep their place. */
+    private var drawn: Item? = null
+
+    public override fun saved(tap: Tap) {
         super.saved(tap)
-        finish()
+        if (tap.subtask.isEmpty()) finish()
+    }
+
+    override fun onResume() {
+        // Tomorrow may be today by now.
+        drawn = null
+        super.onResume()
     }
 
     override fun show(snapshot: Snapshot?, failed: Boolean) {
         if (isFinishing) return
+        val item = snapshot?.items?.find { it.id == id }
+        if (item != null && item == drawn && !failed) return
+        drawn = item.takeIf { !failed }
         column.removeAllViews()
         if (snapshot == null) return noTasks(failed)
-        val item = snapshot.items.find { it.id == id } ?: return showList()
+        if (item == null) return showList()
         val key = item.key(snapshot.owner)
         column.setPadding(column.paddingLeft, dp(26), column.paddingRight, dp(44))
         if (failed) {
@@ -38,7 +55,9 @@ class TaskActivity : Screen() {
             (column.parent as View).scrollTo(0, 0)
         }
         label(captioned(item.name(), item.details(this)), Look.TITLE_SP)
-        action(getString(R.string.finish), main = true) { save(Tap(key)) }
+        for (subtask in item.subtasks) column.addView(subtaskRow(subtask, key), rowParams())
+        if (item.cut > 0) label(getString(R.string.cut, item.cut), Look.CAPTION_SP)
+        action(getString(if (item.count() == null) R.string.finish else R.string.finishAll), main = true) { save(Tap(key)) }
         for (choice in item.choices(this)) {
             action(choice.label, choice.date?.let { shortDate(this, it) }.orEmpty()) { save(choice.tap(key)) }
         }
@@ -50,7 +69,35 @@ class TaskActivity : Screen() {
         }
     }
 
+    /** The whole row is the checkbox. */
+    private fun subtaskRow(subtask: Subtask, key: String) = CheckBox(this).apply {
+        fun look() {
+            setTextColor(if (isChecked) Look.caption else Look.title)
+            paintFlags = if (isChecked) paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                else paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        }
+        isSaveEnabled = false
+        text = subtask.title.ifBlank { getString(R.string.noTitle) }
+        isChecked = subtask.done
+        look()
+        textSize = Look.TITLE_SP
+        buttonDrawable = circle()
+        buttonTintList = null
+        background = surface()
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        setPaddingRelative(0, dp(6), dp(10), dp(6))
+        setOnClickListener {
+            look()
+            drawn = drawn?.tick(subtask.id, isChecked)
+            // Several ticks in a row are saved before the list is shown again.
+            holdUntil = SystemClock.uptimeMillis() + 420
+            send(Tap(key, if (isChecked) Change.DONE else Change.REOPEN, subtask = subtask.id))
+        }
+    }
+
     private fun save(tap: Tap) {
+        drawn = null
         column.touchables.forEach { it.isEnabled = false }
         send(tap)
     }

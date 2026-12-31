@@ -16,7 +16,7 @@ pub async fn start_peer() -> Result<String, String> {
 /// every other store handle is refused instead of being quietly left out.
 static PEER_STORE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
-fn store_key(store: &atomic_lib::Db) -> usize {
+pub(crate) fn store_key(store: &atomic_lib::Db) -> usize {
     std::sync::Arc::as_ptr(&store.kv) as *const () as usize
 }
 
@@ -62,13 +62,21 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
         .start_with(|| async {
             // The node id outlives a stop, so the endpoint says whether it runs.
             let running = atomic_lib::sync::peer::endpoint().is_some();
-            let id = match atomic_lib::sync::peer::get_node_id().filter(|_| running) {
+            let started = atomic_lib::sync::peer::get_node_id();
+            let id = match started.filter(|_| running) {
                 Some(id) => id.to_string(),
-                None => atomic_lib::sync::peer::start(store.as_ref().clone())
-                    .await
-                    .map_err(|e| format!("Failed to start Iroh: {e}"))?
-                    .0
-                    .to_string(),
+                None => atomic_lib::sync::peer::start_on(
+                    store.as_ref().clone(),
+                    // Not after a stop: the process keeps its node id.
+                    started
+                        .is_none()
+                        .then(atomic_lib::sync::machine::fingerprint)
+                        .flatten(),
+                )
+                .await
+                .map_err(|e| format!("Failed to start Iroh: {e}"))?
+                .0
+                .to_string(),
             };
             // Bind the store and start both watchers once, while start_with
             // still serializes callers from different handles.
@@ -93,14 +101,15 @@ pub async fn stop_peer() {
     peer_search::set_stopped(true);
 }
 
-/// What the search for this account's other devices is doing, as JSON:
+/// What the search for this account's other devices is doing, as JSON. Devices
+/// that browser sync is connected to count as connected:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,
 /// "devices"?, "reason"?, "last_checked_ms": …, "attempts": …}`.
 #[frb(sync)]
 pub fn peer_search_status() -> String {
-    let mut status =
-        serde_json::to_value(peer_search::PEER_SEARCH.status()).unwrap_or(serde_json::json!({}));
+    let status = peer_search::PEER_SEARCH.status().with_linked(browser_sync::linked_devices());
+    let mut status = serde_json::to_value(status).unwrap_or(serde_json::json!({}));
     if let Some(map) = status.as_object_mut() {
         // For the Sync page's "N directory lookups in the last hour", and
         // whether the search is paused (the app in the background).
@@ -119,6 +128,7 @@ pub fn peer_search_status() -> String {
 #[frb(sync)]
 pub fn peer_search_again() {
     // A button or a network change: unreachable peers get another chance.
+    atomic_lib::sync::peer::network_changed();
     atomic_lib::sync::dial_gate::reset_unreachable_peers();
     peer_search::search_again_now();
 }
@@ -131,7 +141,22 @@ pub fn peer_search_again() {
 /// inactive (a window that merely lost focus) is not a reason to stop.
 #[frb(sync)]
 pub fn set_app_foreground(foreground: bool) {
+    IN_FOREGROUND.store(foreground, std::sync::atomic::Ordering::SeqCst);
+    if let (true, Ok(store)) = (foreground, state::default_store()) {
+        store.sync.keep_open();
+    }
     peer_search::set_foreground(foreground);
+}
+
+/// Whether someone looks at the app. Not before [`set_app_foreground`] said
+/// so: a background run starts a process without a screen.
+static IN_FOREGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What [`set_app_foreground`] said last, by any Dart isolate of this process:
+/// a background run has its own, and must not notify over an open app.
+#[frb(sync)]
+pub fn is_app_in_foreground() -> bool {
+    IN_FOREGROUND.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Get this device's Iroh NodeID (if peer is running).
@@ -233,11 +258,13 @@ pub fn get_known_peers_json() -> String {
 
 /// Devices connected to us right now that are not paired, as JSON
 /// `[{"node_id":"...","name":"..."}]` (name empty when unknown). Display only.
+/// One that only browser sync is connected to has no node id.
 #[frb(sync)]
 pub fn live_unsaved_peers_json() -> String {
     let Ok(store) = db() else { return "[]".into() };
     let list: Vec<serde_json::Value> = atomic_lib::sync::peer::live_unsaved_peers(store.as_ref())
         .into_iter()
+        .chain(browser_sync::devices_without_id())
         .map(|(id, name)| serde_json::json!({"node_id": id, "name": name.unwrap_or_default()}))
         .collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())

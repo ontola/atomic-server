@@ -1,0 +1,89 @@
+{
+  "app": {
+    "https://atomicdata.dev/ontology/server/property/default-ontology": "{ontology}",
+    "https://atomicdata.dev/properties/description": "Weights and lengths",
+    "https://atomicdata.dev/properties/emoji": "🍼",
+    "https://atomicdata.dev/properties/isA": [
+      "{term app}"
+    ],
+    "https://atomicdata.dev/properties/name": "Baby 2 log",
+    "https://atomicdata.dev/properties/parent": "{drive}",
+    "https://atomicdata.dev/properties/read": [
+      "{agent}"
+    ],
+    "https://atomicdata.dev/properties/write": [
+      "{agent}"
+    ],
+    "{term app-data}": "{table}",
+    "{term entrypoint}": "{entrypoint}",
+    "{term renders}": [
+      "{rowClass}"
+    ]
+  },
+  "ontology": {
+    "https://atomicdata.dev/properties/classes": [
+      "{rowClass}"
+    ],
+    "https://atomicdata.dev/properties/description": "Classes and properties belonging to Baby 2 log.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/class/ontology"
+    ],
+    "https://atomicdata.dev/properties/name": "Baby 2 log schema",
+    "https://atomicdata.dev/properties/parent": "{app}",
+    "https://atomicdata.dev/properties/properties": [],
+    "https://atomicdata.dev/properties/shortname": "baby-2-log"
+  },
+  "entrypoint": {
+    "https://atomicdata.dev/properties/isA": [
+      "{term plugin-script}"
+    ],
+    "https://atomicdata.dev/properties/name": "Baby 2 log view",
+    "https://atomicdata.dev/properties/parent": "{app}",
+    "{term plugin-source}": "export function view({ root }) { root.textContent = \"hi\"; }"
+  },
+  "rowClass": {
+    "https://atomicdata.dev/properties/description": "A row in Baby 2 log.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Class"
+    ],
+    "https://atomicdata.dev/properties/name": "Measurement",
+    "https://atomicdata.dev/properties/parent": "{ontology}",
+    "https://atomicdata.dev/properties/recommends": [
+      "https://atomicdata.dev/properties/name"
+    ],
+    "https://atomicdata.dev/properties/shortname": "measurement"
+  },
+  "table": {
+    "https://atomicdata.dev/properties/classtype": "{rowClass}",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Table"
+    ],
+    "https://atomicdata.dev/properties/name": "Measurements",
+    "https://atomicdata.dev/properties/parent": "{app}"
+  },
+  "identities": {
+    "https://atomicdata.dev/properties/isA": "https://atomicdata.dev/classes/Folder",
+    "https://atomicdata.dev/properties/name": "App identities",
+    "https://atomicdata.dev/properties/parent": "{drive}"
+  },
+  "agent": {
+    "https://atomicdata.dev/ontology/data-browser/property/resources": [
+      "{app}"
+    ],
+    "https://atomicdata.dev/properties/description": "The identity Baby 2 log writes as.",
+    "https://atomicdata.dev/properties/isA": "https://atomicdata.dev/classes/Agent",
+    "https://atomicdata.dev/properties/name": "Baby 2 log (app)",
+    "https://atomicdata.dev/properties/parent": "{identities}",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  "withoutSource": {
+    "app": {
+      "{term building-since}": "{now}"
+    },
+    "entrypoint": {
+      "{term plugin-source}": ""
+    }
+  }
+}

@@ -80,6 +80,9 @@ atomic-cli ls atomic:<folder> | jq -r .name
 atomic-cli cat atomic:<a> atomic:<b> | jq -r .name
 atomic-cli cat --text atomic:<document> | grep -i deadline
 
+# With when each was last changed
+atomic-cli ls -l atomic:<folder>
+
 # Resources of a class. Conditions: =, >, >=, <, <=, ~ (contains)
 atomic-cli query --class task --where status=done --sort name --limit 5
 atomic-cli query --class document | jq -r .name | head -3

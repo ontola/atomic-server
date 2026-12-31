@@ -163,37 +163,6 @@ export const ButtonBase = styled(ButtonClean)<ButtonPropsStyled>`
   }
 `;
 
-interface ButtonBarProps {
-  leftPadding?: boolean;
-  rightPadding?: boolean;
-  selected?: boolean;
-}
-
-/** Button inside the navigation bar */
-export const ButtonBar = styled(ButtonClean)<ButtonBarProps>`
-  padding-right: 0.5rem;
-  padding-left: 0.5rem;
-  color: ${p => uiTheme(p.theme).colors.main};
-  background-color: ${p =>
-    p.selected ? uiTheme(p.theme).colors.bg2 : uiTheme(p.theme).colors.bg};
-  height: 100%;
-  display: flex;
-  align-items: center;
-
-  &:hover:not([disabled]),
-  /* &:active:not([disabled]), */
-  &:focus-visible:not([disabled]) {
-    background-color: ${p => uiTheme(p.theme).colors.bg1};
-  }
-
-  &:active:not([disabled]) {
-    background-color: ${p => uiTheme(p.theme).colors.bg2};
-  }
-
-  padding-left: ${p => (p.leftPadding ? '1.2rem' : '')};
-  padding-right: ${p => (p.rightPadding ? '1rem' : '')};
-`;
-
 /** Button with some optional margins around it */
 export const ButtonDefault = styled(ButtonBase)<ButtonPropsStyled>`
   --button-bg-color: ${p => uiTheme(p.theme).colors.main};
@@ -210,6 +179,12 @@ export const ButtonDefault = styled(ButtonBase)<ButtonPropsStyled>`
   background-color: var(--button-bg-color);
   color: var(--button-text-color);
   border: solid 1px var(--button-border-color);
+
+  /* Rendered with as='a', a link is as tall as the button next to it. */
+  &:where(a) {
+    line-height: 1.15;
+    text-decoration: none;
+  }
 
   &:focus-visible:not([disabled]),
   &:hover:not([disabled]) {
@@ -298,34 +273,5 @@ export const ButtonIcon = styled(ButtonDefault)`
 
   &:active:not([disabled]) {
     box-shadow: inset ${props => uiTheme(props.theme).boxShadowIntense};
-  }
-`;
-
-/** A button inside an input field */
-export const ButtonInput = styled(ButtonBase)`
-  padding: 0 0.5rem;
-  background-color: ${props => uiTheme(props.theme).colors.bg};
-  color: ${props => uiTheme(props.theme).colors.textLight};
-  flex: 0;
-  height: auto;
-  /* Sized by the field it sits in, which can be shorter than the base floor. */
-  min-height: 0;
-  border-left: solid 1px ${props => uiTheme(props.theme).colors.bg2};
-  border-radius: 0;
-
-  /** Prevent sticky hover buttons on touch devices */
-  @media (hover: hover) and (pointer: fine) {
-    &:hover:not([disabled]),
-    &:active:not([disabled]),
-    &:focus-visible:not([disabled]) {
-      color: ${props => uiTheme(props.theme).colors.main};
-      background-color: ${props => uiTheme(props.theme).colors.bg1};
-    }
-  }
-
-  &:last-child {
-    border-radius: ${props => uiTheme(props.theme).radius};
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
   }
 `;

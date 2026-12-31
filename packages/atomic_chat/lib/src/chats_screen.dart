@@ -1,7 +1,6 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show ErrorText, AtomicSpinner;
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
@@ -11,7 +10,9 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         AppScrollPhysics,
         Perf,
         SectionHeaderStyle,
+        Translate,
         atomicCheckboxTheme,
+        tEn,
         tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_sidebar_icons.dart';
 import 'app_top_bar.dart';
+import 'home_panels.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
 import 'my_tasks.dart';
@@ -71,6 +73,20 @@ String activityVerb(String kind) => switch (kind) {
       _ => kind,
     };
 
+/// A page the app is asked to open from outside: a resource, for a [task] when
+/// it is one or at a [comment] on it, with the Notification ([inbox]) that
+/// opening it reads. With a [list] it is that section's full list instead.
+typedef LinkedPage = ({
+  String drive,
+  String subject,
+  String title,
+  String classUrl,
+  String? task,
+  String? comment,
+  String? inbox,
+  HomeSection? list,
+});
+
 /// Home screen: one scrollable page of small sections (Drives, Activity,
 /// AI Chats), each with its newest few items. A section's heading folds it on
 /// a tap and arranges the sections on a hold. Below the first few items a
@@ -95,6 +111,10 @@ class ChatsScreen extends StatefulWidget {
   /// null again.
   final ValueNotifier<String?>? openTask;
 
+  /// A page to open once the home is there: what a tapped notification is
+  /// about. Back to null when it was taken.
+  final ValueNotifier<LinkedPage?>? openPage;
+
   const ChatsScreen({
     super.key,
     required this.drive,
@@ -102,6 +122,7 @@ class ChatsScreen extends StatefulWidget {
     this.onSignOut,
     this.profile,
     this.openTask,
+    this.openPage,
   });
 
   @override
@@ -137,6 +158,40 @@ class _ChatsScreenState extends State<ChatsScreen> {
   bool _timing = false;
 
   List<TaskItem> _assigned = const [];
+
+  /// SharedPreferences key: whether My tasks looks through all drives, as last
+  /// chosen on its page (per device).
+  static const allDrivesKey = 'my_tasks_all_drives';
+  bool _allDrives = false;
+  late final Future<void> _allDrivesRead = _loadAllDrives();
+
+  Future<void> _loadAllDrives() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      _allDrives = p.getBool(allDrivesKey) ?? false;
+    } catch (_) {}
+  }
+
+  /// The choice on a My tasks page the shell opened (New task).
+  void _onTaskScope() {
+    final all = _shell?.allTaskDrives.value;
+    if (all != null) _setAllDrives(all);
+  }
+
+  void _setAllDrives(bool all) {
+    if (!mounted) return;
+    // So the same choice on the next New task page is a change again.
+    _shell?.allTaskDrives.value = all;
+    if (all == _allDrives) return;
+    setState(() {
+      _allDrives = all;
+      _tasks = _loadTasks();
+    });
+    SharedPreferences.getInstance()
+        .then((p) => p.setBool(allDrivesKey, all))
+        .catchError((Object _) => false);
+  }
+
   final _completing = <String>{};
 
   /// Those of [_completing] whose row still shows its check, for
@@ -164,19 +219,30 @@ class _ChatsScreenState extends State<ChatsScreen> {
     return [
       if (timer != null)
         _assigned.firstWhere((t) => t.subject == timer.task,
-            orElse: () => _timedOnly(timer)),
+            orElse: () => _bareTask(timer.task, timer.title, drive: timer.drive)),
       for (final task in _assigned)
-        if (driveKey(task.drive) == driveKey(_drive) &&
+        if ((_allDrives || driveKey(task.drive) == driveKey(_drive)) &&
             task.subject != timer?.task &&
             !_left(task.subject))
           task,
     ];
   }
 
-  /// A row for a timed task that is not (or no longer) assigned to me.
-  static TaskItem _timedOnly(TaskTimer timer) => (
-        subject: timer.task,
-        title: timer.title,
+  /// The tasks whose subtasks are unfolded.
+  final _unfolded = <String>{};
+
+  /// Subtasks ticked or reopened here, shown so until a list read after the
+  /// change is in, and which of them are still being saved.
+  final _ticks = <String, bool>{};
+  final _ticking = <String>{};
+
+  /// A task of which only this is known: a timed one that is not (or no
+  /// longer) assigned to me, or a subtask.
+  static TaskItem _bareTask(String subject, String title,
+          {String drive = ''}) =>
+      (
+        subject: subject,
+        title: title,
         className: '',
         classUrl: '',
         status: '',
@@ -184,12 +250,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
         progress: '',
         repeat: false,
         createdAt: 0,
-        open: timer.task,
-        drive: '',
+        open: subject,
+        drive: drive,
         driveName: '',
         parentName: '',
         emoji: null,
         picture: null,
+        subtasks: const [],
         onboarding: null,
       );
 
@@ -203,8 +270,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
     final list = await widget.api.myTasks();
     final timed = await timer;
+    await _allDrivesRead;
     if (!mounted || read != _taskRead) return _visibleTasks();
     _assigned = list;
+    _ticks.removeWhere((s, _) => !_ticking.contains(s));
     if (timed != _timer) setState(() => _timer = timed);
     if (list.any((t) => t.onboarding != null)) unawaited(_syncPractice());
     return _visibleTasks();
@@ -306,8 +375,36 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Future<List<NotificationItem>> _loadNotifications() async =>
-      widget.api.notifications();
+  Future<List<NotificationItem>> _loadNotifications() async {
+    final list = await widget.api.notifications();
+    if (mounted) _notificationList.value = list;
+    return list;
+  }
+
+  void _readNotifications() {
+    if (!mounted) return;
+    setState(() {
+      _notifications = _loadNotifications();
+    });
+  }
+
+  /// What [_loadNotifications] read last: the full list shows it while it is
+  /// open.
+  final _notificationList = ValueNotifier(const <NotificationItem>[]);
+
+  /// Whether the full list is what is looked at, on a phone.
+  bool get _notificationsOnTop =>
+      _shell?.topKind == ShellPage.listOf(HomeSection.notifications.name);
+
+  void _openNotifications() => _openPage(
+      HomeSection.notifications,
+      (_) => ValueListenableBuilder(
+          valueListenable: _notificationList,
+          builder: (context, list, _) => _ListPage(
+              title: HomeSection.notifications.label(tOf(context)),
+              count: list.length,
+              item: (i) => _notificationRow(list[i]),
+              empty: tOf(context)('No notifications'))));
 
   /// How long a home list took, in debug and profile builds (`[perf] home
   /// LIST` in logcat).
@@ -324,8 +421,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The most recent drive: the one the home opened on, else the first.
   String _drive = '';
 
-  /// Which sections show, in which order, and which are folded (per device).
+  /// Which sections show, in which order, and which are folded.
   HomeLayout _layout = HomeLayout.fresh;
+
+  /// Keeps which sections show on the private drive.
+  late final HomePanels _panels = HomePanels(widget.api, onChanged: () {
+    if (!mounted) return;
+    setState(() => _layout = _panels.apply(_layout));
+    _publishSections();
+  });
 
   /// The drive the person picked in the switcher (the store's active drive
   /// once set); [ChatsScreen.drive] until then.
@@ -335,6 +439,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The drives as last listed, for the header.
   List<DriveInfo> _driveList = const [];
+
+  /// The drives that were taken off the list, for the switcher.
+  List<DriveInfo> _removed = const [];
 
   /// The order panels were opened in (the last is the newest), to keep only
   /// the newest open when the window gets compact.
@@ -352,8 +459,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       widget.api.warmSearch().catchError((Object _) {});
       _checkPractice();
       _openLinkedTask();
+      _openLinkedPage();
     });
-    HomeLayout.load().then((layout) {
+    _panels.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
       _publishSections();
     });
@@ -361,6 +469,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     widget.api.storeChanges?.addListener(_storeChanged);
     BackgroundActivity.instance.addListener(_syncChanged);
     widget.openTask?.addListener(_openLinkedTask);
+    widget.openPage?.addListener(_openLinkedPage);
   }
 
   void _syncChanged() {
@@ -398,17 +507,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The store may have new conversations, messages or favorites (another
   /// device's, synced in): read those lists again (only while the home is
-  /// what is looked at).
+  /// what is looked at; under the full list of notifications only those).
   void _storeChanged() {
     if (!mounted) return;
     // Store updates may also arrive after the host finished requesting
     // drives. Coalesce bursts while still showing partial results.
     _driveRefresh ??= Timer(const Duration(milliseconds: 250),
         () => _refreshDrives(background: true));
-    if (_covered || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_covered || ModalRoute.of(context)?.isCurrent == false) {
+      if (_notificationsOnTop) _readNotifications();
+      return;
+    }
     setState(() {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
+      _notifications = _loadNotifications();
       // Assigned, unassigned or timed here or on another device.
       _tasks = _loadTasks();
       _readShared();
@@ -485,8 +598,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _setLayout(HomeLayout layout) {
+    _panels.changed(_layout, layout);
     setState(() => _layout = layout);
-    layout.save();
     _publishSections();
   }
 
@@ -563,14 +676,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// tasks, Shared with me, Ontologies and Apps are the web app's own page.
   Future<void> _openSectionPage(HomeSection id) async {
     final c = context.appColors;
+    final t = tOf(context);
     try {
       switch (id) {
         case HomeSection.drives:
           _openDrives();
         case HomeSection.notifications:
-          final list = await _notifications;
-          _openAll(id, list.length, (i) => _notificationRow(list[i]),
-              empty: 'No notifications');
+          await _notifications;
+          _openNotifications();
         case HomeSection.tasks:
           _openWebPage(id, 'my-tasks');
         case HomeSection.sharedWithMe:
@@ -582,11 +695,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
         case HomeSection.favorites:
           final list = await _favorites;
           _openAll(id, list.length, (i) => _homeRow(list[i]),
-              empty: 'No favorites yet');
+              empty: t('No favorites yet'));
         case HomeSection.messages:
           final list = await _conversations;
           _openAll(id, list.length, (i) => _conversationRow(list[i]),
-              empty: 'No messages yet');
+              empty: t('No messages yet'));
         case HomeSection.chats:
           _openAllChats(id, await _chats, c);
         case HomeSection.activity:
@@ -655,9 +768,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _shell?.removeListener(_onShellChanged);
       _shell?.sectionRequest.removeListener(_onSectionRequest);
       _shell?.drive.removeListener(_onShellDrive);
+      _shell?.allTaskDrives.removeListener(_onTaskScope);
       shell?.addListener(_onShellChanged);
       shell?.sectionRequest.addListener(_onSectionRequest);
       shell?.drive.addListener(_onShellDrive);
+      shell?.allTaskDrives.addListener(_onTaskScope);
       _handledRequest = shell?.sectionRequest.value?.n ?? 0;
     }
     _shell = shell;
@@ -688,8 +803,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       }
       return;
     }
+    final moved = !identical(shell.top, _lastTop);
     _lastTop = shell.top;
     if (!shell.atHome) {
+      // Back on the full list: it was not read under the page on top of it.
+      if (_covered && moved && _notificationsOnTop) _readNotifications();
       _covered = true;
     } else if (_covered) {
       _covered = false;
@@ -711,18 +829,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   void dispose() {
+    _panels.dispose();
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
     widget.openTask?.removeListener(_openLinkedTask);
+    widget.openPage?.removeListener(_openLinkedPage);
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
+    _shell?.allTaskDrives.removeListener(_onTaskScope);
     _shell?.removeListener(_onShellChanged);
     _shell?.sectionRequest.removeListener(_onSectionRequest);
     _shell?.homeSections.value = const [];
     _shell?.activity.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
+    _notificationList.dispose();
     _ownSwitcher.dispose();
     super.dispose();
   }
@@ -737,7 +859,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
     final sorted = await sortDrivesByRecent(widget.api, drives)
         .timeout(const Duration(seconds: 5), onTimeout: () => drives);
+    final removed =
+        await widget.api.removedDrives().catchError((Object _) => _removed);
     if (!mounted || read != _readNumber) return sorted;
+    _removed = removed;
     final want = _selected ?? widget.drive;
     final before = _drive;
     _drive = drives.any((d) => driveKey(d.subject) == driveKey(want))
@@ -877,7 +1002,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// resources open), a page of its own on a phone. Opened once. The rows are
   /// built when they scroll into view, from [item].
   void _openAll(HomeSection id, int count, Widget Function(int) item,
-          {String empty = 'Nothing here yet'}) =>
+          {String? empty}) =>
       _openPage(
           id,
           (_) => _ListPage(
@@ -901,31 +1026,25 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (mounted) _reload();
   }
 
-  /// The calls of a section's page. `taskDrives` is what My tasks looks
-  /// through on "all drives", the open one first: "New task" writes there.
-  Future<String> _pageCall(String method, String args) async {
-    if (method != 'taskDrives') return widget.api.embedCall(method, args);
-    final drive = _drive;
-    final drives = await _drives.catchError((_) => _driveList);
-    return jsonEncode([
-      if (drive.isNotEmpty) drive,
-      for (final d in drives)
-        if (d.subject.isNotEmpty && d.subject != drive) d.subject,
-    ]);
-  }
+  Future<String> _pageCall(String method, String args) =>
+      panelPageCall(widget.api, method, args,
+          drive: _drive,
+          drives: () => _drives.catchError((_) => _driveList),
+          onTaskScope: _setAllDrives);
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
-    if (_syncingDrives) return const DriveProgress('Syncing drives…');
+    if (_syncingDrives) return DriveProgress(tOf(context)('Syncing drives…'));
     if (snapshot.connectionState != ConnectionState.done) {
-      return _showDriveLoading ? const DriveProgress('Loading drives…') : null;
+      return _showDriveLoading ? DriveProgress(tOf(context)('Loading drives…')) : null;
     }
     if (!snapshot.hasError) return null;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.center,
       children: [
-        const Text('Couldn’t load drives'),
-        TextButton(onPressed: _refreshDrives, child: const Text('Retry')),
+        Text(tOf(context)('Couldn’t load drives')),
+        TextButton(
+            onPressed: _refreshDrives, child: Text(tOf(context)('Retry'))),
       ],
     );
   }
@@ -1021,7 +1140,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: driveIcon,
         emoji: d.emoji,
         image: ImageSource.of(d.picture),
-        title: d.name.isEmpty ? 'Untitled drive' : d.name,
+        title: d.name.isEmpty ? tOf(context)('Untitled drive') : d.name,
         onTap: () => _openDrivePage(d),
       );
 
@@ -1030,7 +1149,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: iconForClass('ai-chat'),
         emoji: chat.emoji,
         shape: RowShape.circle,
-        title: chat.name.isEmpty ? 'Untitled chat' : chat.name,
+        title: chat.name.isEmpty ? tOf(context)('Untitled chat') : chat.name,
         onTap: () => _openChat(chat),
       );
 
@@ -1039,13 +1158,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         key: const Key('chats-empty-new'),
         icon: Icons.add,
         shape: RowShape.circle,
-        title: 'New AI chat',
+        title: tOf(context)('New AI chat'),
         onTap: () => _openChat(null),
       );
 
   /// Favorites and conversations are not tied to one drive: they open in the
   /// current one.
-  Widget _homeRow(RecentResource r) => _resourceRow(r, _openResource, _drive);
+  Widget _homeRow(RecentResource r) => _resourceRow(
+      tOf(context), r, _openResource, _drive);
 
   /// A notification: its title and excerpt, when it happened and an unread
   /// dot. A tap opens what it is about and marks it read.
@@ -1055,16 +1175,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
     return ResourceRow(
       key: ValueKey('notification-${n.subject}'),
       subject: n.about.isEmpty ? null : n.about,
-      icon: Icons.notifications_none,
+      icon: homeSectionIcon(HomeSection.notifications),
       image: ImageSource.of(n.actor),
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? 'Notification' : n.title,
+      title: n.title.isEmpty ? tOf(context)('Notification') : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
-          Text(timeAgo(n.occurredAt),
+          Text(timeAgo(n.occurredAt, t: tOf(context)),
               style: TextStyle(color: c.textSecondary, fontSize: 12)),
         if (!n.read) ...[
           const SizedBox(width: 8),
@@ -1081,106 +1201,263 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _openNotification(NotificationItem n) {
-    if (!n.read) {
-      widget.api.markNotificationRead(n.subject).then((_) {
-        if (!mounted) return;
-        setState(() {
-          _notifications = _loadNotifications();
-        });
-      }, onError: (Object _) {});
+    // Opening one about a share also lists what was shared, whether or not it
+    // was marked read before.
+    if (!n.read || n.kind == 'access-granted') {
+      widget.api
+          .openNotification(n.subject)
+          .then((_) => _readNotifications(), onError: (Object _) {});
     }
     if (n.about.isEmpty) return;
     _visit(
         openResourceView(
-            api: widget.api, drive: _drive, subject: n.about, title: ''),
+            api: widget.api,
+            drive: _drive,
+            subject: n.about,
+            comment: n.comment),
         drive: _drive,
         subject: n.about);
   }
 
   /// Checking the box completes a task. Tapping the title opens its resource
-  /// (a message opens what it belongs to) with the task's bar above it.
-  Widget _taskRow(TaskItem task) => Builder(builder: (context) {
+  /// (a message opens what it belongs to) with the task's bar above it. The
+  /// count of its subtasks unfolds them below it.
+  Widget _taskRow(TaskItem task) => Builder(
+      key: ValueKey('task-with-subtasks-${task.subject}'),
+      builder: (context) {
         final t = tOf(context);
         final title = task.title.isEmpty ? t('Untitled') : task.title;
         final timer = _timer?.task == task.subject ? _timer : null;
-        final details = taskDetails(context, task);
+        final subtasks = [
+          for (final s in task.subtasks)
+            (
+              subject: s.subject,
+              title: s.title,
+              done: _ticks[s.subject] ?? s.done
+            )
+        ];
+        final open = subtasks.isNotEmpty && _unfolded.contains(task.subject);
+        void toggle() => setState(() => open
+            ? _unfolded.remove(task.subject)
+            : _unfolded.add(task.subject));
+        final elsewhere = driveKey(task.drive) != driveKey(_drive);
+        final drive = elsewhere ? task.driveName : '';
+        final details =
+            taskDetails(context, task, subtasks: subtasks, drive: drive);
         final timerButton = TaskTimerButton(
           key: ValueKey('task-timer-${task.subject}'),
           timer: timer,
           title: title,
           onPressed: _timing ? null : () => _toggleTimer(task),
         );
-        final row = ResourceRow(
-          key: ValueKey('task-${task.subject}'),
-          // The task, not what it opens: two comments on one document are
-          // two rows.
-          subject: task.subject,
-          leadingAction: Tooltip(
-            message: t('Mark done'),
-            child: CheckboxTheme(
-              data: atomicCheckboxTheme(Theme.of(context), task: true),
-              child: Checkbox(
-                key: ValueKey('task-done-${task.subject}'),
-                semanticLabel: '${t('Mark done')} $title',
-                value: _completing.contains(task.subject),
-                onChanged: (_) => _markTaskDone(task),
+        // A desktop sidebar has no detail line: a chevron unfolds there.
+        final compact = SidebarMetrics.of(context).compact;
+        Widget rowWith(Widget? count) => ResourceRow(
+              key: ValueKey('task-${task.subject}'),
+              // The task, not what it opens: two comments on one document are
+              // two rows.
+              subject: task.subject,
+              leadingAction: Tooltip(
+                message: t('Mark done'),
+                child: CheckboxTheme(
+                  data: atomicCheckboxTheme(Theme.of(context), task: true),
+                  child: Checkbox(
+                    key: ValueKey('task-done-${task.subject}'),
+                    semanticLabel: '${t('Mark done')} $title',
+                    value: _completing.contains(task.subject),
+                    onChanged: (_) => _markTaskDone(task),
+                  ),
+                ),
               ),
+              title: title,
+              detail: details.isEmpty ? null : details.join(' · '),
+              detailWidget: details.isEmpty
+                  ? null
+                  : taskDetailLine(details,
+                      drive: drive,
+                      project: task.parentName,
+                      count: count,
+                      restShare: elsewhere ? 0.75 : 1),
+              // The one-line rows of a desktop sidebar have the timer alone, as
+              // the web's sidebar.
+              trailing: compact
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (subtasks.isNotEmpty)
+                        _subtaskChevron(context, task, title, open, toggle),
+                      timerButton,
+                    ])
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        key: ValueKey('task-reassign-${task.subject}'),
+                        tooltip: t('Reassign'),
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        alignment: AlignmentDirectional.centerEnd,
+                        constraints: const BoxConstraints.tightFor(
+                            width: 40, height: kMinInteractiveDimension),
+                        style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        icon: ReassignIcon(
+                            color: context.appColors.textSecondary,
+                            label: '${t('Reassign')} $title'),
+                        onPressed: _completing.contains(task.subject)
+                            ? null
+                            : () => _reassign(task),
+                      ),
+                      timerButton,
+                    ]),
+              onTap: () => _openTaskRow(task),
+            );
+        final row = subtasks.isEmpty || compact
+            ? rowWith(null)
+            : SubtaskUnfold(
+                subject: task.subject,
+                title: title,
+                subtasks: subtasks,
+                open: open,
+                onToggle: toggle,
+                row: rowWith);
+        // Not a practice task, nor a timed one that is not mine.
+        final fixed = task.onboarding != null ||
+            !_assigned.any((t) => t.subject == task.subject);
+        // Only the task itself: a swipe on a subtask below it does nothing.
+        final swiped = fixed
+            ? row
+            : PostponeSwipe(
+                subject: task.subject,
+                label: _postponeLabel(task),
+                onPostpone: () => _postpone(task),
+                child: row,
+              );
+        if (subtasks.isEmpty) return swiped;
+        return Column(children: [
+          swiped,
+          if (open) ...[
+            for (final s in subtasks) _subtaskRow(context, task, s),
+            AddSubtaskField(
+                count: subtasks.length,
+                onAdd: (name) => _addSubtask(task, name)),
+          ],
+        ]);
+      });
+
+  /// The chevron of the drive tree. [context] is the row's: this screen's own
+  /// is above the sidebar's metrics.
+  Widget _subtaskChevron(BuildContext context, TaskItem task, String title,
+      bool open, VoidCallback toggle) {
+    final m = SidebarMetrics.of(context);
+    final label = tOf(context)('Subtasks');
+    return Semantics(
+      button: true,
+      expanded: open,
+      label: '$label $title',
+      onTap: toggle,
+      excludeSemantics: true,
+      child: IconButton(
+        key: ValueKey('task-subtasks-${task.subject}'),
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        tooltip: label,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(
+            width: m.chevronSlot, height: m.chevronSlot),
+        style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        icon: AnimatedRotation(
+          turns: open ? 0 : -0.25,
+          duration: const Duration(milliseconds: 120),
+          child: Icon(Icons.expand_more,
+              size: m.chevronSize, color: context.appColors.textSecondary),
+        ),
+        onPressed: toggle,
+      ),
+    );
+  }
+
+  Widget _subtaskRow(BuildContext context, TaskItem task, Subtask s) {
+    final t = tOf(context);
+    final m = SidebarMetrics.of(context);
+    final title = s.title.isEmpty ? t('Untitled') : s.title;
+    final action = s.done ? t('Reopen') : t('Mark done');
+    return Padding(
+      key: ValueKey('subtask-${s.subject}'),
+      // Compact rows indent themselves.
+      padding: EdgeInsetsDirectional.only(start: m.compact ? 0 : m.indent),
+      child: ResourceRow(
+        subject: s.subject,
+        depth: 1,
+        leadingAction: Tooltip(
+          message: action,
+          child: CheckboxTheme(
+            data: atomicCheckboxTheme(Theme.of(context), task: true),
+            child: Checkbox(
+              key: ValueKey('subtask-done-${s.subject}'),
+              semanticLabel: '$action $title',
+              value: s.done,
+              onChanged: (_) => _tickSubtask(s, !s.done),
             ),
           ),
-          title: title,
-          detail: details.isEmpty ? null : details.join(' · '),
-          detailWidget: details.isEmpty
-              ? null
-              : taskDetailLine(details, project: task.parentName),
-          // The one-line rows of a desktop sidebar have the timer alone, as
-          // the web's sidebar.
-          trailing: SidebarMetrics.of(context).compact
-              ? timerButton
-              : Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(
-                    key: ValueKey('task-reassign-${task.subject}'),
-                    tooltip: t('Reassign'),
-                    padding: const EdgeInsetsDirectional.only(end: 6),
-                    alignment: AlignmentDirectional.centerEnd,
-                    constraints: const BoxConstraints.tightFor(
-                        width: 40, height: kMinInteractiveDimension),
-                    style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    icon: ReassignIcon(
-                        color: context.appColors.textSecondary,
-                        label: '${t('Reassign')} $title'),
-                    onPressed: _completing.contains(task.subject)
-                        ? null
-                        : () => _reassign(task),
-                  ),
-                  timerButton,
-                ]),
-          onTap: () => _openTaskRow(task),
-        );
-        // Not a practice task, nor a timed one that is not mine.
-        if (task.onboarding != null ||
-            !_assigned.any((t) => t.subject == task.subject)) {
-          return row;
-        }
-        return PostponeSwipe(
-          subject: task.subject,
-          label: _postponeLabel(task),
-          onPostpone: () => _postpone(task),
-          child: row,
-        );
-      });
+        ),
+        title: title,
+        done: s.done,
+        onTap: () =>
+            _openTask(_bareTask(s.subject, s.title, drive: task.drive)),
+      ),
+    );
+  }
 
   Future<void> _openLinkedTask() async {
     final subject = widget.openTask?.value;
     if (subject == null) return;
     widget.openTask!.value = null;
+    await _openMyTask(subject);
+  }
+
+  /// Opens [subject] as its row in My tasks does; false when it is not (any
+  /// more) an open task of this person.
+  Future<bool> _openMyTask(String subject) async {
     try {
       final tasks = await widget.api.myTasks();
       final task = tasks.where((t) => t.subject == subject).firstOrNull;
-      if (task != null && mounted) await _openTaskRow(task);
+      if (task == null || !mounted) return false;
+      await _openTaskRow(task);
+      return true;
     } catch (e) {
       debugPrint('Linked task not opened: $e');
+      return false;
     }
+  }
+
+  Future<void> _openLinkedPage() async {
+    final page = widget.openPage?.value;
+    if (page == null) return;
+    widget.openPage!.value = null;
+    if (page.list case final list?) {
+      // What it was tapped for may be newer than what the home has read.
+      setState(() {
+        _notifications = _loadNotifications();
+        _conversations = widget.api.conversations();
+      });
+      return _openSectionPage(list);
+    }
+    if (page.inbox case final notification?) {
+      widget.api
+          .openNotification(notification)
+          .then((_) => _readNotifications(), onError: (Object _) {});
+    }
+    final task = page.task;
+    if (task != null && await _openMyTask(task)) return;
+    if (!mounted) return;
+    final drive = page.drive.isEmpty ? _drive : page.drive;
+    _visit(
+        openResourceView(
+            api: widget.api,
+            drive: drive,
+            subject: page.subject,
+            title: page.title,
+            classUrl: page.classUrl,
+            task: task,
+            comment: page.comment),
+        drive: drive,
+        subject: page.subject);
   }
 
   String _postponeLabel(TaskItem task) {
@@ -1311,6 +1588,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _setTimer((
           task: timer.task,
           title: timer.title,
+          drive: timer.drive,
           startedAt: timer.startedAt,
           endedAt: DateTime.now().millisecondsSinceEpoch,
           paused: true,
@@ -1373,11 +1651,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
     try {
       await widget.api.setTaskDone(task.subject, true);
-      final timer = _timer;
-      if (timer != null && timer.task == task.subject && !timer.paused) {
-        await widget.api.pauseTaskTimer().catchError(
-            (Object e) => debugPrint('Timer of a done task not ended: $e'));
-      }
+      await _endTimerOf(task.subject);
       await shown;
       if (!mounted) return;
       if (_timer?.task == task.subject) _timer = null;
@@ -1398,6 +1672,52 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
+  Future<void> _endTimerOf(String task) async {
+    final timer = _timer;
+    if (timer == null || timer.task != task || timer.paused) return;
+    await widget.api.pauseTaskTimer().catchError(
+        (Object e) => debugPrint('Timer of a done task not ended: $e'));
+  }
+
+  Future<void> _tickSubtask(Subtask subtask, bool done) async {
+    final subject = subtask.subject;
+    if (!_ticking.add(subject)) return;
+    HapticFeedback.lightImpact();
+    setState(() => _ticks[subject] = done);
+    try {
+      await widget.api.setTaskDone(subject, done);
+      if (done) await _endTimerOf(subject);
+      _ticking.remove(subject);
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+    } catch (e) {
+      debugPrint('Subtask not changed: $e');
+      _ticking.remove(subject);
+      if (!mounted) return;
+      setState(() => _ticks.remove(subject));
+      final t = tOf(context);
+      _retry('${done ? t('Mark done') : t('Reopen')} · ${subtask.title}',
+          () => _tickSubtask(subtask, done));
+    }
+  }
+
+  Future<void> _addSubtask(TaskItem task, String title) async {
+    try {
+      await widget.api.addSubtask(task.subject, title);
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+    } catch (e) {
+      debugPrint('Subtask not added: $e');
+      if (!mounted) return;
+      _retry('${tOf(context)('Add subtask')} · $title',
+          () => _addSubtask(task, title));
+    }
+  }
+
   /// A conversation: who is in it, the newest message and when it was sent.
   Widget _conversationRow(ConversationRow c) {
     final r = c.resource;
@@ -1410,10 +1730,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? 'Untitled' : r.title,
+      title: r.title.isEmpty ? tOf(context)('Untitled') : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
-          ? Text(timeAgo(r.openedAt),
+          ? Text(timeAgo(r.openedAt, t: tOf(context)),
               style: TextStyle(
                   color: context.appColors.textSecondary, fontSize: 12))
           : null,
@@ -1429,13 +1749,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final showDrive = ActivityDriveFilter.of(context) == null;
         final wide = MediaQuery.sizeOf(context).width >= 600;
         final c = context.appColors;
-        final verb = switch (a.kind) {
-          'created' => ' created',
-          'deleted' => ' deleted',
-          _ => '',
+        final t = tOf(context);
+        final who = a.actor ?? t('Unknown member');
+        final did = switch (a.kind) {
+          'created' => t('{name} created', {'name': who}),
+          'deleted' => t('{name} deleted', {'name': who}),
+          _ => who,
         };
-        final who = a.actor ?? 'Unknown member';
-        final when = shortTimeAgo(a.at.toInt());
+        final when = shortTimeAgo(a.at.toInt(), t: t);
         final lead = leadingOf(a.picture, _icons[a.subject], a.className);
         final style = TextStyle(color: c.textSecondary, fontSize: 12);
         final driveName = a.driveName ?? '';
@@ -1472,7 +1793,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? 'Untitled' : a.name,
+          title: a.name.isEmpty ? t('Untitled') : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1485,7 +1806,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
             const SizedBox(width: 6),
             Flexible(
-                child: Text('$who$verb',
+                child: Text(did,
                     maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1514,7 +1835,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       });
 
   /// One panel of the home, with the layout's fold state and hold menu.
-  Widget _sectionFor(HomeSection id, AppColors c, {bool divider = false}) {
+  Widget _sectionFor(HomeSection id, AppColors c) {
     final fold = (
       collapsed: _layout.collapsed.contains(id),
       onOpen: () => _openSectionPage(id),
@@ -1539,26 +1860,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.notifications:
         return _Section<NotificationItem>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
           future: _notifications,
-          empty: 'No notifications',
+          empty: tOf(context)('No notifications'),
           badge: (list) => list.where((n) => !n.read).length,
           rows: (list) => [for (final n in list) _notificationRow(n)],
-          onShowAll: (list) =>
-              _openAll(id, list.length, (i) => _notificationRow(list[i])),
+          onShowAll: (_) => _openNotifications(),
         );
       case HomeSection.tasks:
         return _Section<TaskItem>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
           future: _tasks,
           empty: tOf(context)('No open tasks assigned to you'),
+          failed: tOf(context)('Could not load all tasks'),
           // The timed task does not take one of the others' places.
           items: _homeItems + (_pinned == null ? 0 : 1),
           rows: (list) => [for (final task in list) _taskRow(task)],
@@ -1569,24 +1888,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.drives:
         return _Section<DriveInfo>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
           future: _drives,
-          empty: 'No drives yet',
+          empty: tOf(context)('No drives yet'),
           rows: (list) => [for (final d in list) _driveRow(d)],
           onShowAll: (_) => _openDrives(),
         );
       case HomeSection.activity:
         return _Section<ActivityEntry>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
           future: _activity,
-          empty: _mine ? 'Nothing changed yet' : 'No activity from others yet',
+          empty: _mine ? tOf(context)('Nothing changed yet') : tOf(context)('No activity from others yet'),
           rows: (list) => [for (final a in list) _activityRow(a)],
           total: (list) => list.length.clamp(0, _maxActivity),
           onShowAll: (_) => _openActivityPage(id),
@@ -1594,12 +1911,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.chats:
         return _Section<ChatSummary>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
           future: _chats,
-          empty: 'No chats yet',
+          empty: tOf(context)('No chats yet'),
           emptyRow: _newChatRow,
           rows: (list) => [for (final chat in list) _chatRow(chat)],
           onShowAll: (list) => _openAllChats(id, list, c),
@@ -1607,7 +1923,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.favorites:
         return _Section<RecentResource>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
@@ -1620,7 +1935,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.messages:
         return _Section<ConversationRow>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
@@ -1633,7 +1947,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.sharedWithMe:
         return _Section<RecentResource>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
@@ -1645,7 +1958,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.ontologies:
         return _Section<RecentResource>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
@@ -1658,7 +1970,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       case HomeSection.apps:
         return _Section<RecentResource>(
           key: key,
-          divider: divider,
           bodyMax: _bodyMaxes[id] ?? 200,
           title: id.label(tOf(context)),
           fold: fold,
@@ -1695,13 +2006,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  /// The sections the home lists, a hairline above each but the first.
+  /// The sections the home lists.
   List<Widget> _shownSections() {
     final c = context.appColors;
     final ids = _layout.visible;
     return [
-      for (var i = 0; i < ids.length; i++)
-        _sectionFor(ids[i], c, divider: i > 0),
+      for (final id in ids) _sectionFor(id, c),
       // Nothing to hold when every panel is off: this row opens the sections
       // menu instead.
       if (ids.isEmpty)
@@ -1836,6 +2146,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _refreshDrives(background: true);
   }
 
+  Future<void> _putBackDrive(DriveInfo drive) async {
+    await widget.api.putBackDrive(drive.subject);
+    if (!mounted) return;
+    _shell?.searchCache = null;
+    _refreshDrives(background: true);
+  }
+
   Widget _switcherBody(Widget? status) {
     final shell = _shell;
     return PopScope(
@@ -1849,7 +2166,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         searchFocus: _driveSearch,
         status: status,
         privateDrive: widget.api.privateDriveSubject,
+        removed: _removed,
         onRemove: _forgetDrive,
+        onPutBack: _putBackDrive,
         onClose: _closeDrives,
         onOpen: (d) {
           _closeDrives();
@@ -1929,21 +2248,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   // Upper bounds of what a panel needs: its heading, up to
                   // _homeItems rows (two lines with a caption on touch) and a
                   // "Show all" row. A panel this tall never scrolls.
-                  final headerH =
-                      (m.compact ? m.headerHeight : 48.0) * scale + 1;
-                  final rowH = (m.compact ? m.rowHeight : 72.0) * scale;
-                  final showAllH = (m.compact ? m.rowHeight : 48.0) * scale;
+                  final lineH = m.rowHeight * scale;
+                  final rowH = m.compact ? lineH : 72.0 * scale;
+                  final taskItems = _homeItems + (_pinned == null ? 0 : 1);
+                  // Unfolded subtasks, each with the field to add one.
+                  final taskRows = _visibleTasks()
+                      .take(taskItems)
+                      .where((t) =>
+                          t.subtasks.isNotEmpty &&
+                          _unfolded.contains(t.subject))
+                      .fold(taskItems, (n, t) => n + t.subtasks.length + 1);
                   double natural(HomeSection s) =>
-                      rowH *
-                          (_homeItems +
-                              (s == HomeSection.tasks && _pinned != null
-                                  ? 1
-                                  : 0)) +
-                      showAllH;
-                  final headers = headerH * shown.length;
+                      rowH * (s == HomeSection.tasks ? taskRows : _homeItems) +
+                      lineH;
+                  // The headings and the line above the first one.
+                  final headers = lineH * shown.length + 1;
                   // The panels come first, so they never scroll on a
                   // phone; the tree keeps one row and scrolls itself.
-                  final minTree = m.compact ? m.rowHeight : 56.0;
+                  final minTree = m.rowHeight;
                   final bottomPad = MediaQuery.paddingOf(context).bottom;
                   // In a short window (a phone on its side) the headings
                   // alone would leave the tree no room: the panels then take
@@ -1989,6 +2311,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     Container(
                       key: const Key('home-panels'),
                       constraints: BoxConstraints(maxHeight: cap),
+                      // The one line between the documents and the sections.
+                      decoration: BoxDecoration(
+                          border: Border(
+                              top: BorderSide(color: c.sectionDivider))),
                       padding: EdgeInsets.only(
                           bottom: MediaQuery.paddingOf(context).bottom),
                       child:
@@ -2005,7 +2331,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
-ResourceRow _resourceRow(RecentResource r,
+ResourceRow _resourceRow(Translate t, RecentResource r,
     void Function(String drive, RecentResource) onOpen, String drive,
     {String? driveName}) {
   final lead = leadingOf(r.picture, r.emoji, r.className);
@@ -2017,11 +2343,11 @@ ResourceRow _resourceRow(RecentResource r,
     showInitial: lead.initial,
     label: r.picture?.name,
     taskDone: r.picture?.task?.done,
-    title: r.title.isEmpty ? 'Untitled' : r.title,
+    title: r.title.isEmpty ? t('Untitled') : r.title,
     detail: [
       if (driveName != null) driveName,
-      if (r.openedAt > 0) timeAgo(r.openedAt)
-    ].where((t) => t.isNotEmpty).join(' · '),
+      if (r.openedAt > 0) timeAgo(r.openedAt, t: t)
+    ].where((s) => s.isNotEmpty).join(' · '),
     onTap: () => onOpen(drive, r),
   );
 }
@@ -2045,6 +2371,10 @@ class _Section<T> extends StatefulWidget {
   final _Fold fold;
   final Future<List<T>> future;
   final String empty;
+
+  /// One quiet line, like [empty], for when the first load failed; null shows
+  /// the error itself.
+  final String? failed;
 
   /// A row to show in place of [empty] while the list is empty.
   final Widget Function()? emptyRow;
@@ -2080,6 +2410,7 @@ class _Section<T> extends StatefulWidget {
     required this.fold,
     required this.future,
     required this.empty,
+    this.failed,
     this.emptyRow,
     required this.rows,
     required this.onShowAll,
@@ -2090,11 +2421,7 @@ class _Section<T> extends StatefulWidget {
     this.footer,
     this.bodyMax = double.infinity,
     this.badge,
-    this.divider = false,
   });
-
-  /// A hairline above the heading (every section but the first shown).
-  final bool divider;
 
   @override
   State<_Section<T>> createState() => _SectionState<T>();
@@ -2227,44 +2554,41 @@ class _SectionState<T> extends State<_Section<T>>
     if (list != null && list.isNotEmpty) widget.onShowAll(list);
   }
 
-  /// The icon and title open the full list. Only the chevron folds the
-  /// panel. Holding or dragging either part still customizes the sidebar.
+  /// The heading: a row like the documents'. The icon and title open the
+  /// full list. Only the chevron folds the panel. Holding or dragging either
+  /// part still customizes the sidebar.
   Widget _foldHeading(BuildContext context) {
     final unread = _list == null ? 0 : (widget.badge?.call(_list!) ?? 0);
     final c = context.appColors;
     final fold = widget.fold;
-    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}';
+    final label = unread > 0
+        ? '${widget.title}, ${tOf(context)('{n} unread', {'n': unread})}'
+        : widget.title;
     final m = SidebarMetrics.of(context);
     final compact = m.compact;
-    final titleStyle = compact
-        ? c.sectionHeaderText.copyWith(fontSize: m.headerTextSize, height: 1.2)
-        : c.sectionHeaderText;
+    final icon = homeSectionIcon(fold.section);
     final chevron = RotationTransition(
       turns: Tween<double>(begin: -0.25, end: 0).animate(_shape),
       child: Icon(Icons.expand_more,
-          size: compact ? m.chevronSize : 22, color: c.textSecondary),
+          size: m.chevronSize, color: c.textSecondary),
     );
     final content = Row(children: [
       if (SidebarIconsScope.of(context)) ...[
         SizedBox(
           width: m.iconSlot,
-          child: Align(
-            alignment:
-                compact ? Alignment.center : AlignmentDirectional.centerStart,
-            child: Icon(homeSectionIcon(fold.section),
-                size: m.iconSize, color: c.textSecondary),
-          ),
+          child: compact
+              ? Icon(icon, size: m.iconSize, color: c.textSecondary)
+              : GlyphStart(
+                  icon: icon, size: m.iconSize, color: c.textSecondary),
         ),
         SizedBox(width: m.gap),
       ],
       Expanded(
-        // The app's section-header style: full-strength text on
-        // the band, so headers read apart from the rows.
         child: Text(widget.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            strutStyle: compact ? SidebarRow.strut(m.headerTextSize) : null,
-            style: titleStyle),
+            strutStyle: SidebarRow.strut(m.textSize),
+            style: SidebarRow.text(c.textPrimary, m.textSize)),
       ),
       if (unread > 0) ...[
         const SizedBox(width: 8),
@@ -2286,8 +2610,8 @@ class _SectionState<T> extends State<_Section<T>>
         ),
       ],
     ]);
-    final band = Material(
-      color: c.sectionBand,
+    final heading = Material(
+      type: MaterialType.transparency,
       child: Row(children: [
         Expanded(
           child: Semantics(
@@ -2304,7 +2628,7 @@ class _SectionState<T> extends State<_Section<T>>
               onTap: fold.onOpen,
               onLongPress: fold.onHold,
               child: Container(
-                constraints: BoxConstraints(minHeight: m.headerHeight),
+                constraints: BoxConstraints(minHeight: m.rowHeight),
                 padding: EdgeInsetsDirectional.only(start: m.hPad),
                 child: content,
               ),
@@ -2317,7 +2641,9 @@ class _SectionState<T> extends State<_Section<T>>
           container: true,
           button: true,
           expanded: !fold.collapsed,
-          label: '${fold.collapsed ? 'Expand' : 'Collapse'} ${widget.title}',
+          label: fold.collapsed
+              ? tOf(context)('Expand {section}', {'section': widget.title})
+              : tOf(context)('Collapse {section}', {'section': widget.title}),
           onTap: fold.onToggle,
           onLongPress: fold.onHold,
           excludeSemantics: true,
@@ -2331,7 +2657,7 @@ class _SectionState<T> extends State<_Section<T>>
               padding: EdgeInsetsDirectional.only(
                   start: compact ? 4 : m.hPad, end: m.hPad),
               child: SizedBox(
-                height: m.headerHeight,
+                height: m.rowHeight,
                 child: Center(
                   widthFactor: 1,
                   child: compact
@@ -2352,23 +2678,9 @@ class _SectionState<T> extends State<_Section<T>>
       onVerticalDragStart: fold.collapsed || !hasRows ? null : _startResize,
       onVerticalDragUpdate: fold.collapsed || !hasRows ? null : _resize,
       onVerticalDragEnd: fold.collapsed || !hasRows ? null : _saveHeight,
-      child: band,
+      child: heading,
     );
   }
-
-  /// The heading row: 48 dp like the bar's buttons, on the header band, with
-  /// a hairline above it between sections (not before the first).
-  Widget _headingRow(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.divider)
-            Container(
-                key: ValueKey('section-divider-${widget.fold.section.name}'),
-                height: 1,
-                color: context.appColors.sectionDivider),
-          _foldHeading(context),
-        ],
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -2378,7 +2690,7 @@ class _SectionState<T> extends State<_Section<T>>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _headingRow(context),
+        _foldHeading(context),
         AnimatedBuilder(
           animation: _open,
           // Folded away: nothing is built, so the section costs its heading.
@@ -2421,10 +2733,12 @@ class _SectionState<T> extends State<_Section<T>>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: ErrorText('$error', color: c.alert),
-          )
+          widget.failed == null
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ErrorText('$error', color: c.alert),
+                )
+              : _Empty(widget.failed!, c)
         else if (list == null)
           const _Loading()
         else if (list.isEmpty)
@@ -2443,20 +2757,25 @@ class _SectionState<T> extends State<_Section<T>>
         if (list != null && widget.footer != null) widget.footer!,
       ],
     );
-    if (!widget.bodyMax.isFinite) return body;
+    // Indented like the children of an open folder.
+    final rows = Padding(
+        padding: EdgeInsetsDirectional.only(
+            start: SidebarMetrics.of(context).indent),
+        child: body);
+    if (!widget.bodyMax.isFinite) return rows;
     // A bottom panel: its rows scroll inside the room it has.
     return ConstrainedBox(
       constraints: BoxConstraints(
           maxHeight: math.min(_height ?? widget.bodyMax, widget.bodyMax)),
       child: SingleChildScrollView(
           key: ValueKey('home-panel-body-${widget.fold.section.name}'),
-          child: body),
+          child: rows),
     );
   }
 }
 
 /// The last row of a section with more rows than it shows: "Show all (N)",
-/// at the rows' inset and 48 dp high.
+/// as high as the rows and in line with their titles.
 class _ShowAllRow extends StatelessWidget {
   final int count;
   final VoidCallback onTap;
@@ -2467,30 +2786,11 @@ class _ShowAllRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = SidebarMetrics.of(context);
     final c = context.appColors;
-    if (m.compact) {
-      return SidebarRow(
-        title: 'Show all ($count)',
-        slot: SidebarIconsScope.of(context),
-        titleStyle:
-            SidebarRow.text(c.main, m.textSize, weight: FontWeight.w600),
-        onTap: onTap,
-      );
-    }
-    return InkWell(
-      mouseCursor: WidgetStateMouseCursor.clickable,
+    return SidebarRow(
+      title: tOf(context)('Show all ({n})', {'n': count}),
+      slot: SidebarIconsScope.of(context),
+      titleStyle: SidebarRow.text(c.main, m.textSize, weight: FontWeight.w600),
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text('Show all ($count)',
-                style: TextStyle(
-                    color: c.main, fontSize: 14, fontWeight: FontWeight.w600)),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -2502,14 +2802,14 @@ class _ListPage extends StatelessWidget {
   final int count;
   final Widget Function(int index) item;
 
-  /// What an empty list says.
-  final String empty;
+  /// What an empty list says; "Nothing here yet" when null.
+  final String? empty;
 
   const _ListPage(
       {required this.title,
       required this.count,
       required this.item,
-      this.empty = 'Nothing here yet'});
+      this.empty});
 
   @override
   Widget build(BuildContext context) {
@@ -2523,7 +2823,8 @@ class _ListPage extends StatelessWidget {
           child: count == 0
               ? Align(
                   alignment: Alignment.topLeft,
-                  child: _Empty(empty, c, key: const Key('list-empty')))
+                  child: _Empty(empty ?? tOf(context)('Nothing here yet'), c,
+                      key: const Key('list-empty')))
               : ListView.builder(
                   itemCount: count, itemBuilder: (_, i) => item(i))),
     );
@@ -2644,6 +2945,7 @@ class _ActivityPageState extends State<_ActivityPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     final entries = _entries;
     final empty = entries.isEmpty && _done;
     return Scaffold(
@@ -2663,10 +2965,10 @@ class _ActivityPageState extends State<_ActivityPage> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text(
                     _failed
-                        ? 'Could not read the activity'
+                        ? t('Could not read the activity')
                         : widget.mine()
-                            ? 'Nothing changed yet'
-                            : 'No activity from others yet',
+                            ? t('Nothing changed yet')
+                            : t('No activity from others yet'),
                     style: TextStyle(color: c.textSecondary)),
               )
             : ActivityDriveFilter(
@@ -2705,8 +3007,8 @@ class _ActivityPageState extends State<_ActivityPage> {
                                   child: Center(
                                       child: Text(
                                           entries.isEmpty
-                                              ? 'Nothing in this drive yet'
-                                              : "You're all caught up",
+                                              ? t('Nothing in this drive yet')
+                                              : t("You're all caught up"),
                                           style: TextStyle(
                                               color: c.textSecondary))),
                                 );
@@ -2726,9 +3028,12 @@ class _ActivityPageState extends State<_ActivityPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           children: [
             for (final (key, label) in [
-              (null, 'All drives'),
+              (null, tOf(context)('All drives')),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
+                (
+                  driveKey(d.subject),
+                  d.name.isEmpty ? tOf(context)('Untitled drive') : d.name
+                ),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -2891,7 +3196,7 @@ class _ChatsPageState extends State<_ChatsPage> {
             key: const Key('chats-new'),
             onPressed: widget.onNew,
             icon: const Icon(Icons.add),
-            label: const Text('New'),
+            label: Text(tOf(context)('New')),
           ),
         ),
       ]),
@@ -2905,7 +3210,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                     key: const Key('list-empty'),
                     icon: Icons.add,
                     shape: RowShape.circle,
-                    title: 'New AI chat',
+                    title: tOf(context)('New AI chat'),
                     onTap: widget.onNew))
             : ListView.builder(
                 key: const Key('chats-all-list'),
@@ -2937,7 +3242,8 @@ class _ChatsPageState extends State<_ChatsPage> {
                         child: widget.row(chat)),
                     final String label => KeyedSubtree(
                         key: ValueKey('heading-$label'),
-                        child: _Heading(label, widget.colors)),
+                        child: _Heading(
+                            _ageLabel(tOf(context), label), widget.colors)),
                     _ => const SizedBox.shrink(),
                   };
                 },
@@ -3035,26 +3341,35 @@ List<(String, List<ChatSummary>)> groupChatsByAge(List<ChatSummary> chats,
   ];
 }
 
+/// A heading of [groupChatsByAge], in the language of [t].
+String _ageLabel(Translate t, String label) => switch (label) {
+      'Today' => t('Today'),
+      'Yesterday' => t('Yesterday'),
+      'This week' => t('This week'),
+      'This month' => t('This month'),
+      _ => t('Earlier'),
+    };
+
 /// The web's short relative time: "just now", "5m ago", "16h ago", "1d ago",
 /// "3w ago", then the date after eight weeks.
-String shortTimeAgo(int ms, {DateTime? now}) {
+String shortTimeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-  if (diff.inDays < 1) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  if (diff.inDays < 56) return '${diff.inDays ~/ 7}w ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n}m ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n}h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n}d ago', {'n': diff.inDays});
+  if (diff.inDays < 56) return t('{n}w ago', {'n': diff.inDays ~/ 7});
   return then.toIso8601String().substring(0, 10);
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago", then the date.
-String timeAgo(int ms, {DateTime? now}) {
+String timeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-  if (diff.inDays < 1) return '${diff.inHours} h ago';
-  if (diff.inDays < 7) return '${diff.inDays} d ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n} min ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n} h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n} d ago', {'n': diff.inDays});
   return then.toIso8601String().substring(0, 10);
 }

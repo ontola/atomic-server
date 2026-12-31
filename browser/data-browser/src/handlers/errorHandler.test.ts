@@ -68,6 +68,14 @@ describe('errorHandler', () => {
     expect(reported).toEqual([save, read]);
   });
 
+  it('says that something is read-only, without reporting it', () => {
+    const refusal = 'You can only read this, so nothing was changed.';
+    errorHandler(new Error(refusal));
+
+    expect(toasted).toEqual([refusal]);
+    expect(reported).toEqual([]);
+  });
+
   it('neither shows nor reports a save that is only queued', () => {
     // A create dialog's `onSuccess` is not awaited, so a `SaveQueuedError`
     // from one of its saves arrived here as an unhandled rejection: an error

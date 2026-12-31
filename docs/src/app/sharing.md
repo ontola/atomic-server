@@ -16,7 +16,7 @@ Use *Limit uses* if the link should only work a few times.
 The *Public* row (*Off*, *Read* or *Write*) controls whether anyone with the address can open it.
 The *People with access* list shows who has a role now.
 Whoever opens it is asked to sign in or create an identity, and then lands on the shared item.
-You can share a drive between browsers directly: the person who invited you keeps their tab open while you join.
+You can also share a drive directly, without a server, from a browser or from the desktop app: the person who invited you keeps it open while you join.
 
 ## A key for a script
 

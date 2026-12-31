@@ -3,7 +3,10 @@ import React, { useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useBackToClose } from '@tomic/resource-ui/hooks/useBackToClose';
+import {
+  layerClosed,
+  useBackToClose,
+} from '@tomic/resource-ui/hooks/useBackToClose';
 
 const fixture = vi.hoisted(() => ({ history: undefined as unknown }));
 vi.mock('@tomic/resource-ui/ResourceUIHost', async importOriginal => ({
@@ -87,4 +90,23 @@ it('a layer opened while the previous Back is pending keeps its own entry', asyn
   act(() => back());
   expect(closeSecond).toHaveBeenCalledOnce();
   expect(history.location.href).toBe('/page');
+});
+
+it('an item that navigates after async work can wait for the pending Back', async () => {
+  const back = history.back;
+
+  history.back = () => {
+    setTimeout(back, 5);
+  };
+
+  const { rerender } = renderHook(({ open }) => useBackToClose(open, vi.fn()), {
+    initialProps: { open: true },
+  });
+  const settled = layerClosed();
+  rerender({ open: false });
+  await act(() => settled);
+  act(() => history.push('/next'));
+  await act(() => new Promise(resolve => setTimeout(resolve, 10)));
+
+  expect(history.location.href).toBe('/next');
 });

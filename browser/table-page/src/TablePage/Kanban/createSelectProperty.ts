@@ -10,10 +10,11 @@ import {
   isOwnServerUrl,
   setClassConstraint,
   getEffectiveConstraint,
+  taskSchema,
   type ConstraintPatch,
 } from '@tomic/react';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 import { randomItem } from '@tomic/resource-ui/helpers/randomItem';
 import { tagColours } from '@tomic/resource-ui/components/Tag/tagColours';
 
@@ -56,7 +57,7 @@ function namingShortname(naming: PropertyNaming): string {
     return naming.shortname;
   }
 
-  return naming.shortname ?? stringToSlug(naming.name);
+  return naming.shortname ?? shortnameOf(naming.name);
 }
 
 function namingPropVals(naming: PropertyNaming): Record<string, JSONValue> {
@@ -65,7 +66,7 @@ function namingPropVals(naming: PropertyNaming): Record<string, JSONValue> {
   }
 
   return {
-    [core.properties.shortname]: naming.shortname ?? stringToSlug(naming.name),
+    [core.properties.shortname]: naming.shortname ?? shortnameOf(naming.name),
     [core.properties.name]: naming.name,
   };
 }
@@ -414,7 +415,7 @@ async function reuseSelectProperty(
 
   for (const seed of opts.tags) {
     const subject =
-      subjectByShortname[seed.shortname ?? stringToSlug(seed.name)];
+      subjectByShortname[seed.shortname ?? shortnameOf(seed.name)];
 
     if (!subject) {
       return undefined;
@@ -429,6 +430,40 @@ async function reuseSelectProperty(
 
   return { subject: existing.subject, tags: tagsByName };
 }
+
+/**
+ * The shared Todo, Doing, Blocked and Done for these options, when `property`
+ * is the task status. That one decides whether a task is done by these very
+ * Tags, so a Done of the table's own would never complete anything. Undefined
+ * for another property, or when an option is not one of the four.
+ */
+function sharedStatusTags(
+  property: string,
+  seeds: TagSeed[],
+): { subjects: string[]; byName: Record<string, string> } | undefined {
+  if (property !== taskSchema.properties.status) return undefined;
+
+  const byName: Record<string, string> = {};
+
+  for (const seed of seeds) {
+    const shortname = seed.shortname ?? shortnameOf(seed.name);
+    const shared = Object.entries(taskSchema.tags).find(
+      ([name]) => shortnameOf(name) === shortname,
+    );
+
+    if (!shared) return undefined;
+
+    byName[seed.name] = shared[1];
+  }
+
+  return { subjects: Object.values(byName), byName };
+}
+
+/** Whether a table can use `property` for these options. The task status has
+ *  fixed meanings, so "Want to read" needs a property of its own. */
+const canHoldOptions = (property: string, seeds: TagSeed[]): boolean =>
+  property !== taskSchema.properties.status ||
+  sharedStatusTags(property, seeds) !== undefined;
 
 const isColumnOf = (tableClass: Resource, propertySubject: string): boolean =>
   [
@@ -473,6 +508,7 @@ export async function createOptionTags(
   const byName: Record<string, string> = {};
 
   for (const seed of seeds) {
+    const shortname = seed.shortname ?? shortnameOf(seed.name);
     const closeTag = perfSpan('table.tag');
     const closeSubject = perfSpan('table.tagUniqueSubject');
     // Only a property of our own may have Tags under it. A reused one from a
@@ -488,7 +524,7 @@ export async function createOptionTags(
       isAtomicIdentifier(parent) ||
       !isOwnServerUrl(parent, store.getServerUrl())
         ? undefined
-        : await store.buildUniqueSubjectFromParts(['tag', seed.name], parent);
+        : await store.buildUniqueSubjectFromParts(['tag', shortname], parent);
     closeSubject();
 
     const tag = await store.newResource({
@@ -500,7 +536,7 @@ export async function createOptionTags(
         // label verbatim, since a seed like "Strongly agree — daily" does not
         // survive slugification. `useTitle` prefers `name`, so every tag
         // renderer shows the original text.
-        [core.properties.shortname]: seed.shortname ?? stringToSlug(seed.name),
+        [core.properties.shortname]: shortname,
         [core.properties.name]: seed.name,
         [dataBrowser.properties.color]: seed.color ?? randomItem(tagColours),
         ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),
@@ -574,7 +610,9 @@ export async function createSelectPropertyOnClass(
     if (
       (opts.reuse ?? true) &&
       parent.isOntology &&
-      isCompatibleSelectProperty(existing)
+      isCompatibleSelectProperty(existing) &&
+      (canHoldOptions(existing.subject, opts.tags) ||
+        isColumnOf(tableClass, existing.subject))
     ) {
       if (legacy) {
         const reused = await reuseSelectProperty(
@@ -603,14 +641,18 @@ export async function createSelectPropertyOnClass(
           };
         }
 
+        const sharedTags = sharedStatusTags(existing.subject, opts.tags);
+
         // Options belong to the class, so the property itself is shared and
         // this table gets Tags of its own.
-        const { subjects, byName } = await createOptionTags(
-          store,
-          existing.subject,
-          opts.tags,
-          tableClass.subject,
-        );
+        const { subjects, byName } =
+          sharedTags ??
+          (await createOptionTags(
+            store,
+            existing.subject,
+            opts.tags,
+            tableClass.subject,
+          ));
         await setClassConstraint(
           tableClass,
           existing.subject,

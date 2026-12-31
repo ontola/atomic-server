@@ -41,9 +41,46 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(list_drives().await.unwrap().contains(&drive));
 
     forget_drive(drive.clone()).await.unwrap();
-    assert!(!list_drives().await.unwrap().contains(&drive));
+    assert!(!list_drives_with_names().await.unwrap().contains(&drive));
+    // It goes on syncing.
+    assert!(list_drives().await.unwrap().contains(&drive));
     assert!(db().unwrap().has_resource_locally(&drive));
     assert!(node().unwrap().outbox().has_pending(home));
+
+    let removed = list_removed_drives().await.unwrap();
+    assert!(removed.contains(&drive) && removed.contains("Picker test"));
+    put_back_drive(drive.clone()).await.unwrap();
+    assert!(list_drives_with_names().await.unwrap().contains(&drive));
+    assert!(!list_removed_drives().await.unwrap().contains(&drive));
+}
+
+/// The server of a drive, and the drives of a server, as the app shows them.
+#[tokio::test]
+async fn each_drive_names_its_own_server() {
+    shared_drive().await;
+    let _guard = PRIVATE_DRIVE.lock().await;
+    let previous = get_active_drive().unwrap();
+    let drive = create_drive("With a server".into()).await.unwrap();
+    let other = create_drive("Without one".into()).await.unwrap();
+    set_active_drive(previous).await.unwrap();
+    // `not_here` is a drive somebody shared one document of.
+    for (drive, origin) in [
+        (drive.as_str(), "https://node1.atomicserver.eu"),
+        ("did:ad:not_here", "https://node1.atomic.place"),
+    ] {
+        atomic_lib::sync::outbox::Outbox::confirm_server(&db().unwrap(), drive, origin, true)
+            .await
+            .unwrap();
+    }
+
+    let server = "https://node1.atomic.place";
+    assert_eq!(drive_server(drive.clone()).unwrap().as_deref(), Some(server));
+    assert_eq!(drive_server(other).unwrap(), None);
+    assert_eq!(drives_on_server(format!("{server}/")).unwrap(), [drive.clone()]);
+
+    forget_server(server.into()).unwrap();
+    assert_eq!(drive_server(drive).unwrap(), None);
+    assert!(drives_on_server(server.into()).unwrap().is_empty());
 }
 
 /// A sync writes many resources while the app handles one event. Each poll used

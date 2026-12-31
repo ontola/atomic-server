@@ -120,3 +120,19 @@ it('keeps the existing Close button on ordinary issues', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close Review' }));
   expect(toggle).toHaveBeenCalledWith(row.subject, true);
 });
+
+it('opens one menu for the row, also from its title', () => {
+  const menu = vi.fn((event: React.MouseEvent) => event.stopPropagation());
+  render(
+    <IssueRow
+      {...row}
+      linkTo='atomic:document'
+      taskDone
+      onContextMenu={menu}
+    />,
+  );
+  fireEvent.contextMenu(screen.getByText('Review'));
+  expect(menu).toHaveBeenCalledTimes(1);
+  fireEvent.contextMenu(screen.getByTestId('issue-row'));
+  expect(menu).toHaveBeenCalledTimes(2);
+});

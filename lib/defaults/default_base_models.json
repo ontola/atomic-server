@@ -121,6 +121,24 @@
     "https://atomicdata.dev/properties/shortname": "lens-transform"
   },
   {
+    "@id": "https://atomicdata.dev/properties/slotOrigin",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/description": "The resource a slot was first made in: a drive or another slot. Part of the slot's content-addressed identity, so it never changes, also not when the slot is moved.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/shortname": "slot-origin"
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/slotKey",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/description": "What a slot is for within its `slotOrigin`, like `trash` or `view/board`. Part of the slot's content-addressed identity, so it never changes. Not a display name.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/shortname": "slot-key"
+  },
+  {
     "@id": "https://atomicdata.dev/properties/requires",
     "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Property",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",

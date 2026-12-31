@@ -1,24 +1,17 @@
-import {
-  JSONValue,
-  Property,
-  Resource,
-  commits,
-  core,
-  useStore,
-} from '@tomic/react';
+import { Property, useStore } from '@tomic/react';
 import { useCallback, type JSX } from 'react';
 import { TimerStartBar } from '@tomic/table';
 import toast from 'react-hot-toast';
-import { withTableRowDefaults } from '../rowDefaults.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { stopAllRunning } from './stopAllRunning.js';
 
 interface TimerToolbarProps {
   tableSubject: string;
-  tableClass: Resource;
   startProp: Property;
   endProp: Property;
   exclusive: boolean;
   setExclusive: (exclusive: boolean) => void;
+  createRow: CreateRow;
   /** Tells the grid its member count grew — see `incrementMemberCount`. */
   onEntryCreated: () => void;
 }
@@ -30,11 +23,11 @@ interface TimerToolbarProps {
  */
 export function TimerToolbar({
   tableSubject,
-  tableClass,
   startProp,
   endProp,
   exclusive,
   setExclusive,
+  createRow,
   onEntryCreated,
 }: TimerToolbarProps): JSX.Element {
   const store = useStore();
@@ -57,20 +50,7 @@ export function TimerToolbar({
           }
         }
 
-        const propVals: Record<string, JSONValue> = {
-          [core.properties.name]: trimmed,
-          // Required for the row to show up in the table's collection.
-          [commits.properties.createdAt]: Date.now(),
-          [startProp.subject]: Date.now(),
-        };
-
-        const row = await store.newResource({
-          parent: tableSubject,
-          isA: tableClass.subject,
-          propVals: await withTableRowDefaults(store, tableSubject, propVals),
-        });
-        await row.save();
-        store.notifyResourceManuallyCreated(row);
+        await createRow(trimmed, { [startProp.subject]: Date.now() });
         // The grid freezes its member count at first load and renders anything
         // past it as a session draft, so a new row is invisible until the count
         // is bumped.
@@ -88,7 +68,7 @@ export function TimerToolbar({
       startProp,
       endProp,
       tableSubject,
-      tableClass,
+      createRow,
       onEntryCreated,
     ],
   );

@@ -100,7 +100,7 @@ const ZoneBar = styled.div`
   gap: 0.5rem;
   width: 100%;
   min-width: 0;
-  padding-block: 0.5rem;
+  padding-block: 0.5rem ${p => p.theme.size()};
   /* Same horizontal inset as the tree and the panels. */
   padding-inline: ${p => p.theme.margin}rem;
   /* Keep a finger on a zone from starting a scroll or text selection. */

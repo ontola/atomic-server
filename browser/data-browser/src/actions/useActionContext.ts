@@ -13,6 +13,8 @@ import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { useQueryScopeHandler } from '../hooks/useQueryScope';
 import { useNewRoute } from '../helpers/useNewRoute';
 import { useFavorites } from '../hooks/useFavorites';
+import { usePrivateDrive } from '../hooks/usePrivateDrive';
+import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { useInlineTitleAffordances } from '@tomic/resource-ui/hooks/useInlineTitleAffordances';
 import {
   newContextItem,
@@ -24,6 +26,10 @@ import type { ActionContext } from './types';
 
 /** Capabilities and callbacks the consuming surface provides. */
 export interface ActionContextOverrides {
+  /** The drive of the resource, when it may not be the open one. */
+  drive?: string;
+  /** Leaves out what changes the resource. */
+  readOnly?: boolean;
   external?: boolean;
   showCodeUsageDialog?: () => void;
   openEmojiPicker?: () => void;
@@ -84,6 +90,7 @@ export async function buildActionContext(
     drive: input.drive,
     parent: resource.get(core.properties.parent) as string | undefined,
     trashFolder: input.store.peekTrashFolder(input.drive),
+    privateDrive: agent && (await fetchPrivateDriveSubject(input.store, agent)),
     titleAffordancesInline: false,
     toggleSidebar: input.toggleSidebar,
   };
@@ -95,31 +102,33 @@ export async function buildActionContext(
  */
 export function useActionContext(
   subject: string,
-  overrides: ActionContextOverrides = {},
+  { drive: ownDrive, readOnly, ...overrides }: ActionContextOverrides = {},
 ): ActionContext {
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const resource = useResource(subject);
-  const canWrite = useCanWrite(resource);
+  const canWrite = useCanWrite(resource) && !readOnly;
   const [currentSubject] = useCurrentSubject();
   const { enableScope } = useQueryScopeHandler(subject);
   const addChild = useNewRoute(subject);
   const [favorites, addFavorite, removeFavorite] = useFavorites();
   const { setContextItems, isOpen, setIsOpen } = useAISidebar();
-  const [drive] = useDrive();
+  const [openDrive] = useDrive();
+  const drive = ownDrive ?? openDrive;
   const [parent] = useString(resource, core.properties.parent);
-  const driveResource = useResource(drive);
+  const driveResource = useResource(drive, { drive: ownDrive });
   const [trashFolder] = useString(
     driveResource,
     dataBrowser.properties.trashFolder,
   );
   const titleAffordancesInline = useInlineTitleAffordances();
   const { setPanelOpen } = useRightPanel();
+  const { privateDrive, loading: findingPrivateDrive } = usePrivateDrive();
 
   const addToChat = () => {
     setContextItems(prev => [
       ...prev.filter(
-        x => x.type === 'atomic-resource' && x.subject !== subject,
+        x => x.type !== 'atomic-resource' || x.subject !== subject,
       ),
       newContextItem({
         type: 'atomic-resource',
@@ -158,6 +167,7 @@ export function useActionContext(
     drive,
     parent,
     trashFolder,
+    privateDrive: findingPrivateDrive ? undefined : privateDrive,
     titleAffordancesInline,
     ...overrides,
   };

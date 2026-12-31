@@ -44,7 +44,8 @@ class _Fake {
   final toolLists = <List<Map<String, dynamic>>?>[];
   _Fake(this.steps);
 
-  HostedAi ai() => HostedAi(
+  HostedAi ai({int maxToolRounds = HostedAi.maxSteps}) => HostedAi(
+        maxToolRounds: maxToolRounds,
         status: {'enabled': true, 'consent': true, 'model': 'm'},
         completions: (messages, model, tools) {
           // Naming a new chat is not one of the steps.
@@ -159,6 +160,49 @@ void main() {
           ['sh']);
     });
 
+    test("Gemini's signatures go back with its tool calls, others do not",
+        () async {
+      Map<String, dynamic> thought(String format, String data) => {
+            'choices': [
+              {
+                'delta': {
+                  'reasoning_details': [
+                    {
+                      'type': 'reasoning.encrypted',
+                      'format': format,
+                      'id': 'c1',
+                      'data': data,
+                    }
+                  ]
+                }
+              }
+            ]
+          };
+      final fake = _Fake([
+        () => Stream.fromIterable([
+              thought('google-gemini-v1', 'a'),
+              _call(0, id: 'c1', name: 'sh', args: '{"script":"ls"}'),
+              thought('google-gemini-v1', 'b'),
+            ]),
+        () => Stream.fromIterable([
+              thought('anthropic-claude-v1', 'c'),
+              _call(0, id: 'c2', name: 'sh', args: '{"script":"ls"}'),
+            ]),
+        () => Stream.fromIterable([_text('Done.')]),
+      ]);
+      await fake.ai().run(
+        [ChatEntry.text((id: 'u', role: 'user', text: 'Go', createdAt: 0))],
+        tools: assistantTools(_Api(fake.ai())),
+      ).drain<void>();
+      final asked = [
+        for (final m in fake.requests.last)
+          if (m['role'] == 'assistant') m
+      ];
+      expect([for (final d in asked[0]['reasoning_details'] as List) d['data']],
+          ['a', 'b']);
+      expect(asked[1], isNot(contains('reasoning_details')));
+    });
+
     test('an unknown tool and a failing tool are failures the model hears of',
         () async {
       final fake = _Fake([
@@ -195,6 +239,20 @@ void main() {
           tools: assistantTools(_Api(fake.ai()))).toList();
       expect(fake.requests.length, HostedAi.maxSteps);
       expect(events.whereType<AiToolFinished>().length, HostedAi.maxSteps);
+    });
+
+    test('the host sets how many rounds of tool calls an answer may take',
+        () async {
+      final fake = _Fake([
+        for (var i = 0; i < 20; i++)
+          () => Stream.fromIterable([
+                _call(0, id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
+              ]),
+      ]);
+      await fake.ai(maxToolRounds: 12).run(
+          [ChatEntry.text((id: 'u', role: 'user', text: 'x', createdAt: 0))],
+          tools: assistantTools(_Api(fake.ai()))).toList();
+      expect(fake.requests.length, 12);
     });
 
     test('an error mid-stream ends the run with it', () async {
@@ -249,7 +307,12 @@ void main() {
       expect(sent[3], {'role': 'tool', 'tool_call_id': 't1', 'content': '[]'});
       expect(sent[4]['content'], contains('no recorded result'));
       expect(sent[4]['content'], contains('Nothing found.'));
-      expect(sent.last, {'role': 'user', 'content': 'Hm'});
+      // The time goes last, so that all before it can come from a cache.
+      expect(
+          sent.last['content'],
+          matches(r'^Hm\n\n\[Added by the app: it is now [A-Z][a-z]+day '
+              r'\d{4}-\d\d-\d\d \d\d:\d\d, UTC[+-]\d\d:\d\d\.\]$'));
+      expect('${sent.take(sent.length - 1)}', isNot(contains('it is now')));
     });
   });
 
@@ -493,7 +556,8 @@ void main() {
         expect(find.byKey(const Key('chat-queued')), findsNothing);
         expect(fake.requests, hasLength(2));
         final sent = fake.requests.last;
-        expect(sent.last, {'role': 'user', 'content': 'Make them blue'});
+        expect(sent.last['role'], 'user');
+        expect(sent.last['content'], startsWith('Make them blue\n'));
         expect([
           for (final m in sent)
             if (m['role'] == 'tool') m['content'],
@@ -521,7 +585,8 @@ void main() {
         expect(fake.requests, hasLength(1));
         await open.close();
         await tester.pumpAndSettle();
-        expect(fake.requests.last.last['content'], 'Make them blue');
+        expect(
+            fake.requests.last.last['content'], startsWith('Make them blue\n'));
         expect('${fake.requests.last}', isNot(contains('still working')));
         expect(find.text('All drawn.'), findsOneWidget);
         expect(api.added, hasLength(4));

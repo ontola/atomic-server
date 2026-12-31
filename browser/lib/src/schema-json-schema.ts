@@ -49,7 +49,10 @@ const ANNOTATIONS = [
   'writeOnly',
 ];
 
-/** Atomic identity, written on export for readers. Never trusted on import: identity is derived. */
+/**
+ * Atomic identity, written on export for readers. Import only uses a class's
+ * subject to tell apart classes of one ontology that share a shortname.
+ */
 const INFORMATIONAL = ['x-atomic-subject', 'x-atomic-property'];
 
 const CONSTRAINT_PASSTHROUGH = [
@@ -777,6 +780,9 @@ function readClass(
       .map(p => p.shortname)
       .filter(shortname => !requires.includes(shortname)),
     constraints,
+    ...(typeof schema['x-atomic-subject'] === 'string'
+      ? { subject: canonicalizeScheme(schema['x-atomic-subject']) }
+      : {}),
   };
 }
 
@@ -878,6 +884,36 @@ function defKey(name: string | undefined, shortname: string): string {
     slugify(name) === shortname
     ? name
     : shortname;
+}
+
+/**
+ * Gives classes that share a shortname a key of their own: the first keeps its
+ * key, the next become `item-2`, `item-3`. A key is judged by its shortname,
+ * because two that become one shortname do not import.
+ */
+function numberDuplicateKeys(
+  classes: Array<{ shortname: string; key: string }>,
+): void {
+  const own = new Set(classes.map(c => c.shortname));
+  const taken = new Set<string>();
+
+  for (const klass of classes) {
+    if (!taken.has(klass.shortname)) {
+      taken.add(klass.shortname);
+      continue;
+    }
+
+    let n = 2;
+
+    while (
+      own.has(`${klass.shortname}-${n}`) ||
+      taken.has(`${klass.shortname}-${n}`)
+    )
+      n++;
+
+    klass.key = `${klass.shortname}-${n}`;
+    taken.add(klass.key);
+  }
 }
 
 const asList = (value: unknown): string[] =>
@@ -1041,15 +1077,7 @@ export async function ontologyToJsonSchema(
     }),
   );
 
-  const keys = new Set<string>();
-
-  for (const klass of classes) {
-    if (keys.has(klass.key)) {
-      throw new Error(`two classes would both be $defs/${klass.key}`);
-    }
-
-    keys.add(klass.key);
-  }
+  numberDuplicateKeys(classes);
 
   const keyBySubject = new Map(classes.map(c => [c.subject, c.key]));
   const loaded = new Map<string, LoadedProperty>();

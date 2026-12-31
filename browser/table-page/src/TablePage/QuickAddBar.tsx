@@ -1,5 +1,10 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
-import { useStore, type Property, type Resource } from '@tomic/react';
+import {
+  useStore,
+  type JSONValue,
+  type Property,
+  type Resource,
+} from '@tomic/react';
 import type { JSX } from 'react';
 import { TableQuickAddBar } from '@tomic/table';
 import { styled } from 'styled-components';
@@ -15,6 +20,8 @@ interface Props {
   tableClass: Resource;
   /** The row class's properties, so a preset knows the datatype it writes. */
   classProperties: Property[];
+  /** What the view filters on. A dashboard's button has no view. */
+  getFilterValues?: () => Record<string, JSONValue>;
   /**
    * Tells the grid its member count grew. The grid freezes that count at first
    * load and renders anything past it as a session draft, so a new row stays
@@ -34,6 +41,7 @@ export function QuickAddBar({
   tableSubject,
   tableClass,
   classProperties,
+  getFilterValues,
   onRowCreated,
 }: Props): JSX.Element {
   const store = useStore();
@@ -53,6 +61,7 @@ export function QuickAddBar({
           spec,
           typed: value,
           properties: classProperties,
+          filterValues: getFilterValues?.(),
         })
       }
       onCreated={onRowCreated}

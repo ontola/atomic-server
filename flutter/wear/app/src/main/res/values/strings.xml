@@ -17,6 +17,9 @@
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
     <string name="finish">Done</string>
+    <string name="finishAll">Whole task done</string>
+    <string name="subtasks">%1$d of %2$d subtasks done</string>
+    <string name="cut">+%1$d more on your phone</string>
     <string name="dayLater">1 day later</string>
     <string name="weekLater">1 week later</string>
     <string name="nextWeek">Next week</string>

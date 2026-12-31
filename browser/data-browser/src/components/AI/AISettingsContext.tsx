@@ -12,13 +12,20 @@ import { useLocalNetworkBlocked } from '@helpers/localNetworkAccess';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AIProvider } from './aiContstants';
 import type { AIModelIdentifier, MCPServer } from '@chunks/AI/types';
+import { useAgentSetting } from '@helpers/agentSettings';
 import { isRunningInTauri } from '@helpers/tauri';
 import { listStdioServers } from '@helpers/mcpStdio';
 import {
   defaultMCPServers,
   mergeDefaultMCPServers,
 } from '@chunks/AI/defaultMCPServers';
-import { useProviderAvailability } from './useProviderAvailability';
+import { useOllamaModels, type OllamaStatus } from './useOllamaModels';
+import {
+  DEFAULT_CHAT_MODEL,
+  resolveChatModel,
+  resolveModelChoice,
+  type ProviderConfig,
+} from './resolveChatModel';
 import { useHostedAI } from './useHostedAI';
 import { enableHostedAI, type HostedAIStatus } from '@helpers/managed/ai';
 import { showWebAI } from '../../embed/settings';
@@ -63,8 +70,9 @@ function useSignedIn(): boolean | undefined {
   return signedIn;
 }
 
-export const DEFAULT_CHAT_MODEL: AIModelIdentifier = {
-  id: '~google/gemini-flash-latest',
+/** Cheap enough for small jobs such as chat titles. */
+const OPENROUTER_SMALL_MODEL: AIModelIdentifier = {
+  id: 'google/gemma-3-4b-it',
   provider: AIProvider.OpenRouter,
 };
 
@@ -96,15 +104,21 @@ interface AISettingsContextType {
   /** Whether to show the token usage in AI chats */
   showTokenUsage: boolean;
   setShowTokenUsage: (b: boolean) => void;
-  /** Default model for built-in agents and new custom agents */
+  /**
+   * The model chats use by default: the chosen one, or one of another provider
+   * while the chosen provider is not set up. See `resolveChatModel`.
+   */
   defaultChatModel: AIModelIdentifier;
   setDefaultChatModel: (model: AIModelIdentifier) => void;
+  /** The model to use for an agent's own choice, or the default without one. */
+  effectiveModel: (choice: AIModelIdentifier | undefined) => AIModelIdentifier;
+  /** Providers that are set up, whether or not they can be reached now. */
+  configuredProviders: AIProvider[];
+  /** The provider is set up and can answer. */
   isProviderAvailable: (provider: AIProvider) => boolean;
-  availableProviders: AIProvider[];
-  openRouterAvailable: boolean;
-  ollamaAvailable: boolean;
   /** The OpenRouter API key for making requests to OpenRouter */
   openRouterApiKey: string | undefined;
+  /** Adding a key also chooses OpenRouter for new chats. */
   setOpenRouterApiKey: (key: string | undefined) => void;
   /** The Ollama URL as configured. Only for settings inputs and notices. */
   ollamaUrl: string | undefined;
@@ -116,11 +130,15 @@ interface AISettingsContextType {
   ollamaEndpoint: string | undefined;
   /** `ollamaUrl` is configured but held back by the local network gate. */
   ollamaBlocked: boolean;
+  /** What Ollama answered to the last check. */
+  ollamaStatus: OllamaStatus;
+  /** Ollama is set up, but has not been checked yet. */
+  ollamaChecking: boolean;
   setOllamaUrl: (url: string | undefined) => void;
   shouldGenerateTitles: boolean;
   setShouldGenerateTitles: (b: boolean) => void;
+  /** For small jobs such as chat titles; follows the default chat model. */
   genFeaturesModel: AIModelIdentifier;
-  setGenFeaturesModel: (model: AIModelIdentifier) => void;
 }
 
 interface ProviderProps {
@@ -148,10 +166,9 @@ const initialState: AISettingsContextType = {
   setShowTokenUsage: () => undefined,
   defaultChatModel: DEFAULT_CHAT_MODEL,
   setDefaultChatModel: () => undefined,
+  effectiveModel: choice => choice ?? DEFAULT_CHAT_MODEL,
+  configuredProviders: [],
   isProviderAvailable: () => false,
-  availableProviders: [],
-  openRouterAvailable: false,
-  ollamaAvailable: false,
   openRouterApiKey: undefined,
   setOpenRouterApiKey: () => undefined,
   // Unset until the user asks for local AI — see the note on the real default
@@ -159,14 +176,12 @@ const initialState: AISettingsContextType = {
   ollamaUrl: undefined,
   ollamaEndpoint: undefined,
   ollamaBlocked: false,
+  ollamaStatus: {},
+  ollamaChecking: false,
   setOllamaUrl: () => undefined,
   shouldGenerateTitles: true,
   setShouldGenerateTitles: () => undefined,
-  genFeaturesModel: {
-    id: 'google/gemma-3-4b-it',
-    provider: AIProvider.OpenRouter,
-  },
-  setGenFeaturesModel: () => undefined,
+  genFeaturesModel: OPENROUTER_SMALL_MODEL,
 };
 
 const isStored = (server: MCPServer) => server.transport !== 'stdio';
@@ -188,16 +203,16 @@ export const AISettingsContextProvider = (
   // The app's web view has no AI of its own; see `showWebAI`.
   const hostedBuild = isHostedDistribution();
   const signedIn = useSignedIn();
-  const [storedMcpServers, setStoredMcpServers] = useLocalStorage<MCPServer[]>(
+  const [storedMcpServers, setStoredMcpServers] = useAgentSetting<MCPServer[]>(
     'atomic.ai.mcpServers',
     defaultMCPServers,
   );
   // Deliberately unset by default, even though `http://localhost:11434` is the
   // address almost every Ollama install uses — it stays as the input's
-  // placeholder; LocalOllamaDiscovery probes only inside provider setup.
+  // placeholder, and becomes the URL when someone picks Ollama.
   //
   // A default here is not inert: this provider is mounted app-wide and runs a
-  // reachability probe against the URL (`useProviderAvailability` below), so a
+  // reachability probe against the URL (`useOllamaModels` below), so a
   // default meant every visitor's browser fetched `localhost:11434` on page
   // load. Browsers now gate requests from a public origin into the loopback
   // address space, so opening any page raised "<site> wants to access other
@@ -206,7 +221,7 @@ export const AISettingsContextProvider = (
   // document, a reflexive "Block" is remembered per-site and then silently
   // breaks Ollama for the people who actually want it.
   //
-  // Unset means no probe (`useIsOllamaUrlValid` returns early on a falsy URL),
+  // Unset means no probe (`useOllamaModels` returns early on a falsy URL),
   // so the permission prompt only ever appears in response to someone
   // deliberately configuring local AI.
   const [ollamaUrl, setOllamaUrl] = useLocalStorage<string | undefined>(
@@ -217,7 +232,7 @@ export const AISettingsContextProvider = (
     'atomic.ai.showTokenUsage',
     true,
   );
-  const [openRouterApiKey, setOpenRouterApiKey] = useLocalStorage<
+  const [openRouterApiKey, storeOpenRouterApiKey] = useAgentSetting<
     string | undefined
   >('atomic.ai.openrouter-api-key', undefined);
 
@@ -244,20 +259,24 @@ export const AISettingsContextProvider = (
       DEFAULT_CHAT_MODEL,
     );
 
-  const [storedGenFeaturesModel, setGenFeaturesModel] =
-    useLocalStorage<AIModelIdentifier>('atomic.ai.genFeaturesModel', {
-      id: 'google/gemma-3-4b-it',
-      provider: AIProvider.OpenRouter,
-    });
+  const setOpenRouterApiKey = (key: string | undefined) => {
+    storeOpenRouterApiKey(key);
+
+    if (key) {
+      setDefaultChatModel(model =>
+        model.provider === AIProvider.OpenRouter ? model : DEFAULT_CHAT_MODEL,
+      );
+    }
+  };
 
   const [shouldGenerateTitles, setShouldGenerateTitles] = useLocalStorage(
     'atomic.ai.shouldGenerateTitles',
     true,
   );
 
-  // A hosted build ships Included AI, which needs an account. A guest would
-  // only meet "Included AI isn't reachable", so AI stays hidden until they
-  // register, unless they brought a provider of their own.
+  // A hosted build includes AI, but only with an account. A guest would only
+  // meet "Can't reach atomic.place", so AI stays hidden until they register,
+  // unless they brought a provider of their own.
   const guestInHostedBuild =
     hostedBuild && signedIn === false && !openRouterApiKey && !ollamaUrl;
   const enableAI = enableAISetting && showWebAI() && !guestInHostedBuild;
@@ -265,43 +284,50 @@ export const AISettingsContextProvider = (
   const { hostedAI, setHostedAI } = useHostedAI();
   // SaaS is ready immediately; consent is recorded on the first explicit send,
   // after the inline disclosure, rather than through a setup wizard.
-  const hostedAvailable = Boolean(hostedAI?.enabled);
-  const hostedModelId = hostedAI?.model;
-  const hostedModel = useMemo<AIModelIdentifier | undefined>(
-    () =>
-      hostedAvailable && hostedModelId
-        ? { id: hostedModelId, provider: AIProvider.Hosted }
-        : undefined,
-    [hostedAvailable, hostedModelId],
-  );
+  const hostedModelId = hostedAI?.enabled ? hostedAI.model : undefined;
   const ollamaBlocked = useLocalNetworkBlocked(ollamaUrl);
   const ollamaEndpoint = ollamaBlocked ? undefined : ollamaUrl;
-  const defaultChatModel =
-    hostedAvailable && hostedModel && !openRouterApiKey && !ollamaUrl
-      ? hostedModel
-      : storedDefaultChatModel;
-  const genFeaturesModel =
-    hostedAvailable && hostedModel && !openRouterApiKey && !ollamaUrl
-      ? hostedModel
-      : storedGenFeaturesModel;
-
-  const enableIncludedAI = async () => {
-    const status = await enableHostedAI();
-    setHostedAI(status);
-    setDefaultChatModel({ id: status.model, provider: AIProvider.Hosted });
-    setGenFeaturesModel({ id: status.model, provider: AIProvider.Hosted });
-  };
-
-  const {
-    openRouterAvailable,
-    ollamaAvailable,
-    isProviderAvailable,
-    availableProviders,
-  } = useProviderAvailability(
-    openRouterApiKey,
-    ollamaEndpoint,
-    hostedAvailable,
+  const { checking: ollamaChecking, ...ollamaStatus } =
+    useOllamaModels(ollamaEndpoint);
+  const ollamaModels = ollamaStatus.models;
+  const providerConfig = useMemo<ProviderConfig>(
+    () => ({
+      hostedModel: hostedModelId
+        ? { id: hostedModelId, provider: AIProvider.Hosted }
+        : undefined,
+      hasOpenRouterKey: Boolean(openRouterApiKey),
+      hasOllamaUrl: Boolean(ollamaUrl),
+      ollamaModels,
+    }),
+    [hostedModelId, openRouterApiKey, ollamaUrl, ollamaModels],
   );
+  // Same object between renders, for effects that depend on it.
+  const defaultChatModel = useMemo(
+    () => resolveChatModel(storedDefaultChatModel, providerConfig),
+    [storedDefaultChatModel, providerConfig],
+  );
+  const genFeaturesModel =
+    defaultChatModel.provider === AIProvider.OpenRouter
+      ? OPENROUTER_SMALL_MODEL
+      : defaultChatModel;
+
+  const effectiveModel = (choice: AIModelIdentifier | undefined) =>
+    (choice && resolveModelChoice(choice, providerConfig)) ?? defaultChatModel;
+
+  const configuredProviders = [
+    AIProvider.Hosted,
+    AIProvider.Ollama,
+    AIProvider.OpenRouter,
+  ].filter(provider =>
+    resolveModelChoice({ provider, id: '' }, providerConfig),
+  );
+
+  const isProviderAvailable = (provider: AIProvider) =>
+    configuredProviders.includes(provider) &&
+    (provider !== AIProvider.Ollama || Boolean(ollamaModels?.length));
+
+  // Not stored as the chosen model: it is only asked for when it is in use.
+  const enableIncludedAI = async () => setHostedAI(await enableHostedAI());
 
   const [stdioServers, setStdioServers] = useState<MCPServer[]>([]);
   const refreshStdioServers = useCallback(async () => {
@@ -350,17 +376,17 @@ export const AISettingsContextProvider = (
     ollamaUrl,
     ollamaEndpoint,
     ollamaBlocked,
+    ollamaStatus,
+    ollamaChecking,
     setOllamaUrl,
     defaultChatModel,
     setDefaultChatModel,
+    effectiveModel,
+    configuredProviders,
     isProviderAvailable,
-    availableProviders,
-    openRouterAvailable,
-    ollamaAvailable,
     shouldGenerateTitles,
     setShouldGenerateTitles,
     genFeaturesModel,
-    setGenFeaturesModel,
   };
 
   return (

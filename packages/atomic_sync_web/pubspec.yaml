@@ -1,0 +1,21 @@
+name: atomic_sync_web
+description: Atomic Sync for Flutter apps in the browser. The same Store and account panel as atomic_sync_flutter, over @tomic/lib and an Atomic Server instead of a local node.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  atomic_sync:
+    path: ../atomic_sync
+  atomic_sync_flutter:
+    path: ../atomic_sync_flutter
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true

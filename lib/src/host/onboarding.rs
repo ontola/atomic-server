@@ -6,7 +6,7 @@
 //! are checked off, by the rules of `src/hooks/useOnboardingProgress.ts`.
 
 use super::{
-    lists::{drive_app_class, hidden_from_children, private_drive_list},
+    lists::{drive_app_class, hidden_from_children, is_loose_invite, private_drive_list},
     rows::AI_CHAT,
     tasks::{
         held, is_assigned_to, only_me, same, set_done, text, Clock, COMPLETED_AT,
@@ -24,8 +24,6 @@ use crate::{
 pub(super) const BOARD_ID: &str = "atomic.onboarding.v1";
 const WELCOME_TASKS_ID: &str = "atomic.welcome.tasks.v1";
 const WELCOME_DRIVE: &str = "https://atomicdata.dev/preferences/v1/welcome-drive";
-/// `contacts.properties.invitedTo`.
-const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
 /// What the Welcome template puts in its drive: a document
 /// (`WELCOME_PART_COUNT`), before that also a canvas and the Tasks table
 /// (`WELCOME_WITH_TABLE_PART_COUNT`).
@@ -233,6 +231,7 @@ async fn made_in(store: &Db, board: &Board) -> AtomicResult<Vec<Resource>> {
         let subject = child.get_subject().to_string();
         !(hidden.contains(&canonicalize_scheme(&subject))
             || child.has_class(AI_CHAT)
+            || is_loose_invite(&board.drive, child)
             || (!board.welcome && same(&subject, &table))
             || text(child, urls::LOCAL_ID).starts_with(TIME_TABLE_LOCAL_ID))
     });
@@ -268,7 +267,7 @@ async fn happened(
         // An older Welcome drive came with one table.
         "table" => count(urls::TABLE) > usize::from(board.welcome_table()),
         "form" => count(urls::FORM) > 0,
-        "invite" => any(Query::new_prop_val(INVITED_TO, drive)).await?,
+        "invite" => any(Query::new_prop_val(urls::INVITED_TO, drive)).await?,
         "ai" => {
             let mut query = Query::new_class(AI_CHAT);
             query.drive = Some(Subject::from(store.private_drive_subject()?));

@@ -168,13 +168,14 @@ describe('deriveAdvancedSteps', () => {
       deriveAdvancedSteps({ ...base, ...input }).map(s => [s.id, s.done]),
     );
 
-  it('lists table, form, ai, app, message, desktop, none done for a new drive', () => {
+  it('lists table, form, ai, app, message, connect, desktop, none done for a new drive', () => {
     expect(deriveAdvancedSteps(base).map(s => s.id)).toEqual([
       'table',
       'form',
       'ai',
       'app',
       'message',
+      'connect',
       'desktop',
     ]);
     expect(adv()).toEqual({
@@ -183,8 +184,15 @@ describe('deriveAdvancedSteps', () => {
       ai: false,
       app: false,
       message: false,
+      connect: false,
       desktop: false,
     });
+  });
+
+  it('counts Connect an app once the drive has an installed or connected app', () => {
+    expect(adv({ hasConnectedApp: true }).connect).toBe(true);
+    // An app built with AI is not one from the catalog.
+    expect(adv({ hasApp: true }).connect).toBe(false);
   });
 
   it("does not count the Welcome template's Tasks table", () => {

@@ -21,7 +21,9 @@ project-management module.
   resource so an assigned comment stays in its original context. On the
   task's own page the bar omits the duplicate title and description.
   All drives includes the drives in
-  the switcher. Enter adds a task to the active drive in either view.
+  the switcher. The choice (`useTaskScope`, per device) also applies to the
+  panel; without one it is this drive, or all drives in the Welcome drive.
+  Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
 - **Task list** is an optional saved view for tables with the shared Status
@@ -32,9 +34,17 @@ project-management module.
   This week suggests tomorrow, Later uses next Monday and No date
   leaves the date blank. My tasks and Task list remember the same New task
   setting per agent on this device. Table default preserves table defaults.
-  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  No date clears them. Today, Tomorrow and Next week (7 days) follow the
   local calendar. Choosing a specific date or using a section's plus
   overrides the setting for one task.
+- **The menu of a row** (`MyTasks/TaskMenu.tsx`): the three dots or a
+  right-click anywhere on a row open the app's one resource menu for the task,
+  led by the timer, Due date…, Reassign and View linked edits. It works on the
+  task's own drive, so Move to Trash uses the Trash there. On a phone it
+  replaces the buttons: only the clock of a running or paused timer stays, and
+  a task without details is one line. A task that stands for a comment or
+  checklist item has no Trash, Move, Share or Edit there: the comment or
+  document would keep showing it as assigned.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.
@@ -78,7 +88,8 @@ project-management module.
     marks an open invite. `id` is a hash of the token's signature, so anyone
     who reads the task can neither join with it nor see who was invited. The
     address is a Contact in the inviter's private drive, which only the
-    inviter's app opens. For a task in that same drive no address is stored,
+    inviter's app opens. It is a row of that drive's Contacts table (More >
+    Contacts, `helpers/contactsTable.ts`). For a task in that same drive no address is stored,
     because people the drive is shared with could read it, so the inviter also
     sees just "Invited". The property is not copied with a task, not restored
     from an old version and not merged from a fork.
@@ -178,8 +189,21 @@ project-management module.
   content from another document is a new item. A chip (`DocTaskChip`, a
   widget decoration keyed by task) at the end of the item's first line
   shows the assignee (pressing it opens the Assign dialog, which adds
-  someone), the due date (`DueDateChip`), and a cross that removes the
-  assignment (clears the attribute, deletes the task).
+  someone), the due date (`DueDateChip`), a cross that removes the
+  assignment and a button to the task's own page (`ResourcePageDefault`
+  with `useItemTask`: the item's text as title, `TaskFields`, and a "Part of"
+  link that opens the document at the item).
+  **Removing and undo** (2026-12-26, `DocTasks/assignment.ts`): the cross
+  clears the attribute as its own undo step and moves the task to the Trash,
+  named after the item. Undo and redo of that step restore or trash the task
+  (`followUndo` in the plugin, `followDocItem`). This also holds for undo of
+  the assignment itself. Someone who may write the document but not the
+  drive has no Trash: the task is deleted, and undo says it is gone.
+  Each step is saved on this device first (`DOC_TASK_SAVE`), document and
+  task together, and a step that a later undo or redo replaced is skipped.
+  An undo cut off by leaving the page is remembered on the device
+  (`isRestoringDocTask`) and finished when the item appears (`DocTaskChip`).
+  A task put in the Trash another way stays there.
   **Done both ways**: the task's done state is the truth. A local checkbox
   change of an assigned item (`docTasks` plugin, `appendTransaction`,
   skipping remote Loro imports) calls `setDone`; the chip, in every open
@@ -194,6 +218,33 @@ project-management module.
   toegewezen in {doc}"). Chosen over a task per item inside the document's
   Loro state, which My tasks, the picker, Mark done and the notifier could
   not see.
+- **Subtasks** (2026-12-24): an ordinary resource, `parent` the task and
+  `isA` the task's own row class (`isSubtask` in `@tomic/lib`, `shares_class`
+  in `host::tasks`), so no new property or class. It starts with only a name:
+  none of the table's defaults. Other children of a task (comment tasks, chat
+  logs, files) don't have that class. A table asks for rows whose parent is
+  the table, so a subtask is never a row or card. Order is `sortOrder`, then
+  the creation date.
+  - One level: a subtask's page offers no "Add subtask".
+  - Ticking them all does not close the task, and closing the task writes
+    nothing to them. An open subtask of a closed (or this period skipped) task
+    is left out of My tasks altogether, also of Done and All: it is no work
+    and it isn't done. Reopening the task brings it back.
+  - Under a repeating task a tick counts for the round it was made in
+    (`tickedThisRound`, `ticked_this_round`): from the start of the period or
+    the last check-in that counts, whichever is later. While the task is done
+    the previous boundary applies, so the ticks of that round stay visible.
+    Under `from: 'last'` a round starts on the day the task opened again, or
+    after the previous time when it was done before that day; a skip counts as
+    a time. A tick made while it was still closed belongs to the round before.
+    With a goal per person, each person's own times count.
+    Nothing is written to reset, and ticking a stale one stamps it again.
+    A subtask with a repeat of its own follows its own schedule.
+  - A goal each person meets on their own offers none. Ones that were there
+    before the goal became personal stay visible.
+  - `useSubtasks` is one local query per task on a drive this device holds,
+    and never asks a server for an unhosted drive. On a drive that is not
+    synced here it can cost one server request per listed task.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
@@ -224,9 +275,9 @@ project-management module.
   item's own attributes (checks it), loro-prosemirror writes them as its
   schema has them and the `itemId` and `task` link is lost: the task and My
   tasks keep working, the chip is gone. Tested in
-  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
-  assignment; undo of a checkbox change is a remote-style import and does
-  not move the task (the chip puts the item back on next open).
+  `assignableTaskItemLoro.test.ts`. Undo of a checkbox change is a
+  remote-style import and does not move the task (the chip puts the item
+  back on next open).
 - Deleting an assigned item, or its document, leaves its task; so does
   cutting it from one document and pasting it into another. A duplicated
   document points at the same tasks. Enter at the very start of an
@@ -254,6 +305,13 @@ project-management module.
   `chunks/PluginRuns/syncablePlatform.test.ts` (also on `develop`); move it
   aside while settling.
 
+## For agents
+
+The agent shell has `tasks`, `finish` and `reopen` on `host::tasks`; see "Tasks"
+in [`agent-shell.md`](./agent-shell.md). `host/tasks/list.rs` lists tasks over
+several drives for one reader, whoever they are assigned to; `my_tasks` stays
+the list of one person.
+
 ## Follow-ups
 
 - [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
@@ -265,11 +323,26 @@ project-management module.
   then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
   each with a check that marks it done and a play/pause button. Folded, the
   heading keeps the running clock and its pause. The panel stays when nothing
-  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
-  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`,
+  which tells the home whether to list this drive or all (`taskScope`, kept in
+  the app's preferences), and a task opens in the web
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
+- [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
+  (`taskDetails`), after the drive and the project, with the web's icon to keep it apart from
+  a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
+  target over the row), to tick, reopen, open or add one. A third button would
+  leave about 20 characters of a title at 360 px. Only a desktop sidebar, which
+  has no detail line, has a chevron. A swipe puts off the task, not from one of
+  its subtasks; a subtask assigned to you is a row of its own and is snoozed or
+  skipped by itself.
+  A goal each person meets on their own refuses a new one (`add_subtask`), but
+  the rows don't tell, so the field still shows there.
+- [x] Watch: subtasks (2026-12-24). The count is in the list row, and the task's
+  screen has them between the title and the buttons, to tick or reopen
+  (`reopen` in `host::tasks`, also offline). Not in the tile, and none can be
+  added. See `flutter/wear/README.md`. Not tried on a real watch yet.
 - [x] Flutter: reassigning from the home's task rows, with the web's
   Reassign dialog on the transparent page of the resource menu
   (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.
@@ -318,7 +391,10 @@ The current timer is the newest row of that table: running while it has no
 end. Every device reads it from the synced table; the Flutter home does so
 through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
-interval and open one; the rows can be corrected in the table. There are no
+interval and open one; the older open row has no end, so it can only be
+corrected in the table. Finished intervals can also be corrected under Time
+spent in My tasks (`MyTasks/TimeSpent.tsx`). They may overlap, but that page refuses one that ends after the start of a running timer: the row
+with the newest start is the timer, so it would be lost. There are no
 per-tick writes, invoices or team permissions for time logs.
 
 ## Table workflow roles

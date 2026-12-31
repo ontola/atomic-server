@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show withCalmInteraction;
 
 import 'atomic/device_data.dart' show UnfinishedRemoval;
+import 'languages.dart';
 import 'screens/startup_failed_screen.dart';
 import 'screens/startup_screen.dart';
 import 'screens/store_recovery_screen.dart';
@@ -90,6 +91,8 @@ Future<void> bootstrap({
 
 /// Light or dark by the system, nothing app specific.
 Widget _fallbackApp(Widget home) => MaterialApp(
+      supportedLocales: appLocales,
+      localizationsDelegates: appLocalizations,
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: withCalmInteraction(

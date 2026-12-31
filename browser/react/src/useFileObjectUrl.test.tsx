@@ -1,9 +1,19 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import type { Store } from '@tomic/lib';
+import {
+  BLOB,
+  CHUNKS,
+  hexToBytes,
+  type Resource,
+  type Store,
+} from '@tomic/lib';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
-import { objectUrlType, useBlobObjectUrl } from './useFileObjectUrl.js';
+import {
+  objectUrlType,
+  useBlobObjectUrl,
+  useFileObjectUrl,
+} from './useFileObjectUrl.js';
 
 describe('objectUrlType', () => {
   it('keeps the types a media element or the PDF viewer renders', () => {
@@ -79,5 +89,63 @@ describe('useBlobObjectUrl', () => {
     const blob = await urlFor(`did:ad:blob:${'cd'.repeat(32)}`, 'image/png');
 
     expect(blob.type).toBe('image/png');
+  });
+
+  it('loads a File that has only a path from the server of the store', async () => {
+    const path = `/download/files/${'ef'.repeat(32)}`;
+
+    const urlOn = async (noServer: boolean) => {
+      const clientDb = { getBlob: async () => null };
+      const store = {
+        noServer,
+        getClientDb: () => clientDb,
+        getServerUrl: () => 'https://example.com',
+      } as unknown as Store;
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: store }, children);
+      const { result } = renderHook(
+        () => useBlobObjectUrl(`atomic:blob:${'ef'.repeat(32)}`, path),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBeDefined());
+
+      return result.current;
+    };
+
+    expect(await urlOn(false)).toBe(`https://example.com${path}`);
+    // The embedded page's own server URL is a dummy.
+    expect(await urlOn(true)).toBe(path);
+  });
+
+  it('opens a file that is stored in chunks', async () => {
+    let made: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+      made = blob as Blob;
+
+      return 'blob:test/chunks';
+    });
+    const whole = '01'.repeat(32);
+    const values: Record<string, unknown> = {
+      [BLOB]: `atomic:blob:${whole}`,
+      [CHUNKS]: ['02', '03'].map(b => `atomic:blob:${b.repeat(32)}`),
+    };
+    const clientDb = {
+      getBlob: async ([first]: Uint8Array) =>
+        first === 1 ? null : new Uint8Array([first]),
+      blake3Hash: async () => hexToBytes(whole),
+    };
+    const store = { getClientDb: () => clientDb } as unknown as Store;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const { result } = renderHook(
+      () =>
+        useFileObjectUrl({
+          get: (property: string) => values[property],
+        } as unknown as Resource),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe('blob:test/chunks'));
+
+    expect(made?.size).toBe(2);
   });
 });

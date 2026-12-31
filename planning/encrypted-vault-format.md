@@ -172,8 +172,11 @@ before: its deletions have no name.
 the drive, so no entry carries it. A checkpoint carries every pinned one, a
 delta each one once; a restore recomputes the id, which is the content's hash,
 and leaves out what does not match. The package of a Release is stored with the
-drive's files. A browser has no release cache, so its backup carries only the
-Releases that a vault brought it.
+drive's files. A browser has no release cache of its own. Before a backup it
+asks the drive's server for the pinned Releases and their packages
+(`helpers/managed/vaultReleases.ts`), checks both hashes and keeps them; one it
+cannot get is left out of that backup. A Release published on another server is
+not served by the drive's own, so it is left out too.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to
@@ -186,8 +189,8 @@ the operator sees one object of some size, not a countable per-resource stream.
 
 ```text
 vault/<drive-pseudonym>/
-  lanes/<device-pubkey>/seg-000001.pack   ← append-only per device
-  lanes/<device-pubkey>/seg-000001.part/000000  ← a part, when the segment is in parts
+  lanes/<lane>/seg-000001.pack            ← append-only per device
+  lanes/<lane>/seg-000001.part/000000     ← a part, when the segment is in parts
   checkpoints/ckpt-000001.loro            ← self-sufficient anchor
   checkpoints/ckpt-000001.image/000000    ← a part, when the checkpoint is in parts
   indexes/ckpt-000001.idx                 ← not yet written
@@ -215,6 +218,39 @@ compare-and-swap, no merge-retry path. Concurrent backup from several devices
 is correct by construction because Loro deduplicates ops by `(peerId, counter)`:
 importing the same pack twice, or importing overlapping lanes in any order,
 converges on the same state.
+
+**The lane id is random and kept in the database** (`lib/src/vault/lane.rs`,
+one rule for the browser, the desktop app and Flutter). A checkpoint covers its
+writer's own lane, and a pull never fetches it, so both are only true while
+nobody else writes that lane. The id used to come from the device id in
+localStorage, which is copied along with a browser profile or a data folder:
+two computers then wrote one lane, and a checkpoint of one deleted edits of the
+other. Now a store keeps `{lane, last confirmed segment}` per vault, and before
+every pull, backup and import `begin_lane` compares it with the heads in
+`GET /state`, under the drive's lock:
+
+| The vault's head for the lane | What it means | The store |
+| --- | --- | --- |
+| the same | nobody else wrote it | goes on |
+| higher | a copy wrote it, an old copy of the data was put back, or the app stopped between an upload and recording it | takes a new lane, keeps its cursors, and pulls the segments it did not write |
+| lower, or an imported lane is shorter than recorded | the vault was emptied, or the newest checkpoint is from a device that did not read the others first; the heads look the same | takes a new lane and trusts nothing it had on record |
+| there is no record (an app from before this rule) | anybody may have written the old lane | the same: it reads the vault once and ships what the vault lacks |
+
+In the last two cases the old lane is *unsure* (`LaneState::unsure_lanes`). A
+copy that was not updated yet still covers the whole old lane, also segments it
+never read. So what the updated store reads from it does not count as shipped:
+the store ships it again in its own lane. That holds for edits. A deletion that
+was already sent is not named again, so it can come back when a device that has
+not read it publishes a checkpoint and the older segments are pruned.
+
+A segment number that turns out to be stored already is another copy's, so the
+pass takes a new lane instead of skipping the number. There is no record of an
+upload in progress: the listing shows a size and no hash, so a store could not
+tell its own object from a copy's, and a new lane costs only the download of
+that one segment. One gap is left: two copies at the same head that both upload
+the same number within seconds of each other get the same reservation from the
+control plane, and the last upload wins. The other edit is then only on its own
+device until that device publishes a checkpoint.
 
 ## Incremental export
 
@@ -348,6 +384,16 @@ Reads the objects under `prefix`, opens them, decodes each pack, and merges each
 entry into the store. Restore **merges rather than overwrites**, so running it
 over a partially-synced device converges instead of clobbering local edits.
 
+**Entries are merged in memory and written in batches.** Every write of a
+resource also writes its index entries, and packs keep coming back to the same
+resources, so the importer (`lib/src/vault/staged.rs`) reads a document once,
+merges the entries for it, and writes up to 256 documents or 8 MiB in one
+transaction. Just before that write it takes the lock of every subject in the
+batch and merges in what was saved to the store since. Whatever needs the store
+to be up to date (a deletion, a re-creation) writes the batch first. One import
+runs per store at a time. An entry that does not merge is counted as waiting and
+the rest goes on.
+
 **Order is planned, not taken from the listing.** With no checkpoint present the
 plan is "everything, in key order" — what a format-1 vault needs. With one, the
 newest checkpoint is opened first (for its maps, not to apply it first) and the
@@ -375,10 +421,10 @@ as unreadable.
 
 ### Deletions
 
-Lanes are read in key order, which is the order of the device ids and says
+Lanes are read in key order, which is the order of the lane ids and says
 nothing about time. Tombstones are applied by this code, not by Loro, so
 until this rule existed the result of "A edits, B deletes" depended on which
-of the two device ids sorted first: one order left the note deleted, the
+of the two lane ids sorted first: one order left the note deleted, the
 other brought it back, and a third device could end up with either.
 
 The rule is the one two peers follow in the sync engine. There a replica that
@@ -503,7 +549,7 @@ when the upload is confirmed (`commit_lane_state`). A pass that was sealed and
 never confirmed records nothing, which at worst costs one download of the
 device's own checkpoint and never skips another device's.
 
-- `lane_heads` is the control plane's `{device: newest segment}` map from
+- `lane_heads` is the control plane's `{lane: newest segment}` map from
   `GET /state`, and `published_checkpoint` the highest `checkpoint_n` in that
   same answer. When no other lane's head is above the cursor and no published
   checkpoint is above `applied_checkpoint`, the pull is done: one request, no
@@ -561,9 +607,18 @@ upload, and two minutes without a byte for a download. A request that hangs
 fails the pass with `VaultTimeoutError`, which releases the lock; the pass
 counts as failed and is retried on the normal schedule.
 
-Not done: file bytes are not fetched by a pull (finding one file still scans
-the stored files); the desktop app's node has no `vaultPullPlan` command yet,
-so it backs up without pulling; other tabs are protected from overwriting a
+The desktop app pulls the same way, into its embedded node
+(`desktop/src/vault_pull.rs`). An import holds each resource's subject lock
+from reading the stored document to writing the merged one, so a commit that
+lands meanwhile is kept. The node announces the imported changes over the
+websocket; `Store.mergeFromLocalDatabase` then settles what that can miss
+(removals, re-created resources) by asking the node. A pull does not fetch
+file bytes, so the desktop app does that apart from it (`fetchMissingFiles`):
+once per session and after a pull that brought changes, outside the lock, and
+again every ten minutes while a file is not in the vault yet.
+
+Not done: in browsers file bytes are not fetched by a pull (finding one file
+still scans the stored files); other tabs are protected from overwriting a
 pull but do not show it until they reload the resource; and a lane whose
 missing segments no checkpoint newer than the applied one covers stays
 "partial". Only the newest checkpoint is pulled: when two devices each publish
@@ -591,8 +646,8 @@ sealed **head**; the parts sit next to it:
 ```text
 checkpoints/ckpt-000007.loro            head: {format 1, parts, length, object id}
 checkpoints/ckpt-000007.image/000000    part 0 (key shape from PR 325, never used before)
-lanes/<device>/seg-000012.pack          head
-lanes/<device>/seg-000012.part/000000   part 0
+lanes/<lane>/seg-000012.pack            head
+lanes/<lane>/seg-000012.part/000000     part 0
 ```
 
 Cutting by bytes rather than by content (several self-contained packs) was
@@ -683,7 +738,7 @@ objects in parts through the shared import path.
   (`export_vault_blobs` / `import_vault_blobs`, WASM `vaultBlob*`, browser
   `backupBlobs` / `restoreDriveBlobs`), but the browser file store hands out a
   file as one value, so one whole file is held in WASM memory at a time (JS
-  holds one sealed 8 MiB chunk). Files over about 4 GiB (64 chunks of 63 MiB)
+  holds one sealed 8 MiB chunk, and up to four single-chunk files in a restore). Files over about 4 GiB (64 chunks of 63 MiB)
   are skipped. A backup file downloaded from the vault holds sealed history
   only.
 - **Per-object signatures.** Integrity today comes from the AEAD tag, which

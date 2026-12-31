@@ -6,7 +6,8 @@ import {
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
-import { getIconForClass } from '../../helpers/iconMap';
+import { ResourceGlyph } from '../ResourceGlyph';
+import { AppBuildingSign } from '../AppBuildingSign';
 import type { JSX } from 'react';
 
 type SharedWithMeLinkProps = {
@@ -23,7 +24,6 @@ export function SharedWithMeLink({
 }: SharedWithMeLinkProps): JSX.Element {
   const resource = useResource(subject);
   const [isA] = useArray(resource, core.properties.isA);
-  const Icon = getIconForClass(isA[0] ?? '');
   const isAgent = isA.includes(core.classes.agent);
   // Reactive title — `resource.title` doesn't subscribe to LocalChange
   // and goes stale when the shared resource is renamed.
@@ -40,10 +40,11 @@ export function SharedWithMeLink({
           {isAgent ? (
             <AgentAvatar agentSubject={subject} size='1.2rem' />
           ) : (
-            <Icon />
+            <ResourceGlyph resource={resource} />
           )}
         </SideBarMenuRowIcon>
         <SideBarMenuRowLabel>{label}</SideBarMenuRowLabel>
+        <AppBuildingSign resource={resource} />
       </SideBarMenuRow>
     </SideBarMenuItemLink>
   );

@@ -8,11 +8,8 @@
 //! - **The drive key never leaves.** [`new_key_envelope`] makes one and
 //!   returns only the wrapped form; [`DriveVault::open`] unwraps it with the
 //!   signed-in agent and keeps it. The host moves sealed bytes and envelopes.
-//! - **The lane.** Each vault gets a lane id of its own, with a record of the
-//!   last segment this store confirmed. When the vault names another head for
-//!   that lane, somebody else wrote it (this database was copied to a second
-//!   computer, or put back from an old copy) and the device takes a fresh
-//!   lane. See [`DriveVault::begin`].
+//! - **The lane.** Asked of [`begin_lane`] before every pull and backup, with
+//!   the heads the vault reports.
 //! - **The agent.** Every step that reads, seals or writes checks that the
 //!   agent the vault was opened for is still the one signed in.
 //!
@@ -22,22 +19,22 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
 use super::{conversations::vault_proof, profiles::same_agent, rows, shared_vault};
 use crate::db::trees::Tree;
 use crate::vault::{
     dek::DriveVaultKey,
+    lane::{begin_lane, OwnLane},
     object_key::{drive_prefix, parse_blob_key},
     parts::ObjectSplit,
     secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     store::{MemoryVaultStore, VaultObjectStore},
     sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, export_vault_segment_split,
-        import_vault_batch_into, plan_pull, read_lane_state, read_verified_blob,
-        restore_blob_group, seal_blob_chunk, BlobGroupOutcome, CheckpointPolicy, PullPlan,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        blob_chunks, blob_id_hex, blobs_to_back_up, commit_lane_state, drive_file_chunks,
+        export_vault_segment_split, import_vault_batch_into, plan_pull, read_lane_state,
+        read_verified_blob, restore_blob_group, seal_blob_chunk, BlobGroupOutcome,
+        CheckpointPolicy, MissingFiles, PullPlan, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
 };
 use crate::{
@@ -78,9 +75,9 @@ pub struct OwnDrive {
 }
 
 /// The drives of `store` that are its agent's own: the private drive, and the
-/// drives listed on it that this agent made (first in `write`). The web app's
-/// rule (`ownDrives` in `vaultAutoBackup.ts`). Only drives this store holds:
-/// one that is merely listed has nothing to back up. A drive with a web address
+/// drives listed on it, or taken off that list, that this agent made (first in
+/// `write`). The web app's rule (`ownDrives` in `vaultAutoBackup.ts`). Only
+/// drives this store holds: one that is merely listed has nothing to back up. A drive with a web address
 /// lives on that server, and Cloud Vault refuses it. Whether a server hosts any
 /// other drive is for the host to leave out.
 pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
@@ -92,24 +89,24 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
         return Ok(Vec::new());
     };
     found.push(home.clone());
-    if let Ok(Value::ResourceArray(listed)) = home_resource.get(urls::DRIVES) {
-        for subject in listed.iter().map(|s| s.to_string()) {
-            if !Subject::from(subject.as_str()).is_did()
-                || found.iter().any(|f| same_drive(f, &subject))
-            {
-                continue;
-            }
-            let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
-                continue;
-            };
-            let mine = matches!(
-                drive.get(urls::WRITE),
-                Ok(Value::ResourceArray(writers))
-                    if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
-            );
-            if mine && drive.has_class(urls::DRIVE) {
-                found.push(subject);
-            }
+    let mut candidates = home_resource.get_subjects(urls::DRIVES);
+    candidates.extend(store.held_removed_drives());
+    for subject in candidates {
+        if !Subject::from(subject.as_str()).is_did()
+            || found.iter().any(|f| same_drive(f, &subject))
+        {
+            continue;
+        }
+        let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
+            continue;
+        };
+        let mine = matches!(
+            drive.get(urls::WRITE),
+            Ok(Value::ResourceArray(writers))
+                if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
+        );
+        if mine && drive.has_class(urls::DRIVE) {
+            found.push(subject);
         }
     }
 
@@ -221,52 +218,6 @@ pub fn new_key_envelope(store: &Db) -> AtomicResult<String> {
     .to_json()
 }
 
-// ── The lane ────────────────────────────────────────────────────────────────
-
-/// The lane this store writes in one vault, and the newest segment of it this
-/// store knows to be stored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct OwnLane {
-    lane: String,
-    segment: u32,
-}
-
-fn own_lane_key(pseudonym: &str) -> Vec<u8> {
-    format!("vault-own-lane:{pseudonym}").into_bytes()
-}
-
-impl OwnLane {
-    fn read(store: &Db, pseudonym: &str) -> Option<Self> {
-        let bytes = store
-            .kv
-            .get(Tree::PluginMeta, &own_lane_key(pseudonym))
-            .ok()??;
-        serde_json::from_slice(&bytes).ok()
-    }
-
-    fn write(&self, store: &Db, pseudonym: &str) -> AtomicResult<()> {
-        store.kv.insert(
-            Tree::PluginMeta,
-            &own_lane_key(pseudonym),
-            &serde_json::to_vec(self)?,
-        )?;
-        // Durable before anything is uploaded under it: a lane id lost in a
-        // crash would be a lane nobody continues.
-        store.flush()
-    }
-
-    /// Random, so no two installs share one and it says nothing about the
-    /// device, and one per vault, so vaults cannot be linked by it.
-    fn fresh() -> Self {
-        let mut bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut bytes);
-        Self {
-            lane: bytes.iter().map(|b| format!("{b:02x}")).collect(),
-            segment: 0,
-        }
-    }
-}
-
 // ── One open vault ──────────────────────────────────────────────────────────
 
 /// What the control plane says a vault holds (`GET /state`).
@@ -354,6 +305,8 @@ pub struct DriveVault {
     /// Files already hashed: what each is in this vault, so a pass does not
     /// read every file again.
     files: Mutex<HashMap<String, FilePlan>>,
+    /// What [`DriveVault::missing_files`] found, less what came in since.
+    missing: Mutex<MissingFiles>,
 }
 
 impl DriveVault {
@@ -398,6 +351,7 @@ impl DriveVault {
             downloaded: Mutex::new(MemoryVaultStore::read_once()),
             file: Mutex::new(None),
             files: Mutex::new(HashMap::new()),
+            missing: Mutex::new(MissingFiles::default()),
         })
     }
 
@@ -430,26 +384,9 @@ impl DriveVault {
     }
 
     /// The lane this store writes, given the heads the vault reports.
-    ///
-    /// Continuing a lane claims everything below its head: a checkpoint says
-    /// it covers `segment - 1` of its own lane, the control plane then deletes
-    /// those segments, and a pull never fetches the own lane. Both hold only
-    /// while nobody else writes it. A head this store did not confirm itself
-    /// says somebody did (a copy of this database on another computer, or this
-    /// one put back from an old copy), or that this device stopped between an
-    /// upload and recording it. All are answered the same way: a fresh lane,
-    /// which ships everything once and reads the old lane as another device's.
     fn begin(&self, heads: &VaultHeads) -> AtomicResult<OwnLane> {
         self.check()?;
-        if let Some(own) = OwnLane::read(&self.store, &self.pseudonym) {
-            if heads.lanes.get(&own.lane).copied().unwrap_or(0) == own.segment {
-                return Ok(own);
-            }
-            tracing::info!("[vault] the lane of this device has another head; starting a new one");
-        }
-        let own = OwnLane::fresh();
-        own.write(&self.store, &self.pseudonym)?;
-        Ok(own)
+        begin_lane(&self.store, &self.pseudonym, &heads.lanes)
     }
 
     // ── Backup ──
@@ -538,14 +475,6 @@ impl DriveVault {
             .take()
             .ok_or("There is no sealed backup to record.")?;
         commit_lane_state(&self.store, &self.pseudonym, &pass.lane, pass.segment)?;
-        // A checkpoint takes no segment number.
-        if !pass.checkpoint {
-            OwnLane {
-                lane: pass.lane,
-                segment: pass.segment,
-            }
-            .write(&self.store, &self.pseudonym)?;
-        }
         self.store.flush()
     }
 
@@ -618,21 +547,23 @@ impl DriveVault {
 
     // ── Files ──
 
-    /// Hashes of the files the drive's File resources name.
+    /// Hashes of what to back up of the drive's files. A large file can be
+    /// stored in chunks, and then these are its chunks, which count as files of
+    /// their own in the vault. One that is not completely on this device is
+    /// listed by its own hash, and [`FilePlan::Missing`].
     pub async fn file_hashes(&self) -> AtomicResult<Vec<String>> {
         self.check()?;
-        Ok(drive_file_hashes(&self.store, &self.drive).await)
+        blobs_to_back_up(&self.store, &self.drive).await
     }
 
-    /// The files of the drive whose bytes are not on this device.
+    /// The files of the drive whose bytes are not all on this device, by the
+    /// hash of the whole.
     pub async fn missing_files(&self) -> AtomicResult<Vec<String>> {
-        let mut missing = Vec::new();
-        for hash_hex in self.file_hashes().await? {
-            let hash = blake3::Hash::from_hex(&hash_hex).map_err(|e| e.to_string())?;
-            if !self.store.has_blob(hash.as_bytes()).await? {
-                missing.push(hash_hex);
-            }
-        }
+        self.check()?;
+        let files = drive_file_chunks(&self.store, &self.drive).await;
+        let found = MissingFiles::among(&self.store, files).await?;
+        let missing = found.files().cloned().collect();
+        *lock(&self.missing) = found;
         Ok(missing)
     }
 
@@ -696,8 +627,11 @@ impl DriveVault {
 
     /// Open one stored file from its downloaded chunks (see
     /// [`add_downloaded`](Self::add_downloaded)) and keep it if it is one of
-    /// `wanted`. The vault's id of a file does not say which file it is, so
-    /// that is only known after opening it. Returns the hash when it was kept.
+    /// `wanted` (from [`missing_files`](Self::missing_files)), or a chunk of
+    /// one. The vault's id of a file does not say which file it is, so that is
+    /// only known after opening it. Returns the hash of the wanted file that is
+    /// complete with it; a chunk can complete more than one, so ask
+    /// `missing_files` again at the end.
     pub async fn import_file(&self, wanted: &[String]) -> AtomicResult<Option<String>> {
         let vault = std::mem::replace(&mut *lock(&self.downloaded), MemoryVaultStore::read_once());
         self.check()?;
@@ -718,9 +652,14 @@ impl DriveVault {
         let id = id.ok_or("No file was downloaded.")?;
         let chunks: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
         let wanted: HashSet<String> = wanted.iter().map(|h| h.to_ascii_lowercase()).collect();
-        match restore_blob_group(&self.store, &self.key, &id, &chunks, &wanted).await? {
-            BlobGroupOutcome::Restored(hash) => Ok(Some(hash)),
-            BlobGroupOutcome::Unreferenced => Ok(None),
+        let blobs = lock(&self.missing).blobs_of(&wanted);
+        match restore_blob_group(&self.store, &self.key, &id, &chunks, &blobs).await? {
+            BlobGroupOutcome::Restored(hash) => Ok(lock(&self.missing)
+                .arrived(&hash)
+                .into_iter()
+                .find(|file| wanted.contains(file))
+                .or_else(|| wanted.get(&hash).cloned())),
+            BlobGroupOutcome::Unreferenced(_) => Ok(None),
             BlobGroupOutcome::Unreadable => Err("A file in the backup could not be opened.".into()),
         }
     }

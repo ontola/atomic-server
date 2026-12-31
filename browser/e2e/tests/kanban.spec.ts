@@ -7,6 +7,7 @@ import {
   FRONTEND_URL,
   openSubject,
   reloadReconnected,
+  setGridCell,
   smoke,
   useUnhostedDrive,
   waitForClientDbFlush,
@@ -162,6 +163,45 @@ async function assignToMe(page: Page, card: Locator) {
   return subject;
 }
 
+/** Filters the open view on the tasks of whoever is looking. */
+async function filterOnMe(page: Page) {
+  await page.getByTitle('Filter', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Assignees', exact: true }).click();
+  const match = page.getByRole('combobox', { name: 'Match' });
+  await match.selectOption({ label: 'Me (whoever is viewing)' });
+  await expect(
+    page
+      .getByRole('toolbar', { name: 'Table filters' })
+      .getByTestId('filter-chip')
+      .filter({ hasText: 'Assignees' }),
+  ).toContainText('containsme');
+  await page.keyboard.press('Escape');
+  await expect(match).toBeHidden();
+}
+
+/** Whether the only resource named `title` is assigned to the signed-in agent. */
+function isAssignedToMe(page: Page, title: string) {
+  return page.evaluate(
+    ({ name, nameProp }) => {
+      const store = window.store;
+      const rows = [...store.resources.values()].filter(
+        resource => resource.get(nameProp) === name,
+      );
+      const assignees = rows[0]?.get(
+        'https://atomicdata.dev/task/v1/assignees',
+      ) as string[] | undefined;
+
+      return (
+        rows.length === 1 &&
+        !rows[0].new &&
+        assignees?.length === 1 &&
+        assignees[0] === store.getAgent()?.subject
+      );
+    },
+    { name: title, nameProp: NAME_PROP },
+  );
+}
+
 test.describe('kanban', () => {
   test.beforeEach(before);
 
@@ -297,6 +337,53 @@ test.describe('kanban', () => {
     await expect(assignment).toBeVisible();
   });
 
+  // Two ways to the same mistake: the first board makes a property of its own,
+  // the second one finds the shared task status that an Issue Tracker brought.
+  for (const other of [undefined, /Issue Tracker/]) {
+    test(`the Done of a board added to a plain table completes a task${other ? ', next to an issue tracker' : ''}`, async ({
+      page,
+    }) => {
+      await openSubject(page, await useUnhostedDrive(page));
+
+      if (other) {
+        await createTableFromDialog(page, { template: other, name: 'Bugs' });
+      }
+
+      await createTableFromDialog(page, { name: 'Chores' });
+      await page.getByRole('button', { name: 'Add view' }).click();
+      await page.getByRole('menuitem', { name: 'Kanban', exact: true }).click();
+
+      const todo = column(page, 'Todo');
+      const done = column(page, 'Done');
+      await expect(done).toBeVisible();
+      await addCard(page, todo, 'Water plants', 'Chore');
+      const card = cardIn(todo, 'Water plants');
+      const subject = (await card.getAttribute('data-kanban-card-subject'))!;
+      const completedAt = () =>
+        page.evaluate(
+          id =>
+            window.store
+              .getResourceLoading(id)
+              .get('https://atomicdata.dev/task/v1/completed-at'),
+          subject,
+        );
+
+      const move = async (from: Locator, to: Locator) => {
+        await dndDrag(
+          page,
+          cardIn(from, 'Water plants'),
+          to.getByTestId('kanban-column-body'),
+        );
+        await waitForCardStatus(page, 'Water plants', to);
+      };
+
+      await move(todo, done);
+      await expect.poll(completedAt).toEqual(expect.any(Number));
+      await move(done, todo);
+      await expect.poll(completedAt).toBeUndefined();
+    });
+  }
+
   test('dragging a card never shows a "No status" column', async ({ page }) => {
     await createIssueTracker(page, 'Bugs');
 
@@ -430,6 +517,38 @@ test.describe('kanban', () => {
       timeout: 30_000,
     });
     await expect(breakdown).not.toContainText('0 rows');
+  });
+
+  // On a drive no server hosts, which is what most people have.
+  test('a card or row added under an assignee filter is assigned to them', async ({
+    page,
+  }) => {
+    await openSubject(page, await useUnhostedDrive(page));
+    await createIssueTracker(page, 'Bugs');
+    await filterOnMe(page);
+
+    const todo = column(page, 'todo');
+    await addCard(page, todo, 'Fix the tap');
+    await expect.poll(() => isAssignedToMe(page, 'Fix the tap')).toBe(true);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(cardIn(todo, 'Fix the tap')).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('tab', { name: 'All issues' }).click();
+    await filterOnMe(page);
+    await expect(
+      page.getByRole('gridcell', { name: 'Fix the tap' }),
+    ).toBeVisible();
+    // Row 2 is the card; row 3 the empty row at the bottom.
+    await setGridCell(page, 3, 2, 'Paint the fence');
+    await expect.poll(() => isAssignedToMe(page, 'Paint the fence')).toBe(true);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(
+      page.getByRole('gridcell', { name: 'Paint the fence' }),
+    ).toBeVisible({ timeout: 30_000 });
   });
 
   test('a shared status gets its own name and color in one table', async ({

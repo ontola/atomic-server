@@ -182,13 +182,14 @@ Not top-level plans. Indexed so they do not go missing.
 | [`actions.md`](./actions.md) | **Steps 1–4 shipped.** Registry drives ⌘J, ⌘K (capped prefix match), hotkeys, the shortcuts overlay/page, and simple AI tools. Remaining: MCP projection when a server exists ([`mcp-endpoint.md`](./mcp-endpoint.md), #1347 merged 2026-09-18). |
 | [`silent-failures.md`](./silent-failures.md) | Living log of error-handling failures that reported success (2026-08-21). Carries the two open query-index entries (gap 1), M8 from the pairing field test, the unreproduced Safari fork query and the e2e harness traps from the #1500 pass. |
 | [`app-setup.md`](./app-setup.md) | Typed app setup checklist: shared JSON Schema input contract, generic setup form, assistant handoff. |
+| [`app-table-access.md`](./app-table-access.md) | An app changes a table the person already has, after one question per table: the grant is a right on the table. Built. |
 | [`plugin-secrets.md`](./plugin-secrets.md) | **Built** (2026-08-21, encrypted at rest 2026-08-22). Host-side `secret:<name>` substitution for plugin fetch. |
 | [`plugin-runtime-convergence.md`](./plugin-runtime-convergence.md) | **Proposal** (2026-09-18, #1546). One plugin host across JS and WASM worlds. |
 | [`durable-after-commit.md`](./durable-after-commit.md) | **Design** (2026-09-29, #1851). Durable, queued JS `afterCommit` for user-installed plugins on tables showing their view; reads #1850's change list, writes through #1788's row grant. Nothing built. |
 | [`devonian-reconnect.md`](./devonian-reconnect.md) | Task note: concurrent route resumes consuming one PKCE verifier. The Devonian demo it touched has been removed. |
 | [`account-ai-credits.md`](./account-ai-credits.md) | Included AI for SaaS accounts; contract lives in atomic-saas. |
 | [`ai-chat-draft-persistence.md`](./ai-chat-draft-persistence.md) | **Diagnosed, not fixed** (2026-08-24). AI chats are lost while the model is still generating. |
-| [`live-conversations.md`](./live-conversations.md) | Push-to-talk voice chat with OpenRouter and SaaS credits. |
+| [`live-conversations.md`](./live-conversations.md) | Live voice calls with the assistant in the Flutter app (GPT-Live, the chat does the work), and push-to-talk in the web app. |
 | [`flutter-performance.md`](./flutter-performance.md) | **Measured on the emulator** (2026-10-20). `scripts/perf_android.sh`, budgets, first fixes (start-up, warm page, Rust size); phone numbers and a store-lost-after-kill bug open. |
 
 Closed decisions, as-built records, closed explorations and fixed notes live

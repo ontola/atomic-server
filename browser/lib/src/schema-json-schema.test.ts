@@ -20,6 +20,13 @@ interface Fixture {
     /** What the ontology exports as, when that is not the schema itself. */
     export?: Record<string, unknown>;
   }>;
+  /** Classes renamed after import so that several share a shortname. */
+  duplicates: Array<{
+    name: string;
+    schema: unknown;
+    rename: Record<string, { shortname: string; name: string }>;
+    export: Record<string, unknown>;
+  }>;
   rejected: Array<{
     name: string;
     schema: unknown;
@@ -132,8 +139,73 @@ describe('JSON Schema interop fixture', () => {
   );
 });
 
+describe('classes that share a name', () => {
+  it.each(fixture.duplicates.map(d => [d.name, d] as const))(
+    'export and import again: %s',
+    async (_n, d) => {
+      const { store, world, saves } = makeSchemaStore();
+      const ensured = await ensureOntology(
+        store,
+        TEST_DRIVE,
+        ontologyFromJsonSchema(d.schema),
+      );
+
+      for (const [klass, to] of Object.entries(d.rename)) {
+        const { props } = world[ensured.classes[klass]];
+        props[core.properties.shortname] = to.shortname;
+        props[core.properties.name] = to.name;
+      }
+
+      const exported = await ontologyToJsonSchema(store, ensured.ontology);
+
+      expect(withoutSubjects(exported)).toEqual(d.export);
+
+      // Importing it into the same ontology finds the same classes.
+      const plan = ontologyFromJsonSchema(exported);
+      const written = saves.length;
+      const again = await ensureOntology(store, TEST_DRIVE, plan);
+
+      expect(new Set(Object.values(again.classes))).toEqual(
+        new Set(Object.values(ensured.classes)),
+      );
+      expect(saves.length).toBe(written);
+
+      // And elsewhere, where the subjects mean nothing, it is a fixed point.
+      const other = await makeSchemaStore();
+      const second = await ensureOntology(other.store, TEST_DRIVE, plan);
+
+      expect(
+        withoutSubjects(
+          await ontologyToJsonSchema(other.store, second.ontology),
+        ),
+      ).toEqual(d.export);
+    },
+  );
+});
+
 describe('import and ensureOntology together', () => {
   const shop = fixture.cases[0];
+
+  it('makes a new class of a copied definition with another name', async () => {
+    const { store } = makeSchemaStore();
+    const plan = ontologyFromJsonSchema(shop.schema);
+    const first = await ensureOntology(store, TEST_DRIVE, plan);
+    const customer = plan.classes.find(c => c.shortname === 'customer')!;
+    const subject = first.classes.customer;
+    const classes = [
+      ...plan.classes.map(c => (c === customer ? { ...c, subject } : c)),
+      { ...customer, subject, shortname: 'quote' },
+      { ...customer, subject, shortname: 'customer-2' },
+    ];
+    const second = await ensureOntology(store, TEST_DRIVE, {
+      ...plan,
+      classes,
+    });
+
+    expect(second.classes.customer).toBe(subject);
+    expect(second.classes.quote).not.toBe(subject);
+    expect(second.classes['customer-2']).not.toBe(subject);
+  });
 
   it('stores the constraints on the class, keyed by property subject', async () => {
     const { store, world } = makeSchemaStore();

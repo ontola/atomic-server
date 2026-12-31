@@ -143,7 +143,7 @@ class SyncHeader extends StatelessWidget {
           child: Semantics(
             header: true,
             child: Text(title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: SyncText.header(c)),
           ),
@@ -155,10 +155,12 @@ class SyncHeader extends StatelessWidget {
 }
 
 /// The decoration every card shares.
-BoxDecoration syncCardDecoration(AppColors c) => BoxDecoration(
+BoxDecoration syncCardDecoration(AppColors c, {bool accent = false}) =>
+    BoxDecoration(
       color: c.bg1,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: c.bg2, width: 1),
+      border: Border.all(
+          color: accent ? c.main : c.bg2, width: accent ? 2 : 1),
     );
 
 /// A bordered surface of rows.
@@ -169,9 +171,13 @@ class SyncCard extends StatelessWidget {
     this.divided = false,
     this.padding,
     this.margin = EdgeInsets.zero,
+    this.accent = false,
   });
 
   final List<Widget> children;
+
+  /// A border in the main colour, for the one card that should stand out.
+  final bool accent;
   final bool divided;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry margin;
@@ -189,7 +195,7 @@ class SyncCard extends StatelessWidget {
     return Container(
       margin: margin,
       width: double.infinity,
-      decoration: syncCardDecoration(c),
+      decoration: syncCardDecoration(c, accent: accent),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: padding ?? EdgeInsets.zero,
@@ -287,7 +293,7 @@ class KeyValueRow extends StatelessWidget {
     final valueStyle = mono ? SyncText.mono(c) : SyncText.caption(c);
     final labelText = Text(label,
         key: const Key('kv-label'),
-        maxLines: stacked ? null : 1,
+        maxLines: stacked ? null : 2,
         overflow: stacked ? null : TextOverflow.ellipsis,
         style: SyncText.body(c));
     final Widget valueColumn = valueWidget != null
@@ -299,7 +305,8 @@ class KeyValueRow extends StatelessWidget {
               Text(value ?? '',
                   key: const Key('kv-value'),
                   style: valueStyle,
-                  maxLines: 1,
+                  // An id that does not fit wraps: it is already shortened.
+                  maxLines: mono ? 2 : 1,
                   overflow: TextOverflow.ellipsis),
               if (subtitle != null && subtitle!.isNotEmpty)
                 Text(subtitle!,
@@ -583,6 +590,7 @@ class SyncRow extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.iconColor,
+    this.leading,
     this.trailing,
     this.onTap,
     this.destructive = false,
@@ -592,6 +600,9 @@ class SyncRow extends StatelessWidget {
   final String? subtitle;
   final IconData? icon;
   final Color? iconColor;
+
+  /// In place of [icon]: a picture.
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool destructive;
@@ -605,10 +616,12 @@ class SyncRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(
             horizontal: SyncGap.l, vertical: SyncGap.s),
         child: Row(children: [
-          if (icon != null) ...[
-            Icon(icon,
-                size: 24,
-                color: iconColor ?? (destructive ? c.textSecondary : c.main)),
+          if (leading != null || icon != null) ...[
+            leading ??
+                Icon(icon,
+                    size: 24,
+                    color:
+                        iconColor ?? (destructive ? c.textSecondary : c.main)),
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(

@@ -1,3 +1,10 @@
+/**
+ * The lengths a Markdown text may be cut off at. Where it is cut can change what
+ * the rest means, so whoever checks a text beforehand has to try each of them.
+ */
+export const CUT_LENGTHS = [500, 1000, 1500, 5000] as const;
+export type CutLength = (typeof CUT_LENGTHS)[number];
+
 export function truncateMarkdown(value: string, length: number): string {
   if (value.length <= length) {
     return value;

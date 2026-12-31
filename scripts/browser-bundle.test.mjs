@@ -1019,9 +1019,9 @@ test('prepared integration checks share only WASM and retain their separate nati
     false,
   );
   assert.deepEqual(calls.findLast(([name]) => name === 'withExec')[1], [
-    'pnpm',
-    'run',
-    'test:integration',
+    'sh',
+    '-c',
+    'pnpm run test:integration && pnpm -C ../flutter-web run test:integration',
   ]);
   const nonce = calls.findLastIndex(
     ([name, variable]) =>

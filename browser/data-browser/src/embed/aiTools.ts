@@ -66,9 +66,14 @@ export const EMBED_TOOL_DENYLIST: Record<string, string> = {
   list_integration_actions: 'Needs a server connection; the page has none.',
   call_integration_action: 'Needs a server connection; the page has none.',
   create_plugin: 'Needs a server (plugin runs); the page has none.',
-  run_plugin: 'Needs a server (plugin runs); the page has none.',
-  schedule_plugin: 'Needs a server (plugin runs); the page has none.',
+  run_plugin:
+    'Needs a server (plugin runs) and may ask the person about another server; the page has neither.',
+  schedule_plugin:
+    'Needs a server (plugin runs) and may ask the person about another server; the page has neither.',
 };
+
+/** Tools that the person can do the work of on a page of the web app. */
+const ON_PLUGIN_PAGE = ['run_plugin', 'schedule_plugin'];
 
 /** The tools and the prompt the page offers, set by `AiToolsHost`. */
 export interface AiToolsSource {
@@ -178,7 +183,13 @@ export async function aiRunTool(
 ): Promise<string> {
   try {
     if (name in EMBED_TOOL_DENYLIST) {
-      throw new Error(`The tool ${name} is not available in the app.`);
+      throw new Error(
+        `The tool ${name} is not available in the app.${
+          ON_PLUGIN_PAGE.includes(name)
+            ? ' Tell the person to open the plugin in the web app and run or schedule it on its page.'
+            : ''
+        }`,
+      );
     }
 
     const s = await ready();

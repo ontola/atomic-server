@@ -4,6 +4,338 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.42.7] - 2026-12-30
+
+- Making a drive or accepting an invite in a browser that does not have your private drive yet, or while you are offline, no longer hides the drives you already had, and the new drive always gets on your list. `@tomic/lib`: `store.ensurePrivateDrive` and `store.createDrive` need no private drive that was loaded first.
+- Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
+- Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
+- Changing a due date with the keyboard no longer makes the page crash in Safari and the Mac app. The date is saved with Enter or when you leave the field, and Escape cancels.
+- "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account.
+- When you sign in with your key, or open a drive in the desktop app, and only the public record of the drive says where it is, a server this device does not know is only used after you agree. If you choose not to, signing in goes on with Cloud Vault or your other device, and signing in again asks again. The desktop app now looks there too when you sign in and neither your account nor Cloud Vault has the drive. Before, it said "Couldn't open your drive".
+- Devices that sync directly with each other check each other's sign-in more strictly.
+- A drive that another of your devices brought to a new browser opens from that browser right away on atomic.place, also before the app knows whether the drive has a server. The app asked its own web address for parts of it, and the drive page said "Server not found yet". `@tomic/lib`: new `Store` option `runsServer` and method `store.readsLocally(drive)`.
+- The assistant with Ollama goes on by itself when a model stops after only thinking. The reply looked finished, with nothing in it.
+- Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.
+- When you share a page or give an app key access right after opening the page, that access could get lost, or yours could. Both are now kept. `@tomic/lib`: call `resource.loadRights()` before you change `read`, `append` or `write` yourself.
+- You can connect a service such as Notion again. After you agreed on the consent page, the account was not added, and the page said that the app may only write its own data.
+- When someone shares a drive or page with you by your Atomic ID, you get a notification: "Joep shared Household with you", also on your phone. Opening it adds it to your drives and to **Shared with me**. Until then nothing is added, so a stranger cannot fill your lists.
+- When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
+- A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
+- Flutter app: a page opened from a notification about a comment shows its comments, at that comment.
+- Flutter app: the message box no longer fills half the screen when you open a comment from a system notification.
+- Flutter app: a direct message that you open from a system notification has the name of the sender above it, no longer "Conversation".
+- A comment or chat message that you open from a notification or My tasks stays in view, also when it is an older one. The list went back to the newest message.
+- Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
+- You can move a drive with an app in it from your device to a server or to Cloud Server. It stopped with "The server is still missing 1 item(s)", and the drive stayed on your device only.
+- An app you just made can save right away, also when you reload the page before the server is done setting it up. Now and then such an app could not save anything, and said that the server holds no key for it.
+- A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
+- When you let an app change a table and the server does not hold the app's key, you see that reason, and the app keeps the key it has elsewhere. It got a new key, and could then no longer save on the other server.
+- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat, except when that is in the Trash already and would be gone for good. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
+- Avatars of people who are no longer there go away. You are shown on a page while you use it, and no longer after your tab has been in the background for a minute, or after five minutes without touching anything. You are back as soon as you return. During a meeting you stay visible.
+- The assistant no longer deletes for good what is in the Trash already when it names that together with something else.
+- The assistant building apps: a column "Naam" is the name that every row has, a check says so when an app takes a row for a table or uses colours that the theme does not have, and a try waits for a drawing that is being saved.
+- Search lists what is near the top of your drive first among similar matches: "atomic educ" finds the project "Atomic Education" before the items inside it. A long description no longer pushes a page with a matching name down.
+- Right-click in a document for a menu: cut, copy and paste, ask the AI about the text, comment on it, make a task of a line (or of several lines at once), and add, open, change or remove a link. Shift + right-click opens the menu of your browser, with its spelling suggestions.
+- The assistant can get a piece of text from a document as context, next to whole resources. It shows as a quote above the chat box, where you can remove it.
+- An open task looks calmer: the circle that completes it is in front of its title, and the due date, assignees and time are plain lines below it. The assignees moved there from above the comments. The box to add a comment is no longer cut off.
+- The close button of a dialog is a plain icon, like the buttons beside it.
+- The new-drive dialog asks servers as you are signed in, so a server that takes drives only from its owner and members is offered to them. It was hidden from the people it would accept a drive from.
+- When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
+- The check of an app the assistant made waits until the app has drawn its first screen. It called an app empty that was still reading its rows.
+- When the server you are connected to does not really have your drive (it has nothing, or an incomplete copy that it refuses you), the web app looks up which server does, and opens the drive there if you may read it. A server this device does not know is only used after you say so. If you choose not to, the Sync page can ask you again. My tasks said that you had no access, and new tasks were refused. Changes that were refused before are sent to the right server.
+- `@tomic/lib`: HTTP queries to `https://atomicdata.dev` are signed, like those to any other server you use. They went out without your identity, so a private drive there looked empty.
+- The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
+- An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
+- When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
+- A table whose column setup is missing shows its rows again, in every view, with columns taken from those rows. **Restore columns** makes the setup again. Such a table showed no rows at all.
+- For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
+- The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
+- When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
+- Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
+- In a drive that you can only read, New says so, and a title that you may not change no longer opens for editing. In the mobile app a refused change now shows a message and is undone; it said nothing. For library users: `useWriteAccess` tells what someone may do with a resource.
+- A message that comes up while a dialog is open is now shown above that dialog. It was blurred behind it.
+- An invite to edit a drive on no server also works when you could already read that drive. It changed nothing.
+- A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
+- A drive that you open through an invite to a drive on no server goes on your list of drives, so your other devices get it too. Drives you opened that way before are added when both the drive and your private drive are in this browser.
+- Devices that sync directly with each other compare only when something changed, and otherwise about every half minute, instead of every two seconds.
+- Desktop app: after signing in on a new computer the app first says that it is looking for your drive. It said "Couldn't open your drive" for a few seconds, also when another device was about to bring it.
+- On atomic.place without a server the sidebar says "No other device connected" when none of your other devices is open. It said "No server connected".
+- For library users: `onStatus` of `BrowserPeerSync` gets the number of connected devices as a second argument. Its text says "device" where it said "browser".
+- For library users: `readDriveOrigins` finds the servers that announced a drive, like `resolveDriveOrigins`, and throws when it could not find out.
+- Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.
+- Two browsers, or a browser and the app, that each made one edit while apart always exchange them. Now and then both thought that they were level.
+- The first edit you make in something that came from another device directly no longer breaks the connection for a few seconds.
+- When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
+- In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
+- The assistant's instructions are almost a third shorter, and the same from one message to the next. A model on your own computer starts to answer sooner, and has more room for your chat.
+- Boards, tables and calendars show when a repeating task is due now, the same date as My tasks. They showed the date the task had before it repeated, or none. When you change that date in a table, the task repeats on the new day; for a task that repeats daily, or an interval after the last time, the date follows from the schedule and cannot be changed there.
+- For app authors: a resource has its subject as `resource['@id']` too. It was `undefined`, so an app that compared rows by it took every row for the same one. `store.query`, `store.getRows` and `store.ui.list` refuse a value that is `undefined`, instead of finding everything.
+- An open app shows a row that was added, changed or deleted outside it, such as by the assistant or by somebody else. It showed a new row only after you opened the app again.
+- Apps the assistant makes show the name of an option instead of an id or nothing. For app authors: `row.text(column)` gives any value as a person reads it, for a select, a relation, a date, a number or yes and no. `store.getData()` has the `options` of each select column.
+- An open folder shows items right away when you drag them into it in the sidebar, and lets go of items you drag out. The sidebar changed, but the folder could keep its old list until you reloaded the page.
+- For app authors: reading or setting a column that a table does not have says so by name, with the columns there are and the table that does have it. In the check of the assistant it is an error: an app looked right while it never showed the number of seats of a table.
+- For app authors: a select column also takes the name of an option, and a column for several things also takes one. A form that began with one category opened with an error.
+- For app authors: `onChange` of `store.ui.list` is called again right after the app has started, so a total is right too in an app that begins with an empty screen.
+- Moving a card to Done marks the task as done on a board you add to a table without a status column. It only changed the column before, so the task stayed open in My tasks. Boards you already have do not change: for a status of the table's own, choose in the column menu which column completes a task.
+- The form for a row without a name is called after its table, such as "Edit Recipe", and not after its id.
+- When all styles of an app are for a class that nothing in it has, the check of the assistant fails and names that class. The app looked bare, and the check said it was fine. The assistant also hears when an app shows an id.
+- For app authors: `store.getData()` gives the `columns` of each table, and `tables` also for an app with one table of its own.
+- Drives: "Remove from my list" only takes a drive off your list, on all your devices. With an atomic.place account you can put it back under "Removed from your list" in the Drives settings; saving it or joining it again also brings it back. "Delete drive" is now a separate choice for every drive you made, and says that it deletes the drive for everybody who uses it. For a drive with Cloud Server it also says that Cloud Server and any subscription stay on until you stop them in your account. Delete in the menu of a drive itself asks the same and takes the drive off your list; your personal drive and drives that somebody else made can't be deleted there.
+- An app can show the rows of its table with one call, `store.ui.list({ root })`: a list with buttons to add, edit and delete, in light and dark, on a phone too. Apps the assistant makes start from it, so what you can add you can also correct.
+- `store.ui.form` edits a row that is there (`{ subject }`), as well as making a new one. The form shows only the columns of the table, by the names you gave them, with the options of a select column in sight. A file or linked item you add there is kept with the row.
+- An app without a style of its own looks like Atomic instead of like a bare web page. An app with one looks as it did, and can ask for the same look with the class `atomic-ui`.
+- An open tab no longer shows an error page for a moment when it reloads for a new version of the app; it shows the loading screen. Opening a document no longer runs into an error while its editor is starting.
+- When the assistant tries an app, it can fill in Atomic's form too. When the app works, it hears once what it did not see the app do, such as changing or deleting a row, and to tell you only what it saw. Not for a list that has buttons for that already: it made the same buttons again next to them.
+- `store.search` in an app with several classes gives results of each of them, also when one of them has many.
+- An app you made, yourself or with the assistant, can change a table you already have. Atomic asks you once per table whether the app may add, change and delete rows in it. An app that reads the table as well asks for both at once. This works in drives without a server too.
+- Shared read only (#3371): "Add description" (and every `ValueFormAddButton`) shows only to whoever may write the resource; the drive page names the server a shared drive was read from instead of "Server not found yet"; the embedded page's path (`BreadCrumbs`) ignores the drive the app opened a page in once the page answers that it may not be read, and names an ancestor without a name by the name the app passed, "Drive" for a readable drive, "Untitled" for another readable resource, or "Shared with me" when nothing of it could be read. `useShareRights` joins the read, append and write lists with `sameAgent`, so one agent in two spellings is one row in the Share dialog.
+- An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
+- What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
+- Only you change what an app may do: who may read and write it, where it is, its grants and scopes, whether it is active, and which release or catalog it came from. Only you delete it. The app itself changes the rest of its own data.
+- Drives made on the **New drive** page get a number again ("My drive 2") when you already have a "My drive". The page chose the name before your drives were loaded.
+- Only you change who may add things to a page or table. An app does so in its own data only.
+- For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
+- Adding a task on a device that is still receiving a drive no longer makes a second task table. When a table is there but its columns are not, the app says that it is still arriving and that you can try again in a moment. It waits for a day at most.
+- With several tabs open, a tab from before an update no longer takes the local database away from the other tabs. It could not load its database script any more and kept the database anyway, so the tabs took it from each other about once a minute, reads timed out and Cloud Vault could not sync.
+- `@tomic/lib`: the standard folders and tables of a drive can be [slots](../docs/src/schema/slot-ids.md), which two offline devices cannot make twice: `standardSlots`, `ensureTaskTable`, `aiChatsParent`. With it on, new AI chats go in an AI Chats folder in your personal drive; the list of chats stays the same, and **Space usage** counts them as one entry. Making slots is still off (`setSlotMinting`), so that a release that can read them goes out first. `getOrCreateDriveLocation` now takes one of `standardSlots` and an options object.
+- Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer. It says when a whole backup did not work and why, and lists drives that could not be restored apart from those that are back.
+- Cloud Vault also backs up and restores files over 4 MB that were saved in the virtual drive of the desktop app, also from an earlier snapshot. They open and download in the browser without a server.
+- If the connection drops just as a new item reaches the server, deleting it offline after reopening the app now removes the server copy when you reconnect.
+- Folders added on another device through Cloud Vault now appear in the sidebar when you reconnect, without reloading the page.
+- Files over 4 MB from the virtual drive of the desktop app come along when you open, move or disconnect a drive in the browser. They counted as missing, and a drive with such a file could not be moved to a server or kept on this device.
+- `@tomic/lib`: `vaultFileChunks` of the local database lists every file of a drive, with an empty list for one that is not in chunks. `vaultFileHashes` is gone.
+- `@tomic/lib`: `localFileBytes` reads the bytes of a File from this device, also when they are stored in chunks. `@tomic/react`: `useBlobObjectUrl` takes the `chunks` of a File.
+- Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
+- Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.
+- Websites are ordinary HTML and CSS pages. The Assistant writes them in any design, and they show your tables, documents and pictures as they are now, also in a drive without a server. It checks its work: links and columns that do not exist, things in the Trash, rows that could not be read, pictures without a description, pages too wide for a phone. Existing websites keep their pages and show the same content; the search box above a table is gone. What is already published stays as it is until you publish again.
+- A website fills the page, with one bar above it. You go to another page by clicking in the site. **Edit** lets you change texts, prices and documents where they are, also in Safari and on a phone. While an agent is still building you see the site grow, and a mistake in it is one line with **Fix with AI**. The page picker, **AI edit** and **Add content** are gone; **Design with AI** is in the More menu.
+- Websites: **Publish** puts your website online in one click and then shows its link, to copy, open or scan, and what of your drive is on it. It first asks when something new on it comes from another drive, or when someone else, such as an AI agent, made or changed the website. **Online** shows that link again, and **Update** appears when you changed something. In a drive without a server, or on a server that cannot publish websites, **Publish** explains what is needed. **Versions** shows dates instead of numbers. **Prepare release**, **Show release** and **View site** are gone; **Download website** downloads what you see now.
+- The Assistant changes the pages of a website only with its website tools, which check them. A script it runs can no longer write them.
+- You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under **What it can read and change** in the menu, where you can take it back.
+- Apps: a form that an app opens (`store.ui.form`) asks before it loads something from another server, such as a linked item or a picture. In the preview of a Markdown file you chose in a form, a picture from another server shows as its address. The same goes when an app lets you choose a file (`store.ui.pickFile`), and a file on a server you did not allow shows no preview there. You can still choose it. An app also asks before it saves a file, icon or cover that is on another server, a relation to something there, or Markdown with a picture from there, as Atomic loads those wherever it shows them. An ordinary link needs no question.
+- The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
+- A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
+- When the server does not have an attachment, you no longer get the red error "Blob not found". Pages that were loading and changes that were being saved at that moment no longer fail along with it.
+- When you let a plugin work in the background, the question says which servers it may show things from, or that it saves nothing that is loaded from other servers.
+- A list of changes shows a picture from another server as its address, and a mention by the name in the text, so looking at a change loads nothing from another server.
+
+## [v0.42.6] - 2026-12-26
+
+- **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
+- My tasks: the "This week" tab is now called **Time spent**. It lists every interval you timed, per day, and you can go back to earlier weeks. Press the time of an interval to change its start, end or duration, or to delete it. The totals per project and per task are still there. Works in every drive, also without a server.
+- Deleting your newest interval no longer makes the whole time report look empty.
+- Which panels you show in the sidebar is now saved with your other settings on your personal drive, so it is the same on all your devices. What you had turned on or off on a device moves along.
+- Searching (⌘K, or the search window of the desktop app) puts your other drives near the top when their name matches, and choosing one switches to that drive. Before, it only opened the drive's page and you stayed in the drive you were in. Drives that are not loaded on this device are found by name too.
+- My tasks names the drive before the project under each task. On a phone a long drive name is cut off, so the project stays in view.
+- Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.
+- Desktop app: a drive that is on this computer opens from this computer, unless your account or the list of shared drives says that a server hosts it. The app could open an old copy instead, on a server that once had the drive, and go back to that copy after every restart. What you made since was then missing.
+- Desktop app: Messages shows your conversations from every server that keeps your drives, whatever drive is open. It only asked the server of the open drive, so with a drive on your own computer open the list could be empty. You can also read and answer those conversations without opening another drive first. A server that is down does not hide what the others have.
+- Desktop app: a notification about something in another drive than the open one opens it, also when that drive is on another server. It said that the page could not be found. Chats and comments there show their messages.
+- Messages keeps the conversations of a server that cannot be reached for a moment. When none could be loaded, it says so and offers a retry, instead of "No messages yet.".
+- My tasks no longer brings back a task that is deeper inside the Trash, such as in a deleted folder, when that task changes.
+- Desktop app: **Sync & devices** also lists devices that connected by themselves, such as your phone. It only showed devices you had paired on that page.
+- A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
+- Uploading an image or file works again in the pages of the native app.
+- A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.
+- The form for an image in a document fits on a phone. The caption, the alt text and part of the text flow fell off the screen.
+- Pictures and files that were added on a phone without a server now load from your own server when they are not on this device. Some of them made the page crash or stayed empty. An image in a table cell also shows in a drive without a server.
+- `@tomic/lib`: `store.getClientDb()` returns a `StoreDatabase`. Methods that only the database in the browser has, such as `exportCsv` and `vaultExport`, are optional on it. `pageDatabaseOf(store)` gives you the full `ClientDbWorker`. `resolveDownloadUrl` turns the `downloadURL` of a File into an address you can load.
+- Comments you open right after following a link stay open. The panel could close by itself a second later, with the reply you were typing.
+- **Assign to me** is now also next to the Assignees of an opened task, and above its comments when only someone else is assigned. One click adds you. The button in the property table has the same name; it was called "Assign me".
+- **Next week** as a due date is 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. If you use Next week as the default for new tasks, that changes too.
+- Enter picks the highlighted option of the `/` and `@` menus on a checklist item in a document. It started a new item instead. Typing `/as` now lists Assign before Task List, and the menu has **Assign to me**.
+- An assigned checklist item in a document has a button that opens the task itself, with its due date, assignees and details. The task page links back to the item.
+- Cmd/Ctrl+Z brings back an assignment you removed from a checklist item, with the same people, due date and done state. The removed task is kept in the Trash instead of deleted.
+- My tasks also shows tasks this device still has to send to the server. Right after a page load it could say there were none.
+- The people in the Assign window have a focus outline that is no longer cut off, and it only shows when you use the keyboard.
+
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known. My tasks in the sidebar no longer shows the large box about drives that could not be loaded; that box is on the My tasks page.
+
+- Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
+- **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.
+- Signing out first looks for a backup of your secret in your account. When there is none, the app asks before it removes the key from this device, and helps you make a backup. **Saved as** is only shown once your account has this identity.
+- The sign-in dialog is shorter: the QR code, adding a server and signing in with another secret are under **Advanced**. The explanation of each way to sign in is translated.
+- The sync status looks the same everywhere: the same arrows, words and colours in the sidebar, the drive menu, on the drive page and in the settings, and a click opens the Sync settings. The arrows stand still when your system asks for less motion.
+- You can see that your drives are still being fetched after you sign in. The sync button at the bottom of the sidebar spins as long as anything syncs, also for drives that come from Cloud Vault, and it opens the Sync settings. There you see how many drives are done, which one is under way, and which ones failed and why, with **Try again**.
+- When another tab of the app keeps your data from being read, the app says so and what to do about it. The sidebar used to say "404 Not found.". Your data comes back by itself once that tab is closed.
+- A drive that is being restored from Cloud Vault in one tab is no longer cut off after ten seconds by another open tab of the app. `@tomic/lib`: `ClientDbWorker` has `isBlocked` and the option `onBlockedChange`, and `DATABASE_HELD_ERROR_NAME` names the error.
+
+- Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you allowed is under "What it can read" in the menu of the app, where you can take it back.
+- For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
+
+- Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
+
+- The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
+- Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Changes wait on your device, also after a restart, and are sent once the server is back. They used to be refused, but were still shown after a restart, so the app and the server stayed different. When a change really cannot be kept, you get a message and it is no longer shown as saved.
+- `@tomic/lib`: with `requireOnlineWrites`, a save is only refused when the Store has no usable client database. The message now says "The server is not connected".
+- With the app open in several tabs, a tab that stops answering no longer causes "ClientDb leader changed; please retry the operation" in the others. A tab that takes over the local database could take it from itself, and then failed everything that was waiting for it. Now it takes over once, and reads that were waiting are answered by the tab that has the database. You only get a message when no tab can open it.
+- When another tab takes the local database over while the built-in definitions are being stored, they are stored again on the next start. They used to count as stored.
+- When the local database crashes again while it restarts, the tab keeps its hold on it, so no other tab opens the same database at the same time.
+- When a server does not have some items of a drive, the message now speaks of all of them. It named one item, and was not shown for the next.
+
+- Accepting an invite on a server in owner mode keeps the invited drive selected and saved in your drives, also for a folder invite. Your private drive, which such a server refuses to host, is kept in this browser instead (Cloud Vault and paired devices still sync it). `@tomic/lib`: `createDrive` keeps a private drive the server refuses as a drive no server hosts, and the owner-mode refusals count as "not enrolled" (`isNotEnrolledRefusal`), so the app can move other refused drives to this browser too. (#3162)
+- Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
+- A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)
+
+- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says next to **Publish site** that publishing is not possible there. Editing and previewing keep working.
+
+- When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
+- In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
+- When an app saves a value that a column does not take, such as a number in a date column, the error says what the column takes and what it was given.
+
+- When the assistant tries an app, an app that shows new rows as soon as they are saved no longer counts as broken, and a message such as "Oma saved" no longer counts as proof that Oma is still there after opening the app again. A button that appears a moment later is found. A try takes two minutes at most, and **Stop** in the chat stops it.
+- A model in Ollama keeps enough room for its answer in a long chat. When a model cannot even read the assistant's instructions, such as one with a context of 8k or 16k, the chat says so. Before, it answered without having seen them.
+- In a long reply, the assistant still knows which scripts it ran, so it does not add the same rows twice.
+- When an app the assistant makes looks bare because its styles reach nothing, the assistant hears that, with the likely cause. The same goes for code that uses `eval`: it now hears that this does not work and what to do instead, not a message about a security policy.
+- An app can keep a number, yes or no, or a list as a personal setting (`store.ui.setPreference`), not just text. If a setting cannot be kept, the error says why.
+- A new app that you make yourself with **New app** no longer lists the saved views of its table as if they were rows. Apps the assistant makes do not either.
+- Ask the assistant for an app about a table you already have, and it is told to use the rows of that table, not to copy them. It also lets you change and delete what you can add.
+
+- A model in Ollama that can think now does so when it answers in the assistant chat. Apps it builds work more often that way. Chat titles, summaries and other small jobs stay without thinking, so those are as quick as before.
+- "Review edits" is now part of the assistant chat, above the input. It used to lie on top of the Send button, and on top of other pages.
+- When an app in a drive without a server tries to save something its table does not allow, nothing is kept. Before, you saw an error but the row was there after a reload.
+- When the assistant tries an app, it now hears about buttons with their action in the HTML (`onclick="…"`), which never work in an app, and what to write instead. It also hears that `store.query` gives subjects and which call gives the rows, and after five failed tries of the same code that trying again does not help.
+- Ask the assistant for an app, or for a tool to do something with, and you get an app. Before, "make a seating plan" could end with two tables and an empty dashboard. The assistant no longer makes dashboards with blocks that have nothing to show.
+- When the assistant changes an app you have open and the new version works, the app shows it by itself. If there is still text you typed in a field of the app, it asks you to refresh first, as before.
+- Apps the assistant makes save their values in the right columns. `store.getColumns` knows a column by the name it shows (`columns['Paid by']`) as well as by its shortname. Before, all values of a row could end up under one name that is no column, and only the last one was kept. An app that saves a value under such a name now gets an error that lists the columns.
+- The assistant can make a relation column that links to several rows, such as the people an expense is for. Before, it silently made one that holds a single link.
+- After trying out an app, the assistant is reminded to fix or tell you what failed, and that what it saved while trying is not in your tables. Typing and pressing Enter counts as one step of a try.
+
+- Desktop app: the assistant can now read and change single resources, and read back the code of an app it is making, in drives that are on your computer. Before, it said that scripts need the local database, which is off there. You see each edit and can undo it, as in the browser. In a drive on another server it says why it can't: the copy on your computer may be old.
+- `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
+
+- Desktop: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. The same goes for a web app that is connected to a server on another address. In such a frame a view shows images and fonts it has in its code or gets from the app, not ones it links to on the server.
+
+- The assistant tries out an app it made the way you would use it: it presses buttons, fills in fields, types keys, drags, looks for a text and opens the app again to see whether what it saved is still there. It also sees which rows were saved. It can let time pass at once, for an app with a timer, and an app that asks random questions asks the same ones in every try, so it can answer them. Before, it only knew that no button gave an error. As with the check, nothing of this touches your data.
+- An app the assistant made can save a choice from a fixed list again when the assistant wrote that choice in short form (`#…`) in the code. Before, every save gave an error. Such an app is repaired the next time the assistant changes it.
+- When an app saves something and one of the values is refused, nothing is saved. Before, in a drive without a server, half a row could stay behind.
+- When something goes wrong in an app, the bar above it says so in plain words. The technical text is under **Details**, and **Fix it** still sends all of it to the assistant.
+- A message or question from an app that is too long is cut off with "…". Before, it was not shown at all, which could hide what went wrong.
+- When the assistant tries an app, it also hears which buttons never appeared or were always disabled, such as a save button that nothing shows.
+- Columns, options and tags can have a name without letters or numbers, such as "½-½", "👍" or "状态". Before, making one failed with "Not a valid slug".
+- An app that writes the name of an option in a select column is told what to write instead, with the options to choose from. The assistant uses that to fix its app; before, the error only said "Not an array". It also sees more of what an app shows when it tries it, and when that text was cut off.
+- When Ollama breaks off a reply because it can't read what the model wrote, that step is tried once more by itself. If it fails again, the chat says why and **Try again** goes on from there. Before, the reply just stopped, as if it was finished.
+- The page stays quick while the assistant writes or thinks for long. Before, it got slower with every word, until it froze.
+- An answer of a local model stops when it gets very long (24,576 tokens, thinking included, or the `num_predict` of the model), as a model can keep thinking in circles. The chat says so, and **Try again** goes on from there.
+- A long reply of the assistant, such as one that builds an app in many steps, stays within what the model can remember. Old steps are sent in short form once it fills up. Before, a local model could forget the start of the conversation, or use more and more memory. What you see in the chat stays complete.
+- Desktop: scripts the assistant writes to use several tools in one step (`run_code`) should now run in the app too: its security policy refused the way they were started.
+- When such a script calls a tool the wrong way, the assistant is told which tool and how to call it.
+- When this browser and your account have a different identity, **Use the account identity** opens it at once if this browser keeps that account, instead of asking you to sign in.
+- My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
+- In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
+
+## [v0.42.5] - 2026-12-26
+
+- Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.
+- Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
+- **Get started** opens your account when this browser is already signed in to it. It used to make a new, empty drive under your email address, without your own drives. When the account service gives no answer, the app leaves your account as it is.
+- On a phone, **Get started** opens the "Start here" document full screen, without the sidebar over it.
+- A drive you just made no longer warns "No confirmed backup" before its first backup had time to run, and the connection icon is only red when a server does not answer, not when there is no server.
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
+- My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
+- Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.
+- The "Create something new" page names the drive that the chosen folder is in, also when a link brought you to a folder in a drive you do not have open. A new Task goes into that drive too.
+- Keep several accounts in one browser and switch between them, in Settings > Profile & account and in the menu at the bottom of the sidebar. Accounts stay separate, also their OpenRouter key, their own AI agents and skills, and their remote MCP servers. Local MCP servers in the desktop app, the Ollama address and the default model are shared by all accounts on the device. Locking the device covers all of them, except an account whose only key may be on this device.
+- An app the assistant is making is in the sidebar from the start. Until its code works it shows that it is still being built, instead of an error, and then it opens by itself. If building stops halfway, the app says so and offers to ask the assistant to finish it.
+- The assistant takes you to what it makes: an app, table, document or dashboard opens while it works on it. It stops when you go somewhere yourself, until your next message. Turn it off with **Follow along** in the chat. A chat on its own page moves to the sidebar, where the reply carries on.
+- Tables the assistant makes for an app go under that app, so the app can use them. Asking for the same table twice no longer makes two.
+- The assistant tries an app before it says it works: it opens it, presses its buttons, and hears which button threw what and which text the app shows. This happens without your data, and nothing the app saves meanwhile is kept. An app with more than one table no longer counts as broken when it is not, and what the check cannot see is reported as unknown instead of as an error.
+- The assistant fixes an app with small edits instead of writing all its code again, which is much faster with a local model.
+- When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
+- Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
+- `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
+- My tasks in the sidebar shows the drives you chose on the My tasks page: this drive or all drives. A change on the page shows in the sidebar right away. Before, the sidebar only showed tasks of the open drive.
+- My tasks and the sidebar show the name of a timed task that is not on this device, or that is still loading, instead of its id. In the native app, a page that is not on the device is now asked of its drive's server, and the page says whether it was deleted, is missing there, is not shared with you, or the server cannot be reached. `@tomic/lib`: `NativeClientDb.fetchMissing`.
+
+- The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
+
+- The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
+
+- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model, preferably one that can use tools. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
+
+- You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
+
+- Desktop: the app remembers which server a drive is on. After a restart or refresh it goes straight there, also when atomic.place answers slowly or not at all. If the server can't be reached, you work with the copy on this computer until it answers again. What is only in that copy, such as items you made while the server was away or while an older version of the app showed you the copy, is then sent to the server, and the copy gets what was new there. Nothing is deleted on either side.
+- The chat you had open in the AI side panel is open again after you refresh the page. It stays closed if you closed the panel or started a new chat.
+- The page no longer stays empty while the account service does not answer: after four seconds the app opens without waiting for it.
+- Several requests that fail together because a server is away now count as one failure. The app used to stop asking that server for up to ten minutes, and lists such as AI Chats stayed empty or showed an error.
+- Desktop: a start without an internet connection waits longer for the server inside the app, instead of showing errors.
+- Lists of a drive that is on another server than the open drive, such as AI Chats in the desktop app, no longer show "Resource not found" for items that are there. `@tomic/lib`: a `Collection` that asks another server than the connected one gets its rows along with the page, and reads a row that was left out from the server of the drive.
+- An item in a list that could not be loaded is now one quiet line that says so, or that you don't have access, instead of a red technical message. AI Chats, Favorites, Shared with me and Ontologies leave such items out, and say below the list how many there are, with **Retry**.
+
+## [v0.42.4] - 2026-12-25
+
+- The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.
+
+- Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.
+
+- The assistant can read the fields of a class also when another class in the ontology has the same name. `@tomic/lib`: `ontologyToJsonSchema` numbers the second name instead of failing, and importing the result again changes nothing.
+- Errors in an app you may edit are sent to the server that hosts its drive, and nowhere else, so whoever may edit the app can fix them. Nothing is sent for an app you may only view, or for a drive without a server.
+
+- Opening a document with tasks no longer shows "Nobody" at each task for a moment while the tasks are still being read.
+
+- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. An app in such a drive also saves changes with one request to the server instead of two. When the server refuses the app, a message says why.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. It returns once the app is stored on the device; call `deliver()` on the result to wait for the server and get the app's key. `createLocalFirstApp` does the same for an app of your own. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+
+- A drive is restored from Cloud Vault only once at a time. Starting a second restore, also from another screen, joins the one that runs. Before, both downloaded everything and slowed each other down.
+- A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
+- The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
+- If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
+
+- An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). Installing it makes them real columns in the app's table, which you can sort, filter and edit, and two people who change different fields of a row both keep their change. Updating an app adds the columns the new version needs and leaves your own alone. It works in a drive without a server too.
+- `@tomic/lib`: `createApp` and `createLocalFirstApp` take `rowSchema`, the columns of the app's rows as an `OntologyInput` with one class. `parseCatalogApp` reads `app-schema` into `rowSchema`, and `updateCatalogApp` adds missing columns before it replaces the code.
+- When an app sets one value and removes another in one save, and the new value is refused, the old one is no longer lost.
+
+- Each task in My tasks and in the Task list of a table has a menu (the three dots, or a right-click) to reassign it, set its due date, start the timer, share it or move it to the Trash of its own drive. On a phone this replaces the buttons, so a task without details takes one line. A task you move to the Trash now leaves the list right away.
+
+## [v0.42.3] - 2026-12-25
+
+- My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+- Drives whose server can't be reached take one line per server in My tasks instead of one line each. **Remove from my list** takes them off your list together, after a confirmation with their names and addresses. Nothing in the drives is deleted ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+- `@tomic/lib`: `fetchResourceFromServer` with a `drive` that another known server keeps reads from that server, signed. It went out unsigned, so a private query came back empty. New option `trustedServer`, there and on `CollectionBuilder.build`, reads only from that server, signed. A resolver given to `setDriveServerResolver` also gets the server the store remembers for the drive. A `transient` read that fails no longer returns an earlier copy ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+
+- The desktop app gets what your other devices backed up to Cloud Vault by itself, files included, like the browser already did for everything but files. "Merge latest backup" is gone from the menu there. An edit you make while a backup is being merged is no longer lost.
+- If you copy a browser profile or the desktop app's data to another computer, or put an old copy back, both keep their edits in Cloud Vault. Before, a backup from one could delete edits of the other from the vault. The first backup after this update reads the drive's backup once and adds what was missing.
+
+- `@tomic/lib`: exports the `calendar` ontology (`CalendarFeed`), for a read-only calendar link served by AtomicServer.
+
+- People you invite by email no longer show up loose in the sidebar. They are in one table: **Contacts** in the More menu at the bottom of the sidebar. Invites you sent earlier move there by themselves. In any table, a new row that misses a required value now shows a warning that it is not saved yet.
+
+- A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.
+- Installing an app in a drive on a server takes less time, and the button says what it is doing.
+- Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. When the app is updated on another device while it is open, a bar offers **Refresh**. This does not change packaged plugins.
+- An app in a drive on a server now runs under the same rules as one in a drive without a server: it cannot import scripts from a web address, or load images and styles from the server. Bundle scripts into the app and use `data:` or `blob:` images. This also closes a way for an app to send data out.
+- Services on the Apps page show their own logo when the integration proxy has one. Cards in a row are equally high, with their buttons on one line.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+- `@tomic/lib`: writes to the local database that arrive while another write is busy go out together, so many saves at once finish sooner. A write the database refuses fails alone, and a page that is hidden or closing does not hold writes back.
+
+- The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app.
+- A page or drive that cannot be opened yet tries again by itself: once before it shows anything, then with growing pauses, and at once when the server connects. You no longer have to press Retry for something that was only late. These pages now look like the other loading screens, say in plain words what is going on, and keep the id, the raw error and "Report this error" under Technical details.
+- A drive that comes back from Cloud Vault shows its name and a progress bar instead of "Could not open" and an error.
+- After signing in on a device without your data, your workspace comes back from Cloud Vault by itself, with a progress bar and without the "Restore my workspace" button. You only choose when there are several backups and none of them is of the drive that should open. A slow download is no longer cut off after 45 seconds.
+- A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
+- `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
+
+- In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
+
+- Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
+- File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
+- Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
+- Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
+- Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
+- Deleting a resource now reaches everyone who has its drive open, live.
+- `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
+
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
+
+- A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
+
+- Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
+- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+
+- Sign in with Microsoft (work and school accounts), where the account service offers it.
+- `@tomic/lib`: `store.disconnect(false)` closes the connection without remembering it, so a next store on the same origin still connects.
+
 - Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
 - `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
 
@@ -26,6 +358,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
+- An app asks again when its code changed since you last opened it, unless you changed it yourself in this browser, starting from code you had opened. An app of your own also asks the first time when someone else can edit it or made its last known edit. The same holds for **Refresh** on an app that was updated while it was open, and that bar now also shows for an app outside the open drive.
+- `@tomic/lib`: `StoreEvents.AppCodeSaved` and `Store.notifyAppCodeSaved` tell which code this page saved for an app and, for an edit, which code it replaced. `publishZipRelease` also returns the package's `ui.js` as `code`.
 
 - Assigning is simpler, mostly on a phone. With up to six people to choose from the window lists them, without a search field, and **Invite someone else** takes an email address or Atomic ID.
 - Assign a task to someone by typing their email address. The app first says what they get access to: only this task, or the whole drive when no server hosts it. They are assigned once they accept, and until then the task shows that they are invited. With an atomic.place account the app mails the invite, otherwise you send the link yourself.
@@ -79,6 +413,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
 - Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
 
+- The New page finds apps and services: search for one by name, such as "github", to install or connect it there, also in a drive without a server ([#1867](https://github.com/ontola/atomic-server/issues/1867)). Experimental apps and services are marked as such and are only listed for a search by name. Get started has a new task, **Connect an app**, which opens the Apps page with every app in view.
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.

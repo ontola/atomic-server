@@ -80,6 +80,10 @@
 //! - The owner of an Inbox is the one agent that may read and write the
 //!   drive it is in; Inboxes in a shared drive are ignored, so nobody can
 //!   sign someone else up, and nobody else reads their Notifications.
+//! - Mail and push go to addresses the owner set in the Inbox of their
+//!   private drive: the one derived from their key, before an older one they
+//!   made and their agent names. An Inbox elsewhere still fills, when it is
+//!   their only one.
 //! - Edits are batched: changes to one resource for one recipient wait until
 //!   it has been quiet for [`Notifier::quiet_ms`] (at most
 //!   [`Notifier::max_wait_ms`] after the first) and become one Notification
@@ -100,9 +104,12 @@ use crate::{
     errors::AtomicResult,
     hierarchy,
     host::notifications::{
-        ACTOR, INBOX, NOTIFICATION, NOTIFICATION_KIND, NOTIFICATION_SOURCE, OCCURRED_AT, READ_AT,
+        unnamed, without_ids, ACTOR, INBOX, NOTIFICATION, NOTIFICATION_KIND, NOTIFICATION_SOURCE,
+        OCCURRED_AT, READ_AT,
     },
+    identifiers::identifier_kind,
     storelike::Query,
+    subject::DidKind,
     urls, Db, Resource, Storelike, Subject, Value,
 };
 
@@ -186,11 +193,30 @@ pub struct Prefs {
     pub language: String,
 }
 
+/// The drive an Inbox is in, as its owner sees it. The last one goes first
+/// when someone has several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InboxDrive {
+    /// Not their private drive. The Inbox still fills, but sends nothing out.
+    Other,
+    /// An older private drive: they made it and their agent names it.
+    Named,
+    /// The private drive derived from their key.
+    Derived,
+}
+
+impl InboxDrive {
+    pub fn is_private(self) -> bool {
+        self != InboxDrive::Other
+    }
+}
+
 /// An Inbox the notifier may deliver to, and whose it is.
 #[derive(Debug, Clone)]
 pub struct Owner {
     pub agent: String,
     pub inbox: String,
+    pub drive: InboxDrive,
     pub prefs: Prefs,
 }
 
@@ -300,7 +326,7 @@ fn classes_of(r: &Resource) -> Vec<String> {
     subjects(r, urls::IS_A)
 }
 
-fn strings(r: &Resource, prop: &str) -> Vec<String> {
+pub(crate) fn strings(r: &Resource, prop: &str) -> Vec<String> {
     match r.get(prop) {
         Ok(Value::Json(serde_json::Value::Array(items))) => items
             .iter()
@@ -393,8 +419,10 @@ fn mention_spans(text: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
     out
 }
 
-/// The message as a person reads it: each mention as `@label`.
-fn plain_text(text: &str) -> String {
+/// The message as a person reads it: each mention as `@label`, and one space
+/// after it. The composer puts one behind a picked name (`insertMention`) and
+/// many people type another; HTML shows those as one too.
+pub(crate) fn plain_text(text: &str) -> String {
     let mut out = String::new();
     let mut last = 0;
     for (range, _, label) in mention_spans(text) {
@@ -402,6 +430,12 @@ fn plain_text(text: &str) -> String {
         out.push('@');
         out.push_str(&label);
         last = range.end;
+        let rest = &text[last..];
+        let next = rest.trim_start_matches(' ');
+        let spaces = rest.len() - next.len();
+        if spaces > 1 && !next.is_empty() && !next.starts_with(['\r', '\n']) {
+            last += spaces - 1;
+        }
     }
     out.push_str(&text[last..]);
     out
@@ -481,11 +515,11 @@ pub(crate) async fn doc_item_of(store: &Db, task: &Resource, subject: &str) -> O
 /// task: the editor saves the task right after the document.
 const PENDING_TASK_MS: i64 = 60_000;
 
-fn name_of(r: &Resource) -> String {
+/// What a text calls `r`, None when it has no name. Never its subject.
+fn name_of(r: &Resource) -> Option<String> {
     text(r, urls::NAME)
         .or_else(|| text(r, urls::SHORTNAME))
         .or_else(|| text(r, urls::DESCRIPTION).map(|d| d.chars().take(60).collect()))
-        .unwrap_or_else(|| r.get_subject().to_string())
 }
 
 impl Notifier {
@@ -523,27 +557,8 @@ impl Notifier {
             let Some(agent) = self.owner_of(&inbox).await else {
                 continue;
             };
-            let subject = pure(&inbox.get_subject().to_string());
-            let email = text(&inbox, NOTIFY_EMAIL);
-            let email_frequency = match text(&inbox, EMAIL_FREQUENCY).as_deref() {
-                Some("daily") => Frequency::Daily,
-                Some("off") => Frequency::Off,
-                _ => Frequency::Instant,
-            };
-            out.insert(
-                subject.clone(),
-                Owner {
-                    agent,
-                    inbox: subject,
-                    prefs: Prefs {
-                        email,
-                        email_frequency,
-                        muted_kinds: strings(&inbox, MUTED_KINDS),
-                        push_endpoints: Vec::new(),
-                        language: text(&inbox, NOTIFY_LANGUAGE).unwrap_or_else(|| "en".into()),
-                    },
-                },
-            );
+            let owner = self.owner_from(&inbox, agent).await;
+            out.insert(owner.inbox.clone(), owner);
         }
         for reg in self.query_class(PUSH_REGISTRATION).await {
             let Some(parent) = text(&reg, urls::PARENT) else {
@@ -552,7 +567,9 @@ impl Notifier {
             if let (Some(owner), Some(endpoint)) =
                 (out.get_mut(&pure(&parent)), text(&reg, PUSH_ENDPOINT))
             {
-                if self.private_destination(reg.get_subject(), &owner.agent)
+                if owner.drive.is_private()
+                    && self.private_destination(reg.get_subject(), &owner.agent)
+                    && self.set_by(&reg, &owner.agent).await
                     && !owner.prefs.push_endpoints.contains(&endpoint)
                 {
                     owner.prefs.push_endpoints.push(endpoint);
@@ -562,9 +579,36 @@ impl Notifier {
         out
     }
 
+    /// `agent` as the owner of `inbox`, with the preferences stored on it. The
+    /// devices are resources of their own: [`Self::owners`] adds those.
+    async fn owner_from(&self, inbox: &Resource, agent: String) -> Owner {
+        let drive = self.inbox_drive(inbox, &agent).await;
+        let email = match text(inbox, NOTIFY_EMAIL) {
+            Some(email) if drive.is_private() && self.set_by(inbox, &agent).await => Some(email),
+            _ => None,
+        };
+        let email_frequency = match text(inbox, EMAIL_FREQUENCY).as_deref() {
+            Some("daily") => Frequency::Daily,
+            Some("off") => Frequency::Off,
+            _ => Frequency::Instant,
+        };
+        Owner {
+            agent,
+            inbox: pure(&inbox.get_subject().to_string()),
+            drive,
+            prefs: Prefs {
+                email,
+                email_frequency,
+                muted_kinds: strings(inbox, MUTED_KINDS),
+                push_endpoints: Vec::new(),
+                language: text(inbox, NOTIFY_LANGUAGE).unwrap_or_else(|| "en".into()),
+            },
+        }
+    }
+
     /// The one agent that may read and write the drive `inbox` is in. A drive
     /// that others read or write is not anyone's private drive.
-    async fn owner_of(&self, inbox: &Resource) -> Option<String> {
+    pub(crate) async fn owner_of(&self, inbox: &Resource) -> Option<String> {
         let drive = drive_of(&self.store, inbox).await?;
         let drive = self
             .store
@@ -585,6 +629,77 @@ impl Notifier {
                 .normalize_subject(&Subject::from(agent))
                 .to_string(),
         )
+    }
+
+    /// Which drive of `agent` the Inbox `inbox` is in.
+    async fn inbox_drive(&self, inbox: &Resource, agent: &str) -> InboxDrive {
+        // By its parents: `drive` on a resource is what its author says.
+        let parent = text(inbox, urls::PARENT);
+        let Some(drive) = self
+            .store
+            .event_ancestors(parent.as_deref())
+            .await
+            .and_then(|mut chain| chain.pop())
+        else {
+            return InboxDrive::Other;
+        };
+        let Ok(row) = self
+            .store
+            .get_resource_shallow(&Subject::from(drive.clone()))
+        else {
+            return InboxDrive::Other;
+        };
+        let is_agent = |by: Option<String>| by.is_some_and(|by| self.agent_id(&by) == agent);
+        if is_agent(row.private_drive_owner()) {
+            return InboxDrive::Derived;
+        }
+        if !is_agent(row.genesis_signer()) {
+            return InboxDrive::Other;
+        }
+        let Ok(profile) = self
+            .store
+            .get_resource(&Subject::from(agent.to_string()))
+            .await
+        else {
+            return InboxDrive::Other;
+        };
+        match text(&profile, urls::PRIVATE_DRIVE) {
+            Some(d) if canonicalize_scheme(&pure(&d)) == canonicalize_scheme(&drive) => {
+                InboxDrive::Named
+            }
+            _ => InboxDrive::Other,
+        }
+    }
+
+    /// Whether `agent` set what `resource`, in their private drive, says now:
+    /// they or this server ([`ensure_inbox`]) signed the last commit kept of
+    /// it or, when it was synced without commits, its creation.
+    async fn set_by(&self, resource: &Resource, agent: &str) -> bool {
+        let kept =
+            crate::envelopes::envelopes_checked(&self.store, resource.get_subject().as_str());
+        if kept.newest_unreadable {
+            return false;
+        }
+        let signer = match kept.rows.last() {
+            Some(row) => {
+                let Ok(commit) = crate::Commit::from_json_ad(&row.json) else {
+                    return false;
+                };
+                if commit.validate_signature(&self.store).await.is_err() {
+                    return false;
+                }
+                Some(commit.signer.to_string())
+            }
+            None => resource.genesis_signer(),
+        };
+        let Some(signer) = signer.map(|s| self.agent_id(&s)) else {
+            return false;
+        };
+        signer == agent
+            || self
+                .store
+                .get_default_agent()
+                .is_ok_and(|a| self.agent_id(a.subject.as_str()) == signer)
     }
 
     /// Rights are additive through both parent and drive. Every reachable ACL
@@ -663,8 +778,11 @@ impl Notifier {
     /// channels.
     pub async fn tick(&self, now: i64) -> AtomicResult<Vec<Delivery>> {
         let owners = self.owners().await;
-        let mut by_agent: HashMap<String, Owner> = owners
-            .values()
+        // One Inbox per person, by the drive it is in (see [`InboxDrive`]).
+        let mut ranked: Vec<&Owner> = owners.values().collect();
+        ranked.sort_by(|a, b| (a.drive, &b.inbox).cmp(&(b.drive, &a.inbox)));
+        let mut by_agent: HashMap<String, Owner> = ranked
+            .into_iter()
             .map(|o| (o.agent.clone(), o.clone()))
             .collect();
         let follows = self.follows(&owners).await;
@@ -1275,11 +1393,17 @@ impl Notifier {
                 continue;
             }
             // The line around the mention, with each `@` as its name.
+            let (someone, item) = unnamed(&owner.prefs.language);
             let mut labels = HashMap::new();
             for m in crate::document_text::resource_mentions(mention.line) {
                 if let std::collections::hash_map::Entry::Vacant(slot) = labels.entry(m.subject) {
                     let name = self.label(slot.key()).await;
-                    slot.insert(name);
+                    // An `@` can also name a page.
+                    let fallback = match identifier_kind(slot.key()) {
+                        Some(DidKind::Agent) => someone,
+                        _ => item,
+                    };
+                    slot.insert(name.unwrap_or_else(|| fallback.into()));
                 }
             }
             let line = crate::document_text::line_text(
@@ -1350,10 +1474,24 @@ impl Notifier {
     /// (`personalDrive`) when this server holds that drive and they have none
     /// yet: the client only makes one when it first records a notification,
     /// and being mentioned or given a task should not wait for that.
+    /// An Inbox elsewhere is only used for someone without a private drive here.
     async fn owner_for(&self, agent: &str, owners: &mut HashMap<String, Owner>) -> Option<Owner> {
-        if let Some(owner) = owners.get(agent) {
+        if let Some(owner) = owners.get(agent).filter(|o| o.drive.is_private()) {
             return Some(owner.clone());
         }
+        let known = owners.get(agent).cloned();
+        let Some(owner) = self.private_owner(agent).await else {
+            return known;
+        };
+        // The same one, with what they asked for.
+        if let Some(known) = known.filter(|k| k.inbox == owner.inbox) {
+            return Some(known);
+        }
+        owners.insert(agent.to_string(), owner.clone());
+        Some(owner)
+    }
+
+    async fn private_owner(&self, agent: &str) -> Option<Owner> {
         let resource = self
             .store
             .get_resource(&Subject::from(agent.to_string()))
@@ -1378,19 +1516,7 @@ impl Notifier {
         if self.owner_of(&inbox).await.as_deref() != Some(agent) {
             return None;
         }
-        let owner = Owner {
-            agent: agent.to_string(),
-            inbox: pure(&inbox.get_subject().to_string()),
-            prefs: Prefs {
-                email: None,
-                email_frequency: Frequency::Instant,
-                muted_kinds: Vec::new(),
-                push_endpoints: Vec::new(),
-                language: "en".into(),
-            },
-        };
-        owners.insert(agent.to_string(), owner.clone());
-        Some(owner)
+        Some(self.owner_from(&inbox, agent.to_string()).await)
     }
 
     fn queue_key(agent: &str, about: &str, kind: &str) -> Vec<u8> {
@@ -1558,22 +1684,22 @@ impl Notifier {
         Ok(out)
     }
 
-    async fn label(&self, subject: &str) -> String {
-        match self
+    /// The name of `subject`, None when this store does not know it.
+    async fn label(&self, subject: &str) -> Option<String> {
+        let r = self
             .store
             .get_resource(&Subject::from(subject.to_string()))
             .await
-        {
-            Ok(r) => name_of(&r),
-            Err(_) => subject.to_string(),
-        }
+            .ok()?;
+        name_of(&r)
     }
 
     async fn texts(&self, owner: &Owner, q: &Queued) -> (String, String) {
         let nl = owner.prefs.language.starts_with("nl");
+        let (someone, item) = unnamed(&owner.prefs.language);
         let mut names = Vec::new();
         for a in q.actors.iter().rev().take(2) {
-            names.push(self.label(a).await);
+            names.push(self.label(a).await.unwrap_or_else(|| someone.into()));
         }
         let who = match names.len() {
             0 => String::new(),
@@ -1585,7 +1711,7 @@ impl Notifier {
                 names[1]
             ),
         };
-        let what = self.label(&q.about).await;
+        let what = self.label(&q.about).await.unwrap_or_else(|| item.into());
         let title = match q.kind.as_str() {
             "announcement" => {
                 let t = q.title.clone().unwrap_or_else(|| what.clone());
@@ -1671,7 +1797,7 @@ impl Notifier {
                     if [urls::LAST_COMMIT, urls::LORO_UPDATE].contains(&p.as_str()) {
                         continue;
                     }
-                    labels.push(self.label(p).await);
+                    labels.extend(self.label(p).await);
                 }
                 let changes = if q.count == 1 {
                     if nl {
@@ -1908,11 +2034,21 @@ impl Notifier {
                 {
                     continue;
                 }
+                // One stored before ids were kept out of these texts.
+                let (someone, item) = unnamed(&owner.prefs.language);
+                let actor = text(&r, ACTOR).unwrap_or_default();
+                let name = self.label(&actor).await;
+                let actor = (actor.as_str(), name.as_deref().unwrap_or(someone));
                 lines.push(format!(
                     "- {}{}",
-                    name_of(&r),
+                    without_ids(
+                        &name_of(&r).unwrap_or_else(|| item.into()),
+                        actor,
+                        someone,
+                        Some(item)
+                    ),
                     text(&r, urls::DESCRIPTION)
-                        .map(|d| format!(": {d}"))
+                        .map(|d| format!(": {}", without_ids(&d, actor, someone, None)))
                         .unwrap_or_default()
                 ));
             }
@@ -1944,18 +2080,21 @@ impl Notifier {
 
 /// The Inbox of the private drive `drive`, created when missing (as the web
 /// app's `getOrCreateInbox` does), for tests and for clients that call in.
+///
+/// An Inbox that the drive names counts, also when it is not here: a device that
+/// was offline sends the drive before what is in it.
 pub async fn ensure_inbox(store: &Db, drive: &str) -> AtomicResult<String> {
-    let mut d = store
-        .get_resource(&Subject::from(drive.to_string()))
-        .await?;
-    if let Some(inbox) = subjects(&d, INBOX).into_iter().next() {
+    let named = store.get_resource(&Subject::from(drive)).await?;
+    if let Some(inbox) = subjects(&named, INBOX).into_iter().next() {
         return Ok(inbox);
     }
-    let inbox = store
-        .create_resource(INBOX_CLASS, drive, "Inbox", None)
-        .await?;
-    d.set_unsafe(INBOX.into(), Value::AtomicUrl(inbox.clone().into()))?;
-    d.save_locally(store).await?;
+    let (inbox, _) = crate::standard_slots::get_or_create_location(
+        store,
+        drive,
+        INBOX,
+        &crate::standard_slots::INBOX,
+    )
+    .await?;
     Ok(inbox)
 }
 

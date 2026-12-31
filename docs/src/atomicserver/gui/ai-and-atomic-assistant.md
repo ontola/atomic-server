@@ -13,11 +13,12 @@ AtomicServer integrates with large language models (LLMs) via two main providers
 
 ## Configuring AI
 
-Before you start using the AI features you will need to configure an AI provider. This is straightforward and can be done on the settings page.
+Before you start using the AI features you need to choose an AI provider. Open the settings page and click one under "AI" → "AI provider"; new chats use it right away.
+If you are signed in to an account with AI credits, "atomic.place (included)" is there too and needs no setup.
 
 ### OpenRouter
 
-If you want to use OpenRouter, you will need an OpenRouter account with some credits. You can link it to AtomicServer by clicking the "Login with OpenRouter" button or pasting your API key in the text field.
+If you want to use OpenRouter, you will need an OpenRouter account with some credits. Click "OpenRouter" and link it to AtomicServer by clicking the "Login with OpenRouter" button or pasting your API key in the text field.
 
 ### Ollama
 
@@ -34,11 +35,8 @@ Next start the server:
 ollama serve
 ```
 
-Now in your AtomicServer go to the settings page, scroll down to the AI settings and under "AI Providers" click on Ollama.
-There you can enter the URL of your Ollama server.
-If you are running this server on the same machine as your browser, you can use `http://localhost:11434/api` as the URL.
-Next you need to configure an agent to use the model. To do this go to an AI chat or open the AI sidebar and click on the agent in the chat input.
-Click on the edit button and change the model to your desired Ollama model.
+Now click "Ollama" under "AI provider". One of your installed models is picked for you; choose another from the list below it if you like.
+AtomicServer looks for Ollama on the machine of your browser (`http://localhost:11434`). Change the "Ollama URL" if it runs elsewhere.
 
 ## Using AI
 

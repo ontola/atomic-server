@@ -101,6 +101,24 @@ await note.save();                  // one signed commit; a move does not save i
 `save()` and `isDirty` is `true` meanwhile. After the save the old parent's
 `watchChildren` drops the note and the new parent's lists it.
 
+## Undo what a tool did
+
+```dart
+final recorder = ChangeRecorder(store);
+await recorder.run(() => tool.execute(input)); // every save and destroy in it
+recorder.changes;                              // one per resource
+final result = await recorder.undo();          // or undo(subject), keep()
+result.left;                                   // changed by others since: not touched
+```
+
+The recorded code needs no changes, and what the person edits meanwhile is not
+recorded. Old values are written back as ordinary signed edits; an added
+resource is destroyed, or what `takeOut` does with it (such as marking it as
+removed). A destroyed resource is made again under a new subject
+(`result.restored`), with its children and without the text of a document. The
+recorder lives in memory. `Resource.undo` is something else: it takes back list
+edits of one resource.
+
 ## Search, children, watch
 
 ```dart

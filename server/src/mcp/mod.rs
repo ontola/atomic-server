@@ -17,6 +17,8 @@
 //! `/commit` or on the WebSocket: a token is proof to this handler only.
 
 pub mod activity;
+pub mod app;
+pub mod app_check;
 pub mod compact;
 pub mod endpoint;
 #[cfg(feature = "wasm-plugins")]
@@ -26,4 +28,6 @@ pub mod schema;
 pub mod sh;
 pub mod tokens;
 pub mod tools;
+pub mod website;
+pub mod website_check;
 pub mod write;

@@ -263,7 +263,18 @@ async fn run_unlimited(
         Arc::new(budget),
     )
     .await
-    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    .map_err(|e| {
+        // The store's words for it are for app clients.
+        let refused = appstate
+            .store
+            .sync_policy()
+            .not_enrolled_message(&found.drive);
+        if e.message.contains(&refused) {
+            super::write::not_hosted(&found.drive)
+        } else {
+            format!("{}: {}", e.code, e.message)
+        }
+    })?;
 
     serde_json::from_str(&result).map_err(|e| e.to_string())
 }

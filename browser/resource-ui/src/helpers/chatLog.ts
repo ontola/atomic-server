@@ -168,8 +168,10 @@ export async function queryPages(
   property: string,
   value: string,
   drive?: string,
+  /** The server of `drive`, when that is not the one in use. */
+  server?: string,
 ): Promise<string[]> {
-  const builder = new CollectionBuilder(store)
+  const builder = new CollectionBuilder(store, server)
     .setProperty(property)
     .setValue(value)
     .setFilters(ONLY_CHAT_LOGS)

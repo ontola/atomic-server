@@ -7,6 +7,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import { getOrCreateContactsTable, moveLooseContacts } from './contactsTable';
 
 export interface PendingInvite {
   /** The Contact in the inviter's private drive. */
@@ -23,7 +24,8 @@ export interface PendingInvite {
  * An invite sent by email is kept as a Contact in the inviter's own private
  * drive, never on the shared resource, so the address stays private. The
  * address is not stored anywhere an Agent could be matched to it, so the
- * Contact stays until the inviter removes it.
+ * Contact stays until the inviter removes it. It is a row of the drive's
+ * Contacts table.
  */
 export function pendingInviteQuery(
   privateDrive: string | undefined,
@@ -80,10 +82,32 @@ export function toPendingInvite(resource: Resource): PendingInvite | undefined {
   };
 }
 
-/** Resolves to the saved Contacts, in the order of `emails`. */
-export async function savePendingInvites(
+/**
+ * Where new Contacts go. The invite itself may already have been sent, so
+ * without a table they still have to be recorded: right under the drive, as
+ * older versions did. Nothing lists them there, and they move later.
+ */
+async function contactsParent(
   store: Store,
   privateDrive: string,
+): Promise<string> {
+  try {
+    const table = await getOrCreateContactsTable(store, privateDrive);
+    const warn = (e: unknown) =>
+      console.warn('[contacts] Could not move every contact', e);
+    void moveLooseContacts(store, privateDrive, table).catch(warn);
+
+    return table;
+  } catch (e) {
+    console.warn('[contacts] Could not open the Contacts table', e);
+
+    return privateDrive;
+  }
+}
+
+async function saveContacts(
+  store: Store,
+  parent: string,
   target: string,
   emails: string[],
   role: 'read' | 'write',
@@ -93,7 +117,7 @@ export async function savePendingInvites(
   return Promise.all(
     emails.map(async email => {
       const contact = await store.newResource({
-        parent: privateDrive,
+        parent,
         isA: contacts.classes.contact,
         propVals: pendingInviteProps({ email, target, role, sentAt }),
         propDatatypes: {
@@ -111,12 +135,28 @@ export async function savePendingInvites(
   );
 }
 
-/** Records that an invite link for `target` was copied. */
+/** Resolves to the saved Contacts, in the order of `emails`. */
+export async function savePendingInvites(
+  store: Store,
+  privateDrive: string,
+  target: string,
+  emails: string[],
+  role: 'read' | 'write',
+): Promise<string[]> {
+  const parent = await contactsParent(store, privateDrive);
+
+  return saveContacts(store, parent, target, emails, role);
+}
+
+/**
+ * Records that an invite link for `target` was copied. Not a person, so it is
+ * kept out of the Contacts table; only the Share dialog of `target` lists it.
+ */
 export async function savePendingInviteLink(
   store: Store,
   privateDrive: string,
   target: string,
   role: 'read' | 'write',
 ): Promise<void> {
-  await savePendingInvites(store, privateDrive, target, [''], role);
+  await saveContacts(store, privateDrive, target, [''], role);
 }

@@ -201,3 +201,133 @@ async fn the_same_operations_sequentially_keep_everything() {
         "sequential local edits and peer applies must not lose anything"
     );
 }
+
+/// A Cloud Vault pull merges another device's segments into the store, the
+/// way the desktop app does it: on a thread with a runtime of its own, while
+/// the node keeps taking commits. Neither side may lose an edit.
+mod vault_import {
+    use super::*;
+    use atomic_lib::vault::{
+        dek::DriveVaultKey,
+        store::MemoryVaultStore,
+        sync::{
+            commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch,
+            import_vault_objects, CheckpointPolicy,
+        },
+    };
+    use std::collections::BTreeMap;
+
+    const PSEUDONYM: &str = "race";
+
+    fn key() -> DriveVaultKey {
+        DriveVaultKey::from_bytes([5; 32], 1)
+    }
+
+    /// Seal what changed on `store` since its last segment.
+    async fn back_up(
+        store: &atomic_lib::Db,
+        drive: &str,
+        vault: &MemoryVaultStore,
+        lane: &str,
+        segment: u32,
+        has_checkpoint: bool,
+    ) -> String {
+        let policy = CheckpointPolicy {
+            max_segments: u32::MAX,
+            bytes_ratio: f64::MAX,
+            ..Default::default()
+        };
+        let summary = export_vault_segment(
+            store,
+            &drive.into(),
+            &key(),
+            vault,
+            PSEUDONYM,
+            lane,
+            segment,
+            1,
+            has_checkpoint,
+            &BTreeMap::new(),
+            policy,
+        )
+        .await
+        .unwrap()
+        .expect("there is something to back up");
+        commit_lane_state(store, PSEUDONYM, lane, segment).unwrap();
+        summary.object_key
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_local_edit_racing_a_vault_import_keeps_both() {
+        let (lane_a, lane_b) = ("a".repeat(64), "b".repeat(64));
+        let vault = MemoryVaultStore::new();
+        let store = atomic_lib::Db::init_temp("vault_import_race_a")
+            .await
+            .unwrap();
+        let canvas = new_canvas(&store, "Vault race canvas").await;
+        let drive = store
+            .get_resource(&canvas.as_str().into())
+            .await
+            .unwrap()
+            .get(atomic_lib::urls::PARENT)
+            .unwrap()
+            .to_string();
+        back_up(&store, &drive, &vault, &lane_a, 1, false).await;
+
+        // The other device writes one segment for each edit.
+        let other = atomic_lib::Db::init_temp("vault_import_race_b")
+            .await
+            .unwrap();
+        other.setup("Bob").await.unwrap();
+        import_vault_batch(
+            &other,
+            &key(),
+            &vault,
+            &drive_prefix(PSEUDONYM),
+            Some((PSEUDONYM, &lane_b)),
+        )
+        .await
+        .unwrap();
+        let mut segments = Vec::new();
+        for round in 0..ROUNDS {
+            peer_apply(&other, &canvas, round).await;
+            segments.push(back_up(&other, &drive, &vault, &lane_b, round as u32 + 1, true).await);
+        }
+
+        let imports = {
+            let (store, lane_a) = (store.clone(), lane_a.clone());
+            std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(async {
+                    for segment in segments {
+                        import_vault_objects(
+                            &store,
+                            &key(),
+                            &vault,
+                            &[segment],
+                            Some((PSEUDONYM, &lane_a)),
+                        )
+                        .await
+                        .unwrap();
+                    }
+                })
+            })
+        };
+        for round in 0..ROUNDS {
+            local_edit(&store, &canvas, round).await;
+        }
+        tokio::task::spawn_blocking(|| imports.join().unwrap())
+            .await
+            .unwrap();
+
+        let survived = stroke_count(&store, &canvas).await;
+        assert_eq!(
+            survived,
+            ROUNDS * 2,
+            "a local commit racing a vault import was overwritten"
+        );
+    }
+}

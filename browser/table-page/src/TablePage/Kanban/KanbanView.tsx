@@ -36,6 +36,7 @@ import { styled } from 'styled-components';
 import { useDragSensors } from '@tomic/table';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import {
+  setTaskWorkflow,
   taskRoles,
   toggleTaskRole,
   useTaskWorkflow,
@@ -66,11 +67,10 @@ import {
 import { setRowDefault } from '../rowDefaults.js';
 import { applyTaskCompletion } from '../taskCompletion.js';
 import { useAllMembers } from '../helpers/useAllMembers.js';
-import { useCreateRow } from '../helpers/useCreateRow.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { optionSubjects, useColumnConstraint } from '../useColumnConstraint.js';
 
 interface KanbanViewProps {
-  /** The Table resource; new cards are created as its children. */
   tableSubject: string;
   tableClass: Resource;
   /** Every property of the class (used to find/adopt a group-by enum). */
@@ -82,6 +82,7 @@ interface KanbanViewProps {
   viewGroupBy: string | undefined;
   setViewGroupBy: (property: string) => void;
   readOnly: boolean;
+  createRow: CreateRow;
 }
 
 const MAX_CARD_FIELDS = 3;
@@ -96,19 +97,26 @@ export function KanbanView({
   viewGroupBy,
   setViewGroupBy,
   readOnly,
+  createRow,
 }: KanbanViewProps): JSX.Element {
   const store = useStore();
   const sensors = useDragSensors();
   const table = useResource(tableSubject);
 
   // A Status column the board creates itself starts new rows in Todo, the same
-  // as one a template sets up.
+  // as one a template sets up, and its Done completes a task.
   const handleStatusCreated = useCallback(
     async (property: string, tagsByName: Record<string, string>) => {
-      const todo = tagsByName[DEFAULT_STATUS_TAGS[0].name];
+      const [todo, doing, done] = DEFAULT_STATUS_TAGS.map(
+        ({ name }) => tagsByName[name],
+      );
 
       if (todo) {
         await setRowDefault(table, property, [todo]);
+      }
+
+      if (todo && doing && done) {
+        await setTaskWorkflow(table, { status: property, todo, doing, done });
       }
     },
     [table],
@@ -295,7 +303,6 @@ export function KanbanView({
   // with its group-by property preset to that column's tag (empty for the
   // "No status" column, even when the table has a default lane). The table's
   // other row defaults apply (see `useCreateRow`).
-  const createRow = useCreateRow(tableSubject, tableClass);
   const handleCreateCard = useCallback(
     async (tagSubject: string | undefined, name: string) => {
       const trimmed = name.trim();

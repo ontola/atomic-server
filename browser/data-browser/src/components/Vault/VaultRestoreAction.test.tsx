@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
+import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
+import { readDriveListChanges } from '../../helpers/managed/driveListChanges';
 import { VaultRestoreAction, resetAutoRestored } from './VaultRestoreAction';
 
 const mocks = vi.hoisted(() => ({
@@ -23,15 +31,19 @@ vi.mock('../../helpers/managed/api', () => ({
   hasManagedApi: () => mocks.hasManagedApi,
   managedFetch: (...args: unknown[]) => mocks.managedFetch(...args),
 }));
+vi.mock('../../helpers/managed/session', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../helpers/managed/session')>()),
+  hasManagedSession: async () => true,
+}));
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
-  useStore: () => ({ getAgent: () => mocks.agent }),
+  useStore: () => ({
+    getAgent: () => mocks.agent,
+    getClientDb: () => undefined,
+    resources: new Map(),
+  }),
 }));
-vi.mock('../../helpers/managed/useDriveVault', () => ({
-  useDriveVault: () => mocks.vault,
-}));
-
 vi.mock('../../hooks/useSavedDrives', () => ({
   useSavedDrives: () => [mocks.saved, vi.fn(), mocks.unsave],
 }));
@@ -49,10 +61,11 @@ vi.mock('../../helpers/AppSettings', () => ({
 }));
 
 const restore = vi.fn();
+const vault = () => mocks.vault as unknown as UseVaultBackup;
 
 function setVault(over: Record<string, unknown> = {}) {
   mocks.vault = {
-    status: { state: 'on', details: { confirmed_objects: 2 } },
+    status: { state: 'on', enrollment: {}, details: { confirmed_objects: 2 } },
     busy: false,
     error: null,
     restoreProgress: null,
@@ -64,13 +77,18 @@ function setVault(over: Record<string, unknown> = {}) {
 function show(subject = 'atomic:drive1', autoStart = true) {
   return render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <VaultRestoreAction subject={subject} autoStart={autoStart} />
+      <VaultRestoreAction
+        subject={subject}
+        vault={vault()}
+        autoStart={autoStart}
+      />
     </ThemeProvider>,
   );
 }
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   resetAutoRestored();
   restore.mockReset();
   mocks.agent = { subject: 'did:ad:agent:x' };
@@ -92,11 +110,11 @@ describe('VaultRestoreAction', () => {
     const { rerender } = show();
 
     expect(restore).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/This drive has an encrypted backup/)).toBeTruthy();
+    expect(screen.getByText(/There is an encrypted backup/)).toBeTruthy();
 
     rerender(
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-        <VaultRestoreAction subject='atomic:drive1' autoStart />
+        <VaultRestoreAction subject='atomic:drive1' vault={vault()} autoStart />
       </ThemeProvider>,
     );
     expect(restore).toHaveBeenCalledTimes(1);
@@ -126,15 +144,42 @@ describe('VaultRestoreAction', () => {
     setVault({ busy: true, restoreProgress: 0.25 });
     show();
 
-    expect(screen.getByText('Restoring this drive… 25%')).toBeTruthy();
+    expect(screen.getByText('Restoring from Cloud Vault: 25%')).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('25');
+    expect(
+      screen.queryByRole('button', { name: /Retry|Try again/ }),
+    ).toBeNull();
   });
 
-  it('does not start without a backup or a signed-in agent', () => {
-    setVault({ status: { state: 'on', details: { confirmed_objects: 0 } } });
+  it('says what goes on after the download', () => {
+    setVault({ busy: true, restoreProgress: 1 });
     show();
-    expect(restore).not.toHaveBeenCalled();
-    cleanup();
 
+    expect(screen.getByRole('status').textContent).toBe(
+      'Putting your documents in place…',
+    );
+    expect(screen.queryByText(/100%/)).toBeNull();
+  });
+
+  it('names the drive when the account knows its name', () => {
+    setVault({
+      busy: true,
+      status: {
+        state: 'on',
+        enrollment: { drive_name: 'Holiday' },
+        details: { confirmed_objects: 2 },
+      },
+    });
+    show();
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Bringing “Holiday” to this device',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('does not start without a signed-in agent', () => {
     setVault();
     mocks.agent = undefined;
     show();
@@ -187,7 +232,7 @@ describe('VaultRestoreAction', () => {
       expect(restore).not.toHaveBeenCalled();
     });
 
-    it('also marks the drive removed for the account, never deleting the backup', () => {
+    it('also takes the drive off the list of the account', async () => {
       setVault({ error: missing });
       show('atomic:drive1');
 
@@ -195,31 +240,17 @@ describe('VaultRestoreAction', () => {
         screen.getByRole('button', { name: /Remove from my drives/ }),
       );
 
-      expect(mocks.managedFetch).toHaveBeenCalledTimes(1);
-      const [path, init] = mocks.managedFetch.mock.calls[0];
-      expect(path).toBe('/drives/remove');
-      expect(init.method).toBe('POST');
-      expect(JSON.parse(init.body)).toEqual({
-        drive_subject: 'atomic:drive1',
-        forget_only: true,
-      });
-    });
-
-    it('still forgets locally and navigates when the request fails', async () => {
-      setVault({ error: missing });
-      mocks.managedFetch.mockRejectedValue(new Error('offline'));
-      show('atomic:drive1');
-
-      fireEvent.click(
-        screen.getByRole('button', { name: /Remove from my drives/ }),
+      // Kept for the next time the account answers.
+      await waitFor(() =>
+        expect(readDriveListChanges('did:ad:agent:x')).toMatchObject([
+          { entry: { drive_subject: 'atomic:drive1' }, removed: true },
+        ]),
       );
-      await Promise.resolve();
-
-      expect(mocks.unhistory).toHaveBeenCalledWith('atomic:drive1');
+      expect(mocks.managedFetch).not.toHaveBeenCalled();
       expect(mocks.navigate).toHaveBeenCalledTimes(1);
     });
 
-    it('sends no request without a managed API', () => {
+    it('keeps nothing for an account without a managed API', () => {
       setVault({ error: missing });
       mocks.hasManagedApi = false;
       show('atomic:drive1');
@@ -228,7 +259,7 @@ describe('VaultRestoreAction', () => {
         screen.getByRole('button', { name: /Remove from my drives/ }),
       );
 
-      expect(mocks.managedFetch).not.toHaveBeenCalled();
+      expect(readDriveListChanges('did:ad:agent:x')).toEqual([]);
       expect(mocks.navigate).toHaveBeenCalledTimes(1);
     });
 

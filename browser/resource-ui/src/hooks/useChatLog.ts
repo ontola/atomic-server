@@ -28,6 +28,8 @@ export function useChatLogPages(
   drive?: string,
   /** Conversations hold sealed messages and no log. */
   enabled = true,
+  /** The server of `drive`, when that is not the one in use. */
+  server?: string,
 ): {
   pages: string[];
   ready: boolean;
@@ -47,7 +49,7 @@ export function useChatLogPages(
       sort_desc: false,
       drive,
     },
-    { pageSize: 100, preferServer: true },
+    { pageSize: 100, preferServer: true, server },
   );
   const [state, setState] = useState<{
     scope: string;
@@ -188,8 +190,3 @@ export function useChatLogKeys(pages: string[]): ReadonlySet<string> {
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
-
-/** How many messages the pages hold in all. */
-export function useChatLogCount(pages: string[]): number {
-  return useChatLogKeys(pages).size;
-}

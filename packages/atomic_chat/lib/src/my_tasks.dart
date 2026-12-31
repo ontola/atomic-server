@@ -20,44 +20,62 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
-/// What is under a task's title, in order: its project (the table or document
-/// it is in; none straight in the drive, as on the web), how far a routine is
-/// and when it is due. The watch leaves the project out (`Item.details` in
-/// flutter/wear).
+/// What is under a task's title, in order: its [drive], its project (the table
+/// or document it is in; none straight in the drive, as on the web), how many
+/// [subtasks] are done, how far a routine is and when it is due. The watch
+/// leaves the project out (`Item.details` and `counted` in flutter/wear).
 List<String> taskDetails(BuildContext context, TaskItem task,
-        {DateTime? now}) =>
-    _details(context, task.parentName, task.progress, task.due, now);
+        {List<Subtask> subtasks = const [],
+        String drive = '',
+        DateTime? now}) =>
+    [
+      if (drive.isNotEmpty) drive,
+      ..._details(context, task.parentName, task.progress, task.due, now,
+          count: subtasks.isEmpty ? '' : subtaskCount(subtasks)),
+    ];
+
+/// How many of [subtasks] are done: `2/4`.
+String subtaskCount(List<Subtask> subtasks) =>
+    '${subtasks.where((s) => s.done).length}/${subtasks.length}';
 
 /// What is under a listed resource's title, for [resourceDetailLine]: what My
-/// tasks says of a task and whose it is, else its kind (the place it is in when
-/// the kind has no name here); then its [drive].
+/// tasks says of a task, its [drive] first, and whose it is; else its kind (the
+/// place it is in when the kind has no name here), then its [drive].
 List<String> resourceDetails(
     BuildContext context, String className, ResourcePicture? about,
     {String drive = '', DateTime? now}) {
   final task = about?.task;
   final parent = about?.parentName ?? '';
-  final kind = classLabel(className);
+  final kind = classLabel(className, tOf(context));
   return [
     if (task != null) ...[
+      drive,
       ..._details(context, parent, task.progress, task.due, now),
       task.assignees,
-    ] else
+    ] else ...[
       kind.isEmpty ? parent : kind,
-    drive,
+      drive,
+    ],
   ].where((s) => s.isNotEmpty).toList();
 }
 
-/// [resourceDetails] on one line, null when there is nothing to say.
-Widget? resourceDetailLine(List<String> details, ResourcePicture? about) =>
-    details.isEmpty
-        ? null
-        : taskDetailLine(details,
-            project: about?.task == null ? '' : about!.parentName,
-            // Names and a drive can be long: the project keeps some room.
-            restShare: 0.75);
+/// [resourceDetails] on one line, null when there is nothing to say. [drive] is
+/// the one given there.
+Widget? resourceDetailLine(List<String> details, ResourcePicture? about,
+    {String drive = ''}) {
+  if (details.isEmpty) return null;
+  final task = about?.task != null;
+  final project = task ? about!.parentName : '';
+  return taskDetailLine(details,
+      drive: task ? drive : '',
+      project: project,
+      // The assignees can be long: the names before them keep some room.
+      restShare: drive.isEmpty || project.isEmpty ? 0.75 : 0.6);
+}
 
 List<String> _details(BuildContext context, String parentName, String progress,
-    String dueDay, DateTime? now) {
+    String dueDay, DateTime? now,
+    {String count = ''}) {
   final t = tOf(context);
   now ??= DateTime.now();
   final date = DateTime.tryParse(dueDay);
@@ -68,30 +86,143 @@ List<String> _details(BuildContext context, String parentName, String progress,
           : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
               ? t('Tomorrow')
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
-  return [parentName, progress, due]
+  return [parentName, count, progress, due]
       .where((s) => s.isNotEmpty)
       .toList();
 }
 
-/// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
-/// fit, the [project] is cut off and the rest stays, up to [restShare] of the
-/// line.
+/// [taskDetails] on one line: `Work · Project tasks · 1/2 · Today`. When it does
+/// not fit, the [drive] and the [project] are cut off, the drive to at most half
+/// of their room, and the rest stays, up to [restShare] of the line. [count]
+/// stands in for that of the subtasks in [details].
 Widget taskDetailLine(List<String> details,
-    {required String project, double restShare = 1}) {
-  final named = project.isNotEmpty;
-  final rest = details.skip(named ? 1 : 0).map((s) => ' · $s').join();
+    {required String project,
+    String drive = '',
+    Widget? count,
+    double restShare = 1}) {
+  final names = [drive, project].where((s) => s.isNotEmpty).toList();
+  final named = names.isNotEmpty;
+  final rest = details.skip(names.length + (count == null ? 0 : 1));
+  final tail = rest.map((s) => ' · $s').join();
   Text text(String s) =>
       Text(s, maxLines: 1, overflow: TextOverflow.ellipsis);
   return LayoutBuilder(
     builder: (_, box) => Row(children: [
-      if (named) Flexible(child: text(project)),
+      if (names.length == 1) Flexible(child: text(names.single)),
+      if (names.length == 2)
+        Flexible(
+          child: LayoutBuilder(
+            builder: (_, room) =>
+                Row(mainAxisSize: MainAxisSize.min, children: [
+              ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: room.maxWidth / 2),
+                  child: text(drive)),
+              Flexible(child: text(' · $project')),
+            ]),
+          ),
+        ),
       ConstrainedBox(
         constraints:
             BoxConstraints(maxWidth: box.maxWidth * (named ? restShare : 1)),
-        child: text(named ? rest : details.join(' · ')),
+        child: count == null
+            ? text(named ? tail : details.join(' · '))
+            : Text.rich(
+                TextSpan(children: [
+                  if (named) const TextSpan(text: ' · '),
+                  WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      // The span scales its child with the text already.
+                      child: MediaQuery.withNoTextScaling(child: count)),
+                  if (tail.isNotEmpty) TextSpan(text: tail),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
       ),
     ]),
   );
+}
+
+/// The count of a task's [subtasks] in its detail line, and the button that
+/// unfolds them, as on the web. [row] builds the row of the task with the count
+/// it is given. The line is less high than a finger, so the button is laid over
+/// the row around the count.
+class SubtaskUnfold extends StatefulWidget {
+  final String subject;
+  final String title;
+  final List<Subtask> subtasks;
+  final bool open;
+  final VoidCallback onToggle;
+  final Widget Function(Widget count) row;
+
+  const SubtaskUnfold(
+      {super.key,
+      required this.subject,
+      required this.title,
+      required this.subtasks,
+      required this.open,
+      required this.onToggle,
+      required this.row});
+
+  @override
+  State<SubtaskUnfold> createState() => _SubtaskUnfoldState();
+}
+
+class _SubtaskUnfoldState extends State<SubtaskUnfold> {
+  final _count = LayerLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final subtasks = widget.subtasks;
+    final label = tOf(context)('{done} of {total} subtasks done', {
+      'done': subtasks.where((s) => s.done).length,
+      'total': subtasks.length
+    });
+    final count = ExcludeSemantics(
+      child: CompositedTransformTarget(
+        link: _count,
+        child: Builder(builder: (context) {
+          final color =
+              widget.open ? c.main : DefaultTextStyle.of(context).style.color;
+          // An icon keeps it apart from a routine's own `1/2`.
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.checklist_rounded, size: 14, color: color),
+            const SizedBox(width: 3),
+            Text(subtaskCount(subtasks), style: TextStyle(color: color)),
+          ]);
+        }),
+      ),
+    );
+    return Stack(children: [
+      widget.row(count),
+      PositionedDirectional(
+        top: 0,
+        start: 0,
+        child: CompositedTransformFollower(
+          link: _count,
+          showWhenUnlinked: false,
+          targetAnchor: Alignment.center,
+          followerAnchor: Alignment.center,
+          // Down to the edge of the row, which leaves the title more room.
+          offset: const Offset(0, 1),
+          child: Semantics(
+            button: true,
+            expanded: widget.open,
+            label: '$label ${widget.title}',
+            onTap: widget.onToggle,
+            excludeSemantics: true,
+            child: InkResponse(
+              key: ValueKey('task-subtasks-${widget.subject}'),
+              onTap: widget.onToggle,
+              mouseCursor: SystemMouseCursors.click,
+              radius: 22,
+              child: const SizedBox(width: kMinInteractiveDimension, height: 44),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
 }
 
 /// The web's `LuUserRoundPen` (lucide.dev, ISC), which Material Icons lacks.
@@ -168,6 +299,96 @@ class PostponeSwipe extends StatelessWidget {
         ),
         child: child,
       ),
+    );
+  }
+}
+
+/// The last line of a task's unfolded subtasks: a name and Enter add one, and
+/// the field stays for the next. On the grid of the rows above it.
+class AddSubtaskField extends StatefulWidget {
+  final ValueChanged<String> onAdd;
+
+  /// How many subtasks are above it.
+  final int count;
+
+  const AddSubtaskField({super.key, required this.onAdd, required this.count});
+
+  @override
+  State<AddSubtaskField> createState() => _AddSubtaskFieldState();
+}
+
+class _AddSubtaskFieldState extends State<AddSubtaskField> {
+  final _name = TextEditingController();
+  final _focus = FocusNode();
+
+  /// A subtask just added pushes the field down, out of a full panel: keep it
+  /// in view for the next one.
+  @override
+  void didUpdateWidget(AddSubtaskField old) {
+    super.didUpdateWidget(old);
+    if (widget.count <= old.count || !_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focus.hasFocus) {
+        Scrollable.ensureVisible(context,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _add() {
+    final title = _name.text.trim();
+    if (title.isEmpty) return _focus.unfocus();
+    _name.clear();
+    widget.onAdd(title);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final m = SidebarMetrics.of(context);
+    final label = tOf(context)('Add subtask');
+    return Padding(
+      padding:
+          EdgeInsetsDirectional.only(start: m.hPad + m.indent, end: m.hPad),
+      child: Row(children: [
+        SizedBox(
+            width: m.iconSlot,
+            child: Icon(Icons.add, size: m.iconSize, color: c.textSecondary)),
+        SizedBox(width: m.gap),
+        Expanded(
+          child: TextField(
+            controller: _name,
+            focusNode: _focus,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onEditingComplete: _add,
+            // The letter spacing of the names above it, not of a text field.
+            style: TextStyle(
+                color: c.textPrimary,
+                fontSize: m.textSize,
+                height: m.compact ? 1.2 : null,
+                letterSpacing: 0),
+            decoration: InputDecoration(
+              hintText: label,
+              hintStyle: TextStyle(color: c.textSecondary, letterSpacing: 0),
+              border: InputBorder.none,
+              isDense: m.compact,
+              contentPadding:
+                  m.compact ? const EdgeInsets.symmetric(vertical: 6) : null,
+              constraints: BoxConstraints(
+                  minHeight:
+                      m.compact ? m.rowHeight : kMinInteractiveDimension),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

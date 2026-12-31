@@ -13,7 +13,8 @@ type RefusedDriveStore = Pick<
   | 'normalizeSubject'
   | 'getResource'
   | 'getAgent'
->;
+> &
+  Partial<Pick<Store, 'requireOnlineWrites'>>;
 
 /**
  * Whether `drive` is something other people depend on this node for. An
@@ -86,6 +87,10 @@ async function decideRefusedDrive(
   lookup: EnrollmentLookup = () => getManagedEnrollments(true),
 ): Promise<HealOutcome> {
   if (store.isUnhostedDrive(drive)) return 'healed';
+
+  // The desktop app keeps no drive without a server, so waiting changes
+  // nothing. The edits stay queued.
+  if (store.requireOnlineWrites) return 'keep';
 
   const movable = await mayMoveToBrowser(store, drive);
 

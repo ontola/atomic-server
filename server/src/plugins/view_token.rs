@@ -35,6 +35,8 @@ const SWEEP_AT: usize = 256;
 struct Grant {
     drive: String,
     plugin: String,
+    /// The code the token was minted for.
+    code: blake3::Hash,
     expires_at: i64,
 }
 
@@ -44,8 +46,9 @@ pub struct ViewTokens {
 }
 
 impl ViewTokens {
-    /// A token that admits exactly one plugin's source, for a few minutes.
-    pub fn mint(&self, drive: &str, plugin: &str, now: i64) -> String {
+    /// A token that admits exactly one plugin's source, for a few minutes, as
+    /// long as that source still has the hash `code`.
+    pub fn mint(&self, drive: &str, plugin: &str, code: blake3::Hash, now: i64) -> String {
         let token = random_token();
         let mut grants = self.grants.lock().expect("view token lock");
 
@@ -58,6 +61,7 @@ impl ViewTokens {
             Grant {
                 drive: drive.to_string(),
                 plugin: plugin.to_string(),
+                code,
                 expires_at: now + TTL_MS,
             },
         );
@@ -65,25 +69,24 @@ impl ViewTokens {
         token
     }
 
-    /// Whether this token admits this exact plugin, right now.
+    /// The hash of the code this token was minted for, if it admits this exact
+    /// plugin right now.
     ///
     /// Scoped rather than merely valid: a token minted for one plugin must not
     /// read another's source, or a drive with one shared app would expose
     /// every app on it.
-    pub fn admits(&self, token: &str, drive: &str, plugin: &str, now: i64) -> bool {
+    pub fn admits(&self, token: &str, drive: &str, plugin: &str, now: i64) -> Option<blake3::Hash> {
         let mut grants = self.grants.lock().expect("view token lock");
 
-        let Some(grant) = grants.get(token) else {
-            return false;
-        };
+        let grant = grants.get(token)?;
 
         if grant.expires_at <= now {
             grants.remove(token);
 
-            return false;
+            return None;
         }
 
-        grant.drive == drive && grant.plugin == plugin
+        (grant.drive == drive && grant.plugin == plugin).then_some(grant.code)
     }
 }
 
@@ -107,38 +110,46 @@ mod tests {
 
     const NOW: i64 = 1_000_000;
 
+    fn code() -> blake3::Hash {
+        blake3::hash(b"code")
+    }
+
     #[test]
     fn a_token_admits_the_plugin_it_was_minted_for() {
         let tokens = ViewTokens::default();
-        let token = tokens.mint("drive", "plugin", NOW);
+        let token = tokens.mint("drive", "plugin", code(), NOW);
 
-        assert!(tokens.admits(&token, "drive", "plugin", NOW));
+        assert_eq!(tokens.admits(&token, "drive", "plugin", NOW), Some(code()));
     }
 
     #[test]
     fn a_token_does_not_admit_another_plugin_on_the_same_drive() {
         let tokens = ViewTokens::default();
-        let token = tokens.mint("drive", "plugin", NOW);
+        let token = tokens.mint("drive", "plugin", code(), NOW);
 
-        assert!(!tokens.admits(&token, "drive", "other", NOW));
-        assert!(!tokens.admits(&token, "other-drive", "plugin", NOW));
+        assert!(tokens.admits(&token, "drive", "other", NOW).is_none());
+        assert!(tokens
+            .admits(&token, "other-drive", "plugin", NOW)
+            .is_none());
     }
 
     #[test]
     fn a_token_stops_working() {
         let tokens = ViewTokens::default();
-        let token = tokens.mint("drive", "plugin", NOW);
+        let token = tokens.mint("drive", "plugin", code(), NOW);
 
-        assert!(!tokens.admits(&token, "drive", "plugin", NOW + TTL_MS));
+        assert!(tokens
+            .admits(&token, "drive", "plugin", NOW + TTL_MS)
+            .is_none());
     }
 
     #[test]
     fn an_unknown_token_admits_nothing() {
         let tokens = ViewTokens::default();
-        tokens.mint("drive", "plugin", NOW);
+        tokens.mint("drive", "plugin", code(), NOW);
 
-        assert!(!tokens.admits("made-up", "drive", "plugin", NOW));
-        assert!(!tokens.admits("", "drive", "plugin", NOW));
+        assert!(tokens.admits("made-up", "drive", "plugin", NOW).is_none());
+        assert!(tokens.admits("", "drive", "plugin", NOW).is_none());
     }
 
     #[test]
@@ -146,12 +157,12 @@ mod tests {
         let tokens = ViewTokens::default();
 
         for i in 0..(SWEEP_AT * 2) {
-            tokens.mint("drive", &format!("plugin-{i}"), NOW - TTL_MS - 1);
+            tokens.mint("drive", &format!("plugin-{i}"), code(), NOW - TTL_MS - 1);
         }
 
-        let live = tokens.mint("drive", "plugin", NOW);
+        let live = tokens.mint("drive", "plugin", code(), NOW);
 
-        assert!(tokens.admits(&live, "drive", "plugin", NOW));
+        assert!(tokens.admits(&live, "drive", "plugin", NOW).is_some());
         assert!(tokens.grants.lock().unwrap().len() < SWEEP_AT * 2);
     }
 }

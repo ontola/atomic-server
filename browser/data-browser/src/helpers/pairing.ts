@@ -66,8 +66,11 @@ export async function syncPeer(
   nodeDid: string,
   drive: string,
   agent: Agent | undefined,
+  /** The app picked the device: sync, but do not pair it for the drive. */
+  { automatic = false }: { automatic?: boolean } = {},
 ) {
   const finish = startDriveTransfer(agent?.subject, drive);
+  let ok = false;
 
   try {
     // Absolute origin: a bare path hits `tauri.localhost`, not the embedded
@@ -81,7 +84,11 @@ export async function syncPeer(
     const response = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ nodeId: nodeDid, drive }),
+      body: JSON.stringify({
+        nodeId: nodeDid,
+        drive,
+        ...(automatic && { automatic }),
+      }),
     });
     // A refusal (401/403) may not carry JSON; still say what happened.
     const data = await response.json().catch(() => ({
@@ -96,6 +103,7 @@ export async function syncPeer(
       typeof data.peerName === 'string' && data.peerName.trim()
         ? data.peerName.trim()
         : undefined;
+    ok = true;
 
     return {
       count: Number(data.count) || 0,
@@ -103,7 +111,7 @@ export async function syncPeer(
       peerName,
     };
   } finally {
-    finish();
+    finish(ok);
   }
 }
 

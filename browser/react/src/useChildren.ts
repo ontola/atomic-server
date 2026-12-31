@@ -101,6 +101,11 @@ export function useChildren(
     hasMembers.current = subjects.length > 0;
   }, [subjects]);
 
+  // Re-reads done for the current scope. Not kept per run of the effect below:
+  // a refresh hands out a new collection, which starts that effect again, and
+  // an empty folder would then be asked about forever.
+  const rereads = useRef({ scope, count: 0 });
+
   const { collection, ready } = useCollection(
     {
       property: core.properties.parent,
@@ -143,6 +148,7 @@ export function useChildren(
     let cancelled = false;
     let loaded = false;
     let scheduled = false;
+    let offConnected: (() => void) | undefined;
     // Membership and optimistic changes belong to useCollection. Only the
     // display order is local. Preserve query positions for ties and absent
     // keys, including after several drag-and-drop operations.
@@ -172,8 +178,10 @@ export function useChildren(
       queueMicrotask(publish);
     });
 
-    const extractMembers = async (attempt = 0) => {
-      await collection.waitForReady();
+    const extractMembers = async () => {
+      // During a refresh a changed list can be read before the answer is in.
+      // Waiting would hide an item moved here until a slow database answers.
+      if (!collection.isFirstPageLoaded) await collection.waitForReady();
       if (cancelled) return;
 
       // Requests in the same page share one pending read.
@@ -203,16 +211,23 @@ export function useChildren(
       // An empty answer is read the same way: the first query of a drive can
       // be answered before its index has the children (the sidebar stayed
       // empty while the drive page, which asks later, listed them all).
-      if (
+      if (rereads.current.scope !== scope) {
+        rereads.current = { scope, count: 0 };
+      }
+
+      const incomplete =
         !hasMembers.current &&
         ((resolved.length === 0 && !scope.complete) ||
-          resolved.some(member => member === undefined)) &&
-        attempt < 3
-      ) {
+          resolved.some(member => member === undefined));
+
+      if (!incomplete) {
+        rereads.current.count = 0;
+      } else if (rereads.current.count < 3) {
+        rereads.current.count += 1;
         await collection.refresh();
         if (cancelled) return;
 
-        return extractMembers(attempt + 1);
+        return extractMembers();
       }
 
       // Drop commit subjects: they leak into parent= queries when a resource
@@ -239,6 +254,18 @@ export function useChildren(
       loaded = true;
       publish();
       setPage({ total: collection.totalMembers, read: memberCount });
+
+      // Nothing here and no server asked: only half an answer. A socket that
+      // came up later used to leave the list empty until a reload.
+      if (keys.size === 0 && !scope.complete && !store.serverConnected) {
+        offConnected = store.onceServerConnected(() => {
+          rereads.current.count = 0;
+          collection
+            .refresh()
+            .then(() => extractMembers())
+            .catch(e => store.notifyError(e));
+        });
+      }
     };
 
     // Never leave the list empty without saying why.
@@ -247,6 +274,7 @@ export function useChildren(
     return () => {
       cancelled = true;
       off();
+      offConnected?.();
     };
   }, [collection, disabled, drive, limit, parentSubject, ready, scope, store]);
 

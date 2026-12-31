@@ -159,7 +159,11 @@ export function useCollection(
 
     if (pageSize) builder.setPageSize(pageSize);
 
-    return builder.build();
+    const fresh = builder.build().__internalObject;
+    const remembered = lastReadyCollections.get(store)?.get(queryIdentity);
+    if (remembered) fresh.startFrom(remembered);
+
+    return fresh;
   };
 
   const rebuild = useEffectEvent(build);
@@ -176,6 +180,12 @@ export function useCollection(
   });
   const active = useRef(
     readyFor ? null : { request, collection: collection.__internalObject },
+  );
+  // A new proxy per change, so everything that reads the collection reads again.
+  const show = useCallback(
+    (col: Collection) =>
+      setView(view => ({ ...view, collection: proxyCollection(col) })),
+    [],
   );
   const ready = readyFor === request;
 
@@ -194,11 +204,14 @@ export function useCollection(
 
   useEffect(() => {
     if (active.current?.request !== request) {
-      active.current = { request, collection: rebuild().__internalObject };
+      active.current = { request, collection: rebuild() };
     }
 
     const col = active.current.collection;
     let cancelled = false;
+    // Not only this hook refreshes the collection: the store does after a bulk
+    // sync, and the collection itself once its drive has synced.
+    const offRefreshed = col.onRefreshed(() => show(col));
 
     col.waitForReady().then(() => {
       if (cancelled) return;
@@ -209,23 +222,15 @@ export function useCollection(
 
     return () => {
       cancelled = true;
+      offRefreshed();
     };
-  }, [request]);
+  }, [request, show]);
 
-  const invalidateCollection = useCallback(async () => {
-    const target = active.current;
-    if (!target) return;
-
-    await target.collection.refresh();
-
-    // A previous query can finish its refresh after a filter change.
-    if (active.current === target) {
-      setView(view => ({
-        ...view,
-        collection: proxyCollection(target.collection),
-      }));
-    }
-  }, []);
+  // The refresh announces itself, see `onRefreshed` above.
+  const invalidateCollection = useCallback(
+    async () => active.current?.collection.refresh(),
+    [],
+  );
 
   useEffect(() => {
     if (!filter.property || !filter.value) return;
@@ -245,7 +250,7 @@ export function useCollection(
         if (result === 'membership-stale') {
           void invalidateCollection();
         } else if (result === 'member-removed' || result === 'member-added') {
-          setView(view => ({ ...view, collection: proxyCollection(col) }));
+          show(col);
         }
       });
     };
@@ -275,7 +280,14 @@ export function useCollection(
       unsubCreated();
       unsubRemoved();
     };
-  }, [store, request, invalidateCollection, filter.property, filter.value]);
+  }, [
+    store,
+    request,
+    invalidateCollection,
+    show,
+    filter.property,
+    filter.value,
+  ]);
 
   return { collection, ready, invalidateCollection, mapAll };
 }

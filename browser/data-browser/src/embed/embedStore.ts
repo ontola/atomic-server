@@ -4,11 +4,11 @@ import {
   NativeCryptoProvider,
   isNotFound,
   Store,
-  type ClientDbWorker,
   server,
   type NativeChannel,
 } from '@tomic/react';
 import { registerCustomCreateActions } from '../components/forms/NewForm/CustomCreateActions';
+import { registerHandlers } from '../handlers';
 import { registerCustomDeleteDialogs } from '../components/ResourceContextMenu/customDeleteDialogs';
 
 /**
@@ -41,7 +41,10 @@ export async function createEmbedStore(
     commitTransport: db.commitTransport,
   });
 
-  store.setClientDb(db as unknown as ClientDbWorker);
+  // As the web app does (`App.tsx`): without a listener an error was thrown
+  // where nobody caught it, and the person saw nothing.
+  registerHandlers(store);
+  store.setClientDb(db);
   await db.waitForInit();
 
   return { store, db };

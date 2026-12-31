@@ -12,6 +12,7 @@ import { ThemeProvider } from 'styled-components';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DialogGlobalContextProvider } from '../Dialog/DialogGlobalContextProvider';
 import { RootWelcomeLayoutProvider } from '../../context/RootWelcomeLayoutContext';
+import { DropdownContainer } from '@tomic/ui/components/Dropdown/DropdownContainer';
 import { VaultPanel } from './VaultPanel';
 import { buildTheme } from '../../styling';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
@@ -65,7 +66,9 @@ function show(v = vault()) {
     <ThemeProvider theme={theme}>
       <RootWelcomeLayoutProvider>
         <DialogGlobalContextProvider>
-          <VaultPanel vault={v} />
+          <DropdownContainer>
+            <VaultPanel vault={v} />
+          </DropdownContainer>
         </DialogGlobalContextProvider>
       </RootWelcomeLayoutProvider>
     </ThemeProvider>,
@@ -99,6 +102,11 @@ async function openRadios() {
   return dialog().queryAllByRole('radio') as HTMLInputElement[];
 }
 
+const openRestore = () => {
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  fireEvent.click(screen.getByTestId('menu-item-vault-restore'));
+};
+
 const dialog = () => {
   const all = document.querySelectorAll('dialog');
 
@@ -124,7 +132,7 @@ it('offers a choice of snapshots, newest preselected, and warns before restoring
   usageMock.mockResolvedValue({ snapshots: FOUR });
   const v = show();
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  openRestore();
 
   const radios = await openRadios();
   expect(radios).toHaveLength(4);
@@ -157,7 +165,7 @@ it('restores nothing when the dialog is cancelled', async () => {
   usageMock.mockResolvedValue({ snapshots: FOUR });
   const v = show();
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  openRestore();
   expect(await openRadios()).toHaveLength(4);
   fireEvent.click(dialog().getByText('Cancel'));
 
@@ -171,7 +179,7 @@ it('with one snapshot only asks to confirm', async () => {
   usageMock.mockResolvedValue({ snapshots: [FOUR[0]] });
   const v = show();
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  openRestore();
   expect(await openRadios()).toHaveLength(0);
   expect(v.restore).not.toHaveBeenCalled();
 
@@ -183,7 +191,7 @@ it('keeps the plain restore when the control plane lists no snapshots', async ()
   usageMock.mockResolvedValue({});
   const v = show();
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  openRestore();
   await waitFor(() => expect(v.restore).toHaveBeenCalledWith(undefined));
 });
 
@@ -201,7 +209,7 @@ it('after a snapshot restore, says which files could not be brought back', async
   }));
   show(v);
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  openRestore();
   const radios = await openRadios();
   fireEvent.click(radios[1]);
   fireEvent.click(dialog().getByText('Restore'));

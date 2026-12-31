@@ -1,4 +1,19 @@
 import { createContext, useContext, type MouseEvent } from 'react';
+import type { DropdownItem } from '@tomic/ui/components/Dropdown/index';
+
+/** What the place that opens a menu knows, and the menu itself does not. */
+export interface ResourceMenuOptions {
+  /** The drive of the resource, when it may not be the open one. */
+  drive?: string;
+  /** Entries of this place, above the actions of any resource. */
+  items?: DropdownItem[];
+  /** What the place does itself for an action, by the id of the action. */
+  run?: Partial<Record<string, () => void>>;
+  /** Only these actions, by id, next to `items`. */
+  showOnly?: string[];
+  /** Leaves out what changes the resource. */
+  readOnly?: boolean;
+}
 
 export interface ResourceMenuState {
   subject: string;
@@ -6,15 +21,23 @@ export interface ResourceMenuState {
   /** Bumped on every open so the host remounts (and re-opens) the menu even for
    * a repeated right-click on the same spot. */
   openId: number;
+  options?: ResourceMenuOptions;
+  /** The button that opened it, which gets the focus back. */
+  opener?: HTMLElement;
 }
 
 export interface ResourceContextMenuTriggerValue {
   /**
    * Opens the resource context menu (the same actions as the navbar "More"
    * menu) at the cursor. Wire this to an `onContextMenu` handler on any element
-   * that represents a resource. No-op for non-atomic subjects.
+   * that represents a resource. No-op for non-atomic subjects. From the
+   * `onClick` of a button it opens below that button.
    */
-  openResourceMenu: (subject: string, event: MouseEvent) => void;
+  openResourceMenu: (
+    subject: string,
+    event: MouseEvent,
+    options?: ResourceMenuOptions,
+  ) => void;
 }
 
 export interface ResourceContextMenuStateValue {

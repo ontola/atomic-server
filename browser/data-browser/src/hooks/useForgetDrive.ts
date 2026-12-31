@@ -1,44 +1,25 @@
-import { canonicalizeScheme } from '@tomic/lib';
+import { useStore } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
-import { hasManagedApi, managedFetch } from '../helpers/managed/api';
+import { sameDrive } from '../helpers/driveSubjects';
 import { constructOpenURL } from '../helpers/navigation';
+import { removeFromAccountList } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
 /**
- * Tells the account service to stop listing `subject`, so the drive does not
- * return through the account catalog. `forget_only` is load-bearing: without it
- * the endpoint deletes the Cloud Vault backup. Best effort, never awaited by
- * the caller: the local forgetting stays the source of truth, and the catalog
- * refresh (30 s, focus) picks the removal up.
- */
-function forgetOnAccount(subject: string): void {
-  if (!hasManagedApi()) return;
-
-  void managedFetch('/drives/remove', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ drive_subject: subject, forget_only: true }),
-  })
-    .then(response => {
-      if (!response.ok) {
-        console.warn(
-          `Could not remove drive from account (${response.status})`,
-        );
-      }
-    })
-    .catch(error => console.warn('Could not remove drive from account', error));
-}
-
-/**
  * Takes a drive off every list of this person: saved drives, recently
- * visited and the account catalog. Leaves the drive, its backup and every
- * resource in it alone. With `leave` (by default: when it is the current
+ * visited and, on every device, the account catalog. Leaves the drive, its backup and every
+ * resource in it alone. Pass several drives at once instead of calling this
+ * for each: every call starts from the list as last rendered. With `leave` (by default: when it is the current
  * drive) it then opens the private drive.
  */
-export function useForgetDrive(): (subject: string, leave?: boolean) => void {
+export function useForgetDrive(): (
+  subjects: string | string[],
+  leave?: boolean,
+) => void {
+  const store = useStore();
   const { drive, setDrive } = useSettings();
   const { privateDrive } = usePrivateDrive();
   const navigate = useNavigateWithTransition();
@@ -47,13 +28,12 @@ export function useForgetDrive(): (subject: string, leave?: boolean) => void {
 
   // Both remove every spelling (`did:ad:` / `atomic:`) of the drive.
   return (
-    subject,
-    leave = !!drive &&
-      canonicalizeScheme(subject) === canonicalizeScheme(drive),
+    subjects,
+    leave = [subjects].flat().some(subject => sameDrive(subject, drive)),
   ) => {
-    unsaveDrive(subject);
-    removeFromHistory(subject);
-    forgetOnAccount(subject);
+    unsaveDrive(subjects);
+    removeFromHistory(subjects);
+    void removeFromAccountList(store, [subjects].flat());
 
     if (!leave || !privateDrive) return;
 

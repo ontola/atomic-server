@@ -12,7 +12,6 @@ const ready = {
   driveSubject: 'did:ad:drive',
   agentSubject: 'did:ad:agent:x',
   signer: {},
-  devicePubkey: 'abc123',
 };
 
 /**
@@ -66,12 +65,11 @@ describe('describeMissingVaultInputs', () => {
       driveSubject: null,
       agentSubject: null,
       signer: null,
-      devicePubkey: null,
     });
 
-    expect(missing).toHaveLength(5);
+    expect(missing).toHaveLength(4);
     expect(missing.join(', ')).toContain('no local database');
-    expect(missing.join(', ')).toContain('this device has no identity yet');
+    expect(missing.join(', ')).toContain('not signed in');
   });
 });
 

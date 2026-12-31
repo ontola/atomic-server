@@ -9,6 +9,7 @@ import {
   Resource,
   Store,
   StoreContext,
+  taskSchema,
 } from '@tomic/react';
 import { buildTheme, ThemeProvider } from '../../../test/providers';
 import { createPropertyOnClass } from '../Kanban/createSelectProperty.js';
@@ -59,7 +60,6 @@ function setup({ ready = true, columns = [name] } = {}) {
   const tableClass = { subject: 'https://example.com/row' } as Resource;
   const setViewGroupBy = vi.fn();
   const props: Parameters<typeof CalendarView>[0] = {
-    tableSubject: 'https://example.com/table',
     tableClass,
     allColumns: columns,
     collection,
@@ -67,6 +67,7 @@ function setup({ ready = true, columns = [name] } = {}) {
     viewGroupBy: undefined,
     setViewGroupBy,
     readOnly: false,
+    createRow: vi.fn(),
   };
   const renderCalendar = (overrides = {}) => (
     <StoreContext value={store}>
@@ -118,4 +119,55 @@ it('distinguishes an unready empty collection from date-column creation', async 
 
   update({ ready: true });
   await waitFor(() => expect(screen.getByTestId('calendar-view')).toBeTruthy());
+});
+
+it('places a repeating task on the day it is due, not on its stored date', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 28, 12), toFake: ['Date'] });
+
+  try {
+    const { dueDate, repeat, repeatOn } = taskSchema.properties;
+    const due = {
+      subject: dueDate,
+      shortname: 'due-date',
+      datatype: Datatype.DATE,
+    } as Property;
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    const row = new Resource('https://example.com/plants');
+    row.applyHydratedValues([
+      [dueDate, '2026-12-28'],
+      [repeat, [taskSchema.intervals.weekly]],
+      [repeatOn, '2026-12-27'],
+    ]);
+    store.addResource(row);
+    render(
+      <StoreContext value={store}>
+        <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+          <CalendarView
+            tableClass={{ subject: 'https://example.com/row' } as Resource}
+            allColumns={[name, due]}
+            collection={
+              {
+                totalMembers: 1,
+                getAllMembers: async () => [row.subject],
+              } as unknown as Collection
+            }
+            ready
+            viewGroupBy={dueDate}
+            setViewGroupBy={vi.fn()}
+            readOnly={false}
+            createRow={vi.fn()}
+          />
+        </ThemeProvider>
+      </StoreContext>,
+    );
+    const event = await screen.findByTestId('calendar-event');
+    expect(
+      event.closest('[data-testid=calendar-day]')?.getAttribute('data-date'),
+    ).toBe('2027-01-03');
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -4,10 +4,12 @@ import { useCurrentAgent, useStore } from '@tomic/react';
 import { useSettings } from '@helpers/AppSettings';
 import { usePluginRPC } from '@views/PluginView/pluginRPC';
 import styled from 'styled-components';
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { signRequest } from '@tomic/lib';
 import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
 
+import pluginFrameUrl from 'virtual:plugin-frame-url';
+import { framesComeFromPage } from '@helpers/extensions/frameSource';
 import resetCss from '../../reset.css?raw';
 import { useCreateThemeVars, useFrameColorScheme } from './useCreateThemeVars';
 import { useCustomViews } from '@components/CustomViewProvider';
@@ -33,6 +35,9 @@ export interface PluginViewProps extends ResourcePageProps {
  * the plugin's `<script>` is blocked on any CSP-enforced (i.e. production)
  * server — dev has no parent CSP, which is why it only broke in prod. A real
  * network response gets its own CSP from the server (see plugin_ui.rs).
+ *
+ * When the server is another origin than this page, as in the desktop app, the
+ * frame is the same shell as a file of this build (`pluginFrameFile`).
  *
  * Because the iframe is null-origin we can't reach into its DOM to inject the
  * reset + theme CSS, so we hand it over via `postMessage` once the iframe's
@@ -71,7 +76,9 @@ const PluginViewSession: React.FC<PluginViewProps> = ({ plugin }) => {
     colorScheme,
   );
   const pluginUrl = `${store.getServerUrl()}/plugin-ui?drive=${encodeURIComponent(drive)}&plugin=${encodeURIComponent(plugin)}`;
-  const src = `${pluginUrl}&format=html`;
+  const src = framesComeFromPage(store.getServerUrl())
+    ? pluginFrameUrl
+    : `${pluginUrl}&format=html`;
 
   const hasCss = pluginData?.uiManifest.css ?? false;
   const [loadError, setLoadError] = useState<Error>();
@@ -79,7 +86,8 @@ const PluginViewSession: React.FC<PluginViewProps> = ({ plugin }) => {
   // A null-origin sandbox cannot send the account cookie. Fetch assets in
   // the trusted parent with signed requests and send only their contents to
   // the frame; credentials and signing keys never enter the plugin sandbox.
-  useEffect(() => {
+  // A layout effect, so it listens before a frame from this build can be ready.
+  useLayoutEffect(() => {
     let cancelled = false;
 
     const fetchAsset = async (format: string) => {

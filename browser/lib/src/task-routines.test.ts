@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { Resource, type Version } from './resource.js';
 import { Store } from './store.js';
 import { Agent } from './agent.js';
-import { taskSchema } from './task-schema.js';
+import { isSubtask, taskSchema } from './task-schema.js';
 import {
   changeRoutineGoal,
   currentRoutine,
@@ -17,7 +17,11 @@ import {
   routineProgress,
   routineState,
   periodStart,
+  subtaskIsDone,
   taskIsDone,
+  tickedThisRound,
+  type RoutineEvent,
+  type RoutinePlan,
 } from './task-routines.js';
 
 const { repeat, status, routineLog } = taskSchema.properties;
@@ -594,5 +598,158 @@ describe('routine check-ins', () => {
       expect(r.get(completedAt)).toBe(now);
       expect(r.get(routineLog)).toBeUndefined();
     });
+  });
+});
+
+describe('subtasks', () => {
+  // Hours into the week of Monday 21 December 2026.
+  const hour = (h: number) => new Date(2026, 11, 21, h).getTime();
+
+  const key = (at: number) => {
+    const date = new Date(at);
+
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+
+  const [tue, wed, thu, fri] = [36, 60, 84, 108];
+  const nextMonday = 180;
+  const week = 168;
+  const entry = (kind: 'check' | 'skip', h: number) => ({
+    kind,
+    id: `c${h}`,
+    plan: 'p',
+    agent: jo,
+    at: hour(h),
+    recordedAt: hour(h),
+    amount: kind === 'check' ? 1 : 0,
+  });
+
+  function counted(
+    goal: Partial<RoutinePlan>,
+    entries: RoutineEvent[],
+    undone: readonly number[],
+    tick: number,
+    at: number,
+    agent = jo,
+  ) {
+    const log: RoutineEvent[] = [
+      {
+        kind: 'plan',
+        id: 'p',
+        at: hour(-200),
+        rule: 'weekly',
+        ...defaultGoal,
+        ...goal,
+      },
+      ...entries,
+      ...undone.map(h => ({
+        kind: 'undo' as const,
+        id: `u${h}`,
+        agent: jo,
+        at: hour(h + 1),
+        entry: `c${h}`,
+      })),
+    ];
+    const day = key(hour(at));
+    const state = routineState('weekly', log, undefined, undefined);
+    const plan = state.plan!;
+    const progress = routineProgress(state.entries, plan, day, agent);
+
+    return tickedThisRound(hour(tick), { plan, ...progress }, day);
+  }
+
+  // The same cases as `a_subtask_tick_counts_for_one_round_of_its_parent` in
+  // lib/src/host/tasks.rs.
+  it.each([
+    // name, target, personal, checks, undone, tick, now, counts
+    ['this week', 1, false, [], [], tue, wed, true],
+    ['last week', 1, false, [], [], -12, wed, false],
+    ['while done', 1, false, [wed], [], tue, thu, true],
+    ['after done', 1, false, [wed], [], thu, fri, true],
+    ['next week', 1, false, [wed], [], tue, nextMonday, false],
+    ['first of two', 2, false, [wed], [], tue, thu, false],
+    ['second of two', 2, false, [wed], [], thu, fri, true],
+    ['both done', 2, false, [wed, fri], [], thu, fri + 1, true],
+    ['round before', 2, false, [wed, fri], [], tue, fri + 1, false],
+    ['undone', 2, false, [wed], [wed], tue, thu, true],
+    ['checked twice', 1, false, [wed, wed + 1], [], tue, thu, true],
+    ['personal', 2, true, [wed], [], tue, thu, true],
+  ] as const)(
+    'a tick counts for one round of its parent: %s',
+    (_, target, personal, checks, undone, tick, at, counts) => {
+      const entries = checks.map(h => entry('check', h));
+      expect(counted({ target, personal }, entries, undone, tick, at)).toBe(
+        counts,
+      );
+    },
+  );
+
+  it.each([
+    // name, checks, skips, undone, tick, now, counts
+    ['never done', [], [], [], -300, wed, true],
+    ['while done', [wed], [], [], tue, nextMonday, true],
+    ['after done', [wed], [], [], thu, nextMonday, true],
+    ['open again', [wed], [], [], tue, 216, false],
+    ['after done, open again', [wed], [], [], thu, 216, false],
+    ['new round', [wed], [], [], 216, fri + week, true],
+    ['overdue', [wed], [], [], thu + week, thu + 5 * week, true],
+    ['overdue, not ticked', [wed], [], [], tue, thu + 5 * week, false],
+    ['done late', [wed, 500], [], [], thu + week, 501, true],
+    ['done late, round before', [wed, 500], [], [], thu, 501, false],
+    ['done early', [wed, fri], [], [], thu, fri + 1, true],
+    ['done early, round before', [wed, fri], [], [], tue, fri + 1, false],
+    ['checked twice', [wed, wed + 1], [], [], tue, thu, true],
+    ['undone', [wed], [], [wed], tue, thu, true],
+    ['second undone', [wed, 280], [], [280], thu + week, 282, true],
+    ['second undone, round before', [wed, 280], [], [280], tue, 282, false],
+    ['skipped', [], [wed], [], tue, thu, true],
+    ['skipped, open again', [], [wed], [], tue, 216, false],
+    ['done after a skip', [280], [wed], [], thu, 281, false],
+  ] as const)(
+    'a tick counts for one round of an interval after the last time: %s',
+    (_, checks, skips, undone, tick, at, counts) => {
+      const entries = [
+        ...checks.map(h => entry('check', h)),
+        ...skips.map(h => entry('skip', h)),
+      ];
+      expect(counted({ from: 'last' }, entries, undone, tick, at)).toBe(counts);
+    },
+  );
+
+  it('a personal interval has a round of its own for each person', () => {
+    const goal = { from: 'last', personal: true } as const;
+    const checks = [entry('check', wed)];
+    expect(counted(goal, checks, [], tue, 216)).toBe(false);
+    expect(counted(goal, checks, [], tue, 216, lee)).toBe(true);
+  });
+
+  it('needs a time under a repeating parent, and none under any other', async () => {
+    const parent = row();
+    await parent.set(repeat, [weekly], false);
+    const subtask = row();
+    await subtask.set(status, [taskSchema.tags.Done], false);
+    subtask.remove(taskSchema.properties.completedAt);
+    expect(subtaskIsDone(subtask, undefined, today)).toBe(true);
+    expect(
+      subtaskIsDone(subtask, currentRoutine(parent, today, jo), today),
+    ).toBe(false);
+    expect(
+      tickedThisRound(undefined, currentRoutine(parent, today)!, today),
+    ).toBe(false);
+  });
+
+  it('are the children with the class of the task row', () => {
+    const columns = [status];
+    expect(isSubtask(['atomic:row'], ['did:ad:row'], columns, undefined)).toBe(
+      true,
+    );
+    // A comment's task, a chat log, a page in a page.
+    expect(isSubtask([], ['atomic:row'], columns, undefined)).toBe(false);
+    expect(isSubtask(['atomic:log'], ['atomic:row'], columns, undefined)).toBe(
+      false,
+    );
+    expect(isSubtask(['atomic:page'], ['atomic:page'], [], undefined)).toBe(
+      false,
+    );
   });
 });

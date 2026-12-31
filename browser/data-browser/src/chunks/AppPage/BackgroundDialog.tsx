@@ -17,6 +17,8 @@ export interface BackgroundDeclaration {
   intervalSeconds: number;
   reason: string;
   proxy?: { writeReason?: string };
+  /** The hosts it may copy files from, and save what is shown from. */
+  importHosts?: string[];
 }
 
 interface BackgroundDialogProps {
@@ -141,6 +143,14 @@ export function BackgroundDialog({
               It reaches {platform} through {proxySite} and never sees your
               password.
             </li>
+          )}
+          {declared.importHosts?.length ? (
+            <li>
+              It can contact {declared.importHosts.join(', ')}, to copy files
+              and show what is there.
+            </li>
+          ) : (
+            <li>It saves nothing that is loaded from other servers.</li>
           )}
           <li>
             It stops when you turn it off, when the plugin is removed, or when

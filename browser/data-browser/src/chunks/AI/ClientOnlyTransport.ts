@@ -4,11 +4,20 @@ import {
   stepCountIs,
   streamText,
   type ChatTransport,
+  type PrepareStepFunction,
   type ToolSet,
   type UIMessageChunk,
 } from 'ai';
-import { modelMessagesWithToolRecovery } from './toolHistory';
+import {
+  modelMessagesWithToolRecovery,
+  withoutEarlierThinking,
+} from './toolHistory';
+import { batchDeltas } from './batchDeltas';
+import { withCurrentTime } from './currentTime';
 import { usageMetadata } from './usageMetadata';
+import { leanSchemas } from './briefSchema';
+import { refuseShortened } from './shortenedHistory';
+import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
   type AIAgent,
@@ -18,13 +27,13 @@ import {
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { useRef } from 'react';
 import { useStore } from '@tomic/react';
-import { createOllama } from 'ollama-ai-provider-v2';
 import { addFieldsIf } from '@tomic/resource-ui/helpers/addIf';
 import { stringifyTree, useGetDriveStructure } from './useGetDriveStructure';
 import { useSettings } from '@helpers/AppSettings';
 import { shortenSubject } from '@tomic/react';
 import { getClassesOnDrive } from '@tomic/react';
 import { createHostedModel } from './hostedModel';
+import { ollamaLimits, ollamaModel } from './useOllamaModelContext';
 import { hostedVoiceModel } from './hostedVoiceModel';
 
 export type Modalities = 'text' | 'image';
@@ -35,6 +44,8 @@ export interface ClientOnlyTransportOptions {
   ollamaURL?: string;
   selectedAgent: AIAgent;
   model: AIModelIdentifier;
+  /** In tokens; undefined when it is not known. */
+  contextLength?: number;
   tools: ToolSet;
   addContextToMessages: (
     messages: AtomicUIMessage[],
@@ -49,11 +60,16 @@ export interface ClientOnlyTransportOptions {
  * A transport layer for the useChat hook that handles text streaming internally instead of relying on a server.
  */
 export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
+  private trimmed: Trimmed = new Map();
+  private tools: ToolSet;
+
   public constructor(
     private options: ClientOnlyTransportOptions,
     private idGenerator: () => string,
     private _prepareSystemPrompt: (systemPrompt: string) => Promise<string>,
-  ) {}
+  ) {
+    this.tools = toolsFor(options);
+  }
 
   public set prepareSystemPrompt(
     func: (systemPrompt: string) => Promise<string>,
@@ -62,10 +78,15 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   }
 
   public setOptions(options: ClientOnlyTransportOptions) {
+    if (
+      options.tools !== this.options.tools ||
+      options.model.provider !== this.options.model.provider
+    )
+      this.tools = toolsFor(options);
     this.options = options;
   }
 
-  /** Use the configured personal provider when present, otherwise SaaS credits. */
+  /** Use the person's own provider when they chose one, otherwise SaaS credits. */
   public async runLiveTask(
     messages: AtomicUIMessage[],
     abortSignal: AbortSignal,
@@ -73,13 +94,17 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const prepared = await this.options.addContextToMessages(
       trimToLastSummary(messages),
     );
+    const system = `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`;
     const result = await generateText({
-      model: this.options.openRouterAPIKey
-        ? this.getModel(this.options.model)
-        : hostedVoiceModel(),
-      messages: await modelMessagesWithToolRecovery(prepared),
-      system: `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`,
-      tools: this.options.tools,
+      model:
+        this.options.openRouterAPIKey ||
+        this.options.model.provider === AIProvider.Ollama
+          ? this.getModel(this.options.model)
+          : hostedVoiceModel(),
+      messages: await this.modelMessages(prepared),
+      system,
+      tools: this.tools,
+      prepareStep: await this.keepWithinContext(system),
       abortSignal,
       maxRetries: 0,
       stopWhen: stepCountIs(8),
@@ -105,17 +130,27 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const maxSteps =
       this.options.model.provider === AIProvider.Hosted ? 8 : 1000;
 
+    const system = await this._prepareSystemPrompt(agent.systemPrompt);
+    const trim = await this.keepWithinContext(system);
+
+    const messages = await this.modelMessages(transformedMessages);
+
     const result = streamText({
-      messages: await modelMessagesWithToolRecovery(transformedMessages),
-      model: this.getModel(this.options.model),
-      system: await this._prepareSystemPrompt(agent.systemPrompt),
-      tools: this.options.tools,
+      messages:
+        this.options.model.provider === AIProvider.Ollama
+          ? withoutEarlierThinking(messages)
+          : messages,
+      model: this.getModel(this.options.model, { think: true }),
+      system,
+      tools: this.tools,
       abortSignal,
       stopWhen: stepCountIs(maxSteps),
       // Included AI stops after a few steps. A run that spent them all on tool
       // calls ended with no words at all, so the last step may only write.
-      prepareStep: ({ stepNumber }) =>
-        stepNumber >= maxSteps - 1 ? { toolChoice: 'none' } : undefined,
+      prepareStep: async step => ({
+        ...(await trim?.(step)),
+        ...(step.stepNumber >= maxSteps - 1 ? { toolChoice: 'none' } : {}),
+      }),
       maxRetries: this.options.model.provider === AIProvider.Hosted ? 0 : 2,
       ...this.getParameters(agent, this.options.model),
     });
@@ -135,14 +170,37 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
       sendReasoning: true,
     });
 
-    return originalStream;
+    return originalStream.pipeThrough(batchDeltas());
   }
 
   public async reconnectToStream(): Promise<ReadableStream<UIMessageChunk> | null> {
     return null;
   }
 
-  private getModel(model: AIModelIdentifier) {
+  /** The history for the model, with the time unless the prompt gives it. */
+  private async modelMessages(messages: AtomicUIMessage[]) {
+    const history = await modelMessagesWithToolRecovery(messages);
+
+    return this.options.selectedAgent.systemPrompt.includes('{{timestamp}}')
+      ? history
+      : withCurrentTime(history);
+  }
+
+  private async keepWithinContext(
+    system: string,
+  ): Promise<PrepareStepFunction | undefined> {
+    const { contextLength, model, ollamaURL } = this.options;
+    const limits =
+      model.provider === AIProvider.Ollama && ollamaURL
+        ? await ollamaLimits(ollamaURL, model.id)
+        : contextLength && { context: contextLength };
+
+    return limits
+      ? trimToContext(limits, { system, tools: this.tools }, this.trimmed)
+      : undefined;
+  }
+
+  private getModel(model: AIModelIdentifier, { think = false } = {}) {
     if (model.provider === AIProvider.Hosted)
       return createHostedModel(model.id);
 
@@ -166,11 +224,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     }
 
     if (model.provider === AIProvider.Ollama && this.options.ollamaURL) {
-      const ollama = createOllama({
-        baseURL: `${this.options.ollamaURL}/api`,
-      });
-
-      return ollama(model.id);
+      return ollamaModel(this.options.ollamaURL, model.id, { think });
     }
 
     throw new Error('Invalid model provider');
@@ -209,6 +263,13 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
 
     throw new Error('Invalid model provider');
   }
+}
+
+/** The tools as the model gets them. */
+function toolsFor({ tools, model }: ClientOnlyTransportOptions): ToolSet {
+  const safe = refuseShortened(tools);
+
+  return model.provider === AIProvider.Ollama ? leanSchemas(safe) : safe;
 }
 
 /** Returns messages starting from the last summary message (inclusive), or all messages if none. */

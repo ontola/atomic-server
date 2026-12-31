@@ -18,16 +18,18 @@ import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
 import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { useSettings } from '../helpers/AppSettings';
+import { useLiveOutsideSelectedDrive } from '../hooks/useLiveOutsideSelectedDrive';
 import { addRecentResource } from '../helpers/recentResources';
 import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
-import { ContainerNarrow } from '../components/Containers';
 import Collection from '../views/CollectionPage';
 import EndpointPage from './EndpointPage';
 import DrivePage from './Drive/DrivePage';
 import InvitePage from './InvitePage';
 import { DocumentPage } from './DocumentPage';
 import ErrorPage, { ErrorBoundary } from './ErrorPage';
+import { ResourceNotice } from './ResourceNotice';
+import { Subtitle } from './getting-started/chrome';
 import { ClassPage } from './ClassPage';
 import { FilePage } from './File/FilePage';
 import AgentPage from './AgentPage';
@@ -155,6 +157,8 @@ function ResourceContent({
   // App and plugin classes are minted per drive, and a link can lead into
   // another drive than the open one.
   const ownDrive = useOwningOrOpenDrive(error ? undefined : subject);
+  // The socket pushes the selected drive only (#3357).
+  useLiveOutsideSelectedDrive(error ? undefined : subject, ownDrive);
   const isPlugin = useIsPlugin(resource, ownDrive);
   const appClass = useAppClass(ownDrive);
   // The drive's schema can be unread on a device that has only part of the
@@ -229,14 +233,12 @@ function ResourceContent({
 
   if (resourceLoading && loadingExceeded) {
     return (
-      <ContainerNarrow>
-        <h2>Still loading…</h2>
-        <p>
-          The resource at <code>{subject}</code> hasn't loaded after 15 seconds.
-          It may not exist, or the server may be unreachable.
-        </p>
-        <p>Check the browser console for details, or try navigating back.</p>
-      </ContainerNarrow>
+      <ResourceNotice busy title='Still loading…' subject={subject}>
+        <Subtitle>
+          This page has not loaded after 15 seconds. It may not exist, or the
+          server may be unreachable. It opens by itself once it arrives.
+        </Subtitle>
+      </ResourceNotice>
     );
   }
 

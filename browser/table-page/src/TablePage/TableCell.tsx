@@ -1,8 +1,11 @@
+import { styled } from 'styled-components';
 import {
   commits,
+  core,
   Datatype,
   JSONValue,
   Property,
+  taskSchema,
   useResource,
   useStore,
   useValue,
@@ -38,6 +41,8 @@ import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
 import { hasUserContent, isUnsavedDraft } from './draftRow.js';
 import { TableCalendarRowContext } from './Calendar/useTableCalendarRow.js';
 import { rangeProblem } from './useColumnConstraint.js';
+import { useTaskDue } from '@tomic/resource-ui/hooks/useTaskDone';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
 import { RepeatSummaryCell } from './Calendar/RepeatSummaryCell.js';
 
 interface TableCellProps {
@@ -88,14 +93,33 @@ const valueOpts = {
 
 const emptyFunc = () => undefined;
 
-export function TableCell({
+export function TableCell(props: TableCellProps): JSX.Element {
+  return props.property.subject === taskSchema.properties.dueDate ? (
+    <DueCell {...props} />
+  ) : (
+    <ValueCell {...props} />
+  );
+}
+
+/** A repeating task shows when it is due now, and an edit changes its
+ * schedule. */
+function DueCell(props: TableCellProps): JSX.Element {
+  const deadline = useTaskDue(useResource(props.subject));
+
+  return <ValueCell {...props} deadline={deadline} />;
+}
+
+function ValueCell({
+  deadline,
   columnIndex,
   rowIndex,
   subject,
   property,
   languageTag,
   onFirstContent,
-}: TableCellProps): JSX.Element {
+}: TableCellProps & {
+  deadline?: ReturnType<typeof useTaskDue>;
+}): JSX.Element {
   const resource = useResource(subject);
   const { contentLanguage } = useSettings();
   const { setActiveCell } = useTableEditorContext();
@@ -119,7 +143,10 @@ export function TableCell({
     },
     [scheduler],
   );
-  const [value, setValue] = useValue(resource, property.subject, valueOpts);
+  const target = deadline?.property ?? property.subject;
+  const [stored, setValue] = useValue(resource, target, valueOpts);
+  const value = deadline ? deadline.due : stored;
+  const readOnly = !!deadline && !deadline.property;
 
   const [createdAt, setCreatedAt] = useValue(
     resource,
@@ -163,6 +190,8 @@ export function TableCell({
 
   const onChange = useCallback(
     async (v: JSONValue) => {
+      if (readOnly) return;
+
       if (typeof v === 'number') {
         const problem = rangeProblem(
           getEffectiveConstraint(
@@ -185,9 +214,7 @@ export function TableCell({
         await setCreatedAt(Date.now());
       }
 
-      addItemsToHistoryStack(
-        createValueChangedHistoryItem(resource, property.subject),
-      );
+      addItemsToHistoryStack(createValueChangedHistoryItem(resource, target));
 
       let nextValue = v;
 
@@ -239,6 +266,8 @@ export function TableCell({
       createdAt,
       resource,
       property.subject,
+      target,
+      readOnly,
       scheduler,
       onFirstContent,
       addItemsToHistoryStack,
@@ -385,7 +414,7 @@ export function TableCell({
       onEditNextRow={handleEditNextRow}
       onContextMenu={handleContextMenu}
     >
-      {isEditing ? (
+      {isEditing && !readOnly ? (
         <Editor.Edit
           value={pendingValue ?? value}
           onChange={handleEditorChange}
@@ -405,9 +434,16 @@ export function TableCell({
       ) : (
         display
       )}
+      {!isEditing && property.subject === core.properties.name && (
+        <NameCount resource={resource} />
+      )}
       {remoteAgents && remoteAgents.length > 0 && (
         <RemoteCellPresence agents={remoteAgents} />
       )}
     </Cell>
   );
 }
+
+const NameCount = styled(SubtaskCount)`
+  margin-inline-start: 0.6rem;
+`;

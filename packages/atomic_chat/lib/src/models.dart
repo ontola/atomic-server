@@ -27,6 +27,8 @@ typedef ConversationMessage = ({
   String authorName,
   bool mine,
   String? text,
+  // [text] with each mention as `@Name`: what the screen shows.
+  String? shown,
   int createdAt,
   bool blocked
 });
@@ -46,6 +48,8 @@ typedef ChatRoomMessage = ({
   String authorName,
   bool mine,
   String text,
+  // [text] with each mention as `@Name`: what the screen shows.
+  String shown,
   int createdAt,
   String? about,
   String aboutTitle,
@@ -174,6 +178,8 @@ typedef NotificationItem = ({
   String kind,
   int occurredAt,
   bool read,
+  // The comment on `about` this is for; null when it is for something else.
+  String? comment,
   // Who did it (their picture and name); null when unknown to this device.
   ResourcePicture? actor
 });
@@ -184,6 +190,8 @@ typedef NotificationItem = ({
 /// none), `open` what a tap shows (a message opens its chat or what it
 /// comments on), `parentName` the table or folder it is in ('' when straight
 /// in the drive).
+typedef Subtask = ({String subject, String title, bool done});
+
 typedef TaskItem = ({
   String subject,
   String title,
@@ -202,6 +210,7 @@ typedef TaskItem = ({
   String parentName,
   String? emoji,
   ResourcePicture? picture,
+  List<Subtask> subtasks,
 
   /// The practice step this row is for (`profile`, `table`, ...); null for
   /// any other task.
@@ -209,11 +218,13 @@ typedef TaskItem = ({
 });
 
 /// The person's newest work interval in their Task time table: which task,
-/// since when (ms), and until when once it is paused. [done] is whether the
-/// task has been completed since.
+/// since when (ms), and until when once it is paused. [drive] is the one the
+/// task is in, '' when that is not known. [done] is whether the task has been
+/// completed since.
 typedef TaskTimer = ({
   String task,
   String title,
+  String drive,
   int startedAt,
   int? endedAt,
   bool paused,
@@ -444,6 +455,7 @@ abstract final class AssistantJson {
             authorName: e['author_name'] as String? ?? '',
             mine: e['mine'] == true,
             text: e['text'] as String?,
+            shown: (e['shown'] ?? e['text']) as String?,
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             blocked: e['blocked'] == true,
           ),
@@ -458,6 +470,7 @@ abstract final class AssistantJson {
             authorName: e['author_name'] as String? ?? '',
             mine: e['mine'] == true,
             text: e['text'] as String? ?? '',
+            shown: (e['shown'] ?? e['text']) as String? ?? '',
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             about: e['about'] as String?,
             aboutTitle: e['about_title'] as String? ?? '',
@@ -498,6 +511,7 @@ abstract final class AssistantJson {
             kind: e['kind'] as String? ?? '',
             occurredAt: (e['occurred_at'] as num?)?.toInt() ?? 0,
             read: e['read'] == true,
+            comment: e['comment'] as String?,
             actor: ResourcePicture.fromJson(e['actor_picture'], person: true),
           ),
       ];
@@ -520,6 +534,14 @@ abstract final class AssistantJson {
             parentName: e['parent_name'] as String? ?? '',
             emoji: _emoji(e),
             picture: _picture(e),
+            subtasks: [
+              for (final s in e['subtasks'] as List? ?? const [])
+                (
+                  subject: s['subject'] as String,
+                  title: s['title'] as String? ?? '',
+                  done: s['done'] == true,
+                ),
+            ],
             onboarding: e['onboarding'] as String?,
           ),
       ];
@@ -532,6 +554,7 @@ abstract final class AssistantJson {
     return (
       task: e['task'] as String,
       title: e['title'] as String? ?? '',
+      drive: e['drive'] as String? ?? '',
       startedAt: (e['started_at'] as num?)?.toInt() ?? 0,
       endedAt: ended,
       paused: e['paused'] == true || ended != null,

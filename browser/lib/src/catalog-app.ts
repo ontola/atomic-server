@@ -4,15 +4,21 @@ import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
-  createApp,
+  addAppColumns,
+  createLocalFirstApp,
   describeApp,
   updateApp,
   type AppDescription,
-  type CreatedApp,
+  type LocalFirstApp,
 } from './plugin-app.js';
+import { pluginSchema } from './plugin-log.js';
+import { planRowSchema } from './app-columns.js';
+import type { OntologyInput } from './ontology-input.js';
+import type { JSONValue } from './value.js';
 import {
   ensureSchema,
   findSchema,
+  type EnsuredSchema,
   type SchemaSpec,
   type SchemaStore,
 } from './plugin-schema.js';
@@ -24,12 +30,17 @@ import {
  * A catalog entry names one built, immutable ES module for exactly one
  * version, and the Subresource Integrity hash of its bytes. Installing fetches
  * those bytes, refuses them unless the hash matches, and hands them to
- * `createApp` as the entry point's source — the same app, ontology, table and
+ * `createLocalFirstApp` as the entry point's source — the same app, ontology, table and
  * identity the New menu makes. The app then records where it came from, so the
  * catalog can say which version is installed and offer the next one.
  *
+ * An entry can also declare the columns of the app's rows (`app-schema`), so
+ * they are typed fields in the table and not JSON in one text property. A host
+ * from before that ignores it and makes rows with only a name.
+ *
  * Updating is `updateApp`: only the entry point's source changes, so the app's
- * rows, schema, identity and rights survive it.
+ * rows, identity and rights survive it. Columns the new version declares are
+ * added first; none is ever changed or removed.
  */
 
 const CATALOG = 'https://atomicdata.dev/integrations/properties/';
@@ -45,6 +56,7 @@ export const catalogAppProperties = {
   integrity: `${CATALOG}app-module-integrity`,
   rowName: `${CATALOG}app-row-name`,
   rowNamePlural: `${CATALOG}app-row-name-plural`,
+  rowSchema: `${CATALOG}app-schema`,
 } as const;
 
 /** One installable app, as a catalog entry describes it. */
@@ -60,6 +72,8 @@ export interface CatalogApp {
   /** `sha256-`, `sha384-` or `sha512-` followed by base64, as in SRI. */
   integrity: string;
   rowName?: { singular: string; plural: string };
+  /** The columns of its rows, checked. Its one class is the row class. */
+  rowSchema?: OntologyInput;
 }
 
 const asString = (value: unknown): string | undefined =>
@@ -120,6 +134,19 @@ export function parseCatalogApp(
     return undefined;
   }
 
+  const rowSchema = values[p.rowSchema] as OntologyInput | undefined;
+
+  if (rowSchema !== undefined) {
+    try {
+      planRowSchema(rowSchema);
+    } catch (error) {
+      // The entry just disappears from the page, so tell its author why.
+      console.warn(`Catalog app ${id} has an invalid app-schema:`, error);
+
+      return undefined;
+    }
+  }
+
   const singular = asString(values[p.rowName]);
   const plural = asString(values[p.rowNamePlural]);
 
@@ -132,6 +159,7 @@ export function parseCatalogApp(
     emoji: asString(values[p.emoji]),
     description: asString(values[p.description]),
     rowName: singular && plural ? { singular, plural } : undefined,
+    rowSchema,
   };
 }
 
@@ -257,7 +285,7 @@ export async function recordCatalogProvenance(
   store: SchemaStore,
   drive: string,
   subject: string,
-  from: { id: string; version: string; url: string; integrity: string },
+  from: CatalogProvenance,
 ): Promise<void> {
   const resource = await store.getResource(subject);
   await setCatalogProvenance(store, drive, resource, from);
@@ -276,52 +304,86 @@ export async function setCatalogProvenance(
   store: SchemaStore,
   drive: string,
   resource: Pick<Awaited<ReturnType<SchemaStore['getResource']>>, 'set'>,
-  from: { id: string; version: string; url: string; integrity: string },
+  from: CatalogProvenance,
 ): Promise<void> {
   const schema = await ensureSchema(store, drive, catalogAppSchema());
-  await resource.set(schema.properties['app-catalog-id'], from.id);
-  await resource.set(schema.properties['app-version'], from.version);
-  await resource.set(schema.properties['app-module'], from.url);
-  await resource.set(schema.properties['app-module-integrity'], from.integrity);
+
+  for (const [property, value] of Object.entries(
+    provenanceValues(schema, from),
+  ))
+    await resource.set(property, value);
 }
 
-const recordProvenance = (
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-  app: CatalogApp,
-) =>
-  recordCatalogProvenance(store, drive, subject, { ...app, url: app.module });
+interface CatalogProvenance {
+  id: string;
+  version: string;
+  url: string;
+  integrity: string;
+}
+
+const provenanceValues = (
+  { properties }: EnsuredSchema,
+  from: CatalogProvenance,
+): Record<string, JSONValue> => ({
+  [properties['app-catalog-id']]: from.id,
+  [properties['app-version']]: from.version,
+  [properties['app-module']]: from.url,
+  [properties['app-module-integrity']]: from.integrity,
+});
 
 /**
  * Installs a catalog app into `drive`: downloads and verifies its module, then
- * creates the app, its ontology, row class, table, entry point and identity
- * through `createApp`. The returned secret is the app agent's, as from
- * `createApp`; the caller decides where it goes (the data-browser hands it to
- * the node).
+ * creates the app, its ontology, row class, table and entry point through
+ * `createLocalFirstApp`: it can be opened once this returns, and `deliver()`
+ * makes its identity when the server has it. The caller decides where that
+ * secret goes (the data-browser hands it to the node).
+ *
+ * The drive's plugin vocabulary is made while the module downloads. The app
+ * itself waits until the module is verified, so a refused one leaves no app.
  */
 export async function installCatalogApp(
   store: SchemaStore,
-  options: { drive: string; app: CatalogApp; transport?: typeof fetch },
-): Promise<CreatedApp> {
+  options: {
+    drive: string;
+    app: CatalogApp;
+    transport?: typeof fetch;
+    /** Told when the download is in and it starts on the app itself. Never
+     *  called when the install failed before that. */
+    onCreate?: () => void;
+  },
+): Promise<LocalFirstApp> {
   const { drive, app } = options;
-  const source = await fetchCatalogAppModule(app, options.transport);
-  const created = await createApp(store, {
+  const [source, schema] = await Promise.all([
+    fetchCatalogAppModule(app, options.transport),
+    ensureSchema(store, drive, {
+      properties: [
+        ...pluginSchema().properties,
+        ...catalogAppSchema().properties,
+      ],
+      classes: pluginSchema().classes,
+    }),
+  ]);
+  options.onCreate?.();
+
+  return createLocalFirstApp(store, {
     drive,
     name: app.name,
     emoji: app.emoji,
     description: app.description,
     rowName: app.rowName,
+    rowSchema: app.rowSchema,
     source,
+    values: provenanceValues(schema, { ...app, url: app.module }),
   });
-  await recordProvenance(store, drive, created.app, app);
-
-  return created;
 }
 
 /**
- * Moves an installed app to the catalog's version. Only the entry point's
- * source and the provenance change; rows, schema, identity and rights stay.
+ * Moves an installed app to the catalog's version. The entry point's source
+ * and the provenance change, and columns the version declares are added if the
+ * app lacks them; rows, identity and rights stay.
+ *
+ * The columns come first, so the new code never runs without them, and the
+ * version last, so an update that was cut off is offered again.
  */
 export async function updateCatalogApp(
   store: SchemaStore,
@@ -334,8 +396,14 @@ export async function updateCatalogApp(
 ): Promise<AppDescription> {
   const { drive, subject, app } = options;
   const source = await fetchCatalogAppModule(app, options.transport);
+  if (app.rowSchema) await addAppColumns(store, drive, subject, app.rowSchema);
   await updateApp(store, drive, { app: subject, source });
-  await recordProvenance(store, drive, subject, app);
+  // The person chose this version as a whole, whatever was there before.
+  await store.notifyAppCodeSaved?.(subject, source);
+  await recordCatalogProvenance(store, drive, subject, {
+    ...app,
+    url: app.module,
+  });
 
   return describeApp(store, drive, subject);
 }

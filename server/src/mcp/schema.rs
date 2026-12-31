@@ -13,13 +13,15 @@ use atomic_lib::{
         class_in_json_schema, ensure_ontology_with, ontology_from_json_schema,
         ontology_to_json_schema, CommitSink, EnsureTarget, ImportOptions,
     },
-    urls, Storelike, Subject,
+    urls,
+    verbs::classes_in,
+    Storelike, Subject,
 };
 use serde_json::{json, Map, Value};
 
 use super::{
-    tools::shared_drives,
-    write::{classes_on_drive, submit_commit, Writer},
+    tools::{drive_subjects, shared_drives},
+    write::{submit_commit, Writer},
 };
 use crate::appstate::AppState;
 
@@ -47,6 +49,7 @@ fn score(words: &[String], haystack: &str) -> usize {
 
 struct Candidate {
     subject: String,
+    drive: String,
     shortname: String,
     score: usize,
     ontology: Option<(String, String)>,
@@ -81,11 +84,7 @@ pub async fn find_schema(
 
     let drives: Vec<String> = match only_drive {
         Some(drive) => vec![drive.to_string()],
-        None => shared_drives(appstate, for_agent, agent)
-            .await?
-            .iter()
-            .filter_map(|d| d["subject"].as_str().map(str::to_string))
-            .collect(),
+        None => drive_subjects(appstate, for_agent, agent).await?,
     };
 
     let read = |subject: String| async move {
@@ -100,7 +99,7 @@ pub async fn find_schema(
     let mut seen: Vec<String> = Vec::new();
     let mut candidates = Vec::new();
     for drive in drives {
-        for subject in classes_on_drive(appstate, &drive)? {
+        for subject in classes_in(&appstate.store, &drive).map_err(|e| e.to_string())? {
             if seen.contains(&subject) {
                 continue;
             }
@@ -139,6 +138,7 @@ pub async fn find_schema(
 
             candidates.push(Candidate {
                 subject,
+                drive: drive.clone(),
                 shortname,
                 score: score(&words, &haystack),
                 ontology: ontology.map(|(subject, shortname, _)| (subject, shortname)),
@@ -164,6 +164,7 @@ pub async fn find_schema(
         let mut entry = Map::new();
         entry.insert("class".into(), json!(hit.subject));
         entry.insert("shortname".into(), json!(hit.shortname));
+        entry.insert("drive".into(), json!(hit.drive));
 
         let Some((ontology, ontology_shortname)) = hit.ontology else {
             entry.insert(

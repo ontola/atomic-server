@@ -35,7 +35,7 @@ export function useTimerProps(
   setViewGroupBy: (property: string) => void,
   viewEndProp: string | undefined,
   setViewEndProp: (property: string) => void,
-  canWrite: boolean,
+  mayWrite: boolean,
   /**
    * Only a timer view may resolve — and especially may CREATE — these
    * properties. The hook is called from the table shell for every view kind,
@@ -45,6 +45,8 @@ export function useTimerProps(
   enabled: boolean,
 ): UseTimerPropsResult {
   const store = useStore();
+  // The columns of a missing class are a stand-in: nothing is adopted from them.
+  const canWrite = mayWrite && !tableClass.error;
   const [creating, setCreating] = useState(false);
   // Guards the create-once side effect against React re-runs / double-invoke.
   const creationStartedRef = useRef(false);

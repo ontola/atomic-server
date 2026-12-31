@@ -153,8 +153,7 @@ Today's follow sessions already have 90% of this:
 
 - `PresenceEntry.session` points at a ChatRoom; followers open it in
   the FollowSessionPanel.
-- `drive.followSessionsChatroom` is a drive-level singleton chatroom
-  created on demand (`getOrCreateFollowSessionsChatroom`).
+- `drive.followSessionsChatroom` is a drive-level singleton chatroom.
 
 Proposed:
 

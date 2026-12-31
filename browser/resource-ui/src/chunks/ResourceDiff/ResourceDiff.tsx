@@ -235,7 +235,14 @@ const MarkdownChange = ({
 }) => {
   const diff = createMarkdownDiff(oldValue, newValue, showFullValue);
 
-  return <Markdown preserveLineBreaks text={diff} />;
+  return (
+    <Markdown
+      preserveLineBreaks
+      remoteImages='link'
+      plainMentions
+      text={diff}
+    />
+  );
 };
 
 /** A date or timestamp as the diff shows it, or undefined when it is unset. */

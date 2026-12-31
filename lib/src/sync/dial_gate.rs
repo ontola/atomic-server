@@ -11,6 +11,8 @@
 //! - only one attempt per peer runs at a time;
 //! - a success, [`DialGate::reset_all`] (network change, app back in the
 //!   foreground, the user's "sync now") and a forced dial clear/bypass it.
+//!
+//! [`REFUSED_DRIVES`] does the same for a drive that a peer refused.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -106,6 +108,12 @@ impl DialGate {
         }
     }
 
+    /// How long an automatic attempt still has to wait, if it has to.
+    pub fn backoff_left(&self, key: &str, now: Instant) -> Option<Duration> {
+        let at = self.lock().get(key)?.retry_at?;
+        (at > now).then(|| at - now)
+    }
+
     pub fn failures(&self, key: &str) -> u32 {
         self.lock().get(key).map_or(0, |e| e.failures)
     }
@@ -114,9 +122,24 @@ impl DialGate {
 /// The process's gate, one per Iroh endpoint like the endpoint itself.
 pub static DIAL_GATE: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
-/// Forget which peers were unreachable: dial them again on the next attempt.
+/// Peers that answered but refused a drive, such as a server that does not host
+/// it, or a device that does not have it or may not share it with us. Keyed by
+/// peer, drive and our own agent, whom the answer was about, with the same backoff: asking again within seconds rechecks
+/// the whole drive to hear the same answer. Only a dial that somebody asked for
+/// ignores it.
+pub static REFUSED_DRIVES: LazyLock<DialGate> = LazyLock::new(DialGate::default);
+
+/// The key in [`REFUSED_DRIVES`] of `drive` with `peer`, asked for as `agent`.
+pub fn drive_key(peer: &str, drive: &str, agent: Option<&str>) -> String {
+    let id = |subject: &str| crate::Subject::from(subject).pure_id();
+    format!("{peer} {} {}", id(drive), agent.map(id).unwrap_or_default())
+}
+
+/// Forget which peers were unreachable or refused a drive: dial them again on
+/// the next attempt.
 pub fn reset_unreachable_peers() {
     DIAL_GATE.reset_all();
+    REFUSED_DRIVES.reset_all();
 }
 
 #[cfg(test)]
@@ -167,6 +190,17 @@ mod tests {
         assert_eq!(g.begin("a", t0, false).err(), Some(Skip::InFlight));
         drop(first);
         assert!(g.begin("a", t0, false).is_ok());
+    }
+
+    #[test]
+    fn a_refusal_is_about_the_agent_that_asked() {
+        let key = |agent| drive_key("peer", "atomic:drive", agent);
+        let (g, t0) = (DialGate::default(), Instant::now());
+        g.record_failure(&key(Some("atomic:agent:a")), t0);
+        assert!(g.backoff_left(&key(Some("atomic:agent:a")), t0).is_some());
+        for other in [Some("atomic:agent:b"), None] {
+            assert!(g.backoff_left(&key(other), t0).is_none());
+        }
     }
 
     #[test]

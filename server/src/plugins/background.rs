@@ -52,6 +52,7 @@ use super::{
     host_abi::{classify, code, error, HostError, JsAbi},
     host_core::{FetchRequest, HostCore, PluginHost, ResourceGrants, Runtime},
     js_runtime::{self, StoreHost},
+    other_servers::{self, Servers},
     store_host::StoreApplyHost,
 };
 use crate::{appstate::AppState, handlers::app_write};
@@ -87,6 +88,8 @@ const PROXY_RESPONSE_HEADERS: [&str; 4] = ["link", "retry-after", "etag", "conte
 /// by this node. A slice that reaches either ends there and the next goes on.
 const MAX_IMPORTS_PER_SLICE: u32 = 100;
 const MAX_IMPORT_BYTES_PER_SLICE: u64 = 250_000_000;
+/// Few enough to read before turning background work on.
+const MAX_IMPORT_HOSTS: usize = 20;
 
 // ---------------------------------------------------------------------------
 // The declaration in plugin.json
@@ -103,6 +106,10 @@ pub struct Declaration {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyDeclaration>,
+    /// The hosts a run imports files from (`files.example.com`). Shown to the
+    /// person who turns it on: nobody can be asked during a run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -150,6 +157,13 @@ impl Declaration {
                 text(reason, "a proxy.writeReason")?;
             }
         }
+        if self.import_hosts.len() > MAX_IMPORT_HOSTS
+            || !self.import_hosts.iter().all(|host| is_public_host(host))
+        {
+            return Err(format!(
+                "plugin.json background.importHosts lists at most {MAX_IMPORT_HOSTS} public host names, such as files.example.com"
+            ));
+        }
         Ok(())
     }
 
@@ -157,6 +171,14 @@ impl Declaration {
     pub fn interval_seconds(&self) -> u64 {
         self.interval_seconds.max(MIN_INTERVAL_SECONDS)
     }
+}
+
+/// Whether `host` is a host name as a file URL spells it, and nothing more.
+fn is_public_host(host: &str) -> bool {
+    url::Url::parse(&format!("https://{host}/")).is_ok_and(|url| {
+        url.host_str() == Some(host)
+            && atomic_lib::client::helpers::check_public_file_url(&url).is_ok()
+    })
 }
 
 /// The release an Installation pins and what it declares, when it declares
@@ -242,6 +264,10 @@ pub struct Grant {
     /// without it syncs nothing from outside, and `writes` is its own consent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyGrant>,
+    /// The hosts a run may import files from. None in a grant from before
+    /// this was asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +359,11 @@ fn all(db: &Db) -> Vec<(Key, Record)> {
             Some((Key::decode(&key)?, serde_json::from_slice(&value).ok()?))
         })
         .collect()
+}
+
+/// How many jobs are turned on.
+pub(crate) fn granted(db: &Db) -> usize {
+    all(db).iter().filter(|(_, r)| r.grant.is_some()).count()
 }
 
 /// What a view may know.
@@ -509,11 +540,13 @@ async fn actor_may(db: &Db, key: &Key, actor: &ForAgent) -> Result<(), String> {
 
 /// Turns background work on for `key`, as `actor`, who signed the request.
 /// The caller has authenticated them; their rights are checked here.
+/// `import_hosts` are the declared hosts that the person was shown.
 pub async fn enable(
     appstate: &AppState,
     key: &Key,
     actor: &ForAgent,
     proxy: Option<EnableProxy>,
+    import_hosts: Vec<String>,
 ) -> Result<State, String> {
     let db = &appstate.store;
     let ForAgent::AgentSubject(subject) = actor else {
@@ -541,6 +574,14 @@ pub async fn enable(
     let (release, declaration) = declared(db, &installation)
         .await?
         .ok_or("This plugin does not declare background work")?;
+    if let Some(host) = import_hosts
+        .iter()
+        .find(|host| !declaration.import_hosts.contains(host))
+    {
+        return Err(format!(
+            "This plugin does not declare that it imports files from {host}"
+        ));
+    }
     // Before a person is asked to wait for it: can this node run it at all?
     js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
@@ -610,6 +651,7 @@ pub async fn enable(
         release,
         interval_seconds: declaration.interval_seconds(),
         proxy,
+        import_hosts,
     });
     record.status.paused = None;
     record.status.failures = 0;
@@ -952,6 +994,9 @@ async fn execute_with(
     budget: &Arc<Budget>,
 ) -> Result<Json, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
+    let mut appstate = appstate.clone();
+    // Nobody is present, so the run reads what is here.
+    appstate.store = appstate.store.fetching_only_vocabulary();
     let db = Arc::new(appstate.store.clone());
     let host = BackgroundHost {
         appstate: appstate.clone(),
@@ -967,6 +1012,7 @@ async fn execute_with(
                 drive: key.drive.clone(),
                 for_agent: agent(&claimed.grant.actor),
                 manifest: None,
+                contacts: None,
             },
             appstate.host_abi.clone(),
         ),
@@ -1027,7 +1073,13 @@ pub fn tick(appstate: &AppState) -> usize {
                 let Ok(permit) = appstate.background.slots.clone().acquire_owned().await else {
                     break;
                 };
+                // Before the slice is claimed and marked as running.
+                let Some(place) = super::run_places::take(&key.drive).await else {
+                    // Stays due for the next tick.
+                    break;
+                };
                 let again = run_slice(&appstate, &key).await;
+                drop(place);
                 drop(permit);
                 match again {
                     Ok(true) => {
@@ -1208,11 +1260,16 @@ impl BackgroundHost {
                 "the write budget of the person this run works for is spent",
             ));
         }
-        let mut host = StoreApplyHost::for_installation(
+        let mut host = StoreApplyHost::unattended(
             self.db(),
             &self.key.drive,
             &self.key.app,
             self.actor(),
+            Servers::new(
+                self.grant.import_hosts.clone(),
+                &self.key.drive,
+                other_servers::IN_BACKGROUND,
+            ),
         )
         .await
         .map_err(classify)?;
@@ -1223,6 +1280,29 @@ impl BackgroundHost {
                 error_code::UNAUTHORIZED_WRITE => error(code::FORBIDDEN, e.to_string()),
                 _ => classify(e.to_string()),
             })
+    }
+
+    /// The person is asked before a plugin contacts another server. Nobody
+    /// can answer during a run, so the host was allowed when background work
+    /// was turned on.
+    fn may_import_from(&self, url: &str) -> Result<(), HostError> {
+        let url = url::Url::parse(url).map_err(|_| invalid("Invalid file URL"))?;
+        let host = url.host_str().unwrap_or_default();
+        if self
+            .grant
+            .import_hosts
+            .iter()
+            .any(|allowed| allowed == host)
+        {
+            return Ok(());
+        }
+        Err(error(
+            code::FORBIDDEN,
+            format!(
+                "Importing files from {host} has to be allowed first: {}",
+                other_servers::IN_BACKGROUND
+            ),
+        ))
     }
 
     fn body(&self, op: &str) -> app_write::AppWriteBody {
@@ -1267,21 +1347,21 @@ impl BackgroundHost {
             }
             "save" => {
                 let subject = text(&args, "subject")?;
-                // Removed first, as a frame's host does it: `save` only sets.
-                let removed: Vec<String> =
-                    serde_json::from_value(args["remove"].clone()).unwrap_or_default();
-                if !removed.is_empty() {
-                    let mut body = self.body("remove");
-                    body.subject = Some(subject.clone());
-                    body.properties = removed;
-                    self.write(body).await?;
-                }
+                // Set first: a value that is refused leaves all as it was.
                 let prop_vals: std::collections::HashMap<String, Json> =
                     serde_json::from_value(args["propVals"].clone()).unwrap_or_default();
                 if !prop_vals.is_empty() {
                     let mut body = self.body("save");
                     body.subject = Some(subject.clone());
                     body.prop_vals = prop_vals;
+                    self.write(body).await?;
+                }
+                let removed: Vec<String> =
+                    serde_json::from_value(args["remove"].clone()).unwrap_or_default();
+                if !removed.is_empty() {
+                    let mut body = self.body("remove");
+                    body.subject = Some(subject.clone());
+                    body.properties = removed;
                     self.write(body).await?;
                 }
                 Ok(json!({ "subject": subject }))
@@ -1331,8 +1411,11 @@ impl BackgroundHost {
                 {
                     return Err(self.spent(0, "this slice imported as much as one slice may"));
                 }
+                let url = text(&args, "url")?;
+                self.may_import_from(&url)?;
                 let mut body = self.body("importFile");
-                body.url = Some(text(&args, "url")?);
+                body.url = Some(url);
+                body.import_hosts = self.grant.import_hosts.clone();
                 body.parent = optional(&args, "parent");
                 body.filename = optional(&args, "filename");
                 body.mime_type = optional(&args, "mimeType");

@@ -1,8 +1,9 @@
-//! The launcher: Option+A (Alt+A elsewhere) from any app opens a small frameless
-//! window. The lightweight launcher page sends queries to the main window,
-//! where the app's search and local database are already running.
+//! The launcher: Option+A (Alt+A elsewhere) from any app, or "Open search" in the
+//! tray menu, opens a small frameless window. The lightweight launcher page sends
+//! queries to the main window, where the app's search and local database are
+//! already running.
 //!
-//! The first shortcut press creates a webview that we reuse on later presses.
+//! The first time it creates a webview that we reuse afterwards.
 //! It hides on Escape (`launcher_hide`), on losing focus, and after a pick.
 //!
 //! On macOS the window is a non-activating `NSPanel` (via `tauri-nspanel`), like
@@ -14,12 +15,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 #[cfg(not(target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "launcher";
 const PAGE: &str = "launcher.html";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
+/// Option+A on macOS, Alt+A on Windows and Linux.
+pub const SHORTCUT: &str = "Alt+A";
 
 // Hiding the window can itself trigger the blur callback. End the search
 // once per showing, and ignore requests still in flight after dismissal.
@@ -31,33 +34,29 @@ fn notify_hidden(app: &AppHandle) {
   }
 }
 
-/// Option+A on macOS, Alt+A on Windows and Linux.
-fn shortcut() -> Shortcut {
-  Shortcut::new(Some(Modifiers::ALT), Code::KeyA)
-}
-
-/// Registers the shortcut. The window is created on the first press. Never
-/// fails startup: a shortcut another app already owns is only logged.
-pub fn setup(app: &AppHandle) {
+/// Registers the shortcut and tells whether that worked. The window is created
+/// on the first press. Never fails startup: a shortcut another app already owns
+/// is only logged, and the tray item still opens the launcher.
+pub fn setup(app: &AppHandle) -> bool {
   let plugin = tauri_plugin_global_shortcut::Builder::new()
     .with_handler(|app, _shortcut, event| {
       if event.state == ShortcutState::Pressed {
-        // AppKit windows are only touched on the main thread.
-        let app = app.clone();
-        let handle = app.clone();
-        let _ = handle.run_on_main_thread(move || toggle(&app));
+        request(app, Request::Toggle);
       }
     })
     .build();
 
   if let Err(e) = app.plugin(plugin) {
     eprintln!("[launcher] global shortcut plugin failed: {e}");
-    return;
+    return false;
   }
 
-  if let Err(e) = app.global_shortcut().register(shortcut()) {
+  if let Err(e) = app.global_shortcut().register(SHORTCUT) {
     eprintln!("[launcher] could not register Option/Alt+A (already taken?): {e}");
+    return false;
   }
+
+  true
 }
 
 #[cfg(target_os = "macos")]
@@ -221,7 +220,25 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
   let _ = window.set_position(LogicalPosition::new(x, y));
 }
 
-fn toggle(app: &AppHandle) {
+pub enum Request {
+  /// Opens the launcher, or leaves it open.
+  Show,
+  /// Opens the launcher, or hides it when it is open.
+  Toggle,
+}
+
+pub fn request(app: &AppHandle, request: Request) {
+  let handle = app.clone();
+  // AppKit and GTK windows are only touched on the main thread.
+  #[cfg(not(windows))]
+  let _ = app.run_on_main_thread(move || present(&handle, request));
+  // WebView2 can deadlock when a webview is created inside a menu or shortcut
+  // handler, which run on the main thread.
+  #[cfg(windows)]
+  std::thread::spawn(move || present(&handle, request));
+}
+
+fn present(app: &AppHandle, request: Request) {
   let window = match app.get_webview_window(LABEL) {
     Some(window) => window,
     None => match create_window(app) {
@@ -234,7 +251,10 @@ fn toggle(app: &AppHandle) {
   };
 
   if window.is_visible().unwrap_or(false) {
-    dismiss(app, &window);
+    match request {
+      Request::Show => show(app, &window),
+      Request::Toggle => dismiss(app, &window),
+    }
     return;
   }
 
@@ -319,26 +339,33 @@ pub fn launcher_hide(app: AppHandle) {
   });
 }
 
+/// Brings the main window forward, dispatches `event` there and hides the
+/// launcher.
+fn focus_main(app: AppHandle, event: &'static str, detail: String) {
+  crate::show_main_window(&app);
+  // AppKit calls belong on the main thread; commands run elsewhere.
+  let handle = app.clone();
+  let _ = handle.run_on_main_thread(move || {
+    // After the main window has focus: with no window of ours left to focus,
+    // macOS hands focus back to the previous app.
+    if let Some(window) = app.get_webview_window(LABEL) {
+      hide(&app, &window);
+    }
+    if let Some(main) = app.get_webview_window("main") {
+      let js = format!(
+        "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {} }}));",
+        serde_json::to_string(&detail).expect("a string always serializes")
+      );
+      let _ = main.eval(&js);
+    }
+  });
+}
+
 /// Opens an in-app path (`/app/show?...`) in the main window and hides the
 /// launcher.
 #[tauri::command]
 pub fn launcher_open(app: AppHandle, path: String) {
-  if let Some(window) = app.get_webview_window(LABEL) {
-    hide(&app, &window);
-  }
-
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
-
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
-  let js = format!(
-    "window.dispatchEvent(new CustomEvent('atomic-launcher-open', {{ detail: {} }}));",
-    serde_json::to_string(&path).expect("a string always serializes")
-  );
-  let _ = main.eval(&js);
+  focus_main(app, "atomic-launcher-open", path);
 }
 
 /// Runs an app-menu item (New resource, Settings, …) by its id in the main
@@ -346,20 +373,5 @@ pub fn launcher_open(app: AppHandle, path: String) {
 /// launcher.
 #[tauri::command]
 pub fn launcher_run(app: AppHandle, item_id: String) {
-  if let Some(window) = app.get_webview_window(LABEL) {
-    hide(&app, &window);
-  }
-
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
-
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
-  let js = format!(
-    "window.dispatchEvent(new CustomEvent('atomic-launcher-run', {{ detail: {} }}));",
-    serde_json::to_string(&item_id).expect("a string always serializes")
-  );
-  let _ = main.eval(&js);
+  focus_main(app, "atomic-launcher-run", item_id);
 }

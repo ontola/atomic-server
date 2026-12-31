@@ -3,9 +3,7 @@
 //! subjects, ISO dates instead of milliseconds. The write tools run what comes
 //! in through here before building a commit.
 
-use std::collections::HashMap;
-
-use atomic_lib::{datatype::DataType, urls, Storelike};
+use atomic_lib::{agents::ForAgent, datatype::DataType, urls, verbs::LocalStore, Storelike};
 use serde_json::{json, Value};
 
 use crate::appstate::AppState;
@@ -19,6 +17,8 @@ pub struct PropInfo {
     pub datatype: DataType,
     /// For select properties: tag name to tag subject.
     pub tags: Option<Vec<(String, String)>>,
+    /// Holds agents, so that a person's name can stand for one.
+    pub agents: bool,
 }
 
 /// What a set of classes lets a key resolve to.
@@ -40,6 +40,7 @@ async fn load_property(appstate: &AppState, subject: &str) -> Option<PropInfo> {
         name: None,
         datatype: property.data_type.clone(),
         tags: None,
+        agents: atomic_lib::verbs::holds_agents(&property),
     };
 
     if let Ok(resource) = store.get_resource(&subject.into()).await {
@@ -228,13 +229,21 @@ pub fn coerce_value(info: &PropInfo, raw: &Value) -> Result<Value, String> {
     }
 }
 
-/// A class as the tools describe it to a model.
-pub async fn describe_class(appstate: &AppState, class_subject: &str) -> Result<Value, String> {
-    let class = appstate
-        .store
-        .get_class(class_subject)
-        .await
-        .map_err(|e| format!("Could not read class {class_subject}: {e}"))?;
+/// A class as the tools describe it to a model, when `for_agent` may read it.
+pub async fn describe_class(
+    appstate: &AppState,
+    for_agent: &ForAgent,
+    class_subject: &str,
+) -> Result<Value, String> {
+    let class = if appstate.store.has_stored_resource(&class_subject.into()) {
+        LocalStore(&appstate.store, for_agent.clone())
+            .get_class(class_subject)
+            .await
+    } else {
+        // Another server's class, which that server decides about.
+        appstate.store.get_class(class_subject).await
+    }
+    .map_err(|e| format!("Could not read class {class_subject}: {e}"))?;
 
     async fn describe(appstate: &AppState, subjects: &[String]) -> Vec<Value> {
         let mut out = Vec::new();
@@ -261,25 +270,10 @@ pub async fn describe_class(appstate: &AppState, class_subject: &str) -> Result<
     }))
 }
 
-/// Class names models use for the built-in classes.
 /// Whether a name is already a subject: a URL, or an Atomic identifier in
 /// either scheme (`did:ad:…`, `atomic:…`, as `ensure_ontology` returns them).
 pub fn is_subject(name: &str) -> bool {
     atomic_lib::mapping::is_url(name) || atomic_lib::identifiers::is_atomic_identifier(name)
-}
-
-pub fn standard_class_alias(name: &str) -> Option<&'static str> {
-    let aliases: HashMap<&str, &str> = HashMap::from([
-        ("file", urls::FILE),
-        ("folder", urls::FOLDER),
-        ("document", urls::DOCUMENT_V2),
-        ("document-v2", urls::DOCUMENT_V2),
-        ("class", urls::CLASS),
-        ("property", urls::PROPERTY),
-        ("table", urls::TABLE),
-    ]);
-
-    aliases.get(name.trim().to_lowercase().as_str()).copied()
 }
 
 pub const MEETING: &str = "https://atomicdata.dev/classes/Meeting";
@@ -302,6 +296,7 @@ mod tests {
             name: None,
             datatype,
             tags,
+            agents: false,
         }
     }
 
@@ -349,10 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn standard_classes_have_aliases() {
-        assert_eq!(standard_class_alias(" Folder "), Some(urls::FOLDER));
-        assert_eq!(standard_class_alias("document"), Some(urls::DOCUMENT_V2));
-        assert_eq!(standard_class_alias("task"), None);
+    fn documents_and_meetings_have_a_body() {
         assert!(has_document_body(&[MEETING.to_string()]));
         assert!(!has_document_body(&[urls::FOLDER.to_string()]));
     }

@@ -51,7 +51,8 @@
          service worker answering them: ERR_ABORTED on the entry script, a few
          times in a hundred reloads). Nothing then runs, and the splash would
          stay for good. Ask for the page once more. The timestamp keeps a page
-         that really cannot load from reloading in a loop. -->
+         that really cannot load from reloading in a loop. `src/index.tsx`
+         removes it once the script runs, so the next reload can retry too. -->
     <script>
       window.addEventListener(
         'error',
@@ -259,6 +260,15 @@
         transition:
           opacity 200ms ease,
           visibility 0s linear 200ms;
+      }
+
+      /* The page reloads by itself (src/helpers/staleChunkReload.ts). No fade:
+         that would show the error it covers. */
+      #boot-splash[data-reloading] {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: none;
       }
 
       /* No scale or slide on the way in or out: the mark stays put from the

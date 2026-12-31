@@ -45,7 +45,7 @@ pub struct SharedVaultReport {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn transport(session: &str) -> Result<client::HttpTransport, AtomicError> {
+pub(crate) fn transport(session: &str) -> Result<client::HttpTransport, AtomicError> {
     // The parse error would name what is in the session.
     let session: Session = serde_json::from_str(session)
         .map_err(|_| AtomicError::invalid("Not an account session"))?;

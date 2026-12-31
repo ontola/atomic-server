@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tOf;
 import 'package:flutter/material.dart';
 
 /// The camera preview of the QR scanner at the camera's own shape: a rounded
@@ -75,7 +76,7 @@ class ScannerFrame extends StatelessWidget {
                 bottom: 8,
                 child: _RoundButton(
                     icon: Icons.cameraswitch_outlined,
-                    tooltip: 'Switch camera',
+                    tooltip: tOf(context)('Switch camera'),
                     onPressed: onFlip!),
               ),
             if (onTorch != null)
@@ -84,7 +85,7 @@ class ScannerFrame extends StatelessWidget {
                 bottom: 8,
                 child: _RoundButton(
                     icon: Icons.flashlight_on_outlined,
-                    tooltip: 'Torch',
+                    tooltip: tOf(context)('Torch'),
                     onPressed: onTorch!),
               ),
           ]),

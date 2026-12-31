@@ -2,17 +2,18 @@ import { useEffect } from 'react';
 import { useLocation } from '@tanstack/react-router';
 import { useInView } from 'react-intersection-observer';
 import { FaUserPlus } from 'react-icons/fa6';
-import { LuMessageCircle } from 'react-icons/lu';
 import {
   dataBrowser,
   taskSchema,
   useArray,
   useCurrentAgent,
+  useProperty,
   useResource,
   useStore,
   useTitle,
 } from '@tomic/react';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { AssignMeButton } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { canAssign } from '../../actions/resourceActions';
@@ -22,6 +23,7 @@ import { RightPanel } from '../RightPanel/RightPanel';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useContextualPanel } from '../RightPanel/useContextualPanel';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
+import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { useLastSeenComments } from '@tomic/resource-ui/hooks/useLastSeenComments';
 import { getResourcesDrive } from '../../helpers/getResourcesDrive';
 import { getOrCreateCommentsFolder } from '../../helpers/standardLocations';
@@ -29,7 +31,7 @@ import { ChatView, useChatMessages } from '../../views/ChatRoom/ChatRoomView';
 import { CommentsAboutContext } from '../../views/ChatRoom/commentPeople';
 import { refreshBlockedPeople } from '../../embed/hostPeople';
 import type { EntryAssignment } from '../../helpers/tasks/commentTask';
-import { Column } from '@tomic/ui/components/Row';
+import { Column, Row } from '@tomic/ui/components/Row';
 
 /**
  * Right-side panel showing the comments on the current resource. Comments are
@@ -94,13 +96,15 @@ export function RowComments({ subject }: { subject: string }) {
 
   return (
     <Discussion ref={ref} data-testid='row-comments'>
-      <PanelTitle>
-        <LuMessageCircle aria-hidden /> Comments
-      </PanelTitle>
+      <h2>Comments</h2>
       <Comments subject={subject} inline visible={inView} />
     </Discussion>
   );
 }
+
+/** Per agent: someone who signs in next must not see this draft. */
+export const commentDraftKey = (agent: string | undefined, subject: string) =>
+  `${agent} ${subject}`;
 
 function Comments({
   subject,
@@ -115,6 +119,8 @@ function Comments({
   const [agent] = useCurrentAgent();
   const resource = useResource(subject);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
+  // An open task has them among its fields, above the comments.
+  const isTask = useIsTaskRow(resource);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
     subject,
     dataBrowser.properties.about,
@@ -126,8 +132,7 @@ function Comments({
     void refreshBlockedPeople();
   }, [subject]);
 
-  // Per agent: someone who signs in next must not see this draft.
-  const draftKey = `${agent?.subject} ${subject}`;
+  const draftKey = commentDraftKey(agent?.subject, subject);
 
   const seenCount = messages.length + olderCount;
   useEffect(() => {
@@ -150,7 +155,9 @@ function Comments({
 
   return (
     <>
-      {assignees.length > 0 && <CommentAssignees subject={subject} />}
+      {assignees.length > 0 && !(inline && isTask) && (
+        <CommentAssignees subject={subject} />
+      )}
       <CommentsAboutContext value={subject}>
         <ChatView
           key={draftKey}
@@ -172,11 +179,22 @@ function Comments({
 
 function CommentAssignees({ subject }: { subject: string }) {
   const ctx = useActionContext(subject);
+  const [agent] = useCurrentAgent();
+  const property = useProperty(taskSchema.properties.assignees);
 
   return (
     <AssignmentStrip data-testid='comment-assignees'>
       <span>Assignees</span>
-      <TaskAssignees resource={ctx.resource} label='Assignees' />
+      <Row align='center' wrapItems gap='0.25rem'>
+        <TaskAssignees resource={ctx.resource} label='Assignees' />
+        {canAssign(ctx) && (
+          <AssignMeButton
+            resource={ctx.resource}
+            property={property}
+            me={agent?.subject}
+          />
+        )}
+      </Row>
       {canAssign(ctx) && (
         <IconButton
           type='button'
@@ -206,15 +224,16 @@ const AssignmentStrip = styled.div`
 
 const Discussion = styled.section`
   margin-block-start: ${p => p.theme.size(3)};
-  padding-block-end: 0.25rem;
   textarea {
     scroll-margin-block-end: 0.25rem;
   }
   border-top: 1px solid ${p => p.theme.colors.bg2};
+  /* Like the headings of a task's other parts. */
   h2 {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    margin: 0;
+    padding-block: ${p => p.theme.size(3)} 0.5rem;
+    font: inherit;
+    font-weight: bold;
   }
 `;
 

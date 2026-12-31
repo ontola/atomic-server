@@ -10,7 +10,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 import { evaluateFormula, localOffsetMinutes } from './formulaEngine.js';
 import { formatClock } from './helpers/formatDuration.js';
 import { formatTiny } from './helpers/formatNumber.js';
@@ -616,7 +616,7 @@ export function specFromFormula(
   rest: Partial<Pick<DerivedColumnSpec, 'id' | 'valueKind' | 'width'>> = {},
 ): DerivedColumnSpec {
   return {
-    id: rest.id ?? stringToSlug(label),
+    id: rest.id ?? shortnameOf(label),
     label,
     formula,
     vars: bindFormula(formula, slugs).vars,

@@ -21,6 +21,11 @@ type VaultWasmModule = {
   vaultProofMessage: () => Uint8Array;
   vaultWrapKey: (driveKey: Uint8Array, agentSecret: Uint8Array) => string;
   vaultUnwrapKey: (envelope: string, agentSecret: Uint8Array) => Uint8Array;
+  vaultSealReleases: (
+    key: Uint8Array,
+    keyEpoch: number,
+    releases: Map<string, string>,
+  ) => Uint8Array;
 };
 
 let modulePromise: Promise<VaultWasmModule> | null = null;
@@ -68,5 +73,7 @@ export async function loadVaultKeyOps(): Promise<
       wasm.vaultWrapKey(driveKey, agentSecret),
     vaultUnwrapKey: (envelope, agentSecret) =>
       wasm.vaultUnwrapKey(envelope, agentSecret),
+    vaultSealReleases: (key, keyEpoch, releases) =>
+      wasm.vaultSealReleases(key, keyEpoch, releases),
   };
 }

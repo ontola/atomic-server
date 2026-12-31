@@ -9,7 +9,8 @@ import {
   CARD_SUB_FONT,
   CARD_TITLE_FONT,
 } from '../cardSurface';
-import { PRODUCT_NAME } from '../../helpers/managed/product';
+import { providerName } from '../../helpers/managed/product';
+import { serverLabel } from '../../helpers/serverUrl';
 import {
   approvalUrl,
   awaitDeviceLink,
@@ -26,10 +27,9 @@ import { AccountSignInViaBrowser } from '../../views/getting-started/AccountSign
  * has not asked about. The URL is a prop rather than a constant here for the
  * same reason: this component knows how to link, not who to.
  *
- * The same sign-in options as every other screen, each finished in the
- * system browser (`AccountSignInViaBrowser`). Signing in on another device
- * is the fallback under them: a short code read off this screen and approved
- * in a browser where the person is already signed in.
+ * Signing in happens in the system browser (`AccountSignInViaBrowser`).
+ * Signing in on another device is the fallback under it: a short code read off
+ * this screen and approved in a browser where the person is already signed in.
  */
 export function LinkProviderPanel({
   portalUrl,
@@ -108,7 +108,7 @@ export function LinkProviderPanel({
           target='_blank'
           rel='noreferrer'
         >
-          {hostOf(portalUrl)}/link
+          {serverLabel(portalUrl)}/link
         </Link>{' '}
         on a device where you are signed in, and enter this code.
       </Sub>
@@ -166,31 +166,6 @@ export function LinkProviderPanel({
       </Body>
     </Panel>
   );
-}
-
-/**
- * What to call the provider in prose.
- *
- * The product name when this is the product's own control plane, and the bare
- * host otherwise — a self-hoster pointing at their own deployment should not
- * be told they are connecting to ours. In development that also means the
- * shipped wording is what you see, rather than `localhost:3030`.
- */
-function providerName(url: string): string {
-  const host = hostOf(url);
-
-  return host.toLowerCase() === PRODUCT_NAME.toLowerCase()
-    ? PRODUCT_NAME
-    : host;
-}
-
-/** `https://atomicserver.eu/` → `atomicserver.eu`, for prose. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  }
 }
 
 const Panel = styled.div`
@@ -268,7 +243,7 @@ const SignIn = styled.div`
   margin-top: 0.5rem;
 `;
 
-/** The fallback: it should not compete with the sign-in options above. */
+/** The fallback: it should not compete with the sign-in button above. */
 const TextButton = styled.button`
   align-self: center;
   background: none;

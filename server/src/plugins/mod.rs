@@ -69,6 +69,8 @@ pub mod lease;
 #[cfg(feature = "wasm-plugins")]
 pub mod manifest;
 #[cfg(feature = "wasm-plugins")]
+pub mod other_servers;
+#[cfg(feature = "wasm-plugins")]
 mod package_archive;
 pub mod path;
 #[cfg(feature = "wasm-plugins")]
@@ -83,6 +85,8 @@ pub mod release_binding;
 pub mod replicate;
 #[cfg(feature = "wasm-plugins")]
 pub mod run_log;
+#[cfg(feature = "wasm-plugins")]
+pub mod run_places;
 #[cfg(feature = "wasm-plugins")]
 pub mod scheduler;
 pub mod search;

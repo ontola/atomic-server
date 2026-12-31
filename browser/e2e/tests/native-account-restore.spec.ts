@@ -44,10 +44,15 @@ test('a fresh Mac install can start account recovery before it has an agent', as
   await page.goto(`${FRONTEND_URL}/app/welcome`);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByLabel('Agent secret', { exact: true })).toBeVisible();
-  // No agent and no session: the sign-in step itself offers the account's
-  // options, each finished in the system browser, so recovery starts here.
+  // No agent and no session: the sign-in step itself offers the account, by
+  // email or any other way, both in the system browser, so recovery starts here.
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Email me a link' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', {
+      name: `Sign in with ${new URL(FRONTEND_URL).host}`,
+    }),
   ).toBeVisible();
 });

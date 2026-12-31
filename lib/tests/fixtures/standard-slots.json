@@ -1,0 +1,103 @@
+{
+  "drive": "atomic:driveGenesis",
+  "slots": [
+    {
+      "key": "trash",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:1b1934331d59ddb3e528722bcc566eb3a74170ca9743485ce5c53e1433a6657b",
+      "peer": "6263108444944302689",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\"],\"https://atomicdata.dev/properties/name\":\"Trash\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"trash\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "comments",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:09fe6901988b1792cc4fb6596e25cc616db0981b4aed8e728ab54f8a02206abd",
+      "peer": "14203014024772990385",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\"],\"https://atomicdata.dev/properties/name\":\"Comments\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"comments\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "ai-chats",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:91d7c188a6c40987fca680349c9e334bbdcaf7c1796335aecf6dd47f6ba332e9",
+      "peer": "13262695365712427368",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\"],\"https://atomicdata.dev/properties/name\":\"AI Chats\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"ai-chats\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "app-identities",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:db768cf4527d018ede2b026888466f3034a9671e5afcc4ac0afe0687da5fa64f",
+      "peer": "13953739636999116819",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\"],\"https://atomicdata.dev/properties/name\":\"App identities\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"app-identities\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "inbox",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:f86df5ef2916646749fab05d4d2e02e068e11dd53cfd1010ce7eacc04b20b02f",
+      "peer": "15483476470400340202",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Inbox\"],\"https://atomicdata.dev/properties/name\":\"Inbox\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"inbox\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "follow-sessions",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:d464782f473293eb42b4e57e729b768d4edf421705af701317c71e0318045aad",
+      "peer": "11951241325423790322",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/ChatRoom\"],\"https://atomicdata.dev/properties/name\":\"Follow sessions\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"follow-sessions\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "contacts",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:80a58c432eb8b797acf9ac9673f8b7b23c62e29d80f8702e025ee1f6dfa65c5b",
+      "peer": "8024394782865636445",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/classtype\":\"atomicUrl\",\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/classtype\":\"https://atomicdata.dev/classes/Contact\",\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Table\"],\"https://atomicdata.dev/properties/name\":\"Contacts\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"contacts\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "ontology",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:58112051f2d8913e9295f7795a90704bd29366e99a1138a268fd55d18b6d3f57",
+      "peer": "3736158037218661097",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/classes\":\"resourceArray\",\"https://atomicdata.dev/properties/description\":\"markdown\",\"https://atomicdata.dev/properties/instances\":\"resourceArray\",\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/properties\":\"resourceArray\",\"https://atomicdata.dev/properties/shortname\":\"slug\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/classes\":[],\"https://atomicdata.dev/properties/description\":\"The default ontology of this drive. Classes and properties created in this drive are organized here.\",\"https://atomicdata.dev/properties/instances\":[],\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/class/ontology\"],\"https://atomicdata.dev/properties/name\":\"Ontology\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/properties\":[],\"https://atomicdata.dev/properties/shortname\":\"ontology\",\"https://atomicdata.dev/properties/slotKey\":\"ontology\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}"
+    },
+    {
+      "key": "tasks",
+      "origin": "atomic:driveGenesis",
+      "id": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "peer": "12833288622685708534",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/classtype\":\"atomicUrl\",\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\",\"https://atomicdata.dev/properties/table-default-view\":\"atomicUrl\",\"https://atomicdata.dev/properties/table-row-defaults\":\"json\",\"https://atomicdata.dev/properties/table-views\":\"resourceArray\"},\"properties\":{\"https://atomicdata.dev/properties/classtype\":\"atomic:slot:77035ab672a2844c2131c82db74fa0b1c400159d15e3c90b8280f6b21b2c3cfe\",\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Table\"],\"https://atomicdata.dev/properties/name\":\"Tasks\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"tasks\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/table-default-view\":\"atomic:slot:b6c38ab95bd3d2285aa757f705cdb865ad661d1550bff2c4eb22743718a54d58\",\"https://atomicdata.dev/properties/table-row-defaults\":\"{\\\"https://atomicdata.dev/task/v1/status\\\":[\\\"https://atomicdata.dev/task/v1/todo\\\"]}\",\"https://atomicdata.dev/properties/table-views\":[\"atomic:slot:b6c38ab95bd3d2285aa757f705cdb865ad661d1550bff2c4eb22743718a54d58\",\"atomic:slot:7e1533037b0d4c880cff811bfa992e76c9c9a480694eeac2a3deffdb3d5db3bd\",\"atomic:slot:d83ce7e226cec37418c91a0778241e6ef86bbfc49ec8fde1476068a91822bd68\",\"atomic:slot:299199b8809872bb1a3ed7dcf4c7b1060f33a35caaed425efe310817938ada07\"]}}"
+    },
+    {
+      "key": "row",
+      "origin": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "id": "atomic:slot:77035ab672a2844c2131c82db74fa0b1c400159d15e3c90b8280f6b21b2c3cfe",
+      "peer": "6321278513963615694",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/constraints\":\"json\",\"https://atomicdata.dev/properties/description\":\"markdown\",\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/recommends\":\"resourceArray\",\"https://atomicdata.dev/properties/shortname\":\"slug\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/constraints\":\"{\\\"https://atomicdata.dev/task/v1/status\\\":{\\\"enum\\\":[\\\"https://atomicdata.dev/task/v1/todo\\\",\\\"https://atomicdata.dev/task/v1/doing\\\",\\\"https://atomicdata.dev/task/v1/blocked\\\",\\\"https://atomicdata.dev/task/v1/done\\\"],\\\"maxItems\\\":1}}\",\"https://atomicdata.dev/properties/description\":\"Represents a row in the Tasks table\",\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Class\"],\"https://atomicdata.dev/properties/name\":\"Task\",\"https://atomicdata.dev/properties/parent\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/recommends\":[\"https://atomicdata.dev/properties/name\",\"https://atomicdata.dev/task/v1/status\",\"https://atomicdata.dev/task/v1/due-date\",\"https://atomicdata.dev/task/v1/assignees\",\"https://atomicdata.dev/task/v1/body\"],\"https://atomicdata.dev/properties/shortname\":\"task\",\"https://atomicdata.dev/properties/slotKey\":\"row\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\"}}"
+    },
+    {
+      "key": "view/board",
+      "origin": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "id": "atomic:slot:b6c38ab95bd3d2285aa757f705cdb865ad661d1550bff2c4eb22743718a54d58",
+      "peer": "12737704422001490615",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\",\"https://atomicdata.dev/properties/view-group-by\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/View\"],\"https://atomicdata.dev/properties/name\":\"Board\",\"https://atomicdata.dev/properties/parent\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/slotKey\":\"view/board\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/view-group-by\":\"https://atomicdata.dev/task/v1/status\",\"https://atomicdata.dev/properties/view-kind\":\"kanban\"}}"
+    },
+    {
+      "key": "view/mine",
+      "origin": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "id": "atomic:slot:7e1533037b0d4c880cff811bfa992e76c9c9a480694eeac2a3deffdb3d5db3bd",
+      "peer": "12927964944462981967",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/View\"],\"https://atomicdata.dev/properties/name\":\"Assigned to me\",\"https://atomicdata.dev/properties/parent\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/slotKey\":\"view/mine\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/view-kind\":\"table\"}}"
+    },
+    {
+      "key": "view/schedule",
+      "origin": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "id": "atomic:slot:d83ce7e226cec37418c91a0778241e6ef86bbfc49ec8fde1476068a91822bd68",
+      "peer": "9922692842025992110",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\",\"https://atomicdata.dev/properties/view-group-by\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/View\"],\"https://atomicdata.dev/properties/name\":\"Schedule\",\"https://atomicdata.dev/properties/parent\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/slotKey\":\"view/schedule\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/view-group-by\":\"https://atomicdata.dev/task/v1/due-date\",\"https://atomicdata.dev/properties/view-kind\":\"calendar\"}}"
+    },
+    {
+      "key": "view/all",
+      "origin": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "id": "atomic:slot:299199b8809872bb1a3ed7dcf4c7b1060f33a35caaed425efe310817938ada07",
+      "peer": "7782325738707940937",
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\",\"https://atomicdata.dev/properties/view-sort-by\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/View\"],\"https://atomicdata.dev/properties/name\":\"All tasks\",\"https://atomicdata.dev/properties/parent\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/slotKey\":\"view/all\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6\",\"https://atomicdata.dev/properties/view-kind\":\"table\",\"https://atomicdata.dev/properties/view-sort-by\":\"https://atomicdata.dev/task/v1/due-date\",\"https://atomicdata.dev/properties/view-sort-desc\":false}}"
+    }
+  ]
+}

@@ -3,20 +3,44 @@
 //! commits are applied, is decided there; here a commit the page applied is
 //! pushed on like any other local write of this app.
 
-use crate::api::simple::state::node;
+use crate::{
+    api::{
+        resources::AtomicStore,
+        simple::state::{default_store, node_as_now},
+    },
+    readable::Readable,
+};
 
 /// One call from the page.
 pub(crate) async fn call(method: &str, args_json: &str) -> Result<String, String> {
-    atomic_lib::host::embed::EmbedHost::new(node()?, crate::host::pusher(), crate::host::profiles())
-        .with_recents(crate::host::recents().clone())
-        .call(method, args_json)
-        .await
+    call_on(default_store()?, method, args_json).await
+}
+
+/// [`call`] on the store of a handle.
+pub(crate) async fn call_on(
+    store: &AtomicStore,
+    method: &str,
+    args_json: &str,
+) -> Result<String, String> {
+    let node = node_as_now(&store.db);
+    let db = node.db().clone();
+    let host =
+        atomic_lib::host::embed::EmbedHost::new(node, store.pusher(), store.profiles.clone())
+            .with_recents(store.recents.clone());
+    let answer = host.call(method, args_json).await?;
+    match method {
+        "search" => Readable::new(&db).search_answer(answer).await,
+        _ => Ok(answer),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::simple::{state::db, tests::shared_drive};
+    use crate::api::simple::{
+        state::{db, node},
+        tests::shared_drive,
+    };
     use atomic_lib::{urls, Storelike, Subject};
     use serde_json::{json, Value as Json};
 

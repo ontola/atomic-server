@@ -1,14 +1,35 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CollectionBuilder } from './collectionBuilder.js';
+import { AtomicError, ErrorType } from './error.js';
+import { collections } from './ontologies/collections.js';
 import { core } from './ontologies/core.js';
 import { Resource, SaveQueuedError } from './resource.js';
 import { Store, StoreEvents } from './store.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
 import { UNHOSTED_DRIVES_KEY } from './unhosted-drives-storage.js';
+import { ErrorCode } from './ws-v2.js';
 
 const A = 'atomic:drive-a';
 const B = 'atomic:drive-b';
 const own = 'https://own.example';
 const cloud = 'https://cloud.example';
+
+/** Stays "connecting". A real one fails, retries and logs after the last test. */
+class IdleWebSocket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = IdleWebSocket.CONNECTING;
+  close() {
+    this.readyState = IdleWebSocket.CLOSED;
+  }
+  send() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal('WebSocket', IdleWebSocket);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -137,6 +158,55 @@ describe('routing in a store with several drives', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the chunks of a file that the server lacks, and goes on after a rate limit', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    const file = new Resource('atomic:file');
+    file.setStore(store);
+    const hashes = ['01', '02', '03', '04'].map(byte => byte.repeat(32));
+    await file.set(
+      'https://atomicdata.dev/properties/blob',
+      'atomic:blob:' + '00'.repeat(32),
+      false,
+    );
+    await file.set(
+      'https://atomicdata.dev/properties/chunks',
+      hashes.map(hash => 'atomic:blob:' + hash),
+      false,
+    );
+    store.addResource(file);
+    const getBlob = vi.fn(async (hash: Uint8Array) =>
+      hash[0] === 0 ? null : hash,
+    );
+    vi.spyOn(store, 'getClientDb').mockReturnValue({ getBlob } as never);
+
+    const onServer = new Set([hashes[1]]);
+    const sent: string[] = [];
+    let budget = 1;
+    const fetch = vi.fn(async (url: string | URL | Request, init?: object) => {
+      const hash = String(url).slice(-64);
+      if ((init as RequestInit).method === 'HEAD')
+        return new Response(null, { status: onServer.has(hash) ? 200 : 404 });
+      if (budget-- <= 0) return new Response('Too many', { status: 429 });
+      sent.push(hash);
+      onServer.add(hash);
+
+      return new Response(null, { status: 204 });
+    });
+    store.injectFetch(fetch as never);
+
+    await expect(store.maybePushBlobForResource(file)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(sent).toEqual([hashes[0]]);
+    budget = 10;
+    await store.maybePushBlobForResource(file);
+    expect(sent).toEqual([hashes[0], hashes[2], hashes[3]]);
+
+    fetch.mockClear();
+    await store.maybePushBlobForResource(file);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('never sends a local file through the multipart fallback without a database', async () => {
     const { store } = await testStore({ serverUrl: cloud });
     store.registerUnhostedDrive(A);
@@ -146,6 +216,128 @@ describe('routing in a store with several drives', () => {
       store.uploadFiles([new File(['test'], 'private.txt')], A),
     ).rejects.toThrow('Local storage');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('signs a read of a drive on another server for that server, and nothing else', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, cloud);
+    const requests: { url: string; signed: boolean }[] = [];
+    store.injectFetch(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        signed: 'x-atomic-signature' in (init?.headers ?? {}),
+      });
+
+      return new Response(JSON.stringify({ '@id': url }));
+    });
+    const read = (subject: string, drive: string) =>
+      store.fetchResourceFromServer(subject, { drive });
+
+    await read(`${cloud}/query?drive=${A}`, 'did:ad:drive-a');
+    await read('atomic:task', A);
+    await read(A, A);
+    // The connected server's own URL stays there, whatever the drive.
+    await read(`${own}/query?drive=${A}`, A);
+    await read('atomic:other', B);
+    // Not a server this store keeps for the drive.
+    await read('https://elsewhere.example/query?drive=x', A);
+
+    expect(requests).toEqual([
+      { url: `${cloud}/query?drive=${A}`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Atask`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Adrive-a`, signed: true },
+      { url: `${own}/query?drive=${A}`, signed: true },
+      { url: `${own}/resource?subject=atomic%3Aother`, signed: true },
+      { url: 'https://elsewhere.example/query?drive=x', signed: false },
+    ]);
+
+    // Without the drive a read cannot know that server, and stays here.
+    requests.length = 0;
+    await expect(store.fetchResourceFromServer(A)).rejects.toThrow('Not found');
+    expect(requests).toEqual([]);
+  });
+
+  it('asks a server the app trusts instead of the route, signed, and returns only its own answer', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, own);
+    store.hydrateResourceFromJsonAd(
+      A,
+      JSON.stringify({ '@id': A, [core.properties.name]: 'Kept copy' }),
+    );
+    const requests: { url: string; signed: boolean }[] = [];
+    let down = false;
+    store.injectFetch(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        signed: 'x-atomic-signature' in (init?.headers ?? {}),
+      });
+      if (down) throw new TypeError('Failed to fetch');
+      const query = new URL(url).pathname === '/query';
+
+      return Response.json(
+        {
+          '@id': query ? url : A,
+          [core.properties.name]: 'Fresh',
+          ...(query && {
+            [collections.properties.members]: ['atomic:task'],
+            [collections.properties.totalMembers]: 1,
+          }),
+        },
+        { headers: { 'x-atomic-server-version': '0.42.2' } },
+      );
+    });
+    const read = () =>
+      store.fetchResourceFromServer(A, {
+        drive: A,
+        trustedServer: cloud,
+        noWebSocket: true,
+        transient: true,
+      });
+
+    expect((await read()).title).toBe('Fresh');
+    expect(store.resources.get(A)?.title).toBe('Kept copy');
+
+    const members = await new CollectionBuilder(store, cloud)
+      .setDrive(A)
+      .setProperty(core.properties.isA)
+      .setValue('atomic:class')
+      .build({ throwOnError: true, trustedServer: true })
+      .getAllMembers();
+    expect(members).toEqual(['atomic:task']);
+    expect(
+      requests.map(({ url, signed }) => [new URL(url).origin, signed]),
+    ).toEqual([
+      [cloud, true],
+      [cloud, true],
+      // The task did not come along with the list.
+      [cloud, true],
+    ]);
+    // Reading elsewhere does not move the drive's edits.
+    expect(store.routeOf(A)).toEqual({ at: 'server', url: own });
+
+    // A kept copy is no answer from a server that cannot be reached.
+    down = true;
+    expect((await read()).error).toMatchObject({ type: ErrorType.Transport });
+  });
+
+  it('tells the companion resolver which server is remembered, so it cannot outlive a move', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServerResolver((drive, remembered) =>
+      drive === A && remembered === cloud ? cloud : undefined,
+    );
+    expect(store.getServerUrl(A)).toBe(own);
+    store.setDriveServer(A, cloud);
+    expect(store.getServerUrl(A)).toBe(cloud);
+    expect(store.heldRoute(A)).toBeUndefined();
+    store.setDriveServer(A, 'https://third.example');
+    expect(store.getServerUrl(A)).toBe(own);
+    store.outbox.markDirty(A);
+    expect(store.heldRoute(A)).toEqual({
+      at: 'server',
+      url: 'https://third.example',
+    });
   });
 
   it('waits for a verified destination when an older queue has no route', async () => {
@@ -375,6 +567,75 @@ describe('routing in a store with several drives', () => {
     expect(postCommitSpy.mock.calls.at(-1)?.[1]).toBe(cloud + '/commit');
   });
 
+  it.each([
+    ['remembered', true],
+    ['never remembered', false],
+  ])(
+    'sends a write the old server refused for good to the new one, when the old one was %s',
+    async (_, remembered) => {
+      const { store, posted, postCommitSpy } = await testStore({
+        serverUrl: own,
+      });
+      if (remembered) store.setDriveServer(A, own);
+      // The drive came from a backup. A leftover on the server refuses it.
+      store.hydrateResourceFromJsonAd(
+        A,
+        JSON.stringify({
+          '@id': A,
+          [core.properties.isA]: ['https://atomicdata.dev/classes/Drive'],
+        }),
+      );
+      postCommitSpy.mockRejectedValue(
+        new AtomicError(
+          `No ${core.properties.append} right has been found`,
+          ErrorType.Unauthorized,
+          ErrorCode.UNAUTHORIZED_WRITE,
+        ),
+      );
+      const task = await store.newResource({
+        parent: A,
+        propVals: { [core.properties.name]: 'Buy milk' },
+      });
+      await task.save().catch(() => undefined);
+      // Parked only once it was refused after every retry.
+      const now = vi.spyOn(Date, 'now');
+
+      for (let hour = 1; hour < 20; hour++) {
+        now.mockReturnValue(performance.timeOrigin + hour * 3_600_000);
+        await store.syncDirtyResources();
+      }
+
+      now.mockRestore();
+      expect(store.outbox.getEntry(task.subject)).toMatchObject({
+        blocked: true,
+        drive: A,
+        queuedFor: own,
+      });
+      expect(store.getKnownDriveServer(A)).toBe(remembered ? own : undefined);
+
+      postCommitSpy.mockReset();
+      postCommitSpy.mockImplementation(async commit => {
+        posted.push(commit);
+
+        return { ...commit, id: 'atomic:commit:' + commit.signature };
+      });
+      store.setDriveServer(A, cloud);
+      store.setServerUrl(cloud, { connect: false });
+      store.setServerConnected(true);
+      expect(store.outbox.getEntry(task.subject)?.blocked).toBeUndefined();
+      await store.syncDirtyResources();
+      expect(posted.map(c => c.subject)).toEqual([task.subject]);
+      expect(postCommitSpy.mock.calls[0][1]).toBe(cloud + '/commit');
+      expect(store.outbox.size).toBe(0);
+
+      // And a task made after the move goes there at once.
+      const next = await store.newResource({ parent: A });
+      await next.save();
+      expect(postCommitSpy.mock.calls.at(-1)?.[1]).toBe(cloud + '/commit');
+      expect(store.outbox.size).toBe(0);
+    },
+  );
+
   it('ignores a late refusal of the server a drive just left', async () => {
     const { store, postCommitSpy } = await testStore({ serverUrl: own });
     store.setDriveServer(A, own);
@@ -489,7 +750,11 @@ describe('routing in a store with several drives', () => {
       localStorage.setItem(
         'atomic.outbox.' + agentDID,
         JSON.stringify(
-          subjects.map(subject => ({ subject, drive: subject, enqueuedAt: 1 })),
+          subjects.map(subject => ({
+            subject,
+            drive: subject,
+            enqueuedAt: 1,
+          })),
         ),
       );
       const restored = new Store({
@@ -528,6 +793,28 @@ describe('routing in a store with several drives', () => {
     expect(store.getSyncStatus().pendingDirtyCount).toBe(0);
     expect(store.outbox.hasPending(A)).toBe(true);
   });
+});
+
+it('signs a query to atomicdata.dev like one to any other server', async () => {
+  const { store } = await testStore({ serverUrl: own });
+  const target = 'https://atomicdata.dev';
+  let signed = false;
+  store.injectFetch(async (input, init) => {
+    signed = 'x-atomic-signature' in (init?.headers ?? {});
+
+    return Response.json({
+      '@id': String(input),
+      [collections.properties.members]: [],
+      [collections.properties.totalMembers]: 0,
+    });
+  });
+  await new CollectionBuilder(store, target)
+    .setDrive(A)
+    .setProperty(core.properties.isA)
+    .setValue('atomic:class')
+    .build({ throwOnError: true, trustedServer: true })
+    .getAllMembers();
+  expect(signed).toBe(true);
 });
 
 describe('turning on server sync', () => {

@@ -165,6 +165,8 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
         server.page.replace(queryParameters: {
           if (scheme != null) 'scheme': scheme,
           'sidebarIcons': AppSidebarIcons.queryValue,
+          // Whoever takes it draws no bar over a resource.
+          ...kEmbedBackQuery,
         }),
         onMessage: onMessage,
         pollReady: true);

@@ -182,6 +182,82 @@ test.describe('invite to a folder of an unreadable drive', () => {
       await guestContext.close();
     }
   });
+
+  test('syncs the shared folder live, and nothing else of the drive', async ({
+    page,
+    browser,
+    browserDiagnostics,
+  }) => {
+    test.slow();
+    expectUnreadableDriveRefusals(browserDiagnostics);
+
+    const drive = (await page.evaluate(() => window.store.getDrive()))!;
+    const folder = await newFolder(page, drive, 'Intern');
+    const shared = await newFolder(page, folder, 'Agenda');
+    const secret = await newFolder(page, drive, 'Bestuur geheim');
+    const inviteUrl = await inviteLinkFor(page, folder);
+
+    const guestContext = await browser.newContext();
+    const guest = await guestContext.newPage();
+    // Everything the server sends the guest, as text where it is text.
+    let received = '';
+    guest.on('websocket', socket =>
+      socket.on('framereceived', ({ payload }) => {
+        received += payload.toString();
+      }),
+    );
+
+    const rename = (subject: string, name: string) =>
+      page.evaluate(
+        async ({ subject: s, name: n, nameProp }) => {
+          const res = await window.store.getResource(s);
+          await res.set(nameProp, n);
+          await res.save();
+        },
+        { subject, name, nameProp: core.properties.name },
+      );
+    const row = (subject: string) =>
+      guest.getByTestId('sidebar').locator(`a[about="${subject}"]`).first();
+
+    try {
+      await guest.goto(spaUrl(inviteUrl));
+      await acceptInvite(guest);
+      await guest.waitForURL(/\/app\/show/, { timeout: 15_000 });
+      await openSubject(guest, shared);
+      await expect(guest.getByRole('heading', { name: 'Agenda' })).toBeVisible({
+        timeout: 15_000,
+      });
+
+      await rename(secret, 'Bestuur nog geheimer');
+      await rename(shared, 'Agenda 2027');
+      await expect(
+        guest.getByRole('heading', { name: 'Agenda 2027' }),
+      ).toBeVisible({ timeout: 15_000 });
+
+      const later = await newFolder(page, folder, 'Notulen');
+      await openSubject(guest, folder);
+      await expect(
+        guest.getByRole('main').getByText('Notulen').first(),
+      ).toBeVisible({ timeout: 15_000 });
+
+      await page.evaluate(async s => {
+        await (await window.store.getResource(s)).destroy();
+      }, later);
+      await expect(guest.getByRole('main').getByText('Notulen')).toHaveCount(
+        0,
+        { timeout: 15_000 },
+      );
+
+      // By id without its scheme: both spellings are in use on the wire.
+      const id = (subject: string) => subject.split(':').pop()!;
+      expect(received).toContain(id(shared));
+      expect(received).not.toContain(id(secret));
+      expect(received).not.toContain('geheim');
+      await expect(row(secret)).toHaveCount(0);
+    } finally {
+      await guestContext.close();
+    }
+  });
 });
 
 /**

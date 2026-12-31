@@ -3,6 +3,7 @@ import { AtomicError, ErrorType } from '@tomic/react';
 import {
   closePanelState,
   emptyPanelState,
+  panelStateFor,
   updatePanelState,
   type PanelState,
 } from './panelState';
@@ -52,6 +53,22 @@ describe('right panel lifecycle', () => {
       ).toBeUndefined();
     },
   );
+  it('keeps an open panel when the drive becomes known, not on a switch', () => {
+    const open = updatePanelState(
+      emptyPanelState('alice/'),
+      'alice/',
+      'comments',
+      true,
+    );
+    expect(panelStateFor(open, 'alice/drive-one', 'alice/')).toEqual({
+      ...open,
+      scope: 'alice/drive-one',
+    });
+    expect(panelStateFor(open, 'bob/drive-one', 'bob/').activePanel).toBeNull();
+    expect(
+      panelStateFor(meeting, 'alice/drive-two', 'alice/').activePanel,
+    ).toBeNull();
+  });
   it('toggle operations use the current state', () => {
     const open = updatePanelState(
       emptyPanelState('a'),

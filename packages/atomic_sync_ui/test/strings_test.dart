@@ -100,9 +100,9 @@ void main() {
   testWidgets('the panel is Dutch when the locale is Dutch', (tester) async {
     await openPanel(tester, const Locale('nl'));
     expect(find.text('Gebruiker'), findsOneWidget);
-    expect(find.text('Geheime sleutel kopiëren'), findsOneWidget);
+    expect(find.text('Secret kopiëren'), findsOneWidget);
     expect(find.text('Uitloggen'), findsOneWidget);
-    expect(find.text('Inloggen met een geheime sleutel'), findsOneWidget);
+    expect(find.text('Inloggen met een secret'), findsOneWidget);
     expect(find.text('Dit apparaat'), findsOneWidget);
     // The default guest name and drive read as Dutch; stored data is not
     // renamed.

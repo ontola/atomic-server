@@ -61,7 +61,6 @@ it('stops a running entry that the view hides', async () => {
   };
 
   await make('_new:table');
-  const rowClass = await make('_new:class');
   const hidden = await make('_new:hidden', { [START.subject]: 1000 });
   const finished = await make('_new:finished', {
     [START.subject]: 1000,
@@ -77,17 +76,20 @@ it('stops a running entry that the view hides', async () => {
   );
   vi.spyOn(Resource.prototype, 'save').mockResolvedValue(undefined as never);
 
+  const createRow = vi.fn(async () => finished);
+  const onEntryCreated = vi.fn();
+
   render(
     <StoreContext value={store}>
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
         <TimerToolbar
           tableSubject='_new:table'
-          tableClass={rowClass}
           startProp={START}
           endProp={END}
           exclusive
           setExclusive={() => undefined}
-          onEntryCreated={() => undefined}
+          createRow={createRow}
+          onEntryCreated={onEntryCreated}
         />
       </ThemeProvider>
     </StoreContext>,
@@ -102,4 +104,8 @@ it('stops a running entry that the view hides', async () => {
     expect(hidden.get(END.subject)).toEqual(expect.any(Number)),
   );
   expect(finished.get(END.subject)).toBe(2000);
+  await waitFor(() => expect(onEntryCreated).toHaveBeenCalledOnce());
+  expect(createRow).toHaveBeenCalledExactlyOnceWith('Brake check', {
+    [START.subject]: expect.any(Number),
+  });
 });

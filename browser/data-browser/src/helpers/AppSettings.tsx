@@ -145,9 +145,11 @@ export const AppSettingsContextProvider = (
     // known-servers list on *every* mount, so removing it from the sync page
     // never stuck, and pointing `VITE_ATOMIC_SERVER_URL` somewhere else left
     // a permanent ghost entry for a server the app doesn't use.
-    const currentOrigin = isDev()
-      ? (import.meta.env.VITE_ATOMIC_SERVER_URL ?? getLocalServerOrigin())
-      : getLocalServerOrigin();
+    // The desktop app always has its own node, whose port it knows.
+    const currentOrigin =
+      isDev() && !isRunningInTauri()
+        ? (import.meta.env.VITE_ATOMIC_SERVER_URL ?? getLocalServerOrigin())
+        : getLocalServerOrigin();
 
     fetchManagedInfo(currentOrigin).then(info => {
       // Only the node this app is served from names its portal. See

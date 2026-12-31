@@ -1,6 +1,45 @@
-# Voice chat with OpenRouter and SaaS credits
+# Talking with the assistant
 
-The first version is now push-to-talk, per user decision. Click the mic, record up to
+## Live voice calls (Flutter app)
+
+"AI voice" is a phone call with the assistant: GPT-Live 1.2 listens and talks
+at the same time, and hands the work to the chat ("client delegation").
+
+- **Connection.** One WebSocket protocol, two ways in: the account
+  (`wss://<portal>/api/ai/live`, paid from credits, offered when
+  `GET /api/ai/live/status` says so) or the person's own OpenRouter key,
+  straight from the device. Not offered, not
+  reachable, or a host without the native audio: the chat says so in one line
+  and is typed or dictated; the microphone stays off.
+- **Work.** A `session.delegation.created` runs the answer a typed message
+  gets (`ChatScreen._answer`): same tools, rights and review bar. The result
+  goes back as a short `session.commentary.append`. One at a time; what is
+  asked meanwhile waits, and is then answered with that outcome in the
+  history. A failure is told as a failure.
+- **Chat.** The transcript becomes ordinary messages per turn of speech. An
+  answer is saved once, as the chat's own message with its steps; the voice
+  reading it out is not saved again, except a question at its end.
+- **Audio.** `LiveAudio` in `packages/atomic_chat` is a small interface; the
+  phone's own is native (`LiveAudio.kt`, `LiveAudio.swift`) because the echo
+  canceller needs the microphone and the speaker in one voice session. GPT-Live
+  does not report interruptions: when the person talks over it and no new
+  speech arrives, the app drops what was still to be played.
+- **Ending.** Hang up, leaving the chat, another page over it, a phone call or
+  a lost connection end the call; it never reconnects by itself. Screen off or
+  another app in front does not (Android: a foreground service with a Hang up
+  button; the Google Play build has none until Google approves it, and ends the
+  call, see `flutter/android/PLAY.md`). Work under way finishes and is saved.
+
+- [x] Protocol, chat and call bar, with tests on a fake socket and
+  fake audio.
+- [ ] A real call on Android and iOS: echo, interruption, Bluetooth, screen
+  off, a phone call coming in. Nothing of this ran against the provider yet.
+- [ ] The watch as another `LiveAudio`.
+- [ ] The web app keeps push-to-talk for now.
+
+## Push-to-talk (web app)
+
+The first version is push-to-talk, per user decision. Click the mic, record up to
 60 seconds, then click the mic again to send. The toolbar shows only the mic icon;
 status and errors are in its tooltip, and Escape cancels recording. Transcribe, run Atomic tools, speak the saved reply.
 A configured personal OpenRouter key takes precedence: audio calls go directly to
@@ -26,9 +65,7 @@ existing background generation reconciliation retries later. Audio isn't stored 
 Atomic. Replies longer than 1600 characters remain in chat but speech reads the first
 1600 characters. Current voice is Harper; real multilingual quality remains untested.
 
-The earlier GPT-Live implementation is retained but no longer exposed by this chat
-control. Its API still requires the separate OpenAI key; it is not needed for this
-version. No production deployment was performed.
+The earlier GPT-Live attempt (WebRTC, with a separate OpenAI key) is removed.
 
 Frontend typecheck passes after rebasing onto develop. Full-suite validation is tracked in ai-settings-validation.md.
 

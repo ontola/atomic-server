@@ -69,7 +69,7 @@ class NewTaskAi {
   /// service: a new task is no reason to contact it.
   static Future<HostedAi?> _linkedAi() async =>
       await OwnAi.enabled() || await AccountStore.read() != null
-          ? const AtomicAssistantApi().hostedAi()
+          ? AtomicAssistantApi().hostedAi()
           : null;
 
   /// Notes that the task [id] of [owner], said as [text] at [at] (ms), can be
@@ -107,8 +107,9 @@ class NewTaskAi {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       HostedAi? ai;
-      while (true) {
-        final next = await _next(prefs, await agent());
+      final owner = await agent();
+      while (await agent() == owner) {
+        final next = await _next(prefs, owner);
         if (next == null) break;
         final (id, task) = next;
         final clock = Stopwatch()..start();
@@ -134,6 +135,10 @@ class NewTaskAi {
                 await ai.ask(prompt, question(text, day)).timeout(limit);
             usage = answer.usage;
             final better = parse(answer.text, text, day);
+            if (await agent() != owner) {
+              outcome = 'dropped, another account';
+              break;
+            }
             outcome = 'left as said';
             if (better != null &&
                 await refine(text, id,

@@ -25,6 +25,8 @@ interface AccountService {
   asked: string[];
   /** Open the mailed link: the next `/me` has a session. */
   approve: () => void;
+  /** Signed in already, to an account that has this identity elsewhere. */
+  signedInWith: (agent: string) => void;
 }
 
 const json = <T>(text: string | null) => JSON.parse(text ?? '{}') as T;
@@ -222,6 +224,11 @@ async function accountService(page: Page): Promise<AccountService> {
     approve: () => {
       service.approved = true;
     },
+    signedInWith: agent_subject => {
+      service.email = 'robin@example.com';
+      service.approved = true;
+      agentLink = { agent_subject };
+    },
   };
 }
 
@@ -319,6 +326,7 @@ const ORDER = [
   'Send a message',
   'Talk to the AI',
   'Build an app with AI',
+  'Connect an app',
   'Install the desktop app',
   'Track time on this task',
   'Check off this task',
@@ -328,7 +336,7 @@ test(
   'every practice task opens what it is about in one click, and ticks itself off when done',
   signInJourney,
   async ({ guest: page, account, context }) => {
-    // Thirteen tasks for real, each a few seconds of ordinary app work.
+    // Fourteen tasks for real, each a few seconds of ordinary app work.
     test.setTimeout(240_000);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const landing = page.url();
@@ -440,8 +448,8 @@ test(
       await ticksOff(page, 'table');
     });
 
-    // The next four need a second person, a model or another device to finish,
-    // so only the click is checked.
+    // The next five need a second person, a model, an app catalog or another
+    // device to finish, so only the click is checked.
     await test.step('Send a message: a new message', async () => {
       await openTask(page, 'Send a message');
       const dialog = currentDialog(page);
@@ -469,6 +477,14 @@ test(
         await expect(panel).not.toHaveAttribute('data-open');
       });
     }
+
+    await test.step('Connect an app: the Apps page, every app in view', async () => {
+      await openTask(page, 'Connect an app');
+      await expect(page).toHaveURL(/\/app\/apps\?experimental=true/);
+      await expect(
+        page.getByRole('checkbox', { name: 'Show experimental apps' }),
+      ).toBeChecked();
+    });
 
     await test.step('Install the desktop app: the download', async () => {
       await openTask(page, 'Install the desktop app');
@@ -504,16 +520,41 @@ test(
   },
 );
 
+test(
+  'Get started opens the account someone is signed in to, not a new identity next to it',
+  signInJourney,
+  async ({ page, account }) => {
+    account.signedInWith(
+      'atomic:agent:aGFzIGFuIGlkZW50aXR5IGVsc2V3aGVyZSwgeWVzLi4',
+    );
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await clickGetStartedWhenReady(page);
+    await expect(
+      page.getByRole('heading', { name: 'Continue where you started' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('robin@example.com')).toBeVisible();
+    expect(
+      await page.evaluate(() => window.store.getAgent()?.subject),
+    ).toBeUndefined();
+  },
+);
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test(
-    'it starts in the menu, and a tap in Start here opens a task without the keyboard',
+    'it starts on Start here without the menu, and a tap there opens a task without the keyboard',
     signInJourney,
     async ({ guest: page }) => {
       const sidebar = page.getByTestId('sidebar');
+      await expect(editableTitle(page)).toHaveText('Start here');
+      await expect(page.locator('#document-editor')).toBeVisible();
+      await expect(startHere(page)).not.toBeInViewport();
+
+      // The menu is one tap away, and has no warnings for a newcomer.
+      await page.getByRole('button', { name: /Show \/ hide sidebar/ }).tap();
       await expect(startHere(page)).toBeInViewport();
-      await expect(page.locator('#document-editor')).toHaveCount(0);
+      await expect(page.getByTestId('sidebar-unhosted')).toHaveCount(0);
       // My tasks is there, folded: the document has the same tasks.
       await expect(sidebar.getByTestId('tasks-open-page')).toBeVisible();
       await expect(
@@ -555,15 +596,8 @@ test.describe('on a phone', () => {
     async ({ guest: page, account }) => {
       const sidebar = page.getByTestId('sidebar');
 
-      let drawerOpen = true;
-
       const openFromDrawer = async (name: string) => {
-        // It starts open, right after Get started.
-        if (!drawerOpen)
-          await page
-            .getByRole('button', { name: /Show \/ hide sidebar/ })
-            .tap();
-        drawerOpen = false;
+        await page.getByRole('button', { name: /Show \/ hide sidebar/ }).tap();
         await sidebar.getByTestId('tasks-open-page').tap();
         await expect(page).toHaveURL(/\/app\/my-tasks/);
         await page

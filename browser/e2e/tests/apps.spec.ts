@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
-  createFromCatalog,
   before,
+  FRONTEND_URL,
+  getCurrentSubject,
+  newApp,
+  openSubject,
+  setAppSource,
   sidebarResourceLink,
   sidebarResourceRow,
+  useUnhostedDrive,
   waitForSynced,
 } from './test-utils';
 
@@ -15,7 +19,7 @@ import {
  * Everything underneath has cheaper tests: the token's scope and expiry, the
  * subtree rule, what `createApp` builds, that a write is signed by the app and
  * refused outside it — all unit or handler tests. What none of them can reach
- * is whether a null-origin iframe actually loads the module the server served,
+ * is whether a null-origin iframe actually loads the module from the drive,
  * renders it, and can talk back through postMessage well enough to write.
  *
  * So this walks exactly that: make an app, open it, click the thing, see the
@@ -24,88 +28,67 @@ import {
 test.describe('apps', () => {
   test.beforeEach(before);
 
-  for (const client of ['served', 'v1 fixture'] as const) {
-    test(`an app renders in its frame and writes its own data (${client})`, async ({
-      page,
-    }) => {
-      let fixtureServed = false;
-
-      if (client === 'v1 fixture') {
-        // Exercise this checkout's embedded SDK even when the dev server binary
-        // predates it. Only the JS asset is replaced; all writes use the server.
-        const body = readFileSync(
-          resolve(
-            __dirname,
-            '../../data-browser/src/chunks/AppPage/viewClient.js',
-          ),
-          'utf8',
-        );
-        await page.route(
-          url =>
-            url.pathname === '/plugin-ui' &&
-            url.searchParams.get('format') === 'client',
-          route => {
-            fixtureServed = true;
-
-            return route.fulfill({
-              body,
-              contentType: 'application/javascript',
-              headers: { 'Access-Control-Allow-Origin': '*' },
-            });
-          },
-        );
-      }
-
-      const main = page.getByRole('main');
-
-      // `New app` is search-only: it creates the drive's plugin schema on first
-      // use, so it stays out of the default listing.
-      // An app page is the app: no chrome of its own, just the frame.
-      // A server-backed app can render while its persisted identity handover
-      // is completing. Its first write needs the node to acknowledge the key.
-      await Promise.all([
-        page.waitForResponse(
-          response =>
-            new URL(response.url()).pathname === '/app-agent' &&
-            response.request().method() === 'POST' &&
-            response.ok(),
-          { timeout: 90_000 },
-        ),
-        newApp(page),
-      ]);
-
-      // And the frame is the page. An iframe never grows to fit its document,
-      // so a box shorter than the page does not scroll — it clips the app and
-      // leaves dead space underneath. Only the container's own padding should
-      // sit between the bottom of the frame and the bottom of the page.
-      const pageBox = (await main.boundingBox())!;
-      const frameBox = (await main
-        .locator('iframe[title="App"]')
-        .boundingBox())!;
-      expect(frameBox.y + frameBox.height).toBeGreaterThan(
-        pageBox.y + pageBox.height - 48,
-      );
-
-      // Null-origin, so Playwright reaches it as a frame rather than through
-      // the parent's DOM — which is the isolation doing its job.
-      const app = page.frameLocator('iframe[title="App"]');
-
-      await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
-
-      const add = app.getByRole('button', { name: 'Add an item' });
-      await expect(add).toBeVisible();
-
-      // The click is the whole chain: the app's code calls store.newResource,
-      // that crosses postMessage to the host, the host asks the server to write
-      // as the app, and the app re-reads what landed.
-      await add.click();
-      await expect(app.getByRole('listitem').first()).toBeVisible();
-
-      await add.click();
-      await expect(app.getByRole('listitem')).toHaveCount(2);
-      if (client === 'v1 fixture') expect(fixtureServed).toBe(true);
+  test('an app renders in its frame and writes its own data', async ({
+    page,
+  }) => {
+    const downloads: string[] = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (/^\/plugin-(ui|view-token)$/.test(pathname)) downloads.push(pathname);
     });
-  }
+
+    const main = page.getByRole('main');
+
+    // `New app` is search-only: it creates the drive's plugin schema on first
+    // use, so it stays out of the default listing.
+    // An app page is the app: no chrome of its own, just the frame.
+    // A server-backed app can render while its persisted identity handover
+    // is completing. Its first write needs the node to acknowledge the key.
+    await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/app-agent' &&
+          response.request().method() === 'POST' &&
+          response.ok(),
+        { timeout: 90_000 },
+      ),
+      newApp(page),
+    ]);
+
+    // And the frame is the page. An iframe never grows to fit its document,
+    // so a box shorter than the page does not scroll — it clips the app and
+    // leaves dead space underneath. Only the container's own padding should
+    // sit between the bottom of the frame and the bottom of the page.
+    const pageBox = (await main.boundingBox())!;
+    const frameBox = (await main.locator('iframe[title="App"]').boundingBox())!;
+    expect(frameBox.y + frameBox.height).toBeGreaterThan(
+      pageBox.y + pageBox.height - 48,
+    );
+
+    // Null-origin, so Playwright reaches it as a frame rather than through
+    // the parent's DOM — which is the isolation doing its job.
+    const app = page.frameLocator('iframe[title="App"]');
+
+    await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
+
+    const add = app.getByRole('button', { name: 'Add an item' });
+    await expect(add).toBeVisible();
+
+    // The click is the whole chain: the app's code calls store.newResource,
+    // that crosses postMessage to the host, the host asks the server to write
+    // as the app, and the app re-reads what landed.
+    await add.click();
+    await expect(app.getByRole('listitem').first()).toBeVisible();
+
+    await add.click();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+
+    // Coming back runs the copy on this device: the code of an app is not
+    // downloaded from the server on every visit.
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+    expect(downloads).toEqual([]);
+  });
 
   test('rows an app adds are in its table, editable without the app', async ({
     page,
@@ -178,6 +161,53 @@ test.describe('apps', () => {
     });
   });
 
+  test('an app keeps working after its drive is moved to the server', async ({
+    page,
+  }) => {
+    const drive = await useUnhostedDrive(page);
+    await openSubject(page, drive);
+    await newApp(page);
+    const subject = (await getCurrentSubject(page))!;
+    const app = page.frameLocator('iframe[title="App"]');
+    await app.getByRole('button', { name: 'Add an item' }).click();
+    await expect(app.getByRole('listitem')).toHaveCount(1);
+
+    const isUnhosted = () =>
+      page.evaluate(d => window.store.isUnhostedDrive(d), drive);
+    expect(await isUnhosted()).toBe(true);
+
+    await page.goto(
+      `${FRONTEND_URL}/app/settings?section=sync&drive=${encodeURIComponent(drive)}`,
+    );
+    const off = page.getByText('Server sync is off', { exact: true });
+    await expect(off).toBeVisible();
+    await page.getByRole('button', { name: 'Sync this drive' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Disconnect', exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('In sync', { exact: true })).toBeVisible();
+    await expect(off).toHaveCount(0);
+    expect(await isUnhosted()).toBe(false);
+
+    // The server got no key for this app with the drive. Its first write there
+    // gives it one, without the person doing anything, also after a reload.
+    await openSubject(page, subject);
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(1);
+    const written = page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === '/app-write' && response.ok(),
+      { timeout: 60_000 },
+    );
+    await app.getByRole('button', { name: 'Add an item' }).click();
+    await written;
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+    await waitForSynced(page);
+
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(2, { timeout: 60_000 });
+  });
+
   test('a failed app key handover recovers after reload without reinstalling', async ({
     page,
   }) => {
@@ -204,7 +234,7 @@ test.describe('apps', () => {
       .toBeGreaterThan(beforeReload);
     const frame = page.locator('iframe[title="App"]');
     await expect(frame).toBeVisible();
-    const previousFrame = await frame.elementHandle();
+    const opened = await frame.elementHandle();
     const recovered = page.waitForResponse(
       response =>
         new URL(response.url()).pathname === '/app-agent' &&
@@ -213,14 +243,12 @@ test.describe('apps', () => {
     );
     blocked = false;
     await recovered;
-    await expect
-      .poll(() => previousFrame!.evaluate(element => element.isConnected))
-      .toBe(false);
 
-    // Recovery remounts the affected frame; the user never reinstalls the app.
+    // The user never reinstalls the app, and the open one goes on as it was.
     const app = page.frameLocator('iframe[title="App"]');
     await app.getByRole('button', { name: 'Add an item' }).click();
     await expect(app.getByRole('listitem')).toHaveCount(1);
+    expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
     await waitForSynced(page);
     await page.reload();
     await expect(
@@ -245,7 +273,11 @@ test.describe('apps', () => {
     await page.reload();
 
     const alert = main.getByRole('alert');
-    await expect(alert).toContainText('kaboom');
+    await expect(alert).toContainText('It could not open.');
+    // The technical part is there for who asks for it.
+    await expect(alert.getByText('kaboom')).toBeHidden();
+    await alert.getByText('Details').click();
+    await expect(alert.getByText('kaboom')).toBeVisible();
 
     // The whole point of reporting it: somewhere to go next.
     await expect(alert.getByRole('button', { name: 'Fix it' })).toBeVisible();
@@ -562,105 +594,6 @@ async function openAppTable(page: import('@playwright/test').Page) {
     );
   });
   await items.click();
-}
-
-/**
- * Asks for a new app and waits for its frame.
- *
- * The first app on a drive materializes that drive's plugin schema before
- * anything can render: `createApp` calls `ensureSchema(pluginSchema())`, which
- * is nineteen properties and classes, each its own resource. The browser sends
- * those writes together, but the server applies commits one at a time, so the
- * step costs what nineteen sequential writes cost. That is the same wait
- * `newPlugin` in plugins.spec.ts documents: measured against a debug build,
- * 5.2s on a fresh store and around 11s once the suite's shared store holds a
- * handful of drives, which is where this spec runs. The suite's 10s default
- * was never a budget this step could meet on CI hardware, and it is what made
- * every test in this file fail there while passing on a clean laptop.
- *
- * So the wait is widened here rather than for the whole suite, and the test
- * gets room for the part that comes after it. The wait is the symptom; making
- * the schema cheaper to create is its own change.
- */
-async function newApp(page: import('@playwright/test').Page) {
-  // `test.setTimeout` applies to the RUNNING TEST, not to the function it is
-  // written in, so a bare call here would overwrite whatever the caller asked
-  // for, downward and without an error. `newPlugin` in `plugins.spec.ts` was
-  // the same shape and did exactly that: its sidebar test declared 240s two
-  // lines before calling it, ran on 120s, and died at a wall it had itself
-  // raised. Nothing in this file declares a budget today, which is the only
-  // reason this one was harmless, and that stops being true the first time
-  // someone adds one.
-  //
-  // So raise, never lower. Playwright uses 0 for "no timeout", so that case is
-  // left alone rather than handed a ceiling it deliberately removed; a bare
-  // `Math.max` here would be the same bug pointing the other way.
-  const currentTimeout = test.info().timeout;
-
-  // 180s, raised with `createFromCatalog`'s own ceiling. That step may now
-  // wait 90s and the frame below it another 45s, so a 120s wall could expire
-  // while a budget underneath it still had room — and a wall failure names
-  // whichever assertion happened to be in flight, not the step that ran long.
-  // The wall has to stay above what the budgets under it can spend, or they
-  // cannot fire and say so themselves.
-  if (currentTimeout !== 0 && currentTimeout < 180000) test.setTimeout(180000);
-  await createFromCatalog(page, 'App');
-  await expect(
-    page.getByRole('main').locator('iframe[title="App"]'),
-  ).toBeVisible({ timeout: 45000 });
-}
-
-/**
- * Replaces the source of the app on screen, through `window.store`.
- *
- * The entry point is a child of the app and the source property is drive-local
- * with no fixed subject, so both are found by value rather than by a path this
- * test would then have to keep up with.
- */
-async function setAppSource(
-  page: import('@playwright/test').Page,
-  source: string,
-) {
-  await page.evaluate(async (next: string) => {
-    const store = (
-      window as unknown as {
-        store: {
-          getResource(s: string): Promise<{
-            getPropVals(): Record<string, unknown>;
-            set(p: string, v: unknown): Promise<void>;
-            save(): Promise<unknown>;
-          }>;
-        };
-      }
-    ).store;
-
-    const subject = decodeURIComponent(
-      new URL(location.href).searchParams.get('subject')!,
-    );
-    const app = await store.getResource(subject);
-
-    for (const value of Object.values(app.getPropVals())) {
-      if (typeof value !== 'string' || !value.includes(':')) continue;
-
-      const child = await store.getResource(value).catch(() => undefined);
-
-      if (!child) continue;
-
-      const sourceProp = Object.entries(child.getPropVals()).find(
-        ([, v]) =>
-          typeof v === 'string' && v.includes('export async function view'),
-      )?.[0];
-
-      if (!sourceProp) continue;
-
-      await child.set(sourceProp, next);
-      await child.save();
-
-      return;
-    }
-
-    throw new Error('could not find the app’s entry point');
-  }, source);
 }
 
 /**

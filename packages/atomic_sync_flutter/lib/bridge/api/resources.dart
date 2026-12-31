@@ -6,14 +6,15 @@
 import '../frb_generated.dart';
 import 'app_stream.dart';
 import 'assistant.dart';
+import 'browser_sync.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `another`, `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `open_session`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -55,6 +56,12 @@ Future<String> newDrive({required String name}) =>
 Future<OntologyInstall> installOntologyBundle({required String bundle}) =>
     RustLib.instance.api.crateApiResourcesInstallOntologyBundle(bundle: bundle);
 
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+Future<String> signCalendarFeed(
+        {required String feed, required CalendarFeedSettings settings}) =>
+    RustLib.instance.api
+        .crateApiResourcesSignCalendarFeed(feed: feed, settings: settings);
+
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 Future<ResourceEvent> waitForResourceEvent(
         {required String subject, required int timeoutMs}) =>
@@ -84,11 +91,22 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// inviter's devices, as an invite link can carry them (`&node=`). Such an
   /// invite also works when the inviter's device never announced the drive,
   /// or the directory cannot be reached.
+  ///
+  /// An invite that meets over WebRTC, as browsers and the app make for a
+  /// drive without a server, goes through browser sync, which must be on.
+  /// Such an invite fails after about half a minute without the inviter.
   Future<AcceptedInvite> acceptInviteVia(
       {required String token, required List<String> nodes});
 
+  /// The news of `token` was shown; it is not told again.
+  Future<void> acknowledgeNews({required int token});
+
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
+
+  /// Adds a subtask named `title` at the end of the task `parent` and returns
+  /// its subject. Synced like any other edit.
+  Future<String> addSubtask({required String parent, required String title});
 
   /// Adds a task that was said on a watch at `at` (ms) to the person's own
   /// drive. `id` names it, so it is added once. False when it was there
@@ -134,6 +152,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Block `agent`: their DMs, messages and notifications are hidden on every
   /// device of this person. Nobody else can see it.
   Future<void> blockPerson({required String agent});
+
+  /// One status per drive that has a room, none while stopped.
+  List<BrowserSyncStatus> browserSyncStatuses();
 
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
@@ -193,6 +214,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Returns its subject. `values` should include `isA` and `parent`.
   Future<String> createResourceWithValues({required List<PropValue> values});
 
+  /// The handle of the default store, the one `open_db` opened: the same
+  /// agent (also after the app switched to another account), server session
+  /// and caches as the functions without a handle. [`AtomicStore::open`] on
+  /// that file shares only the data: such a handle signs with an agent of its
+  /// own and has no session until it opens one. Fails before `open_db`.
+  static AtomicStore defaultStore() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreDefaultStore();
+
   /// Remove this agent's own comment `id`.
   Future<void> deleteComment({required String id});
 
@@ -207,6 +236,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The drive this handle works in: the one set on it, else the store's
   /// active drive.
   String? drive();
+
+  /// Remove `drives` from this device only, as [`Self::keep_only_drives`]
+  /// does. For what [`Self::unlisted_drives`] found, once the person agreed.
+  Future<DroppedDrives> dropLocalDrives({required List<String> drives});
 
   /// Replace the text of this agent's own comment `id`.
   Future<void> editComment({required String id, required String text});
@@ -274,6 +307,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Whether the session is open now.
   bool isSyncing();
 
+  /// Keep only `drives` on this device, besides the drive in use and the
+  /// private drive (the list of the others), and remember that for the next
+  /// starts. Other drives are not fetched any more, and copies that are here
+  /// are removed from this device only: nothing is destroyed anywhere else.
+  /// `None` keeps every drive again.
+  Future<DroppedDrives> keepOnlyDrives({List<String>? drives});
+
   /// The paired devices.
   List<KnownPeerInfo> knownPeers();
 
@@ -325,7 +365,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> listConversations({required int limit});
 
   /// The agent's drives in the order a drive list shows them: the one in
-  /// use, the most recently used, the rest by name.
+  /// use, the most recently used, the rest by name. Without those taken off
+  /// the list.
   Future<List<DriveSummary>> listDrivesInfo();
 
   /// The person's favorites (all drives), newest added first, as JSON
@@ -337,10 +378,15 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
   /// `[{subject, title, class_name, class_url, status, due, repeat,
-  /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
-  /// image_url?}]`.
+  /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+  /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
+
+  /// What is new for the person since they were last told, for system
+  /// notifications: `atomic_lib::host::news::News::list`, as JSON. Hand its
+  /// `token` to [`Self::acknowledge_news`] once shown.
+  Future<String> listNews();
 
   /// The notifications in the Inbox of the person's private drive (what the web
   /// app recorded there), newest first, one per source, as JSON `[{subject,
@@ -417,6 +463,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
           drive: drive,
           storeKey: storeKey);
 
+  /// The person opens a notification: it is read
+  /// ([`Self::mark_notification_read`]), and what it says was shared with them
+  /// goes on their lists, as an invite they accept does. Not when it cannot be
+  /// read (any more). Also for one that was read before.
+  Future<void> openNotification({required String subject});
+
   /// Open the vault of `drive` with its wrapped key. Takes over from an
   /// earlier opening of the same vault.
   Future<AtomicVault> openVault(
@@ -435,7 +487,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// this server does not serve the drive.
   Future<void> openWsSync({required String serverOrigin, required bool chosen});
 
-  /// The drives of the signed-in agent that are its own to back up.
+  /// The drives of the signed-in agent that are its own to back up, the
+  /// private drive first. Any other drive that has a server is left out until
+  /// something was decided about its backup here.
   Future<List<OwnVaultDrive>> ownVaultDrives();
 
   /// Pauses the running timer. Answers as [`Self::task_timer`].
@@ -455,6 +509,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
       required String text,
       String? replyTo,
       String? anchor});
+
+  /// The private drive derived from the key of the agent that signs, here or
+  /// not. None without an agent.
+  String? privateDriveSubject();
 
   /// The profile of the signing agent: what the store holds, else what the
   /// connected server has.
@@ -533,6 +591,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// have not arrived.
   Future<Uint8List?> readFile({required String file});
 
+  /// [`read_resource_text`] from this handle's store.
+  Future<String> readResourceText(
+      {required String subject, required int maxChars});
+
   /// The newest `limit` entries of the log of `parent`, oldest first, as a
   /// JSON array of objects (their fields plus `id`).
   Future<String> recentLogEntries({required String parent, required int limit});
@@ -556,6 +618,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Remove entry `id`.
   Future<void> removeLogEntry({required String id});
 
+  /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+  /// written, when it is open or was done after that.
+  Future<bool> reopenTask({required String subject, required PlatformInt64 at});
+
+  /// Look at the drives now, and retry what waits to be retried: the network
+  /// is back, say.
+  void rescanBrowserSync();
+
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
   /// feed), read from the stored propvals like the other rows.
@@ -564,6 +634,20 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The URL that shows `subject` in the data-browser of the connected server,
   /// for a webview. Errors when no server is connected (`open_ws_sync`).
   String resourceWebUrl({required String subject});
+
+  /// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+  /// on this handle's store and as its agent. `drive` is `$DRIVE`, where
+  /// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+  /// `write` every change is refused. Answers `{text, exitCode, changed}`:
+  /// `text` is what the model reads. It runs on a thread of its own, within
+  /// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+  /// is queued and pushed like any other local write. What the model is told
+  /// about it is [`shell_tool_description`].
+  Future<String> runShell(
+      {required String script,
+      String? drive,
+      required List<String> drives,
+      required bool write});
 
   /// Set the `changes` properties and remove the `remove` ones of an
   /// existing resource, as one signed commit by this handle's agent.
@@ -677,6 +761,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});
 
+  /// This agent's signature over the settings of the calendar feed `feed`,
+  /// for its `feedSignature`: without it a server does not serve the feed.
+  /// `mapping` is JSON. The same settings give the same signature. See
+  /// [`atomic_lib::calendar_feed::sign`].
+  Future<String> signCalendarFeed(
+      {required String feed, required CalendarFeedSettings settings});
+
   /// Sign in as the agent of `secret`. This handle then works in the drive
   /// the secret names, or in the agent's private drive when it names none:
   /// the drive that was open belongs to whoever was signed in before. When
@@ -702,6 +793,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// the server session.
   Future<void> signOut();
 
+  /// Everything on this device counts as told: the person has the app open.
+  Future<void> skipNews();
+
   /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
   /// names the tap, so it counts once. False when there was nothing to write.
   Future<bool> skipTask(
@@ -711,6 +805,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// and nothing written, when it is no longer `from`.
   Future<bool> snoozeTask(
       {required String subject, required String from, required String to});
+
+  /// Start syncing this store's drives directly with browsers, and with
+  /// other apps that do the same. From now on `options.portal` is told a hash
+  /// of each drive and this device's network address. Follows a change of
+  /// agent by itself. Already running with these options: looks again now.
+  Future<void> startBrowserSync({required BrowserSyncOptions options});
 
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
@@ -723,6 +823,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
   /// web task page creates it on its first Play. Synced like any other edit.
   Future<String> startTaskTimer({required String subject});
+
+  /// Close every connection of browser sync. When this returns nothing of it
+  /// runs any more.
+  Future<void> stopBrowserSync();
 
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
@@ -756,6 +860,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Takes back the skip `id`. False when there is none.
   Future<bool> undoSkipTask({required String subject, required String id});
 
+  /// Drives on this device that [`Self::keep_only_drives`] left because none
+  /// of the agent's lists name them: maybe the last copy there is.
+  Future<List<DriveSummary>> unlistedDrives();
+
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows
   /// and opens it, and the server takes the blob on the next sync
@@ -784,6 +892,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Read the search index once so the first keystroke is not cold. Call it
   /// after the first frame; it runs on a blocking thread and never fails.
   Future<void> warmSearch();
+
+  /// [`Self::browser_sync_statuses`] now and after every change, also
+  /// across a stop and a start.
+  Stream<List<BrowserSyncStatus>> watchBrowserSync();
 }
 
 /// A property value. `datatype` says which of the other fields carries it;
@@ -823,6 +935,42 @@ class AtomicValue {
           items == other.items &&
           props == other.props &&
           unsupportedDatatype == other.unsupportedDatatype;
+}
+
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+class CalendarFeedSettings {
+  final String token;
+  final List<String> sources;
+  final List<String> privateSources;
+  final List<String> classes;
+  final String mapping;
+
+  const CalendarFeedSettings({
+    required this.token,
+    required this.sources,
+    required this.privateSources,
+    required this.classes,
+    required this.mapping,
+  });
+
+  @override
+  int get hashCode =>
+      token.hashCode ^
+      sources.hashCode ^
+      privateSources.hashCode ^
+      classes.hashCode ^
+      mapping.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CalendarFeedSettings &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          sources == other.sources &&
+          privateSources == other.privateSources &&
+          classes == other.classes &&
+          mapping == other.mapping;
 }
 
 /// The datatype of an [`AtomicValue`]; says which of its fields is filled.
@@ -873,6 +1021,50 @@ enum Datatype {
   /// document, an unknown datatype); `unsupported_datatype` names it.
   unsupported,
   ;
+}
+
+/// What [`AtomicStore::keep_only_drives`] removed from this device.
+class DroppedDrives {
+  final int drives;
+  final int resources;
+  final int files;
+
+  /// Size of those files together, in KiB.
+  final int fileKib;
+
+  /// Drives that stayed: they have edits that no server took yet, or a kept
+  /// drive sits inside them.
+  final List<String> skipped;
+
+  const DroppedDrives({
+    required this.drives,
+    required this.resources,
+    required this.files,
+    required this.fileKib,
+    required this.skipped,
+  });
+
+  static Future<DroppedDrives> default_() =>
+      RustLib.instance.api.crateApiResourcesDroppedDrivesDefault();
+
+  @override
+  int get hashCode =>
+      drives.hashCode ^
+      resources.hashCode ^
+      files.hashCode ^
+      fileKib.hashCode ^
+      skipped.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DroppedDrives &&
+          runtimeType == other.runtimeType &&
+          drives == other.drives &&
+          resources == other.resources &&
+          files == other.files &&
+          fileKib == other.fileKib &&
+          skipped == other.skipped;
 }
 
 /// One item of a JSON array property put in place of the item at `index`

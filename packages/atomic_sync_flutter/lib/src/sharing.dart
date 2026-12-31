@@ -232,6 +232,15 @@ class Sharing {
               serverOrigin: serverOrigin),
           nodes: nodes);
 
+  /// [inviteLink] for a node that may need time to sign, as in a browser.
+  /// Works on every node.
+  Future<String> createInviteLink(String? serverOrigin, String target,
+          {ShareRole role = ShareRole.read,
+          DateTime? expiresAt,
+          int? maxUsages}) async =>
+      inviteLink(serverOrigin, target,
+          role: role, expiresAt: expiresAt, maxUsages: maxUsages);
+
   /// The invite link for an existing [token].
   static String inviteUrl(String? serverOrigin, String token,
       {List<String> nodes = const []}) {
@@ -289,6 +298,13 @@ class Sharing {
       throw const StoreException(StoreErrorKind.invalid,
           'This app cannot open invites without the native node.');
     }
+    return acceptInviteWith(accept, linkOrToken);
+  }
+
+  /// [acceptInvite] for an app that has the node's store but no [Sharing]:
+  /// [accept] is `(token, nodes) => acceptInviteOn(store, token, nodes)`.
+  static Future<AcceptedInvite> acceptInviteWith(
+      InviteAcceptorVia accept, String linkOrToken) async {
     final link = parseInvite(linkOrToken);
     if (link == null) {
       throw const StoreException(StoreErrorKind.invalid,

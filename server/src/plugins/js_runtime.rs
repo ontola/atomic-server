@@ -15,10 +15,11 @@ use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use crate::errors::AtomicServerResult;
+use crate::errors::{AtomicServerError, AtomicServerResult};
 
 pub use super::host_core::PluginHost;
 use super::host_core::{self, FetchRequest, HostCore, ResourceGrants};
+use super::run_places::WithoutHost;
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -93,6 +94,47 @@ impl<H: PluginHost> bindings::atomic::plugin_runtime::host::Host for RuntimeStat
     }
 }
 
+/// How long one run may take, waiting included, when the caller sets no
+/// deadline of its own ([`JsRuntime::run_within`]). Schedules run one after
+/// another, and so do triggers, so a slow run keeps the ones behind it waiting.
+pub const RUN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// What the operator decided about plugin runs. One per process, like the
+/// runtime itself: a run's host carries no server config.
+#[derive(Clone, Copy, Debug)]
+pub struct RunSettings {
+    /// `--disable-plugin-runs`
+    pub disabled: bool,
+    /// `--plugin-memory-mb`
+    pub memory_mib: u32,
+    /// `--plugin-runs-at-once`
+    pub runs_at_once: usize,
+}
+
+impl Default for RunSettings {
+    fn default() -> Self {
+        Self {
+            disabled: false,
+            memory_mib: 2000,
+            runs_at_once: 8,
+        }
+    }
+}
+
+static SETTINGS: std::sync::OnceLock<RunSettings> = std::sync::OnceLock::new();
+
+/// Called once, when the server starts and before anything can run a plugin.
+/// Tests leave it alone: they share the process.
+pub fn configure(settings: RunSettings) {
+    if SETTINGS.set(settings).is_err() {
+        tracing::warn!("the plugin run settings were already set; keeping the first");
+    }
+}
+
+pub(super) fn settings() -> RunSettings {
+    SETTINGS.get().copied().unwrap_or_default()
+}
+
 /// The compiled runtime, kept for the process' lifetime.
 ///
 /// Compiling the component is the expensive part; instantiating it is not, so
@@ -122,11 +164,9 @@ impl JsRuntime {
         input: &str,
         host: H,
     ) -> AtomicServerResult<Result<String, String>> {
-        self.run_inner(source, input, host, false).await
+        self.run_within(source, input, host, RUN_DEADLINE).await
     }
-    /// [`JsRuntime::run`] with a wall-clock limit on top of the fuel budget:
-    /// fuel bounds computation, not time spent waiting. A run that is still
-    /// going at `deadline` is dropped and reported as stopped.
+    /// [`JsRuntime::run`] with a deadline of the caller's choosing.
     pub async fn run_within<H: PluginHost>(
         &self,
         source: &str,
@@ -134,13 +174,22 @@ impl JsRuntime {
         host: H,
         deadline: std::time::Duration,
     ) -> AtomicServerResult<Result<String, String>> {
-        match tokio::time::timeout(deadline, self.run_inner(source, input, host, false)).await {
-            Ok(outcome) => outcome,
-            Err(_) => Ok(Err(format!(
-                "the plugin was stopped: it ran longer than {} seconds",
-                deadline.as_secs()
-            ))),
-        }
+        self.run_bounded(source, input, host, false, deadline).await
+    }
+    /// Runs `source` with nothing it can reach. Waiting until it may work
+    /// (`place`) does not count towards `deadline`.
+    pub(crate) async fn run_without_host(
+        &self,
+        place: WithoutHost<'_>,
+        source: &str,
+        input: &str,
+        deadline: std::time::Duration,
+    ) -> AtomicServerResult<Result<String, String>> {
+        let host = NoCapabilities {
+            long: matches!(place, WithoutHost::Try),
+        };
+        let _entered = place.enter().await?;
+        self.run_within(source, input, host, deadline).await
     }
     pub(crate) async fn run_triggered<H: PluginHost>(
         &self,
@@ -148,7 +197,31 @@ impl JsRuntime {
         input: &str,
         host: H,
     ) -> AtomicServerResult<Result<String, String>> {
-        self.run_inner(source, input, host, true).await
+        self.run_bounded(source, input, host, true, RUN_DEADLINE)
+            .await
+    }
+    /// A wall-clock limit on top of the fuel budget: fuel bounds computation,
+    /// not time spent waiting. A run that is still going at `deadline` is
+    /// dropped and reported as stopped.
+    ///
+    /// It takes no place among the runs that work at once: who starts a run
+    /// does ([`super::run_places`]), before any lock and before this deadline.
+    async fn run_bounded<H: PluginHost>(
+        &self,
+        source: &str,
+        input: &str,
+        host: H,
+        trusted_trigger: bool,
+        deadline: std::time::Duration,
+    ) -> AtomicServerResult<Result<String, String>> {
+        let run = self.run_inner(source, input, host, trusted_trigger, settings().memory_mib);
+        match tokio::time::timeout(deadline, run).await {
+            Ok(outcome) => outcome,
+            Err(_) => Ok(Err(format!(
+                "the plugin was stopped: it ran longer than {} seconds",
+                deadline.as_secs()
+            ))),
+        }
     }
     async fn run_inner<H: PluginHost>(
         &self,
@@ -156,6 +229,7 @@ impl JsRuntime {
         input: &str,
         host: H,
         trusted_trigger: bool,
+        memory_ceiling_mib: u32,
     ) -> AtomicServerResult<Result<String, String>> {
         let mut linker: Linker<RuntimeState<H>> = Linker::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker)
@@ -169,9 +243,10 @@ impl JsRuntime {
         // A plugin gets one run's worth of resources, then the instance is
         // dropped. Nothing survives to the next run — not a timer, not a
         // global, not a leak. How much it gets is decided by the capabilities
-        // its installation was granted.
+        // its installation was granted, up to what the operator allows.
         let mut host = host;
-        let limits = host_core::limits(host.runtime(), host.resource_grants().await);
+        let limits = host_core::limits(host.runtime(), host.resource_grants().await)
+            .with_memory_ceiling(host.runtime(), memory_ceiling_mib);
 
         let mut store = Store::new(
             &self.engine,
@@ -212,7 +287,15 @@ impl JsRuntime {
             // A trap is a plugin that ran out of fuel or memory, which is a
             // problem to report rather than an error to propagate: the run
             // failed, the server did not.
-            Err(e) => Ok(Err(format!("the plugin was stopped: {e}"))),
+            Err(e) => Ok(Err(match e.downcast_ref::<wasmtime::Trap>() {
+                Some(wasmtime::Trap::OutOfFuel) => {
+                    "the plugin was stopped: it kept computing for too long. Look for an endless loop."
+                        .to_string()
+                }
+                // Not `e` itself, which is a backtrace of the engine's own
+                // functions and says nothing about the plugin.
+                _ => format!("the plugin was stopped: {}", e.root_cause()),
+            })),
         }
     }
 }
@@ -224,8 +307,20 @@ impl JsRuntime {
 /// absence is reported where someone tries to use it.
 const EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/plugin_runtime.wasm"));
 
+/// Refuses every run where the operator switched them off. A 400, not a 500:
+/// nothing is broken, unlike a server that was built without the runtime.
+fn check_enabled(settings: RunSettings) -> AtomicServerResult<()> {
+    if settings.disabled {
+        return Err(AtomicServerError::bad_request(
+            "Running plugins is switched off on this server.",
+        ));
+    }
+    Ok(())
+}
+
 /// The embedded runtime, compiled once for the process.
 pub fn embedded_runtime() -> AtomicServerResult<Arc<JsRuntime>> {
+    check_enabled(settings())?;
     if EMBEDDED.is_empty() {
         return Err(
             "this server was built without the plugin runtime, so plugins cannot run server-side. Rebuild with the wasm32-wasip2 target installed."
@@ -257,19 +352,39 @@ pub struct StoreHost {
     pub drive: String,
     pub for_agent: ForAgent,
     pub manifest: Option<super::manifest::Manifest>,
+    /// The origins the person allowed for this plugin, when they were asked.
+    pub contacts: Option<Vec<String>>,
 }
 
-pub(super) struct NoCapabilities;
-#[async_trait::async_trait]
-impl PluginHost for NoCapabilities {}
+/// The deadline of a run that has no host to wait for.
+pub(crate) const WITHOUT_HOST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
-pub async fn describe_manifest(source: &str) -> Result<Option<super::manifest::Manifest>, String> {
+struct NoCapabilities {
+    /// Whether its deadline is what ends it, before its fuel does: a run that
+    /// has to say how far it came.
+    long: bool,
+}
+#[async_trait::async_trait]
+impl PluginHost for NoCapabilities {
+    async fn resource_grants(&mut self) -> ResourceGrants {
+        ResourceGrants {
+            extended_fuel: self.long,
+            ..Default::default()
+        }
+    }
+}
+
+pub async fn describe_manifest(
+    place: WithoutHost<'_>,
+    source: &str,
+) -> Result<Option<super::manifest::Manifest>, String> {
     let raw = embedded_runtime()
         .map_err(|e| e.to_string())?
-        .run(
+        .run_without_host(
+            place,
             source,
             r#"{"trigger":{"kind":"manual","at":0},"describe":true}"#,
-            NoCapabilities,
+            WITHOUT_HOST_DEADLINE,
         )
         .await
         .map_err(|e| e.to_string())??;
@@ -293,6 +408,7 @@ impl StoreHost {
             drive: drive.into(),
             for_agent,
             manifest,
+            contacts: None,
         };
         host.validate_binding().await?;
         Ok(host)
@@ -326,6 +442,7 @@ impl StoreHost {
             self.manifest.clone().map(std::sync::Arc::new),
         )
         .await
+        .map(|core| core.only_contacting(self.contacts.clone()))
     }
 }
 
@@ -463,11 +580,12 @@ mod tests {
     #[actix_rt::test]
     async fn manifests_are_evaluated_without_host_access() {
         assert!(describe_manifest(
+            WithoutHost::Check,
             "__atomic.read('private'); export const manifest = {schemaVersion:1};"
         )
         .await
         .is_err());
-        let manifest = describe_manifest("export const manifest = {schemaVersion:1, operations:[{id:'list',method:'GET',url:'https://api.test/items',effect:'read'}]};").await.unwrap().unwrap();
+        let manifest = describe_manifest(WithoutHost::Check, "export const manifest = {schemaVersion:1, operations:[{id:'list',method:'GET',url:'https://api.test/items',effect:'read'}]};").await.unwrap().unwrap();
         assert_eq!(manifest.operations.len(), 1);
     }
 
@@ -511,6 +629,7 @@ mod tests {
             plugin: fixture.plugin,
             for_agent: ForAgent::AgentSubject(author.into()),
             manifest: None,
+            contacts: None,
         };
         assert!(host
             .abi(
@@ -547,6 +666,8 @@ mod tests {
             store: store.clone(),
             for_agent: ForAgent::AgentSubject(author.into()),
             signing_as: None,
+            installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         assert!(planner.read_resource(&hidden).await.is_none());
@@ -770,6 +891,26 @@ mod tests {
         assert!(error.contains("no column called email"), "{error}");
     }
 
+    /// Nobody waits for a callback of `queueMicrotask`, so what it throws is
+    /// not the outcome of the run.
+    #[tokio::test]
+    async fn a_microtask_that_throws_does_not_end_the_run() {
+        let runtime = runtime();
+        let (h, _) = host();
+
+        let verdict = runtime
+            .run(
+                "export async function run() { queueMicrotask(() => { throw new Error('aside'); }); await null; await null; return { intents: [], problems: [], done: 1 }; }",
+                INPUT,
+                h,
+            )
+            .await
+            .unwrap()
+            .expect("ran");
+
+        assert!(verdict.contains("\"done\":1"), "{verdict}");
+    }
+
     #[tokio::test]
     async fn a_plugin_with_a_syntax_error_says_so() {
         let runtime = runtime();
@@ -795,7 +936,8 @@ mod tests {
             .unwrap()
             .expect_err("stopped");
 
-        assert!(error.contains("stopped"), "{error}");
+        assert!(error.contains("endless loop"), "{error}");
+        assert!(!error.contains("backtrace"), "{error}");
     }
 
     /// A run yields while it computes, so a deadline can end it and the
@@ -823,6 +965,82 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// A run that only waits burns no fuel, so the deadline is what ends it.
+    #[tokio::test]
+    async fn a_triggered_run_past_its_deadline_is_stopped() {
+        struct NeverAnswers(std::sync::Arc<std::sync::Mutex<String>>);
+        #[async_trait::async_trait]
+        impl PluginHost for NeverAnswers {
+            async fn invoke_action(
+                &mut self,
+                _: String,
+                _: &str,
+                automatic: bool,
+                run: Option<&str>,
+            ) -> Result<String, String> {
+                *self.0.lock().unwrap() = format!("automatic: {automatic}, run: {run:?}");
+                std::future::pending().await
+            }
+        }
+        let asked = std::sync::Arc::default();
+        let error = runtime()
+            .run_bounded(
+                "export function run(ctx) { return ctx.integration({}); }",
+                r#"{"trigger":{"kind":"query","id":"one"}}"#,
+                NeverAnswers(std::sync::Arc::clone(&asked)),
+                true,
+                std::time::Duration::from_secs(1),
+            )
+            .await
+            .unwrap()
+            .expect_err("stopped");
+
+        assert!(error.contains("ran longer than 1 seconds"), "{error}");
+        // It was waiting, as a trusted triggered run.
+        assert_eq!(
+            *asked.lock().unwrap(),
+            r#"automatic: true, run: Some("query:one")"#
+        );
+    }
+
+    #[tokio::test]
+    async fn the_memory_ceiling_holds_whatever_was_granted() {
+        struct Granted;
+        #[async_trait::async_trait]
+        impl PluginHost for Granted {
+            async fn resource_grants(&mut self) -> ResourceGrants {
+                ResourceGrants {
+                    extended_memory: true,
+                    ..Default::default()
+                }
+            }
+        }
+        let runtime = runtime();
+        let source =
+            "export function run() { return { size: new Uint8Array(300 * 1024 * 1024).length }; }";
+        let run = |ceiling| runtime.run_inner(source, INPUT, Granted, false, ceiling);
+
+        // More than a run gets without the grant.
+        assert!(run(2000).await.unwrap().is_ok());
+        assert!(run(128).await.unwrap().is_err());
+    }
+
+    #[test]
+    fn switched_off_is_a_refusal_that_says_so() {
+        use actix_web::ResponseError;
+        assert!(check_enabled(RunSettings::default()).is_ok());
+        let refused = check_enabled(RunSettings {
+            disabled: true,
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(
+            refused.status_code(),
+            actix_web::http::StatusCode::BAD_REQUEST
+        );
+        assert!(refused.message.contains("switched off on this server"));
     }
 
     #[tokio::test]

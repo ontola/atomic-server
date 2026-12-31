@@ -16,6 +16,24 @@ export const emptyPanelState = (scope: string): PanelState => ({
   activePanel: null,
 });
 
+/**
+ * The state for `scope`. A new account or drive starts with everything closed.
+ * Learning which drive the page is in (`undecidedScope`: the same account, drive
+ * still unknown) is not a switch: someone who followed a link can have opened
+ * the comments and be typing by then.
+ */
+export function panelStateFor(
+  state: PanelState,
+  scope: string,
+  undecidedScope?: string,
+): PanelState {
+  if (state.scope === scope) return state;
+
+  return state.scope === undecidedScope
+    ? { ...state, scope }
+    : emptyPanelState(scope);
+}
+
 export function updatePanelState(
   previous: PanelState,
   scope: string,

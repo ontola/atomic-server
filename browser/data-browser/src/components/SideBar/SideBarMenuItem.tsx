@@ -28,18 +28,15 @@ export const SideBarMenuRowLabel = styled.span`
   text-align: start;
 `;
 
-/** Icon column for sidebar menu rows (account, Shared with me) (matches tree LeadingSlot). */
+/** The icon column of every sidebar row. */
 export const IconSlot = styled.span`
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   width: 1.5rem;
-  margin-right: 0.4rem;
-
-  svg {
-    font-size: 0.8rem;
-  }
+  font-size: 1rem;
+  line-height: 1;
 `;
 
 /**
@@ -53,5 +50,5 @@ export function SideBarMenuRowIcon({
 }): React.JSX.Element | null {
   const { showSidebarIcons } = useSettings();
 
-  return showSidebarIcons ? <IconSlot>{children}</IconSlot> : null;
+  return showSidebarIcons ? <IconSlot aria-hidden>{children}</IconSlot> : null;
 }

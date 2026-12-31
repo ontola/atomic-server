@@ -74,6 +74,34 @@ opt-level = "s"
 [profile.dev.package."*"]
 debug = false
 
+# Reading and writing a drive spends its time in these: Loro's encoding, the
+# database and its compression, signature checks and JSON. Unoptimized, a Cloud
+# Vault restore in a dev build takes about five times as long. They are built
+# once, for about 25 seconds more on a cold build.
+[profile.dev.package.loro-internal]
+opt-level = 3
+
+[profile.dev.package.loro-kv-store]
+opt-level = 3
+
+[profile.dev.package.generic-btree]
+opt-level = 3
+
+[profile.dev.package.redb]
+opt-level = 3
+
+[profile.dev.package.lz4_flex]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
 [workspace.metadata.bin]
 # Explicit defaults select cargo install in cargo-run-bin. Older global
 # cargo-binstall versions do not support its --root argument.

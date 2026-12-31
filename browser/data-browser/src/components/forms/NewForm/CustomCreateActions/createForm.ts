@@ -3,7 +3,7 @@ import {
   createRowClass,
   resolveOntologyParent,
 } from '@tomic/table-page/TablePage/createTableFromSpec';
-import { addToOntology } from '../../../../hooks/useAddToOntology';
+import { addToOntology } from '@tomic/resource-ui/helpers/addToOntology';
 import { keepQueued } from '../../../../hooks/useCreateAndNavigate';
 import type { BasicInstanceHandler } from '../useNewResourceUI';
 

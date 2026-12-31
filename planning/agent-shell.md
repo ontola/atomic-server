@@ -261,7 +261,9 @@ connection's issued agent: a `DbBackend` for that agent, with a signer only
 when the person allowed editing, every commit counted against the write rate
 limit, and `call` limited to the exports the connection is offered as tools.
 `$DRIVE` is the first shared drive the connection may edit (else the first
-shared one), `$DRIVES` all of them, `$AGENT` the agent. The typed tools stay;
+shared one), `$DRIVES` all of them, `$AGENT` the agent, `$PERSON` the person
+who approved it. A drive the node's sync policy does not allow counts as not
+editable (see "Honest rights" in `mcp-endpoint.md`). The typed tools stay;
 `tools/list` ends with `sh`.
 
 A script runs on a blocking thread with the shell's 64 MiB stack. Four run
@@ -273,6 +275,68 @@ most. One deadline of 10 s covers the whole call, jq included. Scratch
 files are kept per connection (512 KiB, 32 files, 30 minutes, 128
 connections); since only one script of a connection runs, two never write
 the same files.
+
+### Tasks
+
+`tasks`, `finish` and `reopen` (`verbs/tasks.rs`) run on `host::tasks`
+(`host/tasks/list.rs`), the code behind My tasks: status per table, repeating
+tasks, subtasks, the trash and both spellings of an agent are decided there,
+once. They exist where the backend is a `Db` with the host layer: the `sh`
+MCP tool and the Flutter app. The CLI (HTTP) and the browser (wasm32 has no
+`host`) do not have them and do not list them in `help`.
+
+- `--mine` is the person behind the connection, never the issued agent.
+- Days are UTC: a server does not know the person's time zone.
+- It is `finish`, not `done`: bash reserves `done` for the end of a loop.
+- `finish` does not pause a running timer of the person.
+- A goal that each person meets on their own is checked off for the person.
+
+### Rows and people
+
+`create --parent TABLE` without `--class` takes the table's row class, and
+its `table-row-defaults`. A property that holds agents takes a name when
+exactly one readable agent on the drive has it (`verbs/people.rs`); otherwise
+the error lists the candidates.
+
+### Names of classes
+
+`verbs::resolve_class` is the one place a class name is looked up, for `sh`,
+`query`, `create_resource` and `get_schema`; `find_schema` lists from the same
+set (`verbs::classes_in`). Before, `find_schema` read the search index (the
+drive stamp *or* the parents, over all shared drives) and `query` the
+prop-value index (the drive stamp only, in `$DRIVE` only), so a class without
+a `drive` property or in another drive was in one and not the other. Several
+classes with one name give an error with each subject and its ontology or
+table.
+
+### Short refs
+
+The listing verbs print `atomic:` and the first ten characters of a subject,
+like a short git hash; `--full-ids` prints whole ones and `cat` always does.
+`verbs/refs.rs` expands them (8 characters or more) in the arguments and the
+stdin of a data command, after the shell did its own expansion, so a ref also
+works from a variable, a pipe, `xargs` or jq, and in a value that is written:
+a short ref is never stored. The typed tools expand their arguments the same
+way.
+
+- Not `#`: at the start of a word that begins a comment in bash, also in a
+  script a model writes by hand from what `ls` printed. `atomic:` needs no
+  quotes and looks like what it stands for. The `#` form of the assistant
+  (below) keeps working in the browser and Flutter.
+- It is a prefix lookup in the resource tree
+  (`Db::subjects_with_prefix`), not a scan.
+- Only resources the agent can read count. A ref to something it cannot read
+  gives the same error as one that does not exist.
+
+### Apps
+
+The `sh` tool has one command of its own, `app`: building, checking and
+debugging an app. `AppHost` puts it in front of the `ShellHost`, so it is not in
+`atomic_lib::verbs` and not in the CLI, the browser or Flutter (it needs the
+plugin runtime and the store of app agents). A script may be 256 KiB: hand
+written apps are 13 to 29 KB and most bundled ones under 180 KB. A larger one
+goes in parts through a scratch file (`cat >> view.js`), up to the 512 KiB of
+the scratch files. See "Apps" in [`mcp-endpoint.md`](./mcp-endpoint.md).
 
 ## The shell in the browser
 
@@ -349,10 +413,14 @@ a drive no server hosts. `browser/e2e/tests/ai.spec.ts` shows it in the page,
 Undo included.
 
 What a script may not do in the browser, refused in the Gate with a line that
-names the tool to use: `destroy` (the assistant's `delete_resource` asks the
-person first) and any change of a grant (`read`, `write`, `append`) or of
+names the tool to use: any change of a grant (`read`, `write`, `append`) or of
 where a drive hangs (`open_share_settings`). `call` is not offered. With
-`write: false` every write is refused.
+`write: false` every write is refused. `destroy` deletes nothing in the Gate
+(`deletes_later`): the subjects come back as `deletes`, and the tab asks the
+person once about all of them, with their names and what is in them, before it
+moves them to the Trash (`deleteForAssistant.ts`). What the same chat made
+needs no question. (`delete_resource` was gone after this: it said it asked and
+did not, and refused everything that was not in the Trash or a drive.)
 
 Moving a resource to another folder is allowed, although the folder it
 lands in then decides who can read it. The agent may move things in the app,
@@ -442,13 +510,42 @@ well; its "N changes by AI" bar keeps Keep and Undo (`embed/aiReview.ts`
 forwards to the same runtime) and the question on leaving the chat now says
 the changes are saved and the undo goes with the page.
 
-The tool is always offered. On a page without a local database (the
-Developer setting "Local database" off, which is the default of a self-built
-desktop app; `isClientDbEnabled`) it waits for the database and then answers
-with the reason and where the setting is, instead of a second set of tools
-for that case. On such a page the assistant can still search
-(`semantic_search`) and use the table, form and document tools, but not read
-or change single resources.
+The tool is always offered. The desktop app's page has no local database by
+default (`isClientDbEnabled`): there the script runs on the embedded node, see
+below. On any other page without one (the Developer setting "Local database"
+off) the tool waits for the database and then answers with the reason and where
+the setting is, instead of a second set of tools for that case. On such a page
+the assistant can still search (`semantic_search`) and use the table, form and
+document tools, but not read or change single resources.
+
+**The desktop app** (`helpers/nodeShell.ts`, the Tauri command `run_script`,
+`host::shell::run_for_page`). The embedded node runs in the app's own process
+and acts as the signed-in person since sign-in (`adopt_agent`), so it can sign
+what a script writes. `runShell` calls a runner that the app registers
+(`setShellRunner`) when there is no local database. It is the Flutter shell with
+these differences:
+
+- Only for the main window, and only when the node's agent is the one signed in
+  on the page. The two sign in separately, and adopting can have failed.
+- The node is the page's *server* here. A commit is stored and announced to the
+  clients like one the page sends, and goes in no queue. The commits come back
+  as in the WASM route; the page shows them, builds the review with its Undo,
+  and sends nothing.
+- Only in drives the page shows from this node. The node can hold an older
+  copy of a drive that is on another server, and the page then reads that
+  server. `isDriveOnThisComputer` (`managed/desktopDrive.ts`) answers for the
+  open drive with the server the page reads it from, and for the others only
+  when it is sure (the account was read, no other server is known). An open
+  drive on another server is refused with a text that says why. The node itself
+  refuses every read and write outside the drives it was given
+  (`DbBackend::with_only_drives`): a script can name any subject.
+
+Known limits: a drive on another server has no scripts in the desktop app unless
+the local database is on. When the host of a drive is down, the app works on
+the copy here until it is back, and so do scripts; the copy is merged when the
+host answers (`mergeCopy`). Names of classes and properties in the output come
+from the node, also for a class of a drive it was not given. A resource whose
+`drive` stamp still names a drive it was moved out of is refused.
 
 Running the script on the server there, through its MCP tool `sh`, was
 looked at and not built. `/mcp` takes only a bearer token from its own OAuth
@@ -461,8 +558,8 @@ it would take: a route that takes the app's own signed request headers and runs
 read-only (about 60 lines and a test in the server), a `runShell` path over
 HTTP in `@tomic/lib` (about 40), and for writes either the key-holder
 exchange over HTTP (the server sends what to sign, the tab signs) or
-unsigned changes returned for the store to apply. The cheaper fix for the
-desktop app is to turn the local database on there.
+unsigned changes returned for the store to apply. The desktop app needs none of
+it (above). It would still help a browser page with the local database off.
 
 A script may use the short refs the assistant is given for resources
 (`#` and the first eight or more characters of the subject). In bash that is
@@ -513,8 +610,8 @@ The four reasons the tools were kept before, checked one by one:
    it still gives the app the table, form, dashboard, document and web search
    tools and the system prompt. `tool_step.dart` keeps the labels of the
    removed tools for chats from before.
-2. *Pages without a local database.* The case is real (see above). Decided:
-   no fallback tools; `sh` says why it cannot run.
+2. *Pages without a local database.* The desktop app runs `sh` on its own node
+   (see above). Elsewhere: no fallback tools; `sh` says why it cannot run.
 3. *What the typed tools took that the verbs did not.*
    - Tag names: taught to the verbs. `set`, `create --json` and
      `query --where` take a tag's name where the property allows only
@@ -529,14 +626,14 @@ The four reasons the tools were kept before, checked one by one:
    - Semantic search: not covered. It is the server's vector index;
      `search` is full text. `semantic_search` stays.
    - Short refs: taught (`expand_refs`).
-4. *Delete and sharing are refused in scripts.* `delete_resource` and
-   `open_share_settings` stay; both ask the person.
+4. *Sharing is refused in scripts*; `open_share_settings` stays. `destroy` asks
+   the person first, see above.
 
 Kept, and why: `semantic_search` (vector index); `find_schema` and
 `ensure_ontology` (the first searches atomicdata.dev and the drive for
 classes, the second makes classes and properties from a JSON Schema); `read_file_resource` (file contents, which the verbs do not read);
 `edit_document_resource` (the rich-text editor's Loro document);
-`delete_resource`, `open_share_settings`, `favorite_resource`,
+`open_share_settings`, `favorite_resource`,
 `show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
 tools (`create_table`, `add_table_columns`,
 `configure_view`, the templates, `import_csv_to_table`), the form,
@@ -645,7 +742,8 @@ and takes tools from two places:
   were saved, so the gate checks the write against the grants in the data
   (`check_write` on a `LocalStore`, which has no agent of its own) before the
   commit is applied. Reads are the store's, as for the app itself.
-- `destroy` and any change to who has access are refused, as in the browser.
+- `destroy` and any change to who has access are refused. (In a desktop app's
+  page `destroy` works as in the browser.)
 - The bridge: `run_shell(script, drive, drives, write)` and
   `shell_tool_description(write)` in `api/assistant.rs`; Dart:
   `AssistantApi.runShell` / `shellToolDescription`, and `assistantTools` is
@@ -792,6 +890,8 @@ faster: the 5 ms budget holds for one resource, not for fifty.
 
 ## Known gaps
 
+- `ls -l` counts `items` up to 500 and then says `500+`; the CLI leaves the
+  count out, as each one would be a request.
 - The CI numbers come from the sandbox image's tool set (no python or curl),
   and every bash call pays a `docker exec` round trip in the latency columns.
 

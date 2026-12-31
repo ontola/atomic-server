@@ -399,10 +399,11 @@ test.describe('Cloud Vault backup and restore', () => {
 
       // Select the oldest snapshot if the service has made several.
       // Rolling back must move the newer folder to Trash without deleting it.
-      await expect(fresh.getByTestId('vault-restore')).toBeEnabled({
+      await expect(fresh.getByTestId('vault-backup-now')).toBeEnabled({
         timeout: 30_000,
       });
-      await fresh.getByTestId('vault-restore').click();
+      await fresh.getByTestId('vault-more-options').click();
+      await fresh.getByTestId('menu-item-vault-restore').click();
       const confirmation = fresh.getByRole('dialog').filter({
         has: fresh.getByTestId('vault-restore-warning'),
       });

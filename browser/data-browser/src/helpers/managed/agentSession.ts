@@ -30,12 +30,29 @@ import { isRunningInTauri } from '../tauri';
  * account to sign in to.
  */
 
-type SignInResult = 'signed-in' | 'unlinked' | 'unavailable';
+export type SignInResult = 'signed-in' | 'unlinked' | 'unavailable';
 type SignInOptions = { proven?: boolean; retry?: boolean };
 
 /** Agents already tried on this page load, so a refusal is not repeated. */
 const attempted = new Set<string>();
 const inFlight = new Map<string, Promise<SignInResult>>();
+
+const runningListeners = new Set<() => void>();
+
+/** Whether an identity is signing the account in right now. */
+export function isAccountSignInRunning(): boolean {
+  return inFlight.size > 0;
+}
+
+export function onAccountSignInRunning(listener: () => void): () => void {
+  runningListeners.add(listener);
+
+  return () => {
+    runningListeners.delete(listener);
+  };
+}
+
+const tellRunning = () => runningListeners.forEach(listener => listener());
 
 /** Only for tests. */
 export function resetAgentSessionAttempts(): void {
@@ -97,6 +114,30 @@ export async function signInAccountForRecovery(
   return signIn(agent, { proven: true, retry: true });
 }
 
+/**
+ * The account sign-in someone asks for by pressing a button: with the identity
+ * this app holds, or with a secret they typed. Asks the service again, also
+ * when it was asked before.
+ *
+ * `unlinked` only when the service verified the identity and knows no account
+ * for it. `not-here` when this app cannot carry a session that way (a
+ * self-hosted address, or no account service), so nothing was asked.
+ */
+export async function signInWithIdentity(
+  agent: Agent,
+): Promise<SignInResult | 'not-here'> {
+  engageAccountService(getAccountServiceUrl());
+  const cookie = canHoldProviderCookie(portalOrigin());
+
+  if (
+    !hasManagedApi() ||
+    (cookie ? !!getManagedDeviceToken() : !isRunningInTauri())
+  )
+    return 'not-here';
+
+  return signIn(agent, { proven: true, retry: true });
+}
+
 async function signIn(
   agent: Agent | undefined,
   { proven, retry }: SignInOptions,
@@ -126,11 +167,13 @@ async function signIn(
   attempted.add(subject);
   const request = authenticate(agent, subject, bearer);
   inFlight.set(subject, request);
+  tellRunning();
 
   try {
     return await request;
   } finally {
     if (inFlight.get(subject) === request) inFlight.delete(subject);
+    tellRunning();
   }
 }
 

@@ -116,6 +116,16 @@ pub struct ResourceData {
     pub props: Vec<PropValue>,
 }
 
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+#[derive(Debug, Clone)]
+pub struct CalendarFeedSettings {
+    pub token: String,
+    pub sources: Vec<String>,
+    pub private_sources: Vec<String>,
+    pub classes: Vec<String>,
+    pub mapping: String,
+}
+
 /// What [`AtomicStore::install_ontology_bundle`] did, by subject.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OntologyInstall {
@@ -307,9 +317,10 @@ pub struct AtomicStore {
     pub(crate) sync: std::sync::Arc<SyncSession>,
     /// Shared by every handle on the file.
     pub(crate) recents: std::sync::Arc<RecentsIndex>,
-    pub(crate) conversations: Conversations,
-    pub(crate) chat_rooms: ChatRooms,
+    pub(crate) conversations: std::sync::Arc<Conversations>,
+    pub(crate) chat_rooms: std::sync::Arc<ChatRooms>,
     pub(crate) profiles: AgentProfiles,
+    pub(crate) news: std::sync::Arc<atomic_lib::host::news::News>,
     /// A run of `follow_conversations` is going.
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The store file is encrypted at rest.
@@ -335,9 +346,10 @@ impl AtomicStore {
             default,
             sync,
             recents: open.recents,
-            conversations: Conversations::new(profiles.clone()),
-            chat_rooms: ChatRooms::new(profiles.clone()),
+            conversations: Conversations::new(profiles.clone()).into(),
+            chat_rooms: ChatRooms::new(profiles.clone()).into(),
             profiles,
+            news: Default::default(),
             following: Default::default(),
             encrypted: open.encrypted,
             editing: Default::default(),
@@ -399,6 +411,36 @@ impl AtomicStore {
             .map_err(|e| AtomicError::invalid(e.to_string()))?;
         let db = shared.db.with_own_agent(agent);
         Ok(AtomicStore::build(shared, db, drive, false))
+    }
+
+    /// The handle of the default store, the one `open_db` opened: the same
+    /// agent (also after the app switched to another account), server session
+    /// and caches as the functions without a handle. [`AtomicStore::open`] on
+    /// that file shares only the data: such a handle signs with an agent of its
+    /// own and has no session until it opens one. Fails before `open_db`.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn default_store() -> Result<AtomicStore, AtomicError> {
+        Ok(AtomicStore::global()?.another())
+    }
+
+    /// Another handle with the same agent, session and caches.
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn another(&self) -> AtomicStore {
+        AtomicStore {
+            db: self.db.clone(),
+            // `set_drive` counts for one handle.
+            drive: Default::default(),
+            default: self.default,
+            sync: self.sync.clone(),
+            recents: self.recents.clone(),
+            conversations: self.conversations.clone(),
+            chat_rooms: self.chat_rooms.clone(),
+            profiles: self.profiles.clone(),
+            news: self.news.clone(),
+            following: self.following.clone(),
+            encrypted: self.encrypted,
+            editing: self.editing.clone(),
+        }
     }
 
     /// The default store, as `open_db` and `load_agent` left it.
@@ -468,6 +510,13 @@ impl AtomicStore {
     #[flutter_rust_bridge::frb(sync)]
     pub fn agent_subject(&self) -> Option<String> {
         self.db.get_default_agent().ok().map(|a| a.subject.to_string())
+    }
+
+    /// The private drive derived from the key of the agent that signs, here or
+    /// not. None without an agent.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn private_drive_subject(&self) -> Option<String> {
+        self.db.private_drive_subject().ok()
     }
 
     /// The drive this handle works in: the one set on it, else the store's
@@ -568,7 +617,7 @@ impl AtomicStore {
 
     #[flutter_rust_bridge::frb(ignore)]
     pub(crate) fn node(&self) -> atomic_lib::runtime::AtomicNode {
-        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone())
+        atomic_lib::runtime::AtomicNode::from_db((*self.db).clone()).for_person()
     }
 
     /// Set the `changes` properties and remove the `remove` ones of an
@@ -714,6 +763,28 @@ impl AtomicStore {
         })
     }
 
+    /// This agent's signature over the settings of the calendar feed `feed`,
+    /// for its `feedSignature`: without it a server does not serve the feed.
+    /// `mapping` is JSON. The same settings give the same signature. See
+    /// [`atomic_lib::calendar_feed::sign`].
+    pub async fn sign_calendar_feed(
+        &self,
+        feed: String,
+        settings: CalendarFeedSettings,
+    ) -> Result<String, AtomicError> {
+        let agent = self.db.get_default_agent()?;
+        let mapping = serde_json::from_str(&settings.mapping)
+            .map_err(|_| AtomicError::invalid("The mapping of a calendar feed must be JSON"))?;
+        let settings = atomic_lib::calendar_feed::Settings::new(
+            settings.token,
+            &settings.sources,
+            &settings.private_sources,
+            &settings.classes,
+            mapping,
+        );
+        Ok(atomic_lib::calendar_feed::sign(&agent, &feed, &settings).await?)
+    }
+
     /// Destroy `subject` and, recursively, its children: a signed destroy
     /// commit by this handle's agent, queued for the server like any write.
     /// [`AtomicError::NotFound`] when this device does not have it.
@@ -735,6 +806,66 @@ impl AtomicStore {
         let drive = self.db.create_drive(&name).await?;
         self.pin_drive(&drive);
         Ok(drive)
+    }
+
+    /// Keep only `drives` on this device, besides the drive in use and the
+    /// private drive (the list of the others), and remember that for the next
+    /// starts. Other drives are not fetched any more, and copies that are here
+    /// are removed from this device only: nothing is destroyed anywhere else.
+    /// `None` keeps every drive again.
+    pub async fn keep_only_drives(
+        &self,
+        drives: Option<Vec<String>>,
+    ) -> Result<DroppedDrives, AtomicError> {
+        let Some(mut drives) = drives else {
+            self.db.keep_all_drives()?;
+            return Ok(DroppedDrives::default());
+        };
+        // This handle may work in another drive than the store's active one.
+        drives.extend(self.drive());
+        let dropped = self.db.keep_only_drives(&drives).await?;
+        Ok(self.dropped(dropped))
+    }
+
+    /// Drives on this device that [`Self::keep_only_drives`] left because none
+    /// of the agent's lists name them: maybe the last copy there is.
+    pub async fn unlisted_drives(&self) -> Result<Vec<super::node::DriveSummary>, AtomicError> {
+        let drives = self.db.unlisted_drives().await?;
+        Ok(drives
+            .into_iter()
+            .map(|d| super::node::DriveSummary {
+                subject: d.subject,
+                name: d.name,
+                active: false,
+                unreadable: false,
+                emoji: None,
+            })
+            .collect())
+    }
+
+    /// Remove `drives` from this device only, as [`Self::keep_only_drives`]
+    /// does. For what [`Self::unlisted_drives`] found, once the person agreed.
+    pub async fn drop_local_drives(
+        &self,
+        drives: Vec<String>,
+    ) -> Result<DroppedDrives, AtomicError> {
+        let dropped = self.db.drop_local_drives(&drives).await?;
+        Ok(self.dropped(dropped))
+    }
+
+    fn dropped(&self, dropped: atomic_lib::db::kept_drives::DroppedDrives) -> DroppedDrives {
+        #[cfg(not(target_arch = "wasm32"))]
+        if dropped.drives > 0 {
+            // The next start may give the space back right away.
+            super::simple::compaction_due(&self.db);
+        }
+        DroppedDrives {
+            drives: dropped.drives as u32,
+            resources: dropped.resources as u32,
+            files: dropped.blobs as u32,
+            file_kib: (dropped.blob_bytes / 1024) as u32,
+            skipped: dropped.skipped,
+        }
     }
 
     // ── Agent ──
@@ -885,10 +1016,22 @@ impl AtomicStore {
         server_origin: String,
         chosen: bool,
     ) -> Result<(), AtomicError> {
+        self.open_session(&server_origin, chosen, None).await
+    }
+
+    /// [`Self::open_ws_sync`], for a background run when `run` is given
+    /// ([`SyncSession::open`]).
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) async fn open_session(
+        &self,
+        server_origin: &str,
+        chosen: bool,
+        run: Option<u32>,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
         let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin, chosen)
+            .open(&self.db, drive.clone(), server_origin, chosen, run)
             .await;
         self.sync.note_undelivered(&self.db).await;
         let served = served.map_err(AtomicError::network)?;
@@ -1022,6 +1165,19 @@ pub struct StoreAgentLoad {
     pub needs_sync: bool,
 }
 
+/// What [`AtomicStore::keep_only_drives`] removed from this device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DroppedDrives {
+    pub drives: u32,
+    pub resources: u32,
+    pub files: u32,
+    /// Size of those files together, in KiB.
+    pub file_kib: u32,
+    /// Drives that stayed: they have edits that no server took yet, or a kept
+    /// drive sits inside them.
+    pub skipped: Vec<String>,
+}
+
 /// What [`AtomicStore::sign_in`] found and did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreSignIn {
@@ -1097,6 +1253,14 @@ pub async fn new_drive(name: String) -> Result<String, AtomicError> {
 /// [`AtomicStore::install_ontology_bundle`] on the default store.
 pub async fn install_ontology_bundle(bundle: String) -> Result<OntologyInstall, AtomicError> {
     AtomicStore::global()?.install_ontology_bundle(bundle).await
+}
+
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+pub async fn sign_calendar_feed(
+    feed: String,
+    settings: CalendarFeedSettings,
+) -> Result<String, AtomicError> {
+    AtomicStore::global()?.sign_calendar_feed(feed, settings).await
 }
 
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
@@ -1303,6 +1467,43 @@ mod tests {
         assert_eq!(is_a.items, vec![scalar(Datatype::Link, class)]);
     }
 
+    /// What the app does with the panels the person turned on or off: the page
+    /// and the web read an object, not its text.
+    #[tokio::test]
+    async fn a_json_setting_on_the_private_drive_stays_json() {
+        let home = shared_drive().await.to_string();
+        let _guard = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+        let panels = "https://atomicdata.dev/preferences/v1/sidebar-panels";
+        let before = get_resource_data(home.clone()).await.unwrap();
+        for json in [r#"{"messages":false}"#, r#"{"later":true,"messages":true}"#] {
+            save_resource_changes(
+                home.clone(),
+                vec![PropValue {
+                    property: panels.into(),
+                    value: scalar(Datatype::Json, json),
+                }],
+                vec![],
+            )
+            .await
+            .unwrap();
+            let args = serde_json::json!([home]).to_string();
+            let answer = crate::api::embed::embed_call("getResource".into(), args).await.unwrap();
+            let json_ad: String = serde_json::from_str(&answer).unwrap();
+            let read: serde_json::Value = serde_json::from_str(&json_ad).unwrap();
+            assert_eq!(read[panels], serde_json::from_str::<serde_json::Value>(json).unwrap());
+        }
+
+        let store = AtomicStore::global().unwrap();
+        let snapshot = store.db.get_loro_snapshot(&home.as_str().into()).unwrap();
+        let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        let tags = doc.get_all_datatypes();
+        assert_eq!(tags.get(panels).map(|t| t.to_string()).as_deref(), Some("json"));
+        // Built on the drive as it was, and waiting for a server to send it to.
+        let after = get_resource_data(home.clone()).await.unwrap();
+        assert_eq!(prop(&after, urls::NAME), prop(&before, urls::NAME));
+        assert!(store.node().outbox().has_pending(&home));
+    }
+
     #[tokio::test]
     async fn a_missing_resource_is_not_found_and_a_bad_value_is_invalid() {
         let drive = shared_drive().await.to_string();
@@ -1351,6 +1552,94 @@ mod tests {
         AtomicStore::open(dir.to_string_lossy().into_owned(), None, None, None)
             .await
             .unwrap()
+    }
+
+    /// What an app gets that opened its store with `open_db`.
+    #[tokio::test]
+    async fn the_default_handle_is_the_default_store_with_its_agent_and_session() {
+        let drive = shared_drive().await.to_string();
+        let handle = AtomicStore::default_store().unwrap();
+        let global = AtomicStore::global().unwrap();
+        assert!(handle.on_default_store());
+        assert!(std::sync::Arc::ptr_eq(&handle.db, &global.db));
+        assert!(std::sync::Arc::ptr_eq(&handle.sync, &global.sync));
+        assert_eq!(handle.agent_subject(), global.agent_subject());
+
+        let folder = handle
+            .create_resource_of_class(drive, urls::FOLDER.into(), "Default handle".into())
+            .await
+            .unwrap();
+        let text = handle
+            .read_resource_text(folder.clone(), 4000)
+            .await
+            .unwrap();
+        assert!(text.starts_with("Default handle\n"), "{text}");
+        assert_eq!(
+            text,
+            crate::api::context::read_resource_text(folder, 4000)
+                .await
+                .unwrap()
+        );
+
+        // A drive set on this handle stays with it.
+        handle.set_drive("did:ad:elsewhere".into());
+        assert_ne!(global.drive().as_deref(), Some("did:ad:elsewhere"));
+    }
+
+    /// Signed over what the app says, checked over what the store holds.
+    #[tokio::test]
+    async fn a_calendar_feed_opens_with_the_signature_of_the_handle() {
+        use atomic_lib::calendar_feed::*;
+        let dir = temp_dir("feed");
+        let a = open(&dir).await;
+        let me = a.setup("Alice".into()).await.unwrap();
+        let class = "https://example.com/classes/Task";
+        let mapping = r#"{"start":"https://example.com/start","defaultMinutes":60}"#;
+        let token = "t".repeat(43);
+        let link = |s: &str| scalar(Datatype::Link, s);
+        let links = |property: &str, to: &[&str]| PropValue {
+            property: property.into(),
+            value: AtomicValue {
+                items: to.iter().map(|s| link(s)).collect(),
+                ..scalar(Datatype::Array, "")
+            },
+        };
+        let feed = a
+            .create_resource_with_values(vec![
+                links(urls::IS_A, &[CALENDAR_FEED]),
+                text(urls::NAME, "Mine"),
+                PropValue { property: urls::PARENT.into(), value: link(&me.drive) },
+                text(FEED_TOKEN, &token),
+                links(FEED_SOURCES, &[&me.drive]),
+                links(FEED_PRIVATE_SOURCES, &[]),
+                links(FEED_CLASSES, &[class]),
+                PropValue {
+                    property: CALENDAR_MAPPING.into(),
+                    value: scalar(Datatype::Json, mapping),
+                },
+            ])
+            .await
+            .unwrap();
+        let signature = a
+            .sign_calendar_feed(
+                feed.clone(),
+                CalendarFeedSettings {
+                    token: token.clone(),
+                    sources: vec![me.drive.clone()],
+                    private_sources: vec![],
+                    classes: vec![class.into()],
+                    mapping: mapping.into(),
+                },
+            )
+            .await
+            .unwrap();
+        // A server serves it, with an agent of its own.
+        let server = atomic_lib::agents::Agent::new(Some("Server")).unwrap();
+        let changes = vec![text(FEED_SIGNATURE, &signature)];
+        assert!(render(&a.db, &feed, &token, 0).await.is_none());
+        a.save_resource_changes(feed.clone(), changes, vec![]).await.unwrap();
+        a.db.set_default_agent(server);
+        assert!(render(&a.db, &feed, &token, 0).await.is_some());
     }
 
     #[tokio::test]
@@ -1403,10 +1692,13 @@ mod tests {
         assert!(a.shares_store_with(&b), "the file is opened once");
         let sa = a.setup("Alice".into()).await.unwrap();
         assert_eq!(b.agent_subject(), None, "b has no agent of its own yet");
+        assert_eq!(b.private_drive_subject(), None);
         let sb = b.setup("Bob".into()).await.unwrap();
         assert_eq!(a.agent_subject(), Some(sa.agent_subject.clone()));
         assert_ne!(sa.agent_subject, sb.agent_subject);
         assert_ne!(a.drive(), b.drive());
+        assert_eq!(a.private_drive_subject().as_ref(), Some(&sa.drive));
+        assert_eq!(b.private_drive_subject().as_ref(), Some(&sb.drive));
 
         // One store: a's write is b's read, signed by a.
         let subject = a
@@ -1467,6 +1759,35 @@ mod tests {
             .unwrap()
             .contains("Team notes"));
         assert!(!rows[0]["snapshot"].as_str().unwrap().is_empty());
+    }
+
+    /// The page with the AI tools needs a default ontology in the drive, also
+    /// in one this library made.
+    #[tokio::test]
+    async fn a_drive_gets_its_default_ontology_on_a_handle_and_the_default_store() {
+        let _guard = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+        let shared = shared_drive().await.to_string();
+        let own = open(&temp_dir("ontology")).await;
+        let home = own.setup("Builder".into()).await.unwrap().drive;
+        let house = own.new_drive("House".into()).await.unwrap();
+        let default = AtomicStore::default_store().unwrap();
+        for (store, drive) in [(&own, home), (&own, house), (&default, shared)] {
+            let args = serde_json::json!([drive]).to_string();
+            let method = "ensureDefaultOntology".to_string();
+            let answer = if store.on_default_store() {
+                crate::api::embed::embed_call(method, args).await
+            } else {
+                store.embed_call(method, args).await
+            };
+            let ontology: String = serde_json::from_str(&answer.unwrap()).unwrap();
+            let read = store.db.get_resource(&drive.as_str().into()).await.unwrap();
+            assert_eq!(
+                read.get(urls::DEFAULT_ONTOLOGY).unwrap().to_string(),
+                ontology
+            );
+            let made = store.db.get_resource(&ontology.as_str().into()).await.unwrap();
+            assert!(made.has_class(urls::ONTOLOGY));
+        }
     }
 
     /// A document made from a template keeps its text when the app then

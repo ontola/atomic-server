@@ -52,6 +52,27 @@ describe('NativeClientDb', () => {
     expect(calls[0][0]).toBe('getResourcesWithSnapshots');
   });
 
+  it('looks for a missing page once at a time, and says what came of it', async () => {
+    const { channel, calls } = host({ fetchMissing: () => 'refused' });
+    const db = new NativeClientDb(channel);
+
+    expect(
+      await Promise.all([db.fetchMissing('a', 'd'), db.fetchMissing('a', 'd')]),
+    ).toEqual(['refused', 'refused']);
+    expect(calls).toEqual([['fetchMissing', ['a', 'd']]]);
+    await db.fetchMissing('a');
+    expect(calls[1]).toEqual(['fetchMissing', ['a', null]]);
+    // Something the host does not look up, and an app that predates the call.
+    expect(
+      await new NativeClientDb(
+        host({ fetchMissing: () => null }).channel,
+      ).fetchMissing('a'),
+    ).toBeUndefined();
+    expect(
+      await new NativeClientDb(host({}).channel).fetchMissing('a'),
+    ).toBeUndefined();
+  });
+
   it('is ready once the host says so, and asks only once', async () => {
     const { channel, calls } = host({ init: () => true });
     const db = new NativeClientDb(channel);

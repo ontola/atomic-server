@@ -12,23 +12,23 @@ import {
   JSONValue,
   Resource,
   Property,
-  commits,
-  core,
+  taskSchema,
   unknownSubject,
+  useCurrentAgent,
   useResources,
-  useStore,
 } from '@tomic/react';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { FaChevronLeft, FaChevronRight } from 'react-icons/fa6';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
 import { useCalendarDateProp } from './useCalendarDateProp.js';
 import { CalendarDay } from './CalendarDay.js';
 import { CalendarDayList } from './CalendarDayList.js';
-import { withTableRowDefaults } from '../rowDefaults.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { useCalendarRowProps } from './useCalendarRowProps.js';
 import {
   calendarRowTime,
@@ -40,12 +40,10 @@ import {
 } from './calendarRows.js';
 import type { CalendarRowContext } from './CalendarRowFields.js';
 import { calendarRangeColumns } from './useTableCalendarRow.js';
-import { isAllDayOnDate, nextCalendarDate } from '@tomic/lib';
+import { isAllDayOnDate, nextCalendarDate, taskDue } from '@tomic/lib';
 import { dayInZone, viewerTimeZone } from '@tomic/lib/calendar-recurrence.js';
 
 interface CalendarViewProps {
-  /** The Table resource; new items are created as its children. */
-  tableSubject: string;
   tableClass: Resource;
   /** Every property of the class (used to find/adopt a date property). */
   allColumns: Property[];
@@ -54,6 +52,7 @@ interface CalendarViewProps {
   viewGroupBy: string | undefined;
   setViewGroupBy: (property: string) => void;
   readOnly: boolean;
+  createRow: CreateRow;
 }
 
 /** Monday-first weekday headers, localized (2024-01-01 was a Monday). */
@@ -84,7 +83,6 @@ function expandRecurrences(
 }
 
 export function CalendarView({
-  tableSubject,
   tableClass,
   allColumns,
   collection,
@@ -92,9 +90,8 @@ export function CalendarView({
   viewGroupBy,
   setViewGroupBy,
   readOnly,
+  createRow,
 }: CalendarViewProps): JSX.Element {
-  const store = useStore();
-
   const { dateProp, status } = useCalendarDateProp(
     tableClass,
     allColumns,
@@ -147,6 +144,13 @@ export function CalendarView({
   }, [collection, totalMembers]);
 
   const rows = useResources(memberSubjects);
+  const [agent] = useCurrentAgent();
+  const todayKey = useToday();
+  // A repeating task is on the day it is due now.
+  const readRow = (row: Resource | undefined) => (prop: string) =>
+    row && prop === taskSchema.properties.dueDate
+      ? taskDue(row, todayKey, agent?.subject)
+      : row?.get(prop);
 
   // The month's grid: whole weeks (Monday-first) covering the cursor month.
   const gridDays = useMemo(() => {
@@ -214,7 +218,7 @@ export function CalendarView({
       // imported one only where the view is placed by the calendar's Day.
       if (isNativePayload(payload)) {
         const time = calendarRowTime(
-          prop => row?.get(prop),
+          readRow(row),
           columns,
           zone,
           payload.event.start?.timeZone,
@@ -270,7 +274,7 @@ export function CalendarView({
     for (const subject of memberSubjects) {
       if (recurringRows.has(subject)) continue;
       const resource = rows.get(subject);
-      const time = calendarRowTime(prop => resource?.get(prop), columns, zone);
+      const time = calendarRowTime(readRow(resource), columns, zone);
 
       if (!time) continue;
 
@@ -311,8 +315,6 @@ export function CalendarView({
     return map;
   })();
 
-  const todayKey = toDayKey(new Date());
-
   const rowContext: CalendarRowContext | undefined = columns && {
     ...columns,
     ensureRecurrenceProp,
@@ -345,9 +347,8 @@ export function CalendarView({
     setShowDayList(true);
   };
 
-  // Create a new item already placed on a day: a row of the table's class with
-  // its date property preset. `createdAt` is required for it to appear in the
-  // table. Timestamps are set to local noon so timezone shifts can't flip days.
+  // Create a new item already placed on a day. Timestamps are set to local
+  // noon so timezone shifts can't flip days.
   const handleAddItem = async (dayKey: string, name: string) => {
     const trimmed = name.trim();
 
@@ -355,9 +356,7 @@ export function CalendarView({
       return;
     }
 
-    const propVals: Record<string, JSONValue> = {
-      [core.properties.name]: trimmed,
-      [commits.properties.createdAt]: Date.now(),
+    const extra: Record<string, JSONValue> = {
       [dateProp.subject]:
         dateProp.datatype === Datatype.TIMESTAMP
           ? new Date(`${dayKey}T12:00:00`).getTime()
@@ -365,19 +364,11 @@ export function CalendarView({
     };
 
     if (calendarDate && allDayProp && endDayProp) {
-      propVals[allDayProp.subject] = true;
-      propVals[endDayProp.subject] = nextCalendarDate(dayKey);
+      extra[allDayProp.subject] = true;
+      extra[endDayProp.subject] = nextCalendarDate(dayKey);
     }
 
-    const row = await store.newResource({
-      parent: tableSubject,
-      isA: tableClass.subject,
-      // The table's defaults too, so a task added on a day still lands in a
-      // board's Todo lane rather than "No status".
-      propVals: await withTableRowDefaults(store, tableSubject, propVals),
-    });
-    await row.save();
-    store.notifyResourceManuallyCreated(row);
+    await createRow(trimmed, extra);
   };
 
   if (status === 'creating' || (!ready && memberSubjects.length === 0)) {

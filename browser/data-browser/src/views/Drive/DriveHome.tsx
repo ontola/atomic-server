@@ -294,15 +294,14 @@ export function ActivityFeed({
   const children = useMemo(() => new Set(subjects), [subjects]);
   const commented = useRecentComments(drive);
   const hidden = useHiddenDriveSubjects(drive);
-  // Resources that were commented on are candidates too, unless the drive
-  // keeps them out of sight (Comments folder, Trash, ...).
+  // Resources that were opened or commented on are candidates too, unless the
+  // drive keeps them out of sight (Comments folder, Trash, ...).
   const candidates = useMemo(
     () =>
       Array.from(
         new Set([
           ...subjects,
-          ...recent,
-          ...Array.from(commented.keys()).filter(
+          ...[...recent, ...commented.keys()].filter(
             subject => !hidden.has(canonicalizeScheme(subject)),
           ),
         ]),
@@ -322,7 +321,7 @@ export function ActivityFeed({
         continue;
       }
 
-      // AI chats, agent notes and installed plugins are reached elsewhere.
+      // AI chats, agent notes, profile pictures and installed plugins are reached elsewhere.
       if (
         packages.has(canonicalizeScheme(subject)) ||
         isHiddenFromChildLists(

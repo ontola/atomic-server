@@ -220,3 +220,57 @@ pub async fn children_named(fixture: &Fixture, parent: &str, name: &str) -> usiz
         })
         .count()
 }
+
+/// Gives the fixture's plugin an app agent the way `createApp` does: an
+/// agent resource in the drive's app-identities folder, granted write on
+/// the plugin. Everything here is ordinary resource data, so a second node
+/// that syncs the drive has all of it. It does not get the key.
+pub async fn issue_app_identity(fixture: &Fixture) -> atomic_lib::agents::Agent {
+    let store = &fixture.appstate.store;
+    let folder = genesis(
+        store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("App identities".into())),
+        ],
+    )
+    .await;
+    let mut drive = store
+        .get_resource(&fixture.drive.as_str().into())
+        .await
+        .unwrap();
+    drive
+        .set_unsafe(
+            fixture.terms.property("app-identities").unwrap().into(),
+            Value::AtomicUrl(folder.as_str().into()),
+        )
+        .unwrap();
+    drive.save(store).await.unwrap();
+
+    let app_agent = atomic_lib::agents::Agent::new(Some("the app")).unwrap();
+    let mut agent_resource = app_agent.to_resource().unwrap();
+    agent_resource
+        .set_unsafe(
+            urls::PARENT.into(),
+            Value::AtomicUrl(folder.as_str().into()),
+        )
+        .unwrap();
+    agent_resource.save_locally(store).await.unwrap();
+
+    let mut plugin = store
+        .get_resource(&fixture.plugin.as_str().into())
+        .await
+        .unwrap();
+    plugin
+        .set_unsafe(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![app_agent.subject.to_string().into()]),
+        )
+        .unwrap();
+    plugin.save(store).await.unwrap();
+
+    app_agent
+}

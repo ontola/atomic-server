@@ -312,20 +312,24 @@ pub(crate) fn verify_property_genesis(
     crate::property_identity::verify_property_id(subject, &parent, &shortname, &datatype)
 }
 
-/// True for the content-addressed kinds: Property and Lens IDs name no
+/// True for the content-addressed kinds: Property, Lens and Slot IDs name no
 /// signature and carry no genesis certificate.
 pub(crate) fn is_content_addressed_id(subject: &str) -> bool {
-    crate::identifiers::is_prop_id(subject) || crate::identifiers::is_lens_id(subject)
+    crate::identifiers::is_prop_id(subject)
+        || crate::identifiers::is_lens_id(subject)
+        || crate::identifiers::is_slot_id(subject)
 }
 
-/// Check a content-addressed ID (`atomic:prop:` or `atomic:lens:`) against the
-/// fields in the propvals it names.
+/// Check a content-addressed ID (`atomic:prop:`, `atomic:lens:` or
+/// `atomic:slot:`) against the fields in the propvals it names.
 pub(crate) fn verify_content_addressed_genesis(
     subject: &str,
     propvals: &crate::resources::PropVals,
 ) -> AtomicResult<()> {
     if crate::identifiers::is_lens_id(subject) {
         crate::lens::verify_lens_genesis(subject, propvals)
+    } else if crate::identifiers::is_slot_id(subject) {
+        crate::slot::verify_slot_identity(subject, propvals)
     } else {
         verify_property_genesis(subject, propvals)
     }
@@ -400,6 +404,50 @@ fn check_property_identity_unchanged(old: &Resource, new: &Resource) -> AtomicRe
     Ok(())
 }
 
+/// Who may send a genesis for a slot. `applied` is what it would do here.
+///
+/// - Append on the origin, always. Not on the slot's parent: it may have moved.
+/// - The first one may not hand out rights, unless the signer may write to the
+///   origin. (An ordinary child gets a `write` grant for its maker. A slot does
+///   not: whoever comes first would own a folder that belongs to everyone.)
+/// - A repeat that changes nothing anyone can see (the same start content, and
+///   who else made it) needs no more. Anything else is an edit of a slot that
+///   exists, so it needs write rights on it where it is now.
+async fn check_slot_genesis_rights(
+    store: &impl Storelike,
+    genesis: &crate::slot::SlotGenesis,
+    applied: &CommitApplied,
+    is_new: bool,
+    for_agent: &crate::agents::ForAgent,
+) -> AtomicResult<()> {
+    let origin = Subject::from(genesis.origin.clone());
+    crate::hierarchy::check_append_on(store, &origin, for_agent).await?;
+
+    if is_new {
+        let grants = crate::hierarchy::RIGHTS_PROPERTIES
+            .iter()
+            .any(|prop| *prop != urls::PARENT && applied.resource_new.get(prop).is_ok());
+        if grants {
+            let origin = store.get_resource(&origin).await?;
+            crate::hierarchy::check_write(store, &origin, for_agent).await?;
+        }
+        return Ok(());
+    }
+
+    let changes_nothing = !applied.imported_new_ops
+        || (genesis.only_seed
+            && applied.changed_property_keys.is_empty()
+            && !applied.datatypes_changed);
+    if changes_nothing {
+        return Ok(());
+    }
+    crate::hierarchy::check_write(store, &applied.resource_old, for_agent).await?;
+    if applied.changed_props.contains(urls::PARENT) {
+        crate::hierarchy::check_append(store, &applied.resource_new, for_agent).await?;
+    }
+    Ok(())
+}
+
 /// Properties that describe a Commit itself. A commit may not set them on the
 /// resource it is about.
 const COMMIT_ONLY_PROPERTIES: [&str; 3] = [urls::SUBJECT, urls::SIGNER, urls::SIGNATURE];
@@ -413,6 +461,21 @@ impl Commit {
         store: &impl Storelike,
     ) -> AtomicResult<Commit> {
         Self::create_did_with_cert(commit_builder, agent, store, None).await
+    }
+
+    /// The genesis of a slot: its seed and the mark of `agent`, made at `at`.
+    pub async fn create_slot(
+        seed: &crate::slot::SlotSeed,
+        drive: &str,
+        agent: &crate::agents::Agent,
+        at: i64,
+        store: &impl Storelike,
+    ) -> AtomicResult<Commit> {
+        let doc = seed.build_marked_doc(drive, agent.subject.as_str(), at)?;
+        let mut builder = CommitBuilder::new(seed.id()?.into());
+        builder.is_genesis = true;
+        builder.loro_update = Some(doc.export_all_updates());
+        sign_at(builder, agent, at, store, None, None).await
     }
 
     /// Like [`Self::create_did`], but uses `cert` when given instead of a
@@ -651,7 +714,7 @@ impl Commit {
                     .loro_update
                     .as_ref()
                     .and_then(|u| crate::Resource::propvals_from_loro_update(u))
-                    .ok_or("A property or lens genesis commit must carry its fields")?;
+                    .ok_or("A property, lens or slot genesis commit must carry its fields")?;
                 return verify_content_addressed_genesis(commit.subject.as_str(), &propvals);
             }
             let subject_val = crate::identifiers::identifier_body(commit.subject.as_str())
@@ -786,6 +849,10 @@ impl Commit {
                 if !crate::lens::is_lens_id(&pure_id) {
                     return Err("Invalid lens ID: expected 64 lowercase hex characters".into());
                 }
+            } else if crate::identifiers::is_slot_id(&pure_id) {
+                if !crate::slot::is_slot_id(&pure_id) {
+                    return Err("Invalid slot ID: expected 64 lowercase hex characters".into());
+                }
             } else {
                 let b64_part = if subject.is_agent_did() {
                     crate::identifiers::agent_public_key(&pure_id)
@@ -834,7 +901,8 @@ impl Commit {
         // a commit (an invite) is not created yet either. Both lack a
         // `lastCommit`, which is served from the row of the last applied
         // commit, so a missing one means "no commit has created this".
-        let (resource_old, is_new) = match store.get_resource(&commit.subject.clone()).await {
+        let (mut resource_old, mut is_new) = match store.get_resource(&commit.subject.clone()).await
+        {
             Ok(rs) => {
                 let is_synthetic_agent =
                     commit.subject.is_agent_did() && rs.get(urls::LAST_COMMIT).is_err();
@@ -855,6 +923,23 @@ impl Commit {
             ),
         };
 
+        // Anyone who knows a drive's id can compute the ids of its slots. A
+        // signer who may not see this one gets the answers for a slot that is
+        // not here, so no refusal below says that it is.
+        let is_slot = crate::identifiers::is_slot_id(subject.as_str());
+        if is_slot && !is_new && opts.validate_rights {
+            let for_agent = opts
+                .validate_for_agent
+                .clone()
+                .unwrap_or_else(|| commit.signer.to_string())
+                .into();
+            if !crate::hierarchy::may_know_slot(store, &resource_old, &for_agent).await {
+                resource_old =
+                    Resource::new(store.normalize_subject(&commit.subject.clone()).to_string());
+                is_new = true;
+            }
+        }
+
         // Nothing to destroy: a client that deletes a placeholder it never saved
         // (`_new:…`), or replays a delete that already landed, names a resource
         // this node does not hold. That is not a drive being created or a write
@@ -867,6 +952,24 @@ impl Commit {
             ))
             .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
         }
+
+        // A slot has no certificate: what its genesis holds is the proof, the
+        // first time and when another device made the same slot by itself.
+        let slot_genesis = match (&commit.loro_update, commit.destroy.unwrap_or(false)) {
+            (Some(update), false)
+                if is_slot
+                    && commit.is_genesis != Some(false)
+                    && (is_new || commit.is_genesis == Some(true)) =>
+            {
+                Some(crate::slot::verify_slot_genesis(
+                    subject.as_str(),
+                    update,
+                    commit.signer.as_str(),
+                    commit.created_at,
+                )?)
+            }
+            _ => None,
+        };
 
         if let Some(explicit_genesis) = commit.is_genesis {
             if explicit_genesis && !is_new {
@@ -895,7 +998,9 @@ impl Commit {
             }
         }
 
-        if is_new && !commit.destroy.unwrap_or(false) && opts.validate_rights {
+        // For a slot this comes after the rights check: only who may make it
+        // there may learn that it was destroyed.
+        if is_new && !is_slot && !commit.destroy.unwrap_or(false) && opts.validate_rights {
             commit.reject_genesis_older_than_destroy(store)?;
         }
 
@@ -962,8 +1067,16 @@ impl Commit {
             }
         }
 
+        if is_slot && !is_destroy && opts.validate_rights {
+            let limit = crate::utils::now().max(commit.created_at) + ACCEPTABLE_TIME_DIFFERENCE;
+            let old = (!is_new).then_some(&applied.resource_old);
+            crate::slot::check_new_marks(&applied.resource_new, old, limit)?;
+        }
+
         if is_content_addressed_id(commit.subject.as_str()) && !is_destroy {
-            if is_new {
+            // A slot's parent may change, so its hash can be checked on every
+            // commit. That also keeps its origin and key as they are.
+            if is_new || is_slot {
                 verify_content_addressed_genesis(
                     commit.subject.as_str(),
                     applied.resource_new.get_propvals(),
@@ -1257,7 +1370,9 @@ impl Commit {
         // `validate_rights`: a repeat genesis of a deterministic subject
         // (the private drive) is applied locally without it. No-op if there
         // was nothing to clear.
-        if is_new {
+        // A slot's genesis can be written by anyone who can compute its id, so
+        // there the tombstone goes only after the rights checks below.
+        if is_new && !is_slot {
             store.clear_tombstone(commit.subject.as_str());
         }
 
@@ -1270,8 +1385,15 @@ impl Commit {
             // does not extend to another agent.
             let repeat_property_genesis = !is_new
                 && commit.is_genesis == Some(true)
+                && !is_slot
                 && is_content_addressed_id(commit.subject.as_str());
-            if repeat_property_genesis {
+            if let Some(genesis) = &slot_genesis {
+                check_slot_genesis_rights(store, genesis, &applied, is_new, &validate_for.into())
+                    .await?;
+                if is_new {
+                    commit.reject_genesis_older_than_destroy(store)?;
+                }
+            } else if repeat_property_genesis {
                 crate::hierarchy::check_append(store, &applied.resource_new, &validate_for.into())
                     .await?;
             } else if is_new {
@@ -1526,6 +1648,22 @@ impl Commit {
             // old one.
             derive_drive(store, &mut applied, is_new).await?;
         };
+        if is_slot && !commit.destroy.unwrap_or(false) {
+            if is_new {
+                store.clear_tombstone(commit.subject.as_str());
+            } else if slot_genesis.is_some() {
+                // Another maker may turn out to be the first one.
+                for prop in [urls::CREATED_AT, urls::CREATED_BY] {
+                    refile_atoms(
+                        Some(&applied.resource_old),
+                        &applied.resource_new,
+                        prop,
+                        &mut applied.add_atoms,
+                        &mut applied.remove_atoms,
+                    );
+                }
+            }
+        }
         // Check if all required props are there
         if opts.validate_schema {
             applied.resource_new.check_required_props(store).await?;
@@ -1622,8 +1760,27 @@ impl Commit {
     /// resource. (`Db::apply_commit` separately refuses a destroy commit it
     /// has already stored.)
     fn reject_destroy_older_than_genesis(&self, resource_old: &Resource) -> AtomicResult<()> {
-        if let Ok(genesis_at) = resource_old.get(urls::CREATED_AT).and_then(|v| v.to_int()) {
-            if self.created_at + ACCEPTABLE_TIME_DIFFERENCE < genesis_at {
+        // A slot can be made more than once: what counts is the last time. Its
+        // two times are compared exactly, as bulk sync does, so that every
+        // device ends up with the same answer, also when the app makes it
+        // again within seconds.
+        let is_slot = crate::identifiers::is_slot_id(self.subject.as_str());
+        let allowance = if is_slot {
+            0
+        } else {
+            ACCEPTABLE_TIME_DIFFERENCE
+        };
+        let made_at = if is_slot {
+            crate::slot::made_at(&resource_old.build_state_doc()?)
+        } else {
+            None
+        };
+        let created_at = resource_old
+            .get(urls::CREATED_AT)
+            .and_then(|v| v.to_int())
+            .ok();
+        if let Some(genesis_at) = made_at.or(created_at) {
+            if self.created_at + allowance < genesis_at {
                 return Err(AtomicError::from(format!(
                     "Destroy commit for {} (created {}) predates the resource's genesis ({}); refusing replay",
                     self.subject, self.created_at, genesis_at
@@ -1650,7 +1807,19 @@ impl Commit {
     /// be told that its write was not kept.
     fn reject_genesis_older_than_destroy(&self, store: &impl Storelike) -> AtomicResult<()> {
         if let Some(destroyed_at) = store.destroyed_at(self.subject.as_str()) {
-            if self.created_at + ACCEPTABLE_TIME_DIFFERENCE < destroyed_at {
+            // A slot made before the destroy may be signed again after it. It
+            // has to be newer, without an allowance: see the counterpart.
+            let stale = if crate::identifiers::is_slot_id(self.subject.as_str()) {
+                let made_at = self
+                    .loro_update
+                    .as_deref()
+                    .and_then(crate::slot::made_at_of)
+                    .unwrap_or(self.created_at);
+                made_at.min(self.created_at) <= destroyed_at
+            } else {
+                self.created_at + ACCEPTABLE_TIME_DIFFERENCE < destroyed_at
+            };
+            if stale {
                 return Err(AtomicError::from(format!(
                     "Genesis commit for {} (created {}) does not postdate the destroy of that subject ({}); refusing replay",
                     self.subject, self.created_at, destroyed_at
@@ -1892,7 +2061,7 @@ impl Commit {
     /// Creates an identifier using the server_url
     /// Works for both Signed and Unsigned Commits
     #[tracing::instrument(skip_all)]
-    pub async fn into_resource(&self, store: &impl Storelike) -> AtomicResult<Resource> {
+    pub async fn into_resource(&self, _store: &impl Storelike) -> AtomicResult<Resource> {
         let commit_subject = match self.signature.as_ref() {
             Some(sig) => crate::identifiers::commit_subject(sig),
             None => {
@@ -1900,19 +2069,21 @@ impl Commit {
                 format!("internal:/commitsUnsigned/{}", now)
             }
         };
-        // `new_instance(COMMIT, …)` already set `isA: Commit`, so the
-        // resource is `is_native()` from here on: every `set_unsafe`
-        // below takes the propval-only branch and never materializes a Loro
-        // state doc. That is exactly what keeps the commit's `loroUpdate`
-        // (its signed payload) from being re-derived as a doc snapshot.
-        let mut resource = Resource::new_instance(urls::COMMIT, store).await?;
-        resource.set_subject(commit_subject);
+        // With `isA: Commit` set from the start the resource is `is_native()`
+        // from here on: every `set_unsafe` below takes the propval-only
+        // branch and never materializes a Loro state doc. That is exactly
+        // what keeps the commit's `loroUpdate` (its signed payload) from
+        // being re-derived as a doc snapshot. Not `new_instance`, which reads
+        // the Commit class from the store: every signature check comes here.
+        let classes: Value = vec![urls::COMMIT.to_string()].into();
+        let mut resource = Resource::from_propvals(
+            std::iter::once((urls::IS_A.to_string(), classes)).collect(),
+            commit_subject.into(),
+        );
         resource.set_unsafe(
             urls::SUBJECT.into(),
             Value::new(self.subject.as_str(), &DataType::AtomicUrl)?,
         )?;
-        let classes = vec![urls::COMMIT.to_string()];
-        resource.set_unsafe(urls::IS_A.into(), classes.into())?;
         resource.set_unsafe(
             urls::CREATED_AT.into(),
             Value::new(&self.created_at.to_string(), &DataType::Timestamp)?,
@@ -2130,7 +2301,13 @@ impl CommitBuilder {
                         .map(|doc| doc.export_snapshot()),
                 });
 
-        let now = crate::utils::now();
+        let mut now = crate::utils::now();
+        if self.destroy && crate::identifiers::is_slot_id(self.subject.as_str()) {
+            // A slot that was made after its deletion stays, so by the clock of
+            // this device it may not seem older than the slot it is about.
+            let made_at = crate::slot::made_at(&resource.build_state_doc()?);
+            now = now.max(made_at.unwrap_or(0));
+        }
         sign_at(
             self,
             agent,
@@ -2296,7 +2473,7 @@ pub fn sign_message(message: &str, private_key: &str, public_key: &str) -> Atomi
 }
 
 /// The amount of milliseconds that a Commit signature is valid for.
-const ACCEPTABLE_TIME_DIFFERENCE: i64 = 10000;
+pub(crate) const ACCEPTABLE_TIME_DIFFERENCE: i64 = 10000;
 
 /// Whether two Loro values are equal once `atomic:` and the legacy `did:ad:`
 /// spelling of an identifier are treated as one. A client on the canonical

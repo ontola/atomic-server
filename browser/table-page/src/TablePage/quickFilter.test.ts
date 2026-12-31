@@ -4,10 +4,9 @@ import { Datatype, urls, type JSONValue } from '@tomic/react';
 import { formatDate } from '@tomic/resource-ui/helpers/dates/formatDate';
 import {
   cellTexts,
-  filterSubjectsByQuickFilter,
-  normalizeQuickFilter,
+  filterSubjectsBySearchText,
   referencedSubjects,
-  rowMatchesQuickFilter,
+  rowSearchText,
   type QuickFilterColumn,
   type QuickFilterContext,
   type QuickFilterRow,
@@ -41,14 +40,33 @@ const row = (values: Record<string, JSONValue>): QuickFilterRow => ({
   get: property => values[property],
 });
 
+/** The subjects kept by the search, the way `useQuickFilter` filters rows. */
+const filterRows = (
+  subjects: string[],
+  rowOf: (subject: string) => QuickFilterRow | undefined,
+  columns: QuickFilterColumn[],
+  query: string,
+) =>
+  filterSubjectsBySearchText(
+    subjects,
+    subject => {
+      const found = rowOf(subject);
+
+      return found && rowSearchText(found, columns, context);
+    },
+    query,
+  );
+
+/** Does any of these columns of this row show the query? */
+const rowMatches = (
+  r: QuickFilterRow,
+  columns: QuickFilterColumn[],
+  query: string,
+) => filterRows(['row'], () => r, columns, query).length === 1;
+
 /** Does a single cell of this column, holding this value, match the query? */
 const matches = (col: QuickFilterColumn, value: JSONValue, query: string) =>
-  rowMatchesQuickFilter(
-    row({ [col.property]: value }),
-    [col],
-    normalizeQuickFilter(query),
-    context,
-  );
+  rowMatches(row({ [col.property]: value }), [col], query);
 
 describe('quick filter matching', () => {
   it('finds text anywhere in a string, ignoring case and outer spaces', () => {
@@ -191,9 +209,9 @@ describe('quick filter matching', () => {
       [P('owner')]: 'https://example.com/people/ada',
     });
 
-    expect(rowMatchesQuickFilter(r, columns, 'roof', context)).toBe(true);
-    expect(rowMatchesQuickFilter(r, columns, 'ada', context)).toBe(true);
-    expect(rowMatchesQuickFilter(r, columns, 'garden', context)).toBe(false);
+    expect(rowMatches(r, columns, 'roof')).toBe(true);
+    expect(rowMatches(r, columns, 'ada')).toBe(true);
+    expect(rowMatches(r, columns, 'garden')).toBe(false);
   });
 });
 
@@ -206,41 +224,21 @@ describe('filtering a list of rows', () => {
   };
 
   it('keeps the matching rows in the order it was given', () => {
-    expect(
-      filterSubjectsByQuickFilter(
-        ['c', 'b', 'a'],
-        s => rows[s],
-        [title],
-        'APPLE',
-        context,
-      ),
-    ).toEqual(['c', 'a']);
+    expect(filterRows(['c', 'b', 'a'], s => rows[s], [title], 'APPLE')).toEqual(
+      ['c', 'a'],
+    );
   });
 
   it('returns the list unchanged for an empty query', () => {
     const subjects = ['a', 'b', 'c'];
 
-    expect(
-      filterSubjectsByQuickFilter(
-        subjects,
-        s => rows[s],
-        [title],
-        ' ',
-        context,
-      ),
-    ).toBe(subjects);
+    expect(filterRows(subjects, s => rows[s], [title], ' ')).toBe(subjects);
   });
 
   it('leaves out a row that has not loaded', () => {
-    expect(
-      filterSubjectsByQuickFilter(
-        ['a', 'missing'],
-        s => rows[s],
-        [title],
-        'a',
-        context,
-      ),
-    ).toEqual(['a']);
+    expect(filterRows(['a', 'missing'], s => rows[s], [title], 'a')).toEqual([
+      'a',
+    ]);
   });
 });
 

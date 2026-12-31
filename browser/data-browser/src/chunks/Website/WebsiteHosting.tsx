@@ -7,36 +7,62 @@ import {
 } from '@tomic/resource-ui/components/Dialog/index';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
-import { useStore } from '@tomic/react';
+import toast from 'react-hot-toast';
+import { useStore, type Resource } from '@tomic/react';
 import { Button, ButtonSubtle } from '@tomic/ui/components/Button';
 import Field from '@tomic/resource-ui/components/forms/Field';
-import type { WebsiteArtifact } from './renderWebsite';
+import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
+import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { PageActionButton } from '@components/PageActions';
+import { ShareLink } from '@components/ShareLink';
+import { saveWebsiteRelease, type WebsiteDraft } from './websiteExport';
+import { WebsiteNeedsHosting } from './WebsiteNeedsHosting';
+import { WebsiteShownList } from './WebsiteShownList';
+import {
+  itemsToConfirm,
+  publishedItems,
+  type ItemToConfirm,
+} from './websiteShown';
 import {
   hostingRequest,
+  HostingUnavailableError,
   sameWebsiteOutput,
   type WebsitePackage,
   type HostingStatus,
 } from './hostingClient';
 
 export function WebsiteHosting({
-  project,
+  resource,
   draft,
+  refreshing,
   canWrite,
-  draftError,
-  savedDigest,
-  saveRelease,
-  secondary = false,
+  isBroken = false,
+  onProblem,
 }: {
-  project: string;
-  draft?: WebsiteArtifact;
+  resource: Resource;
+  draft?: WebsiteDraft;
+  /** The draft may be a version behind, or is still being worked on. */
+  refreshing: boolean;
   canWrite: boolean;
-  draftError?: string;
-  savedDigest?: string;
-  saveRelease: (artifact: WebsiteArtifact) => Promise<HostingStatus>;
-  secondary?: boolean;
+  /** The website has errors, so it cannot go online. */
+  isBroken?: boolean;
+  /** Whether it is online could not be found out (empty: it could). */
+  onProblem(message: string): void;
 }) {
   const store = useStore();
-  const [dialogProps, showVersions] = useDialog();
+  const project = resource.subject;
+  const [versionsDialog, showVersions] = useDialog();
+  const [onlineDialog, showOnline, , onlineOpen] = useDialog();
+  const [
+    needsHostingDialog,
+    showNeedsHosting,
+    closeNeedsHosting,
+    needsHostingOpen,
+  ] = useDialog();
+  /** Why this website cannot be published here, if it cannot. */
+  const [hostingOff, setHostingOff] =
+    useState<HostingUnavailableError['reason']>();
   const [status, setStatus] = useState<HostingStatus>();
   const [published, setPublished] = useState<{
     id: string;
@@ -46,9 +72,17 @@ export function WebsiteHosting({
     { id: string; package: WebsitePackage } | undefined
   >(undefined);
   const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  /** Asked before `draft` goes online: exactly that one, whatever comes after. */
+  const [asked, setAsked] = useState<{
+    draft: WebsiteDraft;
+    status: HostingStatus;
+    items: ItemToConfirm[];
+  }>();
   const [previous, setPrevious] = useState('');
   const [statusError, setStatusError] = useState('');
   const reportedStatusError = useRef('');
+  useEffect(() => onProblem(statusError), [onProblem, statusError]);
   useEffect(() => {
     if (busy) return;
     let active = true;
@@ -76,12 +110,27 @@ export function WebsiteHosting({
             publishedCache.current = snapshot;
             setPublished(snapshot);
             setStatus(value);
+            setHostingOff(undefined);
+            // The person may just have arranged a server in another tab.
+            closeNeedsHosting();
             setStatusError('');
             reportedStatusError.current = '';
           }
         })
         .catch(error => {
           if (!active || request !== sequence) return;
+          const off =
+            error instanceof HostingUnavailableError ? error.reason : undefined;
+          setHostingOff(off);
+
+          if (off) {
+            setStatus(undefined);
+            setStatusError('');
+            reportedStatusError.current = '';
+
+            return;
+          }
+
           const failure = new Error(
             `Could not load website hosting status: ${error instanceof Error ? error.message : String(error)}`,
             { cause: error },
@@ -102,7 +151,7 @@ export function WebsiteHosting({
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [store, project, busy, savedDigest]);
+  }, [store, project, busy, closeNeedsHosting]);
 
   const run = useCallback(
     async (action: () => Promise<void>) => {
@@ -139,15 +188,6 @@ export function WebsiteHosting({
   const menuItems = useMemo(
     () => [
       {
-        id: 'website-view',
-        label: 'View site',
-        disabled: !status?.state?.active,
-        onClick: () => {
-          if (status?.state?.active)
-            window.open(status.url, '_blank', 'noopener,noreferrer');
-        },
-      },
-      {
         id: 'website-versions',
         label: 'Website versions',
         helper: 'Preview, restore and inspect publication history',
@@ -167,28 +207,55 @@ export function WebsiteHosting({
   );
   useCustomContextItems(menuItems);
 
-  const publish = () =>
-    run(async () => {
-      if (!draft) return;
-      const snapshot = draft;
-      const before =
-        status ?? (await hostingRequest<HostingStatus>(store, project));
-      const uploaded = await saveRelease(snapshot);
-      setStatus(uploaded);
-      const alreadyUploaded = before.state?.deployments.includes(
-        uploaded.deployment!,
-      );
-      const expected =
-        (before.state?.revision ?? 0) + (alreadyUploaded ? 0 : 1);
+  const online = publishedItems(
+    published && published.id === status?.state?.active
+      ? published.package.metadata?.shown
+      : undefined,
+  );
 
-      if (uploaded.state?.revision !== expected) {
-        throw new Error(
-          'Someone else changed this website. Check the live site before updating again.',
-        );
-      }
-
-      await activate(uploaded.deployment!, uploaded);
+  /** Publishes at once, unless there is something to ask first. */
+  const publish = async () => {
+    if (!draft || !status) return;
+    setPublishing(true);
+    await run(async () => {
+      const items = await itemsToConfirm(store, resource, draft.shown, online);
+      if (items.length) setAsked({ draft, status, items });
+      else await upload(draft, status);
     });
+    setPublishing(false);
+  };
+
+  const publishAsked = async () => {
+    if (!asked) return;
+    setPublishing(true);
+    await run(() => upload(asked.draft, asked.status));
+    setPublishing(false);
+  };
+
+  const upload = async (version: WebsiteDraft, before: HostingStatus) => {
+    const uploaded = await saveWebsiteRelease(
+      store,
+      store.getDrive()!,
+      resource,
+      version,
+    );
+    setStatus(uploaded);
+    const alreadyUploaded = before.state?.deployments.includes(
+      uploaded.deployment!,
+    );
+    const expected = (before.state?.revision ?? 0) + (alreadyUploaded ? 0 : 1);
+
+    if (uploaded.state?.revision !== expected) {
+      throw new Error(
+        'Someone else changed this website. Check the live site before updating again.',
+      );
+    }
+
+    await activate(uploaded.deployment!, uploaded);
+
+    if (before.state?.active) toast.success('Website updated');
+    else showOnline();
+  };
 
   const currentPackage: WebsitePackage | undefined = draft && {
     version: 1,
@@ -201,43 +268,118 @@ export function WebsiteHosting({
     ),
   };
   const live = status?.state?.active;
-  const checking = !status || !draft || (!!live && published?.id !== live);
-  const upToDate =
+  // Only a difference that was seen: until both sides are known, a published
+  // website shows no Update button that could vanish again.
+  const changed =
     !!live &&
-    !checking &&
+    published?.id === live &&
     !!currentPackage &&
-    !!published &&
-    sameWebsiteOutput(currentPackage, published.package);
-  const unavailable = !!draftError || !!statusError;
+    !sameWebsiteOutput(currentPackage, published.package);
+  const blocked =
+    busy ||
+    !canWrite ||
+    !status ||
+    !draft ||
+    refreshing ||
+    isBroken ||
+    !!statusError;
+  const state = status?.state;
+  const deployments = state?.deployments ?? [];
+  /** A version is known by when it was made. */
+  const madeAt = (deployment: string) =>
+    showTime(
+      state?.versions?.[deployment] ??
+        state?.history.find(entry => entry.deployment === deployment)?.at,
+    );
 
   return (
-    <Actions>
-      <ActionRow>
-        <Button
-          subtle={secondary || upToDate || checking || unavailable}
-          data-website-primary={
-            !secondary && !upToDate && !checking && !unavailable
-              ? true
-              : undefined
-          }
-          disabled={busy || !canWrite || checking || upToDate || unavailable}
-          onClick={publish}
+    <>
+      {live && !changed ? null : (
+        <PageActionButton
+          subtle={!status && !hostingOff}
+          disabled={hostingOff ? !canWrite : blocked}
+          loading={publishing ? 'Publishing…' : undefined}
+          onClick={hostingOff ? showNeedsHosting : publish}
         >
-          {busy
-            ? 'Publishing…'
-            : upToDate
-              ? 'Up to date'
-              : status?.state?.active
-                ? 'Update site'
-                : 'Publish site'}
-        </Button>
-        <Dialog {...dialogProps}>
-          <DialogTitle>Website versions</DialogTitle>
-          <DialogContent>
-            <p>
-              Hosted on your Atomic Server. Updates publish the current draft.
-            </p>
-            {!!status?.state?.deployments.length && (
+          {live ? 'Update' : 'Publish'}
+        </PageActionButton>
+      )}
+      {live && (
+        <PageActionButton subtle onClick={showOnline}>
+          <Dot aria-hidden />
+          Online
+        </PageActionButton>
+      )}
+      <Dialog {...onlineDialog} width='30rem'>
+        {onlineOpen && status && (
+          <>
+            <DialogTitle>
+              <h1>Your website is online</h1>
+            </DialogTitle>
+            <DialogContent>
+              <p>Anyone with this link can open it.</p>
+              <ShareLink
+                url={status.url}
+                qrAlt='QR code for the website link'
+              />
+              {!!online?.length && (
+                <details>
+                  <summary>What is on this website</summary>
+                  <WebsiteShownList items={online} />
+                </details>
+              )}
+              {canWrite && (
+                <Muted>
+                  Changes you make stay private until you click Update.
+                </Muted>
+              )}
+            </DialogContent>
+          </>
+        )}
+      </Dialog>
+      {asked && (
+        <ConfirmationDialog
+          show
+          title='This becomes public'
+          confirmLabel='Publish'
+          onConfirm={publishAsked}
+          bindShow={isOpen => {
+            if (!isOpen) setAsked(undefined);
+          }}
+        >
+          <p>
+            Anyone with the link to your website can then read what it shows of
+            these:
+          </p>
+          {[true, false].map(elsewhere => {
+            const items = asked.items.filter(
+              item => item.elsewhere === elsewhere,
+            );
+
+            return (
+              items.length > 0 && (
+                <section key={String(elsewhere)}>
+                  {elsewhere && <Group>From another or an unknown drive</Group>}
+                  {!elsewhere && <Group>From this drive</Group>}
+                  <WebsiteShownList items={items} />
+                </section>
+              )
+            );
+          })}
+        </ConfirmationDialog>
+      )}
+      <Dialog {...needsHostingDialog} width='30rem'>
+        {needsHostingOpen && hostingOff && (
+          <WebsiteNeedsHosting reason={hostingOff} />
+        )}
+      </Dialog>
+      <Dialog {...versionsDialog}>
+        <DialogTitle>
+          <h1>Website versions</h1>
+        </DialogTitle>
+        <DialogContent>
+          <Column gap='1rem'>
+            {!!deployments.length && (
               <Field label='Previous version' fieldId='hosting-release'>
                 <select
                   id='hosting-release'
@@ -245,90 +387,77 @@ export function WebsiteHosting({
                   onChange={event => setPrevious(event.target.value)}
                 >
                   <option value=''>Choose a version</option>
-                  {status.state.deployments.map((id, index) => (
+                  {deployments.toReversed().map(id => (
                     <option key={id} value={id}>
-                      Version {index + 1}
-                      {id === status.state?.active ? ' (live)' : ''}
+                      {id === live ? `${madeAt(id)} (online)` : madeAt(id)}
                     </option>
                   ))}
                 </select>
               </Field>
             )}
-            {previous && status?.state?.versions?.[previous] && (
-              <SiteLink
-                as='a'
-                href={`/app/show?subject=${encodeURIComponent(project)}&view=website-version:${previous}`}
+            <Row gap='0.5rem' wrapItems>
+              {previous && state?.versions?.[previous] && (
+                <ButtonSubtle
+                  as='a'
+                  href={`/app/show?subject=${encodeURIComponent(project)}&view=website-version:${previous}`}
+                >
+                  Preview version
+                </ButtonSubtle>
+              )}
+              <Button
+                subtle
+                disabled={busy || !previous || !canWrite}
+                onClick={() =>
+                  run(async () => {
+                    if (status) await activate(previous, status);
+                  })
+                }
               >
-                Preview version
-              </SiteLink>
-            )}
-            <Button
-              subtle
-              disabled={busy || !previous || !canWrite}
-              onClick={() =>
-                run(async () => {
-                  if (status) await activate(previous, status);
-                })
-              }
-            >
-              Restore version
-            </Button>
-            {!!status?.state?.history.length && (
+                Restore version
+              </Button>
+            </Row>
+            {!!state?.history.length && (
               <details>
                 <summary>Publication history</summary>
                 <ol>
-                  {status.state.history
-                    .slice()
-                    .reverse()
-                    .map((entry, index) => (
-                      <li key={index}>
-                        {new Date(entry.at).toLocaleString()}:{' '}
-                        {entry.deployment
-                          ? `Version ${status.state!.deployments.indexOf(entry.deployment) + 1}`
-                          : 'Unpublished'}
-                      </li>
-                    ))}
+                  {state.history.toReversed().map((entry, index) => (
+                    <li key={index}>
+                      {showTime(entry.at)}:{' '}
+                      {!entry.deployment
+                        ? 'Unpublished'
+                        : deployments.includes(entry.deployment)
+                          ? `The version of ${madeAt(entry.deployment)}`
+                          : 'An older version'}
+                    </li>
+                  ))}
                 </ol>
               </details>
             )}
-          </DialogContent>
-        </Dialog>
-      </ActionRow>
-      <p role='status'>
-        {busy
-          ? 'Publishing…'
-          : unavailable
-            ? 'Cannot check changes'
-            : checking
-              ? 'Checking changes…'
-              : upToDate
-                ? 'All changes are published'
-                : live
-                  ? 'Unpublished changes'
-                  : 'Not published yet'}
-      </p>
-      {statusError ? <p role='alert'>{statusError}</p> : null}
-    </Actions>
+          </Column>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
-const SiteLink = styled(ButtonSubtle)`
-  text-decoration: none;
-`;
+const showTime = (time: number | undefined): string =>
+  new Date(time ?? 0).toLocaleString(getAppLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  });
 
-const Actions = styled.div`
-  position: relative;
-  > p {
-    font-size: 0.85rem;
-    max-width: 360px;
-    margin: 0.5rem 0 0;
-  }
+const Dot = styled.span`
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
 `;
-const ActionRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  > a {
-    white-space: nowrap;
-  }
+const Group = styled.h2`
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+`;
+const Muted = styled.p`
+  margin: 0;
+  font-size: 0.85rem;
+  color: ${p => p.theme.colors.textLight};
 `;

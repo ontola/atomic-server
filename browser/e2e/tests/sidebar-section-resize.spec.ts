@@ -76,7 +76,7 @@ test('mobile section headers resize without collapsing, persist height and retai
   const header = panel.getByRole('button', { name: 'AI Chats', exact: true });
   const location = page.url();
   await header.scrollIntoViewIfNeeded();
-  // Panel headers share the touch bar height (SIDEBAR_BAR_HEIGHT_TOUCH, 2.5rem).
+  // Panel headers share the touch bar height (SIDEBAR_ROW_HEIGHT, 2.5rem).
   expect((await header.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   const start = (await panel.boundingBox())!.height;
   await dragHeader(page, header, 90);

@@ -17,16 +17,52 @@ pub async fn open_ws_sync(server_url: String, chosen: bool) -> Result<(), String
 
 /// The person removed this server: edits stop waiting for it.
 pub fn forget_server(server_url: String) -> Result<(), String> {
+    let store = db()?;
     atomic_lib::sync::outbox::Outbox::forget_server(
-        db()?.as_ref(),
+        store.as_ref(),
         &ws_sync::canonical_origin(&server_url),
     )
-    .map_err(err)
+    .map_err(err)?;
+    crate::api::browser_sync::server_changed(store.as_ref());
+    Ok(())
+}
+
+/// The server the edits of `drive` go to, for the signed-in account. Null when
+/// none is recorded.
+#[frb(sync)]
+pub fn drive_server(drive: String) -> Result<Option<String>, String> {
+    atomic_lib::sync::outbox::Outbox::drive_server(db()?.as_ref(), &drive).map_err(err)
+}
+
+/// The drives on this device whose server is `server_url`, for the signed-in
+/// account.
+#[frb(sync)]
+pub fn drives_on_server(server_url: String) -> Result<Vec<String>, String> {
+    let store = db()?;
+    let origin = ws_sync::canonical_origin(&server_url);
+    let drives = atomic_lib::sync::outbox::Outbox::drives_on(store.as_ref(), &origin)
+        .map_err(err)?;
+    Ok(drives.into_iter().filter(|d| store.has_resource_locally(d)).collect())
 }
 
 /// Close the WebSocket sync session.
 pub async fn close_ws_sync() -> Result<(), String> {
     ws_sync::close_ws_sync().await;
+    Ok(())
+}
+
+/// A number for one background run, for [`resume_app_session`] and
+/// [`close_sync_run`].
+#[frb(sync)]
+pub fn new_sync_run() -> u32 {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Close the session that the background run `run` opened. Does nothing when
+/// the app had a session before it, or took it over in the meantime.
+pub async fn close_sync_run(run: u32) -> Result<(), String> {
+    state::default_store()?.sync.close_run(run);
     Ok(())
 }
 
@@ -83,10 +119,11 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
 
     // Only the explicit, verified whole-drive transfer changes an existing
     // outbox destination. Pin the account that authorised this transfer.
-    let origin = atomic_lib::client::ws::http_origin_of_ws_url(&ws_url);
+    let origin = ws_sync::canonical_origin(&server_url);
     let account = store.with_own_agent(Some(agent.clone()));
     atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
         .await.map_err(err)?;
+    crate::api::browser_sync::server_changed(&account);
     if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
         let session = &state::default_store()?.sync;
         if session.is_open()
@@ -112,14 +149,28 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
 /// Restore agent + drive on app start. Opens WS sync, fetches drive from server when missing,
 /// then falls back to Iroh discover / known peers (previous "auto pair on boot" behaviour).
 /// Returns `"ok"` or `"needs_sync"`.
+///
+/// `run`: for a background run ([`new_sync_run`]). It then does nothing and
+/// returns `"in_foreground"` when the app is in the foreground, which has, or
+/// is about to open, a session of its own.
 pub async fn resume_app_session(
     server_url: String,
     secret: String,
     drive_hint: Option<String>,
+    run: Option<u32>,
 ) -> Result<String, String> {
     let store = db()?;
-    state::default_store()?.sync.before_sign_in(&secret).map_err(err)?;
-    if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint).await? {
+    let session = &state::default_store()?.sync;
+    if let Some(run) = run {
+        // Not after it ended the session.
+        atomic_lib::agents::Agent::from_secret(&secret).map_err(err)?;
+        if !session.begin_run(run, is_app_in_foreground) {
+            return Ok("in_foreground".into());
+        }
+    } else {
+        session.before_sign_in(&secret).map_err(err)?;
+    }
+    if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint, run).await? {
         return Ok("needs_sync".into());
     }
     // Iroh comes up in the background: binding and waiting for the relay
@@ -144,6 +195,7 @@ pub(crate) async fn resume_session_on(
     server_url: &str,
     secret: &str,
     drive_hint: Option<String>,
+    run: Option<u32>,
 ) -> Result<bool, String> {
     store.load_agent_from_secret(secret).await.map_err(err)?;
 
@@ -162,14 +214,15 @@ pub(crate) async fn resume_session_on(
         }
     }
 
-    let origin = server_url.trim();
+    let origin = resume_origin(store, server_url);
+    let origin = origin.trim();
     if !origin.is_empty() && !is_unreachable_hub_url(origin) {
         // Bounded: a server that does not answer (offline, a captive portal)
         // held sign-in and every cold start until the OS gave up on the TCP
         // connect, a minute or more, on a spinner.
         match tokio::time::timeout(
             RESUME_WS_TIMEOUT,
-            ws_sync::open_ws_sync(origin, false),
+            state::default_store()?.open_session(origin, false, run),
         )
         .await
         {
@@ -202,6 +255,15 @@ pub(crate) async fn resume_session_on(
     // now lives only on the needs-sync screen (`sync_connectivity_now`), where
     // there is a loading state for it, not a spinning button.
     Ok(drive_resource_exists(store).await)
+}
+
+/// The server to resume on: the active drive's own. `saved` is the last one that
+/// was connected, which can be the server of another drive.
+pub(crate) fn resume_origin(store: &atomic_lib::Db, saved: &str) -> String {
+    store
+        .get_active_drive()
+        .and_then(|drive| atomic_lib::sync::outbox::Outbox::drive_server(store, &drive).ok()?)
+        .unwrap_or_else(|| saved.to_string())
 }
 
 pub(crate) async fn drive_resource_exists(store: &atomic_lib::Db) -> bool {
@@ -263,6 +325,30 @@ pub struct SyncConnectivityReport {
     /// `no_peers_answered`, `lookup_failed`, or null when nothing failed.
     #[serde(default)]
     pub kind: Option<String>,
+}
+
+/// Whether only the person's own devices, and the ones they paired, may supply
+/// `drive` while it is not on this device. For somebody who did not want the
+/// server that the public record of the drive names: the record names the
+/// devices of that server as well, without saying whose they are.
+#[frb(sync)]
+pub fn only_from_own_devices(drive: String, only: bool) -> Result<(), String> {
+    atomic_lib::sync::first_transfer::only_from_own(db()?.as_ref(), &drive, only).map_err(err)
+}
+
+/// The servers that the person said "Not now" to, all of them. While a drive is
+/// not on this device and its public record names one of these, it only comes
+/// from the person's own devices and the ones they paired.
+#[frb(sync)]
+pub fn set_declined_servers(servers: Vec<String>) -> Result<(), String> {
+    let mut origins: Vec<_> = servers
+        .iter()
+        .filter_map(|server| atomic_lib::discovery::public_https_origin(server))
+        .collect();
+    origins.sort();
+    first_transfer::set_declined_servers(db()?.as_ref(), &origins).map_err(err)?;
+    look_for_missing_again();
+    Ok(())
 }
 
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
@@ -331,7 +417,7 @@ pub(crate) async fn sync_connectivity_inner(
     }
 
     let live_ids = peer::live_peer_ids_for_drive(store, &drive);
-    let live = live_ids.len() as u32;
+    let live = live_ids.len().max(browser_sync::linked_to(store, &drive)) as u32;
     let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))
@@ -620,6 +706,8 @@ pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String
             // the connected node nor a peer serves: asking each of them for
             // every such drive was hundreds of dials at start-up, all refused.
             .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
+            // An app that works in one drive does not copy the others.
+            .filter(|d| store.keeps_drive(&d.subject))
             .filter(|d| seen.insert(drive_key(&d.subject)) && !arrived(store, &d.subject))
             .map(|d| d.subject),
     );
@@ -663,14 +751,19 @@ pub(crate) fn same_drive(a: &str, b: &str) -> bool {
 /// from a live paired device or pkarr's nodes. The personal drive goes first
 /// and alone, since what it lists is only known once it is here. Each drive
 /// is tried once per run and a drive nobody here has is skipped, not an
-/// error. Then request the history of every locally held drive. One run at a
-/// time, in the background; dropping the task also releases the guard.
+/// error. The drives held already are caught up before that: a listed drive
+/// whose devices are all off takes longer to give up on than a background run
+/// of the app lasts. One run at a time, in the background; dropping the task
+/// also releases the guard.
 pub(crate) async fn follow_listed_drives(home: String) {
     static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let Ok(_run) = RUN.try_lock() else { return };
     let _busy = busy(Kind::Drives);
     let Ok(handle) = state::default_store() else { return };
     let store = handle.db.as_ref();
+    let mut caught_up = std::collections::HashSet::new();
+    catch_up_held_drives(handle, &home, &mut caught_up).await;
+    publish_encryption_keys(store).await;
     let mut wanted = match drives_to_fetch(store, &home).await {
         Ok(drives) => drives,
         Err(e) => {
@@ -720,14 +813,35 @@ pub(crate) async fn follow_listed_drives(home: String) {
         "[home] other drives: {followed} followed, {} not available here",
         wanted.len() - followed
     );
-    if wanted.iter().any(|d| first_transfer::is_unfinished(store, d)) {
+    if wanted.iter().any(|d| first_transfer::is_cut_off(store, d)) {
         retry_missing_soon();
     }
     // Fetching the private drive may have revealed more drives.
-    // SUB brings future changes only. Request history one drive at a time.
-    let Ok(subjects) = listed_drives(store, &home).await else { return };
+    catch_up_held_drives(handle, &home, &mut caught_up).await;
+}
+
+/// Lets others send this person direct messages.
+async fn publish_encryption_keys(store: &Db) {
+    let Some(origin) = state::connected_server() else { return };
+    match atomic_lib::host::own_profile::publish_encryption_keys(store, &origin).await {
+        Ok(true) => tracing::info!("[profile] published the encryption keys"),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("[profile] cannot publish the encryption keys: {e}"),
+    }
+}
+
+/// Follow every listed drive this device holds and request its history, one
+/// drive at a time: a SUB brings future changes only. Leaves out those in
+/// `done`, and adds the ones it asked for.
+async fn catch_up_held_drives(
+    handle: &crate::api::resources::AtomicStore,
+    home: &str,
+    done: &mut std::collections::HashSet<String>,
+) {
+    let store = handle.db.as_ref();
+    let Ok(subjects) = listed_drives(store, home).await else { return };
     for subject in subjects {
-        if store.has_resource_locally(&subject) {
+        if store.has_resource_locally(&subject) && done.insert(drive_key(&subject)) {
             if let Err(e) = handle.sync.follow_and_catch_up(store, &subject).await {
                 tracing::debug!("[home] catch-up skipped for {subject}: {e}");
             }
@@ -853,13 +967,13 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
         "[home] other drives: {followed} followed from paired devices, {} not available",
         tried.len() - followed
     );
-    if !unreachable.is_empty() || tried.iter().any(|d| first_transfer::is_unfinished(store, d)) {
+    if !unreachable.is_empty() || tried.iter().any(|d| first_transfer::is_cut_off(store, d)) {
         retry_missing_soon();
     }
 }
 
 /// A device did not answer in time (asleep, or the link was being rebuilt), or
-/// a drive arrived only partly: look again in a minute rather than after
+/// a transfer was cut off: look again in a minute rather than after
 /// [`MISSING_DRIVES_RETRY`].
 fn retry_missing_soon() {
     if let Ok(mut last) = LAST_MISSING_CHECK.lock() {

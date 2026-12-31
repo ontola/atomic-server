@@ -33,6 +33,23 @@ class SearchResult {
   final double score;
 }
 
+/// What the owner of a calendar feed signs; [mapping] is JSON.
+class CalendarFeedSettings {
+  const CalendarFeedSettings({
+    required this.token,
+    required this.sources,
+    required this.privateSources,
+    required this.classes,
+    required this.mapping,
+  });
+
+  final String token;
+  final List<String> sources;
+  final List<String> privateSources;
+  final List<String> classes;
+  final String mapping;
+}
+
 /// What [StoreBackend.installOntology] did, by subject.
 class OntologyInstall {
   const OntologyInstall({
@@ -101,6 +118,10 @@ abstract interface class StoreBackend {
   /// Idempotent. Throws [StoreErrorKind.invalid] and writes nothing when the
   /// bundle is malformed or would change what a stored term means.
   Future<OntologyInstall> installOntology(String bundleJson);
+
+  /// The agent's signature over the [settings] of the calendar feed [feed]:
+  /// the same for the same settings. See `CalendarFeed`.
+  Future<String> signCalendarFeed(String feed, CalendarFeedSettings settings);
 
   /// Wait until any resource changes or is destroyed, or [timeout] passes.
   /// What [Store.watchChildren] is built on.

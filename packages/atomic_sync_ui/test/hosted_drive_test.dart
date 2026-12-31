@@ -154,6 +154,37 @@ void main() {
     });
   });
 
+  group('driveHostingOf', () {
+    test('hosted, also while the drive has no data there yet', () {
+      final hosting = driveHostingOf([
+        {...enrollment('did:ad:a'), 'resource_count': 0},
+      ], 'atomic:a');
+      expect(hosting.state, DriveHostingState.hosted);
+      expect(hosting.server, 'https://node1.atomic.place');
+    });
+
+    test('not hosted: no row for this drive, or one that is off', () {
+      for (final rows in [
+        <Map<String, dynamic>>[],
+        [enrollment('did:ad:b')],
+        [
+          {...enrollment('did:ad:a'), 'status': 'Disabled'}
+        ],
+      ]) {
+        expect(driveHostingOf(rows, 'did:ad:a').state,
+            DriveHostingState.notHosted);
+      }
+    });
+
+    test('a place that has no address yet is unknown', () {
+      expect(
+          driveHostingOf([
+            {...enrollment('did:ad:a'), 'http_origin': null}
+          ], 'did:ad:a').state,
+          DriveHostingState.unknown);
+    });
+  });
+
   group('hostedDriveOriginFor', () {
     AtomicAccountClient linked(MockClient http_) =>
         AtomicAccountClient('https://atomic.place', client: http_)

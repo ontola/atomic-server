@@ -6,12 +6,14 @@ import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '@tomic/ui/components/Button';
 import { cameFromPortal, portalReturnUrl } from '../helpers/managed/signOut';
 import { useSignOut } from '../hooks/useSignOut';
+import { useSignOutGuard } from '../hooks/useSignOutGuard';
 
 /**
  * Signing out on the account portal passes through here, so the identity's
  * key leaves this browser too: one sign-in, one sign-out. Coming from the
- * portal it signs out straight away and goes back; any other page that links
- * here has to ask first, so a link cannot sign anyone out.
+ * portal it signs out straight away and goes back, unless that would lose the
+ * key; any other page that links here has to ask first, so a link cannot sign
+ * anyone out.
  */
 export const SignOutRoute = createRoute({
   path: pathNames.signOut,
@@ -24,6 +26,7 @@ export const SignOutRoute = createRoute({
 
 function SignOutPage(): JSX.Element {
   const signOutAndReset = useSignOut();
+  const { guard, checking, dialog } = useSignOutGuard();
   const navigate = useNavigate();
   const { return: returnTo } = SignOutRoute.useSearch();
   const [busy, setBusy] = useState(false);
@@ -41,7 +44,7 @@ function SignOutPage(): JSX.Element {
   }
 
   useEffect(() => {
-    if (cameFromPortal()) void signOut();
+    if (cameFromPortal()) void guard(signOut);
   }, []);
 
   return (
@@ -52,9 +55,10 @@ function SignOutPage(): JSX.Element {
           This signs you out of your account and removes your key from this
           browser.
         </Subtitle>
-        <Button disabled={busy} onClick={() => void signOut()}>
+        <Button disabled={busy || checking} onClick={() => void guard(signOut)}>
           {busy ? 'Signing out…' : 'Sign out'}
         </Button>
+        {dialog}
       </Page>
     </Shell>
   );

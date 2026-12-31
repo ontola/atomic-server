@@ -1,28 +1,14 @@
-import { FaChevronDown } from 'react-icons/fa6';
-import { styled } from 'styled-components';
-import { SideBarItem } from './SideBarItem';
+import { LuChevronDown } from 'react-icons/lu';
+import { SideBarButton } from './SideBarItem';
+import { SideBarMenuRowIcon, SideBarMenuRowLabel } from './SideBarMenuItem';
 
 export function SideBarMoreRow({ onClick }: { onClick: () => void }) {
   return (
-    <MoreItem
-      as='button'
-      type='button'
-      data-testid='sidebar-more'
-      onClick={onClick}
-    >
-      <FaChevronDown aria-hidden='true' />
-      Show more
-    </MoreItem>
+    <SideBarButton type='button' data-testid='sidebar-more' onClick={onClick}>
+      <SideBarMenuRowIcon>
+        <LuChevronDown />
+      </SideBarMenuRowIcon>
+      <SideBarMenuRowLabel>Show more</SideBarMenuRowLabel>
+    </SideBarButton>
   );
 }
-
-const MoreItem = styled(SideBarItem)`
-  width: 100%;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  gap: 0.6rem;
-  padding-left: 0.6rem;
-  font: inherit;
-  font-size: 0.9rem;
-`;

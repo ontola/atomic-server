@@ -16,6 +16,7 @@ if (!signalingUrl)
   );
 const vite = await createServer({
   configFile: false,
+  appType: 'custom',
   root,
   cacheDir: join(root, 'browser/node_modules/.vite/peer-acceptance'),
   optimizeDeps: { entries: ['browser/e2e/scripts/peer-sync-harness.ts'] },

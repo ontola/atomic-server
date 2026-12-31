@@ -7,6 +7,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final portal = Uri.parse('https://atomic.place');
@@ -61,6 +62,7 @@ void main() {
   group('AccountStore.redeemSignInLink', () {
     late MemoryAccountSessionStore store;
     setUp(() {
+      SharedPreferences.setMockInitialValues({});
       store = MemoryAccountSessionStore();
       AccountStore.store = store;
     });

@@ -110,6 +110,14 @@ pub struct Pack {
     /// Added 2026-12-11, optional and additive like `recreated_after`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deleted_at: BTreeMap<String, Deletions>,
+    /// When each slot (`atomic:slot:`) among [`Self::tombstones`] was
+    /// destroyed, in Unix ms. A slot's id comes back when it is made again,
+    /// also on a device that never heard of the deletion. The lanes cannot
+    /// tell that from an old copy; the time of making can.
+    ///
+    /// Added 2026-12-26, optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots_destroyed_at: BTreeMap<String, i64>,
     /// Checkpoints only: the numbers of earlier checkpoints this one provably
     /// holds, because its writer wrote or applied each of them (and what each
     /// of those declared in turn). **Prunable**, like [`Self::coverage`]: the
@@ -144,6 +152,7 @@ impl Pack {
             observed: BTreeMap::new(),
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
+            slots_destroyed_at: BTreeMap::new(),
             contains: BTreeSet::new(),
             releases: BTreeMap::new(),
         }
@@ -166,6 +175,7 @@ impl Pack {
             observed,
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
+            slots_destroyed_at: BTreeMap::new(),
             contains: BTreeSet::new(),
             releases: BTreeMap::new(),
         }
