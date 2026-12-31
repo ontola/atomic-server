@@ -508,13 +508,23 @@ impl DriveVault {
         *lock(&self.downloaded) = MemoryVaultStore::read_once();
     }
 
+    /// The signed-in agent's private drive, when this is its vault.
+    fn private_drive(&self) -> AtomicResult<Option<String>> {
+        let home = self.store.private_drive_subject()?;
+        Ok(same_drive(&home, &self.drive.to_string()).then_some(home))
+    }
+
     /// Merge the downloaded objects into the store, held to this drive: what
-    /// is already here is merged with, never replaced.
+    /// is already here is merged with, never replaced. Call
+    /// [`finish_pull`](Self::finish_pull) once there is nothing more to get.
     pub async fn import(&self) -> AtomicResult<Imported> {
         let vault = std::mem::replace(&mut *lock(&self.downloaded), MemoryVaultStore::read_once());
         self.check()?;
         let own = OwnLane::read(&self.store, &self.pseudonym)
             .ok_or("Plan the download before importing it.")?;
+        if let Some(home) = self.private_drive()? {
+            self.store.private_drive_is_coming_in(&home)?;
+        }
         let summary = import_vault_batch_into(
             &self.store,
             &self.key,
@@ -536,6 +546,17 @@ impl DriveVault {
             deletions: summary.tombstones_applied,
             unreadable: summary.objects_unreadable + summary.drive_unknown,
         })
+    }
+
+    /// Everything the vault has was imported, or cannot be read. From here on
+    /// the list on the private drive can be added to.
+    pub async fn finish_pull(&self) -> AtomicResult<()> {
+        self.check()?;
+        let Some(home) = self.private_drive()? else {
+            return Ok(());
+        };
+        self.store.private_drive_came_in(&home).await?;
+        self.store.flush()
     }
 
     /// Whether this store holds the drive itself.

@@ -1222,14 +1222,16 @@ class VaultBackup with WidgetsBindingObserver {
     final vault = open.vault;
     var resources = 0, deletions = 0, unreadable = 0;
     // Another device can write while this one downloads.
-    for (var round = 0; round < 8; round++) {
+    for (var round = 0;; round++) {
       final state = await run.client.state(open.pseudonym);
       final heads = _heads(state);
       await _check(run);
       if (!(await _native(() => vault.planPull(heads: heads, keys: const [])))
           .behind) {
+        await _native(vault.finishPull);
         break;
       }
+      if (round == 8) break;
       final listed = {
         for (final o in await run.client.objects(open.pseudonym))
           if (!o.isFile) o.key: o,
@@ -1246,6 +1248,7 @@ class VaultBackup with WidgetsBindingObserver {
       ];
       if (wanted.isEmpty) {
         if (plan.behind && unreadable == 0) unreadable = 1;
+        await _native(vault.finishPull);
         break;
       }
       try {

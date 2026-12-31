@@ -291,6 +291,9 @@ class FakeVault implements AtomicVault {
   }
 
   @override
+  Future<void> finishPull() async => node.finished++;
+
+  @override
   Future<bool> hasDrive() async => node.hasDrive;
   @override
   Future<List<String>> fileHashes() async => [
@@ -354,7 +357,7 @@ class FakeVaultNode implements VaultNode {
   final choices = <String, VaultChoice>{};
   final edits = <String>['first'];
   var sealed = <String>[];
-  var seals = 0, commits = 0, opens = 0;
+  var seals = 0, commits = 0, opens = 0, finished = 0;
   var tooLarge = false, behind = false, hasDrive = true;
   var unreadable = 0;
 
@@ -566,6 +569,7 @@ void main() {
     expect(status.state, VaultBackupState.backedUp);
     expect(status.message, contains('another device'));
     expect(node.commits, 1);
+    expect(node.finished, 1, reason: 'what came is all there is');
     // Each object once, also the next time.
     await backup.backUpNow();
     expect(node.imports.map((i) => i.length), everyElement(1));
@@ -889,9 +893,32 @@ void main() {
       const VaultBackupTiming(interval: Duration(hours: 1)),
     );
     expect((await backup.backUpNow()).message, isNotNull);
+    expect(node.finished, 0);
     node.importError = null;
     expect((await backup.backUpNow()).message, isNull);
+    expect(node.finished, 1);
     expect(node.imports, hasLength(1));
+  });
+
+  test('a download that never catches up is not finished', () async {
+    var n = 1;
+    void grow() => portal.stored['vault/$pseudonym/seg/other-${n++}'] =
+        Uint8List.fromList([n]);
+    portal
+      ..enroll(home)
+      ..envelope = 'shared';
+    grow();
+    node
+      ..behind = true
+      ..stuck = true
+      ..onImport = grow;
+    final backup = service();
+    await backup.backUpNow();
+    expect((node.imports.length, node.finished), (8, 0));
+    // The other device stopped writing.
+    node.onImport = null;
+    await backup.backUpNow();
+    expect((node.imports.length, node.finished), (9, 1));
   });
 
   test('a paused vault still gives the work of other devices', () async {
@@ -1226,6 +1253,7 @@ void main() {
         expect((got.resources, got.files), (1, 1));
         expect((got.filesMissing, got.unreadable), (1, 1));
         expect(got.complete, isFalse);
+        expect(node.finished, 1);
       },
     );
 

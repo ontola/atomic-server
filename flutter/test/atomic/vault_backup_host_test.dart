@@ -67,6 +67,9 @@ class _Restores extends _Backup {
   final restored = <String>[];
   final cutOff = <String>{}, fails = <String>{};
 
+  /// Holds up every restore until it completes.
+  Completer<void>? hold;
+
   @override
   Future<bool> isUnfinished(String drive) async => cutOff.contains(drive);
   @override
@@ -82,6 +85,7 @@ class _Restores extends _Backup {
       {Future<bool> Function()? mayGetFiles,
       void Function(int done, int total)? onProgress}) async {
     final name = vaults.keys.firstWhere((v) => sameVaultDrive(v, drive));
+    await hold?.future;
     if (fails.contains(name)) {
       throw const VaultBackupException(VaultBackupState.failed, 'no');
     }
@@ -293,8 +297,10 @@ void main() {
     late VaultBackupHost host;
     late String listed;
     late bool signsIn;
+    late String agent;
 
     setUp(() async {
+      agent = 'did:ad:agent:me';
       backup = _Restores({
         'did:ad:home': (here: false, hosted: false),
         'did:ad:work': (here: false, hosted: false),
@@ -308,7 +314,7 @@ void main() {
       host = VaultBackupHost(
         delay: Duration.zero,
         supported: true,
-        agent: () async => (subject: 'did:ad:agent:me', secret: 's'),
+        agent: () async => (subject: agent, secret: 's'),
         isMetered: () async => metered,
         open: (_, __) async => backup,
         renewSession: () async => false,
@@ -348,6 +354,44 @@ void main() {
       expect(backup.restored, ['did:ad:home']);
       metered = false;
       await host.networkChanged();
+      await settle();
+      expect(backup.restored, ['did:ad:home', 'did:ad:work']);
+    });
+
+    test('and come when the person lets files go over any network', () async {
+      metered = true;
+      await host.restore('did:ad:home');
+      await settle();
+      await host.setFilesOnlyOnWifi(false);
+      await settle();
+      expect(backup.restored, ['did:ad:home', 'did:ad:work']);
+    });
+
+    test('someone who signs in during a long restore gets theirs too',
+        () async {
+      await AccountStore.save(_session('one'));
+      final first = backup..hold = Completer();
+      host.start();
+      await settle();
+      agent = 'did:ad:agent:other';
+      backup = _Restores({'did:ad:home': (here: false, hosted: false)});
+      host.start();
+      await settle();
+      expect(host.service.value, backup);
+      expect(backup.restored, isEmpty);
+      first.hold!.complete();
+      await settle();
+      expect(first.restored, ['did:ad:home']);
+      expect(backup.restored, ['did:ad:home']);
+    });
+
+    test('asked twice at once, a drive comes once', () async {
+      await AccountStore.save(_session('one'));
+      metered = true;
+      host.start();
+      await settle();
+      metered = false;
+      await Future.wait([host.networkChanged(), host.networkChanged()]);
       await settle();
       expect(backup.restored, ['did:ad:home', 'did:ad:work']);
     });

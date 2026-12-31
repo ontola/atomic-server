@@ -661,3 +661,77 @@ async fn a_file_in_chunks_counts_as_one_file() {
             .unwrap());
     }
 }
+
+/// The drives on the private drive's own list, without the ones that wait.
+fn listed(store: &Db, home: &str) -> Vec<String> {
+    let home = store.get_resource_shallow(&home.into()).unwrap();
+    home.get_subjects(urls::DRIVES)
+}
+
+/// The private drive is readable, with an older list, before all of it came in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_made_while_the_private_drive_comes_in_stays_on_the_list() {
+    let Device { store, drive, .. } = Device::new().await;
+    let cloud = Cloud::default();
+    let envelope = new_key_envelope(&store).unwrap();
+    let vault = open(&store, &drive, &envelope);
+    let mut made = vec![store.create_drive("One").await.unwrap()];
+    cloud.back_up(&vault).await.unwrap();
+
+    let fresh = second_device(&store).await;
+    let restored = open(&fresh, &drive, &envelope);
+    let during = tokio::spawn({
+        let (fresh, home) = (fresh.clone(), drive.clone());
+        async move {
+            while name_of(&fresh, &home).is_none() {
+                tokio::task::yield_now().await;
+            }
+            fresh.create_drive("During").await.unwrap()
+        }
+    });
+    cloud.pull(&restored).await;
+    made.push(during.await.unwrap());
+    assert_eq!(listed(&fresh, &drive), made[..1], "an older list is here");
+    assert!(!fresh.holds_private_drive(&drive));
+    made.push(fresh.create_drive("Between").await.unwrap());
+
+    // The other device goes on, and this app starts again.
+    for name in ["Two", "Three"] {
+        made.push(store.create_drive(name).await.unwrap());
+    }
+    cloud.back_up(&vault).await.unwrap();
+    open(&fresh, &made[0], &envelope)
+        .finish_pull()
+        .await
+        .unwrap();
+    let restored = open(&fresh, &drive, &envelope);
+    cloud.pull(&restored).await;
+    assert!(!fresh.holds_private_drive(&drive));
+
+    restored.finish_pull().await.unwrap();
+    assert!(fresh.holds_private_drive(&drive));
+    let mut list = listed(&fresh, &drive);
+    list.sort();
+    made.sort();
+    assert_eq!(list, made);
+
+    // An ordinary pull later on.
+    note(&store, &drive, "Later").await;
+    cloud.back_up(&vault).await.unwrap();
+    assert!(cloud.pull(&restored).await.resources > 0);
+    assert!(fresh.holds_private_drive(&drive), "it was here already");
+    let after = fresh.create_drive("After").await.unwrap();
+    assert!(listed(&fresh, &drive).contains(&after));
+}
+
+#[tokio::test]
+async fn a_pull_that_brought_nothing_does_not_settle_the_private_drive() {
+    let Device { store, drive, .. } = Device::new().await;
+    let envelope = new_key_envelope(&store).unwrap();
+    let fresh = second_device(&store).await;
+    fresh.ensure_private_drive().await.unwrap();
+    let vault = open(&fresh, &drive, &envelope);
+    assert_eq!(Cloud::default().pull(&vault).await, Imported::default());
+    vault.finish_pull().await.unwrap();
+    assert!(!fresh.holds_private_drive(&drive));
+}
