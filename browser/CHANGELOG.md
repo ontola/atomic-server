@@ -6,6 +6,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body (a seed, like the private drive's lists), and what each types shows in it. This also holds for an edit by the AI to a document that is not open.
 - The **New** row under a drive in the sidebar, and its New Table, New Document and other buttons, no longer jump up a line when "Syncing…" goes away right after you open a new or empty drive. A click that fell in that moment did nothing. The sync and loading lines now come below the row.
+- Opening a document that nobody opened yet, in a drive or page you may only read, no longer tries to save an empty text, which the server refused ("No write right"). Someone who may write still gets the empty text on opening, as before.
+- My tasks in the Android app: when your Wear OS watch doesn't have the tasks app yet, the page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
+- Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. **Use Cloud Server** first copies what changed on the old server since. `@tomic/lib`: new `createReplicationProof`.
+- Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away. A drive made while that happened is no longer listed twice.
+- When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. `@tomic/lib`: `store.newResource` takes a `createdAt` for that certificate; setting the property has no effect on a resource that has one.
 
 ## [v0.42.7] - 2026-12-30
 
