@@ -26,62 +26,104 @@ school, a company or a community.
    Atomic asks before it adds the marketplace, because apps from it can be
    installed into their drives.
 
-### Give the rows columns
+### Declare your tables
 
-A row of an app has only a name, unless you say what else it holds. Declare
-that instead of storing JSON in one text field. The person then sees real
-columns in the app's table and can sort, filter and edit them, and two people
-who change different fields of one row both keep their change.
+Without a manifest an app gets one table, and a row in it has only a name.
+Declare what else there is instead of storing JSON in one text field. The
+person then sees real tables and columns, and can sort, filter and edit them,
+and two people who change different fields of one row both keep their change.
 
-Add `app-schema` to the catalog entry. Its value is an ontology with exactly
-one class, the class of the app's rows, in the same format as `schema.ontology`
-in the manifest of a packaged plugin (`OntologyInput` in `@tomic/lib`):
+Publish the manifest as a JSON file next to the module, so that the tables and
+the code that uses them are one release:
 
 ```json
-"https://atomicdata.dev/integrations/properties/app-schema": {
-  "shortname": "recipes",
-  "classes": [{
-    "shortname": "recipe",
-    "properties": [
-      { "shortname": "servings", "name": "Servings", "datatype": "https://atomicdata.dev/datatypes/integer" },
-      { "shortname": "ingredients", "name": "Ingredients", "datatype": "https://atomicdata.dev/datatypes/markdown" }
-    ],
-    "constraints": { "servings": { "minimum": 1 } }
-  }]
+{
+  "schemaVersion": 1,
+  "tables": {
+    "tasks": {
+      "name": "Tasks",
+      "rowClass": "https://atomicdata.dev/planner/v1/class/task"
+    },
+    "lists": {
+      "name": "Lists",
+      "rowClass": "https://atomicdata.dev/planner/v1/class/list"
+    }
+  }
 }
 ```
 
-The app finds its columns by shortname:
+`rowClass` is the URL of the class of the rows. The table's columns are the
+properties that the class requires and recommends. Then link to the manifest
+from the catalog entry, next to the module:
+
+```json
+"https://atomicdata.dev/integrations/properties/app-manifest": "https://example.com/planner/0.2.0/app.json",
+"https://atomicdata.dev/integrations/properties/app-manifest-integrity": "sha384-…"
+```
+
+Installing makes every table under the app. The app finds them by key. A
+property has the same URL in every drive, so write that in your code:
 
 ```js
-const { table, rowClass } = await store.getData();
-const column = await store.getColumns(rowClass);
+const NAME = 'https://atomicdata.dev/properties/name';
+const LIST = 'https://atomicdata.dev/planner/v1/property/list';
+const DUE = 'https://atomicdata.dev/task/v1/due-date';
+
+const { tables } = await store.getData();
+const { tasks, lists } = tables;
+if (!tasks || !lists) {
+  root.textContent = 'This app needs a newer version of Atomic.';
+  return;
+}
+const list = await store.newResource({
+  parent: lists.table,
+  isA: [lists.rowClass],
+  propVals: { [NAME]: 'Garden' },
+});
 await store.newResource({
-  parent: table,
-  isA: [rowClass],
-  propVals: {
-    'https://atomicdata.dev/properties/name': 'Lentil soup',
-    ...(column.servings ? { [column.servings]: 4 } : {}),
-  },
+  parent: tasks.table,
+  isA: [tasks.rowClass],
+  propVals: { [NAME]: 'Plant beans', [LIST]: list.subject, [DUE]: '2027-03-01' },
 });
 ```
 
-Check that a column is there, as above. An older Atomic ignores `app-schema`,
-and then `getColumns` does not have the key.
+Check that a table is there, as above. An Atomic from before app manifests
+ignores the file and makes one table without columns.
 
-- Every row has a `name` already, so do not declare it.
-- Columns in the class's `requires` come before the name in the table, and a row
-  without a value for them is not saved. Require only what every row needs.
-- At most 50 properties and 64 KiB. An entry with an invalid `app-schema` is not
-  offered. The browser console says why.
-- A new version can add columns. They are added when a person updates the app,
-  and never required there, because the rows they have hold no value yet. So
-  an app should handle a row without one.
-- Never change the datatype of a column. Such an update is refused, also when
-  the person made a column with that shortname and another datatype. Add a new
-  column instead. Leaving a column out of a new version does not remove it.
-- If the person made the app's table use a class from somewhere else, an update
-  adds no columns to it.
+- One to eight tables, and at most 64 KiB. A key starts with a lower-case letter
+  and has only letters and digits.
+- The first table is the main one: `table` and `rowClass` of `getData()`. Keep
+  it first in every version.
+- Take `rowClass` from `getData()`, not from your manifest. In an app that was
+  installed without a manifest, the table it has becomes the first one, and
+  keeps its class and rows. An update adds the columns of your class to it, and
+  requires none of them.
+- A new version can add tables. They are made when a person updates the app.
+  Leaving a table out does not remove it.
+- An app whose manifest is invalid, or does not match its hash, is not
+  installed, and the person sees why.
+
+#### Use types that exist, and publish the ones that don't
+
+An app never makes types of its own in a drive. They would have other URLs in
+each drive, so the same app in two drives would have two types of rows, and no
+other app could read either.
+
+First look for a class or property that exists, such as
+`https://atomicdata.dev/class/Bookmark` or the due date of
+`https://atomicdata.dev/task/v1`. A class of your own can list properties of
+others.
+
+Publish what is missing before the app, on an https URL that anyone can read
+from a browser (with an `Access-Control-Allow-Origin` header), and that will
+stay. An app in the default marketplace brings its types in the same pull
+request, and merging publishes them on `https://atomicdata.dev`.
+
+- When a class or one of its properties can't be read, the app is not installed
+  or updated. The person reads that its types are not available yet.
+- Atomic keeps a type once it has read it. So never change or remove one that is
+  published. Publish a new one instead.
+- Require only what every row needs: a row without a value for it is not saved.
 
 A packaged plugin (a zip with `plugin.json`, `ui.js` and maybe
 `plugin.wasm`, see [Creating plugins](creating-plugins.md)) gets an entry the

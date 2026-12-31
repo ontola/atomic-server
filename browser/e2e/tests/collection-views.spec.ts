@@ -450,7 +450,6 @@ test.describe('catalog collection views', () => {
         isA: rowClass,
         propVals: {
           'https://atomicdata.dev/properties/name': 'Watch this issue',
-          'https://atomicdata.dev/properties/createdAt': Date.now(),
           [status]: false,
         },
       });

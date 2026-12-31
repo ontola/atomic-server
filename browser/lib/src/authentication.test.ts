@@ -4,7 +4,9 @@ import {
   AUTH_PROOF_MAX_AGE_MS,
   AUTH_PROOF_REFRESH_MS,
   checkAuthenticationCookie,
+  createReplicationProof,
   parentDomainsOf,
+  replicationSubject,
   setCookieAuthentication,
 } from './authentication.js';
 
@@ -47,6 +49,39 @@ describe('parentDomainsOf', () => {
   it('leaves localhost alone', () => {
     // Nothing to widen to, so nothing to clear beyond the host itself.
     expect(parentDomainsOf('localhost')).toEqual([]);
+  });
+});
+
+describe('createReplicationProof', () => {
+  // `lib/src/authentication.rs` pins the same string.
+  const subject = 'replicate atomic:abc to https://example.com:8443';
+
+  it('names the drive and the origin of the target', () => {
+    expect(
+      replicationSubject('atomic:abc', 'https://EXAMPLE.com:8443/ws?a=b'),
+    ).toBe(subject);
+  });
+
+  it('is an AUTH proof for that string', async () => {
+    const createSignature = vi.fn(async () => 'signature');
+    const agent = {
+      subject: 'atomic:agent:key',
+      getPublicKey: async () => 'key',
+      createSignature,
+    } as unknown as Agent;
+    const proof = await createReplicationProof(
+      'atomic:abc',
+      'https://example.com:8443',
+      agent,
+    );
+    const timestamp = proof['https://atomicdata.dev/properties/auth/timestamp'];
+
+    expect(createSignature).toHaveBeenCalledWith(subject, timestamp);
+    expect(proof).toMatchObject({
+      'https://atomicdata.dev/properties/auth/agent': 'did:ad:agent:key',
+      'https://atomicdata.dev/properties/auth/requestedSubject': subject,
+      'https://atomicdata.dev/properties/auth/signature': 'signature',
+    });
   });
 });
 

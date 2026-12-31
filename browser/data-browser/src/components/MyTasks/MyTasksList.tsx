@@ -58,6 +58,7 @@ import { TaskDue } from './TaskActions';
 import { useTaskMenu } from './TaskMenu';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TimeSpent } from './TimeSpent';
+import { WatchOffer } from './WatchOffer';
 import { TaskTimerButton, useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
@@ -229,6 +230,7 @@ export function MyTasksList({
         search={search}
         onCreate={create}
         placeholder={placeholder}
+        offer={<WatchOffer hidden={timeSpent || !!search.term} />}
       />
     </PanelPage>
   );
@@ -249,6 +251,8 @@ interface TaskListProps {
   search?: Pick<PanelSearch, 'term' | 'clear'>;
   onCreate?: CreateTask;
   placeholder?: string;
+  /** Under the filters, above the tasks. */
+  offer?: React.ReactNode;
   table?: {
     routinesOnly?: boolean;
     openRow: (subject: string) => void;
@@ -283,6 +287,7 @@ export function TaskList({
   search,
   onCreate,
   placeholder,
+  offer,
   table,
 }: TaskListProps) {
   const today = useToday();
@@ -397,6 +402,7 @@ export function TaskList({
         )}
         {table?.createButton}
       </Status>
+      {offer}
       {pinned && (
         <PanelList
           items={[pinned]}

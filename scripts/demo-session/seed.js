@@ -3,7 +3,7 @@
 // everything is created through the app's normal creation paths.
 //
 // Plain JS on purpose: virtual modules skip the TS transform.
-import { core, commits, Datatype } from '@tomic/react';
+import { core, Datatype } from '@tomic/react';
 import { buildTableFromSpec } from '@chunks/TablePage/createTableFromSpec';
 import { createPropertyOnClass } from '@chunks/TablePage/Kanban/createSelectProperty';
 import { addToOntology } from '@chunks/Demo/demoWorkspace';
@@ -235,13 +235,8 @@ async function seedCalendar(store, drive) {
     propVals: { [core.properties.shortname]: 'atomic-calendar-recurrence' },
   });
 
-  let created = Date.now() - TEAM_EVENTS.length * 1000;
-
   for (const row of TEAM_EVENTS) {
-    const propVals = {
-      [core.properties.name]: row.name,
-      [commits.properties.createdAt]: created++,
-    };
+    const propVals = { [core.properties.name]: row.name };
     if (row.day) propVals[team.columns.Day] = row.day;
     if (row.allDay) propVals[team.columns['All day']] = true;
     if (row.endDay) propVals[team.columns['End day']] = row.endDay;

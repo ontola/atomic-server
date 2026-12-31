@@ -124,6 +124,11 @@ export {
 export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
+export {
+  isHiddenFromHistory,
+  isSeedChange,
+  isSeedRepairChange,
+} from './loro-seed.js';
 export { getLoroFailure, loroCall, type LoroFailure } from './loro-context.js';
 export {
   getLoroPoisoning,
@@ -325,6 +330,7 @@ export {
   type LocalFirstApp,
   type ReissuedAppKey,
 } from './plugin-app.js';
+export type { AppManifest, AppManifestTable } from './app-manifest.js';
 export {
   catalogAppProperties,
   catalogAppSchema,

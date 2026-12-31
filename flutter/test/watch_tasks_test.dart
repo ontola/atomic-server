@@ -41,6 +41,12 @@ class _FakeWear implements WearSync {
   }
 
   @override
+  Future<List<String>> watchesWithoutApp() async => const [];
+
+  @override
+  Future<void> openStore(List<String> watches) async {}
+
+  @override
   Future<void> listen(void Function()? changed) async => this.changed = changed;
 }
 

@@ -59,6 +59,7 @@ export function useAllDrives() {
     removed,
     removedDrives,
     canPutBack,
+    knowsRemoved,
     loading: catalogLoading,
   } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
@@ -105,6 +106,8 @@ export function useAllDrives() {
           sameDrive(drive_subject, s),
         ),
     ),
+    /** The drives the person took off the list or deleted, once known. */
+    offList: knowsRemoved ? [...removed, ...deleted] : undefined,
     canPutBack,
     putBack: save,
     privateDrive,
