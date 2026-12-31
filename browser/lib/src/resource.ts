@@ -95,7 +95,7 @@ import {
   putBackHomeEntries,
   type HomeSeed,
 } from './home-seed.js';
-import { isSeedChange } from './loro-seed.js';
+import { isHiddenFromHistory, isSeedChange } from './loro-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -2847,7 +2847,7 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const changes of doc.getAllChanges().values()) {
       for (const change of changes) {
-        if (isSeedChange(change)) continue;
+        if (isHiddenFromHistory(change)) continue;
 
         buckets.add(change.message ?? '');
 
@@ -2922,8 +2922,10 @@ export class Resource<C extends OptionalClass = any> {
         // A seed was written at no moment, by nobody: it is no version, and
         // its message-less operations, at the Lamport times of the genesis,
         // would split that into versions that lack most of its properties.
-        // What it holds shows in the first version made after it.
-        if (isSeedChange(change)) continue;
+        // A seed repair (#3408) is likewise no version: the state right after
+        // it holds only the list it depends on. What either holds shows in
+        // the first version made after it.
+        if (isHiddenFromHistory(change)) continue;
 
         for (let i = 0; i < change.length; i++) {
           steps.push({

@@ -29,3 +29,52 @@ export const isSeedChange = (
   !change.message &&
   change.deps.length === 0 &&
   BigInt(change.peer) < SEED_PEERS;
+
+/** Peer IDs of {@link isSeedRepairChange}: 0xfffffffe in the top 32 bits. */
+const REPAIR_PEERS = 0xfffffffen << 32n;
+
+/**
+ * Whether `change` is a *seed repair*: what the private drive writes when it
+ * puts entries of a hidden seeded list back on the visible one
+ * (`listHiddenHomeEntries` and `putBackHomeEntries` in `home-seed.ts`, #3408).
+ * Devices that repair at the same time write the same operations, so such a
+ * change is the only change of a peer ID that has 0xfffffffe in its top 32
+ * bits, at timestamp 0, without a message, and with one dependency: the
+ * operation that made the list. Its Lamport time follows from that operation,
+ * so it is not 0.
+ *
+ * It is not a {@link isSeedChange seed}: it comes after the resource was
+ * made, so the genesis lookups need not skip it. It is no version of its
+ * own either: the state right after it holds only what it depends on (the
+ * list, and not the name or the class when the list is a seed's), so
+ * restoring it would remove those. What it puts back shows in the next
+ * version made after it.
+ */
+export const isSeedRepairChange = (
+  change: Pick<Change, 'peer' | 'counter' | 'timestamp' | 'message' | 'deps'>,
+): boolean => {
+  const peer = BigInt(change.peer);
+
+  return (
+    change.counter === 0 &&
+    change.timestamp === 0 &&
+    !change.message &&
+    change.deps.length === 1 &&
+    peer >= REPAIR_PEERS &&
+    peer < REPAIR_PEERS + SEED_PEERS
+  );
+};
+
+/**
+ * Whether the history leaves `change` out of its versions: a
+ * {@link isSeedChange seed} or a {@link isSeedRepairChange seed repair}. Both
+ * were written the same way by every device, at no moment, and the state
+ * right after either lacks most of the resource. What they hold shows in the
+ * first version made after them.
+ */
+export const isHiddenFromHistory = (
+  change: Pick<
+    Change,
+    'peer' | 'counter' | 'lamport' | 'timestamp' | 'message' | 'deps'
+  >,
+): boolean => isSeedChange(change) || isSeedRepairChange(change);

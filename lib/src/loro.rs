@@ -129,6 +129,31 @@ pub fn is_seed_change(change: &loro::ChangeMeta) -> bool {
         && change.id.peer <= u64::from(u32::MAX)
 }
 
+/// Whether `change` is a *seed repair*: what the web app writes when it puts
+/// entries of a hidden seeded list of the private drive back on the visible
+/// one (`putBack` in `browser/lib/src/home-seed.ts`, #3408). Devices that
+/// repair at the same time write the same operations, so such a change is the
+/// only change of a peer ID with `0xfffffffe` in its top 32 bits, at timestamp
+/// 0, without a message, and with one dependency: the operation that made the
+/// list. Not a [seed](is_seed_change): it comes after the resource was made,
+/// so the genesis lookups do not skip it. Mirrors `isSeedRepairChange`.
+pub fn is_seed_repair_change(change: &loro::ChangeMeta) -> bool {
+    change.id.counter == 0
+        && change.timestamp == 0
+        && change.message.as_deref().is_none_or(str::is_empty)
+        && change.deps.len() == 1
+        && change.id.peer >> 32 == 0xffff_fffe
+}
+
+/// Whether a history leaves `change` out of its versions: a
+/// [seed](is_seed_change) or a [seed repair](is_seed_repair_change). The state
+/// right after either lacks most of the resource, so restoring it would
+/// remove that; what they hold shows in the first version made after them.
+/// Mirrors `isHiddenFromHistory` in `browser/lib/src/loro-seed.ts`.
+pub fn is_hidden_from_history(change: &loro::ChangeMeta) -> bool {
+    is_seed_change(change) || is_seed_repair_change(change)
+}
+
 /// When the newest change in a snapshot or update was made (ms), read from
 /// its header. `None` when it does not say.
 pub fn last_change_ms(blob: &[u8]) -> Option<i64> {

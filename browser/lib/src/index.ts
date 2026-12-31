@@ -124,7 +124,11 @@ export {
 export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
-export { isSeedChange } from './loro-seed.js';
+export {
+  isHiddenFromHistory,
+  isSeedChange,
+  isSeedRepairChange,
+} from './loro-seed.js';
 export { getLoroFailure, loroCall, type LoroFailure } from './loro-context.js';
 export {
   getLoroPoisoning,
