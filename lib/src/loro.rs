@@ -113,6 +113,22 @@ impl From<&loro::ChangeMeta> for GenesisChange {
     }
 }
 
+/// Whether `change` is a *seed*: operations every device writes the same way,
+/// so that two that start the same content share it. The private drive's start
+/// content ([`crate::home_seed`]) and the web app's first, empty document body
+/// are written so. A seed is the only change of a 32-bit peer ID made from its
+/// content, at Lamport time 0 and timestamp 0, without a message and without
+/// anything before it. Nobody made a resource with it, at no moment. Mirrors
+/// `isSeedChange` in `browser/lib/src/loro-seed.ts`.
+pub fn is_seed_change(change: &loro::ChangeMeta) -> bool {
+    change.id.counter == 0
+        && change.lamport == 0
+        && change.timestamp == 0
+        && change.message.as_deref().is_none_or(str::is_empty)
+        && change.deps.is_empty()
+        && change.id.peer <= u64::from(u32::MAX)
+}
+
 /// When the newest change in a snapshot or update was made (ms), read from
 /// its header. `None` when it does not say.
 pub fn last_change_ms(blob: &[u8]) -> Option<i64> {
@@ -395,7 +411,8 @@ impl AtomicLoroDoc {
     /// second-resolution timestamp that can sort *before* the client's
     /// millisecond-precise genesis within the same second, which would
     /// mis-pick a later, message-less change as the genesis. Lamport is the
-    /// causal order — the founding change is always the minimum.
+    /// causal order — the founding change is always the minimum. A seed
+    /// ([`is_seed_change`]) is at Lamport 0 too, and is skipped.
     pub fn genesis_change(&self) -> Option<GenesisChange> {
         let frontier_ids: Vec<loro::ID> = self.doc.oplog_frontiers().iter().collect();
 
@@ -413,8 +430,9 @@ impl AtomicLoroDoc {
                 .oplog_vv()
                 .keys()
                 .map(|peer| self.doc.get_change(loro::ID::new(*peer, 0)))
-                .collect::<Option<_>>()
+                .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
+            firsts.retain(|change| !is_seed_change(change));
             firsts.sort_unstable_by_key(|change| change.lamport);
             let sole = match firsts.as_slice() {
                 [first] => Some(first),
@@ -433,9 +451,10 @@ impl AtomicLoroDoc {
             .travel_change_ancestors(&frontier_ids, &mut |change| {
                 // Select by Lamport (causal order); the founding change is the
                 // minimum.
-                if genesis
-                    .as_ref()
-                    .is_none_or(|g| u64::from(change.lamport) < g.lamport)
+                if !is_seed_change(&change)
+                    && genesis
+                        .as_ref()
+                        .is_none_or(|g| u64::from(change.lamport) < g.lamport)
                 {
                     genesis = Some(GenesisChange::from(&change));
                 }
@@ -1926,6 +1945,49 @@ mod test {
         let shallow = AtomicLoroDoc::from_snapshot(&doc.export_shallow_snapshot()).unwrap();
         let oldest = shallow.genesis_change().unwrap();
         assert_eq!(oldest.message.as_deref(), Some("c-1"));
+    }
+
+    /// The private drive's seed sits at Lamport 0 next to the genesis. Without
+    /// the skip, the walk took whichever of them it met first.
+    #[cfg(feature = "db")]
+    #[test]
+    fn genesis_change_is_not_a_seed() {
+        let seed = crate::home_seed::home_seed("did:ad:agent:alice").unwrap();
+        let from_seed = AtomicLoroDoc::new();
+        from_seed.import_update(&seed).unwrap();
+        let mut seen = 0;
+        let _ = from_seed.doc().travel_change_ancestors(
+            &from_seed.doc().oplog_frontiers().iter().collect::<Vec<_>>(),
+            &mut |change| {
+                assert!(is_seed_change(&change), "{change:?}");
+                seen += 1;
+                ControlFlow::Continue(())
+            },
+        );
+        assert_eq!(seen, 5);
+        assert!(from_seed.genesis_change().is_none());
+
+        for _ in 0..50 {
+            let doc = AtomicLoroDoc::new();
+            doc.use_fresh_peer().unwrap();
+            doc.set_property(crate::urls::NAME, &Value::String("Alice".into()))
+                .unwrap();
+            doc.doc().commit_with(
+                loro::CommitOptions::new()
+                    .timestamp(1_700_000_000_000)
+                    .commit_msg("did:ad:agent:alice"),
+            );
+            assert!(!is_seed_change(
+                &doc.doc()
+                    .get_change(loro::ID::new(doc.doc().peer_id(), 0))
+                    .unwrap()
+            ));
+            doc.import_update(&seed).unwrap();
+
+            let genesis = doc.genesis_change().unwrap();
+            assert_eq!(genesis.message.as_deref(), Some("did:ad:agent:alice"));
+            assert_eq!(genesis.timestamp, 1_700_000_000_000);
+        }
     }
 
     #[test]

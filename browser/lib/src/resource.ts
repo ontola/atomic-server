@@ -1,4 +1,5 @@
 import type {
+  Change,
   ImportStatus,
   LoroDoc,
   LoroEventBatch,
@@ -94,6 +95,7 @@ import {
   putBackHomeEntries,
   type HomeSeed,
 } from './home-seed.js';
+import { isSeedChange } from './loro-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -2636,11 +2638,11 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
-   * The founding (genesis) change in the Loro oplog: the earliest change by
-   * timestamp, then by op counter (offline edits record timestamp 0, so the
-   * counter tiebreak keeps genesis first). Creation metadata is derived from
-   * it — and because it lives inside the resource's own Loro doc, no separate
-   * commit fetch is needed and it survives a refresh.
+   * The founding (genesis) change in the Loro oplog: the change with the
+   * lowest Lamport time. Creation metadata is derived from it — and because it
+   * lives inside the resource's own Loro doc, no separate commit fetch is
+   * needed and it survives a refresh. A seed ({@link isSeedChange}) is at
+   * Lamport time 0 as well, but nobody made the resource with it.
    */
   private getGenesisChange():
     | { timestamp: number; message: string | undefined }
@@ -2655,11 +2657,9 @@ export class Resource<C extends OptionalClass = any> {
       | { timestamp: number; lamport: number; message: string | undefined }
       | undefined;
 
-    const consider = (change: {
-      timestamp: number;
-      lamport: number;
-      message?: string;
-    }) => {
+    const consider = (change: Change) => {
+      if (isSeedChange(change)) return;
+
       // Select by Lamport (causal order) — the founding change is the
       // minimum. NOT by timestamp: a server-authored follow-up (e.g.
       // `lastCommit` after apply) can carry a second-resolution timestamp
@@ -2847,6 +2847,8 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const changes of doc.getAllChanges().values()) {
       for (const change of changes) {
+        if (isSeedChange(change)) continue;
+
         buckets.add(change.message ?? '');
 
         // The newest bucket is the current state, so two distinct buckets is
@@ -2917,6 +2919,12 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const [peer, changes] of doc.getAllChanges().entries()) {
       for (const change of changes) {
+        // A seed was written at no moment, by nobody: it is no version, and
+        // its message-less operations, at the Lamport times of the genesis,
+        // would split that into versions that lack most of its properties.
+        // What it holds shows in the first version made after it.
+        if (isSeedChange(change)) continue;
+
         for (let i = 0; i < change.length; i++) {
           steps.push({
             peer,

@@ -20,7 +20,8 @@ import { LoroDoc, LoroList, LoroMap } from 'loro-crdt';
  * that seed the same body write the same operations, so they have one
  * `children` list, and what each types lands in it side by side. Anything
  * written the ordinary way, such as a body made by an older version, wins
- * from the seed, as before.
+ * from the seed, as before. The history and the creation metadata skip it
+ * (`isSeedChange` in `@tomic/lib`).
  *
  * The hash input and the operations are permanent: a device whose seed
  * differs makes its own containers again. Change {@link CONTEXT} only on
