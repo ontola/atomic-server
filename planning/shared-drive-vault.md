@@ -108,8 +108,9 @@ the native pairing API, a checkpoint, a writer's update and revocation.
 
 ## Before rollout
 
-- [ ] Run the ignored `real_service` tests in `exchange.rs` against the service.
-  Test there that a late PUT cannot replace confirmed bytes.
+- [x] Run the ignored `real_service` tests in `exchange.rs` against the service.
+  Test there that a late PUT cannot replace confirmed bytes. Done against a
+  local MinIO; check the signed `content-md5` on the production store too.
 - [ ] Review attribution and untrusted writers. A shared key alone cannot
   prove which writer made a change. Test concurrent publishers, conditional
   PUT and immutable reservations against an actual object store.
