@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show Perf, normalizeServerUrl;
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackupException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:atomic_chat/atomic_chat.dart'
@@ -16,6 +18,7 @@ import '../atomic/atomic_client.dart';
 import '../atomic/drive_server.dart' show lacksDrive, oneSessionAtATime;
 import '../atomic/get_started.dart';
 import '../atomic/peer_sync_host.dart';
+import '../atomic/vault_backup_host.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
 import '../theme.dart';
@@ -79,6 +82,10 @@ class LoginScreen extends StatefulWidget {
   @visibleForTesting
   final Future<String?> Function(String? drive)? hostedServer;
 
+  /// Test seam: what restores the drive from Cloud Vault.
+  @visibleForTesting
+  final VaultBackupHost? vault;
+
   const LoginScreen(
       {super.key,
       required this.onLoggedIn,
@@ -93,7 +100,8 @@ class LoginScreen extends StatefulWidget {
       this.accounts,
       this.activate,
       this.driveHere,
-      this.hostedServer});
+      this.hostedServer,
+      this.vault});
 
   @override
   State<LoginScreen> createState() => LoginScreenState();
@@ -159,6 +167,11 @@ class LoginScreenState extends State<LoginScreen> {
 
   /// What the sync step is doing right now, while it is busy.
   String? _status;
+
+  /// How far the restore from Cloud Vault is (0..1); null when none is running.
+  double? _restored;
+
+  VaultBackupHost get _vault => widget.vault ?? VaultBackupHost.instance;
 
   /// What the server lookup did, for the error text.
   String _lookup = '';
@@ -239,6 +252,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
     } else {
       unawaited(PeerSyncHost.instance.stop());
+      unawaited(_vault.stop());
     }
     setState(() {
       _step = _home;
@@ -486,17 +500,33 @@ class LoginScreenState extends State<LoginScreen> {
       }
       if (left()) return;
       setState(() => _status = t('Looking for your devices…'));
-      final report = await AtomicClient.syncConnectivityNow();
-      if (left()) return;
+      // Both at once: no other device has to be on for a drive in Cloud Vault.
+      final fromVault =
+          wanted == null ? null : _restoreFromVault(wanted, left: left);
+      String devices;
+      try {
+        final report = await AtomicClient.syncConnectivityNow();
+        devices = report.imported > 0 || report.livePeers > 0
+            ? t('Synced, but your drive isn’t here yet. Try again.')
+            : report.message;
+      } catch (e) {
+        devices = '$e';
+      }
+      if (left() || await _finishIfHere()) return;
+      final problem = await fromVault;
+      if (left() || await _finishIfHere()) return;
 
-      if (await _finishIfHere()) return;
-
-      setState(() => _error = [
-            if (_lookup.isNotEmpty) _lookup,
-            report.imported > 0 || report.livePeers > 0
-                ? t('Synced, but your drive isn’t here yet. Try again.')
-                : report.message,
-          ].join('\n'));
+      final lookup = [if (_lookup.isNotEmpty) _lookup, devices].join('\n');
+      setState(() {
+        _error = lookup;
+        if (problem != null) {
+          _addressFailure = SyncFailure(
+            title: t('Couldn’t get your drive from Cloud Vault'),
+            summary: problem,
+            details: lookup.split('\n'),
+          );
+        }
+      });
     } catch (e) {
       if (!left() && _waiting != null) setState(() => _error = e.toString());
     } finally {
@@ -506,6 +536,28 @@ class LoginScreenState extends State<LoginScreen> {
           _status = null;
         });
       }
+    }
+  }
+
+  /// Gets [drive] from the account's backup, when it has one. Its arrival ends
+  /// the wait, while its files still come in. Returns what went wrong.
+  Future<String?> _restoreFromVault(String drive,
+      {required bool Function() left}) async {
+    void show(double? restored) {
+      if (!left()) setState(() => _restored = restored);
+    }
+
+    try {
+      await _vault.restore(drive,
+          onProgress: (done, total) => show(total == 0 ? 0 : done / total));
+      return null;
+    } catch (e) {
+      debugPrint('Restoring from Cloud Vault failed: $e');
+      return e is VaultBackupException
+          ? e.message
+          : t('Something went wrong.');
+    } finally {
+      show(null);
     }
   }
 
@@ -1191,7 +1243,10 @@ class LoginScreenState extends State<LoginScreen> {
     }
     return NeedsSyncView(
       searching: _busy,
-      status: _status,
+      status:
+          _restored == null ? _status : t('Getting it from Cloud Vault…'),
+      syncing: _restored != null,
+      progress: _restored,
       failure: _addressFailure ??
           (_error == null ? null : SyncFailure.parse(_error!)),
       // Looking again is asking again: from here there is no other way back to

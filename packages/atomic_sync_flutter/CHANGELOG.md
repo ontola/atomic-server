@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `VaultBackup.restore` takes `mayGetFiles`, and `VaultBackup(restoring: ...)`
+  remembers which restores did not finish (`isUnfinished`). Such a drive is not
+  backed up until the rest of it was read. `VaultRestorable.hosted` tells that a
+  Cloud Server has the drive too.
 * `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
   and the way back. `syncRemovedDrives(session)` keeps them the same as in the
   atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the

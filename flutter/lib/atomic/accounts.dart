@@ -102,6 +102,7 @@ class Accounts {
     MeetingLead.prefsKey,
     newResourceDriveKey,
     vaultRequestsKey,
+    vaultRestoringKey,
     declinedServersKey,
   ];
 

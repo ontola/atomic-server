@@ -76,5 +76,6 @@ export 'src/vault_backup.dart'
         VaultNode,
         VaultRequests,
         VaultRestorable,
-        VaultRestored;
+        VaultRestored,
+        sameVaultDrive;
 export 'src/vault_backup_rows.dart' show VaultBackupRows, vaultBackupLines;
