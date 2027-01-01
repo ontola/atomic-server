@@ -36,4 +36,6 @@
     <string name="notSaved">Niet bewaard. Tik om het opnieuw te proberen.</string>
     <string name="remove">%1$s weghalen</string>
     <string name="removed">Weggehaald</string>
+    <string name="speakIn">Inspreken in</string>
+    <string name="watchLanguage">Taal van het horloge</string>
 </resources>
