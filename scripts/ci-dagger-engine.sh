@@ -32,8 +32,27 @@ exec 9>"/tmp/$name.lock"
 chmod a+rw "/tmp/$name.lock" 2>/dev/null || true
 flock -w 300 9
 
+# The engine the Dagger CLI started before this script existed: 57 GB of cache on
+# each Hetzner machine, used by nothing but this pipeline. Branches without this
+# script start it again, hence on every develop run. Not under a running build.
+if [ "${GITHUB_REF:-}" = refs/heads/develop ]; then
+  for old in $(docker ps -q --filter 'name=^dagger-engine-v'); do
+    processes=$(docker top "$old" -eo pid,args) || continue
+    if ! grep -q '/\.init ' <<< "$processes"; then
+      docker rm -fv "$old"
+    fi
+  done
+fi
+
 running=$(docker inspect "$name" --format '{{.State.Running}} {{index .Config.Labels "atomic.config"}}' 2>/dev/null || true)
 if [ "$running" != "true $wanted" ]; then
+  # A first run fills about 75 GB here. Without that room, stay with the CLI's
+  # own engine: a full disk also breaks the other repositories' jobs.
+  free=$(docker run --rm --entrypoint df "$image" -B1G --output=avail / | tail -1)
+  if ! docker volume inspect "$name-cache-volumes" >/dev/null 2>&1 && [ "$free" -lt 90 ]; then
+    echo "::warning::Only $free GB free; using Dagger's own engine, without a protected cache."
+    exit 0
+  fi
   docker rm -f "$name" >/dev/null 2>&1 || true
   # The image layers start empty with a new version; the cache volumes stay.
   docker volume ls -q --filter "name=^$name-state-" | grep -vx "$name-state-v$version" |
