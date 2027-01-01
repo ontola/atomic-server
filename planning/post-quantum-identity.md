@@ -1,12 +1,14 @@
 # Post-quantum: rotatable agent identity, hybrid key wrapping
 
 > **Status:** Direction accepted by Joep (3 Dec 2026), see Decisions. Step 1
-> (hybrid key wrapping for new conversations) is built; the rest is not. Asked for by Joep after the
-> factoring rumour of late November 2026 and the joint industry statement of
-> 2 Dec 2026 backing the NIST post-quantum migration. NIST IR 8547 (final,
-> Oct 2026, read through secondary sources only) deprecates every
-> quantum-vulnerable public-key algorithm after 2030 and disallows it after
-> 2035. Plan for earlier than that.
+> (hybrid key wrapping for new conversations) is built; the rest is not. Step
+> 2 is worked out in [`agent-key-rotation.md`](./agent-key-rotation.md) (1 Jan
+> 2027), which replaces sections 1, 2 and 6 below where they differ. Asked for
+> by Joep after the factoring rumour of late November 2026 and the joint
+> industry statement of 2 Dec 2026 backing the NIST post-quantum migration.
+> NIST IR 8547 (final, Oct 2026, read through secondary sources only)
+> deprecates every quantum-vulnerable public-key algorithm after 2030 and
+> disallows it after 2035. Plan for earlier than that.
 
 ## Why now
 
@@ -42,7 +44,7 @@ post-quantum as a side effect. That is the centre of this plan.
 | Agent encryption key | X25519 secret = `blake3(context, vault proof)` | Recovered from the published public half |
 | Vault / local DB key | Random DEK, wrapped under `blake3(context, vault proof)`; XChaCha20-Poly1305 (`lib/src/vault/secret_envelope.rs`) | Holds, see below |
 | Account recovery envelope | AES-GCM under Argon2id(recovery code) or passkey PRF (`recovery.ts`, saas) | Holds (symmetric) |
-| Iroh node id, QUIC | Ed25519 node key, classical key exchange (iroh 0.35) | Sync traffic harvestable; node impersonation |
+| Iroh node id, QUIC | Ed25519 node key. Since iroh 1.7 the default build includes the hybrid X25519MLKEM768 key exchange (feature `tls-ring-ml-kem`, on in our build; not measured on a connection) | Node impersonation; traffic harvestable only where the exchange falls back to X25519 |
 | TLS | rustls 0.23 with the `ring` provider; atomic.place behind a reverse proxy | Harvestable unless the hybrid group is negotiated |
 | Passkeys, Google/Apple sign-in, push (RS256), app store and Tauri updater signing | Third-party algorithms | Follows the platforms; authentication only, nothing to harvest |
 
@@ -57,71 +59,44 @@ over to ML-DSA, whose default signing is randomised.
 
 ## Design
 
-### 1. Agent identity v2: the id is a hash, the keys can change
+### 1. Agent identity: the keys can change
+
+Worked out in [`agent-key-rotation.md`](./agent-key-rotation.md). In short: an
+agent commits to the hash of its next key set, and only somebody who can reveal
+that set can replace the key. What changed from the December text:
+
+- Existing agents keep their id and get a key log. A new id plus a succession
+  record would rest on the same Ed25519 signature, so it would protect nothing
+  more, and every place that compares agents would have to know both ids.
+- The newly revealed keys sign a rotation, not the current ones.
+- The root seed is never on a device. With the root there, a thief would also
+  have the next keys.
+- The log has its own storage and is not a property on the Agent resource.
+
+New agents whose first key set holds a post-quantum key do need an id that is a
+hash, because such a key does not fit in an id:
 
 ```text
 atomic:agent:{base64url(0x02 || blake3(inception))}     33 bytes, 44 chars
 ```
 
-A v1 id decodes to exactly 32 bytes, so the two forms cannot be confused and
-parsers keep accepting v1 forever (same stance as `did:ad:`).
+The **inception** is a small binary record with the first key set and the hash of
+the next one. An id of today decodes to 32 bytes, so the two forms cannot be
+confused. This ships with section 5.
 
-The **inception** is a small binary record, in the style of the genesis cert:
+### 2. The Ed25519 cutoff
 
-- version byte;
-- one or more signing keys, each `(algorithm tag, public key)`;
-- one or more key-agreement keys, each `(algorithm tag, public key)`;
-- `next`: the **hash** of a recovery key set that is not yet revealed.
-
-The id is the hash of the inception, so it fits in an identifier whatever the
-key size (an ML-DSA-65 public key is 1952 bytes, a signature 3309).
-
-A **rotation** is a record signed by the current keys that reveals the key set
-committed in `next`, installs it, and commits to a new `next`. The chain of
-records is the agent's **key log**. Because `next` is only a hash, a broken
-signature algorithm does not let an attacker rotate: they would need the
-unrevealed keys. This is KERI's pre-rotation, and it is what makes the scheme
-safe to deploy with Ed25519 still in the first key set.
-
-What this buys beyond post-quantum:
-
-- a leaked or lost secret is recoverable (rotate with the recovery set);
-- one key per device, revocable one at a time, instead of one shared secret
-  (the "delegation" that `identity-bring-along.md` names as the long-term fix);
-- algorithm agility: the next change of algorithm is a rotation, not a new
-  identity.
-
-What it costs: verifying a v2 signature needs the key log, so "the public key
-is in the id, no lookup" is gone. The log is small and travels with the data:
-it lives on the Agent resource, a commit names the key it was signed with
-(hash of the public key), and a drive carries the key logs of the agents that
-wrote to it, the way it already caches agent metadata. Offline verification
-keeps working; a commit from an agent whose log the peer has never seen is
-rejected until the log arrives.
-
-**Fork handling.** Two valid rotations from the same state is a conflict that a
-CRDT cannot merge. Rule: the first rotation a drive's main server accepts wins
-for that drive; a peer that sees a competing one flags the agent instead of
-choosing. This leans on "one main server per shared drive", and makes that
-server the arbiter of identity for its drive (accepted, see Decisions).
-
-### 2. Moving a v1 agent to v2
-
-The v1 key signs a **succession** record: "`atomic:agent:{v1}` continues as
-`atomic:agent:{v2}`". Stores canonicalise v1 to v2 at the same boundary that
-already rewrites `did:ad:` to `atomic:`, so ACLs, `createdBy` and membership
-lists keep working without rewriting signed bytes.
-
-A succession is only trusted if the store saw it before that store's Ed25519
-cutoff (a config date, later a default). After the cutoff a v1-only signature
-is rejected for new writes. This is why the path must ship early: every
-succession recorded before the cutoff is one identity that survives it.
+A seal (the first record of a key log) is signed with Ed25519, so it is only
+trusted if the store saw it before that store's cutoff (a config date, later a
+default). After the cutoff an agent without a log can no longer write. This is
+why saving a recovery code must ship early: every seal recorded before the cutoff
+is one identity that survives it.
 
 ### 3. Ids that are signatures become hashes
 
 `atomic:commit:{signature}` and `atomic:{genesis signature}` cannot hold a
 3 kB signature. New ones become `blake3` of the signed bytes, with a version
-byte, and the signature travels beside them (genesis cert v3, compact envelope
+byte, and the signature travels beside them (genesis cert v4, compact envelope
 tag 3 with a 33-byte signer and a key id).
 
 **Old ids.** They stay valid names forever. An existing resource id remains
@@ -161,12 +136,12 @@ sign a batch (one signature over a hash chain of the drain), or FN-DSA
 
 ### 6. Stop deriving secrets from signatures
 
-v2 agents derive everything from one 32-byte root seed with `blake3`
-contexts: signing keys, KEM keys, vault KEK. The "vault proof" stays for v1
-agents only. In the browser the seed is extractable and stored wrapped by the
-non-extractable device key (`lib/src/device_key.rs`), which gives up the
-"signing key never leaves WebCrypto" property the proof was built for
-(accepted, see Decisions).
+Everything after an agent's first key is derived from a seed with `blake3`
+contexts: signing keys, KEM keys, vault KEK. The vault proof stays for what was
+encrypted under the first key. While the daily signing key is still Ed25519 the
+browser can keep it in WebCrypto, non-extractable, as now. Only a daily ML-DSA
+key needs the seed stored readable and wrapped by the device key
+(`lib/src/device_key.rs`; accepted, see Decisions).
 
 ### 7. Transport and third parties
 
@@ -174,9 +149,9 @@ non-extractable device key (`lib/src/device_key.rs`), which gives up the
   lockfile at 1.17) to get the `X25519MLKEM768` group for outbound and for
   self-hosted inbound. Verify what atomic.place and atomicdata.dev negotiate
   today at the proxy.
-- Iroh: follow upstream; record which release brings a post-quantum handshake.
-  Until then, sync over Iroh is the one channel where plaintext drive content
-  is harvestable in transit.
+- Iroh: 1.7, in use since December, has the post-quantum key exchange in its
+  default build. Still to do: a test that a connection between two of our nodes
+  really negotiates it.
 - Tauri updater (minisign, Ed25519): a forged update is code execution, but
   only once the break exists. Track Tauri; no action now.
 - Fediverse `rsa-sha256`, Google/Apple RS256, FCM, passkeys: follow the
@@ -214,16 +189,13 @@ ML-DSA can ever be the *only* signature; hybrid makes it not matter for now.
   - [ ] The Flutter app does not publish `hybridEncryptionKey` (it does not
         publish `encryptionKey` either); a Flutter-only agent keeps a
         conversation classical.
-- [ ] **2. Agent v2** (sections 1, 2, 6): inception and rotation records with
-      golden vectors, key log on the Agent resource, verifier, succession from
-      v1, canonicalisation, recovery flow in the account service. Spec in
-      `docs/src/identifiers.md` and `docs/src/agents.md` first.
-- [ ] **3. Hash ids** (section 3): genesis cert v3, envelope tag 3. Can ride
-      with step 2.
+- [ ] **2. Replaceable agent keys** (sections 1, 2, 6): steps A to C in
+      [`agent-key-rotation.md`](./agent-key-rotation.md).
+- [ ] **3. Hash ids** (section 3): genesis cert v4, envelope tag 3. Certificate
+      v3 is the one in step 2. Ships with step 4.
 - [ ] **4. Hybrid signatures and the Ed25519 cutoff** (section 5).
 
-Steps 1 and 2 are independent. Step 1 is days; step 2 is the large one and
-touches every client.
+Steps 1 and 2 are independent. Step 2 is the large one and touches every client.
 
 ## Decisions (Joep, 3 Dec 2026)
 
@@ -235,7 +207,9 @@ touches every client.
 2. **Fork rule.** The first rotation a drive's main server accepts wins for
    that drive. Other peers do not choose; they flag the agent.
 3. **One root seed.** All keys of a v2 agent derive from it; in the browser it
-   is wrapped by the device key. No signature-as-secret for v2.
+   is wrapped by the device key. No signature-as-secret for v2. (Refined in
+   `agent-key-rotation.md`: a device holds the seed of the current key, never the
+   root, because the root also gives the next keys.)
 4. **No Ed25519 cutoff date yet.** Build the succession path first. The cutoff
    becomes a default setting that a self-hoster may move.
 5. **No per-device keys in the first version.** One key set per agent; the
