@@ -37,7 +37,6 @@ iroh-mdns-address-lookup = { version = "0.6.1", optional = true }
 # nothing else in the crate needs the OS hostname.
 hostname = { version = "0.4", optional = true }
 pkarr = { version = "5.0.3", default-features = false, features = [
-  "relays",
   "keys",
   "signed_packet",
 ], optional = true }
@@ -138,9 +137,6 @@ bytes = { version = "1", optional = true }
 # Reads the machine id (`sync::machine`).
 [target.'cfg(windows)'.dependencies]
 windows-registry = { version = "0.6.1", optional = true }
-
-[target.'cfg(target_os = "android")'.dependencies]
-rustls-native-certs = "0.8"
 
 [features]
 config = ["directories", "toml"]
