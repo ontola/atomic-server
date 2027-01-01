@@ -1021,6 +1021,22 @@ msgid "Remove this device's data"
 msgstr "Gegevens van dit apparaat verwijderen"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Install on watch"
+msgstr "Installeer op horloge"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Tick off tasks on your watch"
+msgstr "Vink taken af op je horloge"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Look at your watch to finish installing."
+msgstr "Rond de installatie af op je horloge."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "That did not work: is your watch on?"
+msgstr "Dat lukte niet: staat je horloge aan?"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Provider, credits, model and usage"
 msgstr "Aanbieder, credits, model en gebruik"
 
