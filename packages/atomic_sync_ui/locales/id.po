@@ -1021,6 +1021,22 @@ msgid "Remove this device's data"
 msgstr "Hapus data perangkat ini"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Install on watch"
+msgstr "Instal di jam tangan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Tick off tasks on your watch"
+msgstr "Centang tugas di jam tangan Anda"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Look at your watch to finish installing."
+msgstr "Lihat jam tangan Anda untuk menyelesaikan instalasi."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "That did not work: is your watch on?"
+msgstr "Itu tidak berhasil: apakah jam tangan Anda menyala?"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Provider, credits, model and usage"
 msgstr "Penyedia, kredit, model, dan penggunaan"
 
