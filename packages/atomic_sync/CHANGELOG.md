@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `ChangeRecorder` undoes what a piece of code, such as an assistant's tool, wrote
+  through a `Store`, also over several resources, and leaves later edits by
+  others alone.
 * `CalendarFeed`: a calendar that other calendar apps subscribe to, made by
   the server from resources with a date.
   `StoreBackend.signCalendarFeed` is new: implementers must add it.

@@ -9,6 +9,7 @@ import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
 import { SkipNav } from './SkipNav';
 import { ShareDialogHost } from './Share/ShareDialogHost';
+import { DeleteQuestionHost } from './DeleteQuestion/DeleteQuestionHost';
 import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
 import { TaskGuideHost } from './MyTasks/TaskGuideHost';
@@ -104,6 +105,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
   return (
     <RightPanelProvider
       scope={JSON.stringify([agent?.subject, drive, hideGlobalChrome])}
+      undecidedScope={JSON.stringify([agent?.subject, '', hideGlobalChrome])}
     >
       <AISidebarContextProvider>
         <AppVerifierProvider>
@@ -159,6 +161,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
              * because its items need the AI-sidebar and dialog contexts. */}
             {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
+            {/* Not in the mobile app: the assistant's page is never shown there,
+             * so a question would wait forever. */}
+            {!embedded && <DeleteQuestionHost />}
             <AssignDialogHost />
             <SaveWorkDialogHost />
             <TaskGuideHost />
@@ -283,6 +288,9 @@ const barsHeight = (p: {
     ? `2 * ${p.theme.heights.breadCrumbBar}`
     : p.theme.heights.breadCrumbBar;
 
+/** The page is there at once, without fading in. */
+const startsShown = () => isRunningInTauri() || isEmbedded();
+
 const SideBarWrapper = styled.div<{
   top: boolean;
   fullViewportContent?: boolean;
@@ -316,9 +324,11 @@ const SideBarWrapper = styled.div<{
   right: 0;
 
   opacity: 1;
-  transition: ${isRunningInTauri() ? 'none' : 'opacity 0.3s ease-out'};
+  /* Not in the Flutter app either: it covers the page until there is content,
+     and a fade after that shows an empty page without its back arrow. */
+  transition: ${() => (startsShown() ? 'none' : 'opacity 0.3s ease-out')};
   @starting-style {
-    opacity: ${isRunningInTauri() ? 1 : 0};
+    opacity: ${() => (startsShown() ? 1 : 0)};
   }
 
   @media print {

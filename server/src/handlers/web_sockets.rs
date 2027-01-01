@@ -58,7 +58,7 @@ static CONNECTION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn new_connection_id() -> String {
     let n = CONNECTION_COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("ws-{n}")
+    format!("{}{n}", atomic_lib::sync::engine::CLIENT_SOURCE_PREFIX)
 }
 
 /// Upgrade an HTTP request to a WebSocket connection.
@@ -82,6 +82,11 @@ pub async fn web_socket_handler(
     // does). The browser signs exactly this as `AUTH.requestedSubject`.
     let request_origin = Some(crate::context::RequestContext::new(&req, &appstate).origin);
 
+    let scope = match for_agent {
+        ForAgent::Public => Scope::Untouched,
+        _ => Scope::Full,
+    };
+
     let result = WsResponseBuilder::new(
         WebSocketConnection {
             hb: Instant::now(),
@@ -91,6 +96,7 @@ pub async fn web_socket_handler(
             fragments: None,
             commit_monitor_addr: appstate.commit_monitor.clone(),
             agent: for_agent,
+            scope,
             store: appstate.store.clone(),
             connection_id: new_connection_id(),
             vector_search_state: appstate.vector_search_state.clone(),
@@ -148,6 +154,7 @@ pub struct WebSocketConnection {
     fragments: Option<(bool, Vec<u8>)>,
     commit_monitor_addr: Addr<CommitMonitor>,
     agent: ForAgent,
+    scope: Scope,
     store: Db,
     /// Unique-per-process identifier. Threaded through `CommitOpts` into
     /// `CommitResponse` and the emitted `DbEvent`s, so the commit monitor
@@ -171,6 +178,44 @@ pub struct WebSocketConnection {
     /// Reconcile answers not yet handed to the socket writer. See
     /// [`PacedFrames`].
     paced: PacedFrames,
+}
+
+/// What a connection may be used for.
+enum Scope {
+    /// Nothing was asked yet, so it can still become [`Scope::Replication`].
+    Untouched,
+    /// Everything, within the rights of its agent.
+    Full,
+    /// Opened with a replication proof: another server copies this one drive
+    /// here for its owner, and may do nothing else as that owner. For good, also
+    /// when the proof is refused. Holds the drive, and when the proof arrived.
+    Replication(String, Instant),
+}
+
+/// The other server stops a copy after this long too.
+const REPLICATION_LIMIT: Duration = atomic_lib::sync::replicate::TOTAL_TIMEOUT;
+
+/// Whether a session opened with a replication proof for `drive`, this long
+/// ago, may send a binary frame: only what a push of that drive takes.
+fn replication_allows(drive: &str, age: Duration, bin: &[u8]) -> bool {
+    use atomic_lib::identifiers::canonicalize_scheme;
+    use ws_v2::tag;
+
+    let same_drive = |other: &str| canonicalize_scheme(other) == canonicalize_scheme(drive);
+
+    age < REPLICATION_LIMIT
+        && match bin[0] {
+            tag::HELLO | tag::KEEPALIVE => true,
+            // `subjects` could name resources outside the drive.
+            tag::SYNC => ws_v2::decode_sync(&bin[1..])
+                .is_some_and(|sync| sync.subjects.is_none() && same_drive(&sync.drive)),
+            tag::SYNC_PUSH => {
+                ws_v2::peek_sync_push(bin).is_some_and(|(drive, _, _)| same_drive(drive))
+            }
+            // Only stored when this server asked for exactly these bytes.
+            tag::BLOB_RESPONSE => true,
+            _ => false,
+        }
 }
 
 #[derive(Message)]
@@ -422,9 +467,55 @@ impl WebSocketConnection {
         false
     }
 
+    /// Whether the [`Scope`] of this connection has room for a binary frame.
+    ///
+    /// A replication proof sets the scope as soon as it arrives, not once it is
+    /// verified: frames run side by side. For the same reason it must come
+    /// first, or a subscription still being answered would go on as the owner.
+    fn scope_allows(&mut self, bin: &[u8]) -> bool {
+        use ws_v2::tag;
+
+        if let Scope::Replication(drive, since) = &self.scope {
+            return replication_allows(drive, since.elapsed(), bin);
+        }
+        if bin[0] == tag::AUTH {
+            if let Some(drive) = atomic_lib::sync::engine::replication_proof_drive(&bin[1..]) {
+                let untouched = matches!(self.scope, Scope::Untouched);
+                if untouched {
+                    self.scope = Scope::Replication(drive, Instant::now());
+                }
+                return untouched;
+            }
+        }
+        if !matches!(bin[0], tag::HELLO | tag::KEEPALIVE) {
+            self.scope = Scope::Full;
+        }
+        true
+    }
+
+    fn refuse_out_of_scope(&self, what: &str, ctx: &mut ws::WebsocketContext<Self>) {
+        tracing::debug!("ws {}: {what} is out of scope", self.connection_id);
+        let message = match &self.scope {
+            Scope::Replication(drive, _) => format!(
+                "This session can only copy {drive} here, for {} minutes: refused {what}",
+                REPLICATION_LIMIT.as_secs() / 60
+            ),
+            _ => "A replication proof must be the first thing on a connection".into(),
+        };
+        ctx.binary(ws_v2::encode_error(
+            0,
+            ws_v2::error_code::AUTH_FAILED,
+            &message,
+        ));
+    }
+
     /// Handle a binary v2 frame.
     fn handle_binary(&mut self, bin: &[u8], ctx: &mut ws::WebsocketContext<Self>) {
         if bin.is_empty() {
+            return;
+        }
+        if !self.scope_allows(bin) {
+            self.refuse_out_of_scope(&format!("frame 0x{:02x}", bin[0]), ctx);
             return;
         }
         // One root span per frame worth timing; inert unless export is on.
@@ -454,6 +545,7 @@ impl WebSocketConnection {
                 let bin_vec = bin.to_vec();
                 let request_origin = self.request_origin.clone();
                 let nonce = self.auth_nonce.clone();
+                let replication = matches!(self.scope, Scope::Replication(..));
                 let started = timer.clone();
                 let span = timer.span();
                 ctx.spawn(
@@ -477,12 +569,23 @@ impl WebSocketConnection {
                                 .into_iter()
                                 .flatten()
                                 .collect();
+                        use atomic_lib::sync::engine::{AuthBinding, AuthChallenge};
+                        // Whoever signed a replication proof is not on this
+                        // connection and never saw its nonce.
+                        let (binding, challenge) = if replication {
+                            (AuthBinding::Replication(&accepted), AuthChallenge::None)
+                        } else {
+                            (
+                                AuthBinding::Origins(&accepted),
+                                AuthChallenge::Issued(&nonce),
+                            )
+                        };
                         let responses = atomic_lib::sync::engine::handle_auth_frame(
                             &bin_vec[1..],
                             &store,
                             &mut agent,
-                            atomic_lib::sync::engine::AuthBinding::Origins(&accepted),
-                            atomic_lib::sync::engine::AuthChallenge::Issued(&nonce),
+                            binding,
+                            challenge,
                         )
                         .await;
                         (responses, agent)
@@ -546,7 +649,8 @@ impl WebSocketConnection {
                 // speaks in its HELLO: a client that predates the rename
                 // gets `did:ad:` back, not a scheme it cannot parse.
                 let wire =
-                    atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
+                    atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities)
+                        .with_unsigned_removals();
                 let tag = bin[0];
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
@@ -785,6 +889,11 @@ impl WebSocketConnection {
     /// Handle the remaining text messages (Loro and presence subscriptions,
     /// the drive inventory, index status).
     fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
+        if matches!(self.scope, Scope::Replication(..)) {
+            self.refuse_out_of_scope("text", ctx);
+            return;
+        }
+        self.scope = Scope::Full;
         let timer = FrameTimer::new(|| crate::telemetry::classify_text(text));
         if let Some(json) = text.strip_prefix("SUBSCRIBE_INDEX_STATUS ") {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
@@ -1232,6 +1341,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replication_session_ends() {
+        let drive = "atomic:drive";
+        for frame in [
+            ws_v2::encode_sync_probe(drive, ""),
+            ws_v2::encode_sync_push(drive, &[], true),
+            ws_v2::encode_blob_response(&[0; 32], b"x"),
+            ws_v2::encode_keepalive(),
+        ] {
+            let last_moment = REPLICATION_LIMIT - Duration::from_secs(1);
+            assert!(replication_allows(drive, last_moment, &frame));
+            assert!(!replication_allows(drive, REPLICATION_LIMIT, &frame));
+        }
+    }
 
     #[test]
     fn reads_do_not_hold_the_worker() {

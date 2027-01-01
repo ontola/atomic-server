@@ -1024,9 +1024,11 @@ mod tests {
 
     /// A file backend without redb's `flock`, standing in for a platform
     /// where the lock does not keep a second handle out.
+    #[cfg(unix)]
     #[derive(Debug)]
     struct UnlockedFile(std::fs::File);
 
+    #[cfg(unix)]
     impl redb::StorageBackend for UnlockedFile {
         fn len(&self) -> Result<u64, std::io::Error> {
             Ok(self.0.metadata()?.len())
@@ -1045,6 +1047,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn unlocked(path: &std::path::Path) -> Database {
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -1062,6 +1065,7 @@ mod tests {
     /// open. Dropping it trims the file to what that handle thinks is free,
     /// which cuts off what the first handle wrote and still uses. (redb 4.1
     /// then left a header describing more file than there is.)
+    #[cfg(unix)]
     #[test]
     fn a_second_handle_on_an_open_file_cuts_off_the_first_ones_data() {
         let path = temp_path("second-handle");
@@ -1349,6 +1353,7 @@ mod tests {
         written.expect("a commit freed a page that a reader still holds");
     }
 
+    #[cfg(unix)]
     #[derive(Clone, Copy, Debug)]
     enum Fault {
         Write(std::io::ErrorKind),
@@ -1357,9 +1362,11 @@ mod tests {
     }
 
     /// A store file that fails on demand.
+    #[cfg(unix)]
     #[derive(Debug)]
     struct FaultyFile(UnlockedFile, Arc<std::sync::Mutex<Option<Fault>>>);
 
+    #[cfg(unix)]
     impl FaultyFile {
         fn check_write(&self) -> std::io::Result<()> {
             match *self.1.lock().unwrap() {
@@ -1370,6 +1377,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl redb::StorageBackend for FaultyFile {
         fn len(&self) -> std::io::Result<u64> {
             self.0.len()
@@ -1396,6 +1404,7 @@ mod tests {
 
     /// A store with `kept` on disk, reopened on a file that starts failing
     /// when the returned fault is set.
+    #[cfg(unix)]
     fn faulty_store(path: &std::path::Path) -> (RedbStore, Arc<std::sync::Mutex<Option<Fault>>>) {
         let store = RedbStore::new_file(path).unwrap();
         store.insert(Tree::PluginMeta, b"kept", b"1").unwrap();
@@ -1432,6 +1441,7 @@ mod tests {
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_lazy_scan_ends_with_one_error_when_a_row_cannot_be_read() {
         for reverse in [false, true] {
@@ -1453,6 +1463,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_disk_write_is_recorded_and_a_reopen_repairs_it() {
         for (kind, disk_full) in [
@@ -1492,6 +1503,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_disk_read_is_recorded_by_the_next_flush() {
         let path = temp_path("read-fault");
@@ -1507,6 +1519,7 @@ mod tests {
 
     /// A scan used to leave out the rows it could not read, and since redb 4.3
     /// it would never have ended.
+    #[cfg(unix)]
     #[test]
     fn a_scan_that_meets_a_failed_disk_read_ends_with_the_error() {
         type Scan = fn(&RedbStore) -> KvIter;
@@ -1533,6 +1546,7 @@ mod tests {
 
     /// The durable-flush thread used to die on a panic in redb, and the
     /// process went on without anything reaching the disk.
+    #[cfg(unix)]
     #[test]
     fn a_panic_in_the_durable_flush_is_recorded() {
         let path = temp_path("panic-fault");

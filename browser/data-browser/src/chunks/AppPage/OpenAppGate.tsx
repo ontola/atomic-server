@@ -14,6 +14,8 @@ interface OpenAppGateProps {
   drive: string;
   /** The signed-in account; empty when there is none. */
   account: string;
+  /** The table it is a tab of, or the page it shows, which it may read. */
+  place?: string;
   /** What `children` runs. Mount a new gate for other code. */
   code: AppCode;
   /** The person agreed, but `code` can no longer be loaded: get it again. */
@@ -29,6 +31,7 @@ interface OpenAppGateProps {
 export function OpenAppGate({
   app,
   drive,
+  place,
   account,
   code,
   onExpired,
@@ -76,6 +79,7 @@ export function OpenAppGate({
     <OpenAppQuestion
       app={app}
       driveName={driveName}
+      place={place}
       changed={hash && opened ? { code: resource, account } : undefined}
       onOpen={open}
     />
@@ -85,11 +89,13 @@ export function OpenAppGate({
 function OpenAppQuestion({
   app,
   driveName,
+  place,
   changed,
   onOpen,
 }: {
   app: string;
   driveName?: string;
+  place?: string;
   /** Set when the account opened the app before, with other code. */
   changed?: { code: string; account: string };
   onOpen: () => void;
@@ -108,23 +114,44 @@ function OpenAppQuestion({
           <>
             <Text>The code of this app changed since you last opened it.</Text>
             <LastEdit {...changed} />
-            <Text>
-              Once open, it can read everything you can read, also in your other
-              drives. Only open it if you trust who changed it.
-            </Text>
+            <CanRead place={place} />
+            <Text>Only open it if you trust who changed it.</Text>
           </>
         ) : (
-          <Text>
-            Someone else may have made this app. Once open, it can read
-            everything you can read, also in your other drives. Only open it if
-            you trust who made it.
-          </Text>
+          <>
+            <Text>Someone else may have made this app.</Text>
+            <CanRead place={place} />
+            <Text>Only open it if you trust who made it.</Text>
+          </>
         )}
         <Row>
           <Button onClick={onOpen}>Open app</Button>
         </Row>
       </Column>
     </ContainerNarrow>
+  );
+}
+
+/** What the app can read once it is open (`AppReads`). */
+function CanRead({ place }: { place?: string }): React.JSX.Element {
+  return place ? (
+    <CanReadHere place={place} />
+  ) : (
+    <Text>
+      It can read its own data, and what you already let it read. It asks you
+      before it reads anything else.
+    </Text>
+  );
+}
+
+function CanReadHere({ place }: { place: string }): React.JSX.Element {
+  const [title] = useTitle(useResource(place));
+
+  return (
+    <Text>
+      It can read its own data, “{title}” with everything in it, and what you
+      already let it read. It asks you before it reads anything else.
+    </Text>
   );
 }
 

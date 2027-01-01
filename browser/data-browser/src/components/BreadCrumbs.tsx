@@ -1,5 +1,13 @@
 import { styled } from 'styled-components';
-import { core, useResource, useString, useTitle } from '@tomic/react';
+import {
+  core,
+  server,
+  useResource,
+  useString,
+  useTitle,
+  type Resource,
+} from '@tomic/react';
+import { UNNAMED_DRIVE } from '../helpers/driveDisplayName';
 import { Fragment, useLayoutEffect, useRef, type JSX } from 'react';
 
 export type BreadCrumbsProps = {
@@ -20,6 +28,9 @@ export type CrumbHint = {
   /** The task this was opened for: its bar shows above the resource. It can be
    * the resource itself, or what the task is about (a commented document). */
   task?: string;
+  /** The comment on it (`<page>#<key>`) this was opened for: the Comments
+   * panel shows at it. */
+  comment?: string;
   /** Opened to share it: the Share dialog shows over it. */
   share?: string;
 };
@@ -38,6 +49,9 @@ export function setCrumbHint(subject: string, hint?: CrumbHint): void {
     });
   }
 }
+
+/** The drive the host app opened `subject` in, as far as it said so. */
+export const hintedDrive = (subject: string) => hints.get(subject)?.parent;
 
 /** Stops a (broken) parent cycle from rendering forever. */
 const MAX_DEPTH = 16;
@@ -96,11 +110,20 @@ function Crumbs({
   const resource = useResource(subject, { allowIncomplete: true });
   const [read] = useTitle(resource);
   const [readParent] = useString(resource, core.properties.parent);
-  // Not read yet: what the app said it is.
+  const told = hints.get(subject);
+  // Not read yet, or not on this device: what the app said it is.
   const hint =
-    resource.loading || resource.new ? hints.get(subject) : undefined;
-  const title = hint?.title || read;
-  const parent = readParent ?? hint?.parent;
+    resource.loading || resource.new || resource.error ? told : undefined;
+  // Without a name to read, the title is the subject: an id, not a name.
+  const unnamed = !resource.loading && isIdentifierTitle(read);
+  const title =
+    hint?.title ||
+    (unnamed && !current ? told?.title || unnamedAncestor(resource) : read);
+  // The drive the app opened it in is where a row was tapped. For something
+  // shared with the person (#3371) that is not where it is, and what may not
+  // be read has no parent to show.
+  const parent =
+    readParent ?? (resource.isUnauthorized() ? undefined : hint?.parent);
 
   const hidden = !current && (resource.error || resource.isUnauthorized());
 
@@ -135,6 +158,22 @@ function Crumbs({
       )}
     </Fragment>
   );
+}
+
+const isIdentifierTitle = (title: string) => /^(atomic|did):/.test(title);
+
+/** What to call an ancestor that has no name here. A drive the person may
+ * read is a drive without a name. Something of which nothing could be read
+ * only lent them what is under it: that is where a share comes from. Anything
+ * else is their own page or folder without a title. */
+function unnamedAncestor(resource: Resource): string {
+  const classes = resource.getClasses();
+
+  if (resource.error || resource.isUnauthorized() || classes.length === 0) {
+    return 'Shared with me';
+  }
+
+  return classes.includes(server.classes.drive) ? UNNAMED_DRIVE : 'Untitled';
 }
 
 const Scroller = styled.nav`

@@ -130,3 +130,31 @@ describe('serverURLStorage.chosenOverEmbeddedNode', () => {
     }
   });
 });
+
+describe('the server from before one drive moved the app', () => {
+  it('is forgotten for the server the person signs in on', () => {
+    serverURLStorage.setBefore('https://b.example', 'https://a.example');
+    serverURLStorage.setBefore('https://c.example', 'https://a.example');
+    serverURLStorage.forgetBefore('https://b.example');
+    expect(serverURLStorage.getBefore('https://b.example')).toBeUndefined();
+    expect(serverURLStorage.getBefore('https://c.example')).toBe(
+      'https://a.example',
+    );
+  });
+});
+
+describe('servers a drive was not opened on', () => {
+  it('are kept per person and per drive, until asked again', () => {
+    serverURLStorage.decline('me', 'd', 'https://b.example');
+    serverURLStorage.decline('me', 'd', 'https://c.example');
+    serverURLStorage.decline('me', 'd', 'https://b.example');
+    expect(serverURLStorage.getDeclined('me', 'd')).toEqual([
+      'https://c.example',
+      'https://b.example',
+    ]);
+    expect(serverURLStorage.getDeclined('you', 'd')).toEqual([]);
+    expect(serverURLStorage.getDeclined('me', 'e')).toEqual([]);
+    serverURLStorage.forgetDeclined('me', 'd');
+    expect(serverURLStorage.getDeclined('me', 'd')).toEqual([]);
+  });
+});

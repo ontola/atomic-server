@@ -118,8 +118,9 @@ Three layers, each usable without the next:
 2. **`packages/atomic_sync`**: a pure Dart `Store`/`Resource` that rhymes with
    `@tomic/lib` (see its README), over an injectable `StoreBackend`. The app's
    backend is `BridgeStoreBackend` in `packages/atomic_sync_flutter`.
-3. **App-specific APIs**: `AssistantApi` (`packages/atomic_chat`, implemented
-   in `lib/assistant/atomic_assistant_api.dart`) for the screens, and
+3. **App-specific APIs**: `AssistantApi` (`packages/atomic_chat`) for the
+   screens, implemented over an `AtomicStore` in `packages/atomic_chat_store`
+   and completed in `lib/assistant/atomic_assistant_api.dart`, and
    `AtomicClient` (`lib/atomic/`) for sign-in, servers and sync.
 
 The generated bridge files are checked in and CI regenerates them with the
@@ -142,7 +143,7 @@ The typed resource functions, the assistant and home lists (`list_children`,
 `move_resource`, ... in `api/assistant.rs`), `setup`, `load_agent` and the sync
 calls are its methods. The free functions are wrappers over the default
 handle, which `open_db` creates and `state::default_store()` holds
-(`state::db()` is its `Db`), so there is one code path and screens that have
+(`state::db()` is its `Db`; `AtomicStore.defaultStore()` in Dart), so there is one code path and screens that have
 not moved keep working.
 
 ```dart
@@ -198,3 +199,9 @@ such an install stays a separate app until you remove it. A device
 that had a debug-key build under `io.ontola.atomic` cannot install the Play
 version ("another user has already installed an incompatible version") until
 that build is removed for every user on the device.
+
+On iOS the build configuration decides: Debug and Profile are
+`io.ontola.atomic.debug`, "atomic.place (debug)", and Release is the store
+identity. Run on a device with automatic signing: Xcode registers the debug App
+ID for your team the first time. A mailed sign-in link opens the store version,
+because atomic.place names only that one in its `apple-app-site-association`.

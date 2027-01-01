@@ -5,20 +5,29 @@
 use std::sync::Arc;
 
 use atomic_lib::agents::ForAgent;
-use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey};
+use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey, CODE_CHANGED};
+use atomic_lib::db::trees::Tree;
 use atomic_lib::{Db, Storelike};
 
 use crate::appstate::AppState;
+use crate::errors::{AtomicServerError, AtomicServerResult};
 pub use crate::plugins::app_schema::{drive_terms, DriveTerms};
 use crate::plugins::apply::ApplyOptions;
+use crate::plugins::installation::pinned_release;
 use crate::plugins::js_runtime;
+use crate::plugins::manifest::Manifest;
+use crate::plugins::other_servers::{Servers, IN_MANIFEST};
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
+use crate::plugins::run_places::{Place, WithoutHost};
 use crate::plugins::store_host::StoreApplyHost;
 
 /// How often to look for work. Well below the minimum interval a plugin may
 /// ask for, so a run is late by seconds rather than by a whole period.
 const TICK_SECONDS: u64 = 15;
+
+/// What a schedule or trigger says when the server stopped during its run.
+pub(crate) const INTERRUPTED: &str = "Run interrupted; reconcile its effects before reactivating";
 
 /// The source of a plugin, resolved through the drive's ontology.
 pub async fn plugin_source(store: &Db, drive: &str, plugin: &str) -> Option<String> {
@@ -112,6 +121,20 @@ pub async fn run_due(appstate: &AppState) -> usize {
                 }
             }
         }
+        if refusal_is_over(
+            Code::current(&appstate.store, "schedule", &key.drive, &key.plugin),
+            schedule.last_error.as_ref(),
+            schedule.auto_apply.as_ref(),
+            schedule.run_as.as_ref(),
+        )
+        .await
+        {
+            schedule.last_error = None;
+            if let Err(e) = appstate.store.set_plugin_schedule(&key, &schedule) {
+                tracing::warn!(plugin = %key.plugin, "could not save schedule: {e}");
+                continue;
+            }
+        }
         // Advanced before the run, not after: a plugin that hangs or panics
         // must not be picked up again on the next tick and every tick after.
         let action_waits = schedule
@@ -148,19 +171,40 @@ pub async fn run_due(appstate: &AppState) -> usize {
                 }
             }
         }
+        // Before the run is claimed: a server that stops while this waits must
+        // not find an interrupted run when it starts again.
+        let Some(place) = super::run_places::take(&key.drive).await else {
+            // Stays due for the next tick.
+            continue;
+        };
+        // That can take a while. Changed or turned off meanwhile, or taken
+        // over by another node: the next tick looks again.
+        let unchanged = appstate
+            .store
+            .get_plugin_schedule(&key)
+            .is_ok_and(|stored| stored.as_ref() == Some(&schedule));
+        if !unchanged
+            || !appstate
+                .leases
+                .holds(&appstate.store, &key.drive, &key.plugin)
+                .await
+        {
+            continue;
+        }
         if !resuming {
             schedule.advance(now);
         }
         let run_at = schedule.last_run_at.unwrap_or(now);
         schedule.running = true;
-        schedule.last_error =
-            Some("Run interrupted; reconcile its effects before reactivating".into());
+        schedule.last_error = Some(INTERRUPTED.into());
         if let Err(error) = appstate.store.set_plugin_schedule(&key, &schedule) {
             tracing::warn!(plugin = %key.plugin, %error, "could not claim scheduled run");
             continue;
         }
 
-        match run_one(appstate, &key).await {
+        let outcome = run_one(appstate, &place, &key).await;
+        drop(place);
+        match outcome {
             Ok(verdict) if super::actions::waits(&verdict).is_some() => {
                 schedule.record_verdict(verdict);
                 schedule.next_run_at = now;
@@ -268,11 +312,12 @@ pub(crate) async fn apply_recorded(
     let parsed: serde_json::Value =
         serde_json::from_str(verdict).map_err(|e| format!("the verdict is not JSON: {e}"))?;
 
-    let mut host = StoreApplyHost::for_installation(
+    let mut host = StoreApplyHost::unattended(
         &appstate.store,
         drive,
         plugin,
         ForAgent::AgentSubject(atomic_lib::Subject::from_raw(&grant.agent, None)),
+        servers_shown(&appstate.store, kind, drive, plugin, grant)?,
     )
     .await?;
 
@@ -302,10 +347,15 @@ pub(crate) async fn apply_recorded(
 
     let summary = match &report {
         None => "the plan was blocked, so nothing was written".to_string(),
-        Some(report) => format!(
-            "applied {} change(s), {} failed",
-            report.applied, report.failed
-        ),
+        Some(report) => {
+            let error = report.outcomes.iter().find_map(|o| o.error.as_deref());
+            format!(
+                "applied {} change(s), {} failed{}",
+                report.applied,
+                report.failed,
+                error.map(|e| format!(": {e}")).unwrap_or_default()
+            )
+        }
     };
 
     run_log::record_run(&mut host, &terms, plugin, kind, now, &plan, report.as_ref())
@@ -333,10 +383,12 @@ pub(crate) struct PreparedRun {
     pub host: js_runtime::StoreHost,
 }
 
-/// `what` names the consumer ("trigger", "schedule") in the error shown when
-/// nobody authorized its reads.
+/// `what` is the consumer ("trigger", "schedule"): its approved code is checked
+/// here, and the error shown when nobody authorized its reads names it.
+/// `place` is the run's own: reading the manifest runs the source too.
 pub(crate) async fn prepare_run(
     appstate: &AppState,
+    place: &Place,
     drive: &str,
     plugin: &str,
     auto_apply: Option<&AutoApplyGrant>,
@@ -375,12 +427,30 @@ pub(crate) async fn prepare_run(
         .or_else(|| auto_apply.map(|g| &g.agent))
         .ok_or_else(|| format!("reactivate this {what} to authorize its reads"))?
         .clone();
+    let running = code_hash(Some(&agent), Some(&source), &schemas);
+    match approved_code(&appstate.store, what, drive, plugin)? {
+        // Turned on before approvals were kept: what runs first is approved.
+        None => set_approved_code(&appstate.store, what, drive, plugin, &running)?,
+        // Auto-apply runs its own approved release, so that is not compared.
+        Some(approved) if auto_apply.is_none() && approved != running => {
+            return Err(CODE_CHANGED.into())
+        }
+        Some(_) => {}
+    }
+    let manifest = js_runtime::describe_manifest(WithoutHost::In(place), &source).await?;
+    // The code is the approved one, but what it declares is worked out again.
+    let contacts = approved_contacts(&appstate.store, what, drive, plugin)?;
+    if let Some(contacts) = &contacts {
+        Manifest::check_contacts(manifest.as_ref(), contacts)
+            .map_err(|e| format!("{e}; turn this {what} on again to allow it"))?;
+    }
     let host = js_runtime::StoreHost {
-        db: Arc::new(appstate.store.clone()),
+        db: Arc::new(appstate.store.fetching_only_vocabulary()),
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
-        manifest: js_runtime::describe_manifest(&source).await?,
+        manifest,
+        contacts,
     };
     host.validate_binding().await?;
     Ok(PreparedRun {
@@ -391,7 +461,281 @@ pub(crate) async fn prepare_run(
     })
 }
 
-async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String, String> {
+/// Identifies what an unattended run executes, and whom it reads as (no agent:
+/// the code alone).
+fn code_hash(
+    agent: Option<&str>,
+    source: Option<&str>,
+    schemas: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let identity = serde_json::json!([agent, source, schemas]).to_string();
+    blake3::hash(identity.as_bytes()).to_hex().to_string()
+}
+
+/// Kept beside the schedule or trigger rather than in it, so an earlier server
+/// version can still read those. Stays when it is turned off; turning it on
+/// replaces it.
+fn approved_code_key(what: &str, drive: &str, plugin: &str) -> Vec<u8> {
+    format!(
+        "plugin-approved-code/v1/{}",
+        serde_json::json!([what, drive, plugin])
+    )
+    .into_bytes()
+}
+
+fn approved_code(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+) -> Result<Option<String>, String> {
+    let stored = store
+        .kv
+        .get(Tree::PluginMeta, &approved_code_key(what, drive, plugin))
+        .map_err(|e| e.to_string())?;
+    Ok(stored.map(|hash| String::from_utf8_lossy(&hash).into_owned()))
+}
+
+fn set_approved_code(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+    hash: &str,
+) -> Result<(), String> {
+    let key = approved_code_key(what, drive, plugin);
+    store
+        .kv
+        .insert(Tree::PluginMeta, &key, hash.as_bytes())
+        .map_err(|e| e.to_string())
+}
+
+/// The origins the person allowed when they approved the code. Beside that
+/// approval, for the same reason. None from a client that did not send them.
+fn approved_contacts_key(what: &str, drive: &str, plugin: &str) -> Vec<u8> {
+    format!(
+        "plugin-approved-contacts/v1/{}",
+        serde_json::json!([what, drive, plugin])
+    )
+    .into_bytes()
+}
+
+fn approved_contacts(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+) -> Result<Option<Vec<String>>, String> {
+    store
+        .kv
+        .get(
+            Tree::PluginMeta,
+            &approved_contacts_key(what, drive, plugin),
+        )
+        .map_err(|e| e.to_string())?
+        .map(|stored| serde_json::from_slice(&stored).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+/// The servers the person was shown when they turned this on: those they
+/// allowed for a draft, or those the manifest of an installed release names.
+fn servers_shown(
+    store: &Db,
+    kind: &str,
+    drive: &str,
+    plugin: &str,
+    grant: &AutoApplyGrant,
+) -> Result<Servers, String> {
+    let what = if kind == "query" {
+        "trigger"
+    } else {
+        "schedule"
+    };
+    if let Some(contacts) = approved_contacts(store, what, drive, plugin)? {
+        return Ok(Servers::new(contacts, drive, IN_MANIFEST));
+    }
+    let manifest = match &grant.release {
+        Some(id) => {
+            let release = store.get_plugin_release(id).map_err(|e| e.to_string())?;
+            Manifest::parse(release.manifest)?
+        }
+        None => None,
+    };
+    Ok(Servers::of_manifest(manifest.as_ref(), drive))
+}
+
+/// The code and schemas of one schedule or trigger (`what`), read once, to
+/// compare with what a person approved for it.
+pub(crate) struct Code<'a> {
+    store: &'a Db,
+    what: &'static str,
+    drive: &'a str,
+    plugin: &'a str,
+    source: Option<String>,
+    /// Bindings that cannot be read can still be shown as changed. A run stops
+    /// on them by itself.
+    schemas: Result<std::collections::BTreeMap<String, String>, String>,
+}
+
+impl<'a> Code<'a> {
+    /// What the plugin holds now.
+    pub(crate) async fn current(
+        store: &'a Db,
+        what: &'static str,
+        drive: &'a str,
+        plugin: &'a str,
+    ) -> Self {
+        Self {
+            store,
+            what,
+            drive,
+            plugin,
+            source: plugin_source(store, drive, plugin).await,
+            schemas: plugin_schema_bindings(store, drive, plugin).await,
+        }
+    }
+
+    /// The same, holding the reviewed code that `grant` pins.
+    pub(crate) fn reviewed(self, grant: &AutoApplyGrant) -> Result<Self, String> {
+        let id = grant.release.as_ref().ok_or("the grant has no release")?;
+        let release = self
+            .store
+            .get_plugin_release(id)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            source: release.source,
+            schemas: Ok(release.schemas),
+            ..self
+        })
+    }
+
+    fn hash_for(&self, agent: Option<&str>) -> String {
+        let source = self.source.as_deref();
+        match &self.schemas {
+            Ok(schemas) => code_hash(agent, source, schemas),
+            Err(e) => code_hash(agent, source, &[("invalid".into(), e.clone())].into()),
+        }
+    }
+
+    /// Identifies this code, whoever it runs as.
+    pub(crate) fn hash(&self) -> String {
+        self.hash_for(None)
+    }
+
+    /// Refuses when a person approves (`seen`) other code than this.
+    pub(crate) fn expect(&self, seen: Option<&str>) -> AtomicServerResult<()> {
+        if seen.is_some_and(|seen| seen != self.hash()) {
+            return Err(AtomicServerError::bad_request(
+                "The code changed again. Look at the current code before you approve it.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether this is not the code that was approved to run as `run_as`.
+    /// Without an approval nothing changed: the first run records one.
+    pub(crate) fn changed(&self, run_as: Option<&String>) -> Result<bool, String> {
+        Ok(
+            approved_code(self.store, self.what, self.drive, self.plugin)?
+                .is_some_and(|approved| approved != self.hash_for(run_as.map(String::as_str))),
+        )
+    }
+
+    /// Records that `agent` approved this code, and which origins it may
+    /// contact when the person was asked. Later runs execute only that, as
+    /// `agent`. Call it before storing the schedule or trigger itself.
+    pub(crate) fn approve(&self, agent: &str, contacts: Option<&[String]>) -> Result<(), String> {
+        self.set_contacts(contacts)?;
+        let hash = self.hash_for(Some(agent));
+        set_approved_code(self.store, self.what, self.drive, self.plugin, &hash)
+    }
+
+    /// Replaces the origins this approved code may contact.
+    pub(crate) fn set_contacts(&self, contacts: Option<&[String]>) -> Result<(), String> {
+        let key = approved_contacts_key(self.what, self.drive, self.plugin);
+        match contacts {
+            Some(contacts) => {
+                let list = serde_json::to_vec(contacts).map_err(|e| e.to_string())?;
+                self.store.kv.insert(Tree::PluginMeta, &key, &list)
+            }
+            None => self.store.kv.remove(Tree::PluginMeta, &key).map(|_| ()),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// The origins that bind this code, of those a request says the person
+    /// allowed. Refuses when the code names another. An Installation was
+    /// approved as a whole, so none bind it.
+    pub(crate) async fn allowed_contacts(
+        &self,
+        contacts: Option<Vec<String>>,
+    ) -> AtomicServerResult<Option<Vec<String>>> {
+        let Some(contacts) = binding_contacts(self.store, self.plugin, contacts).await? else {
+            return Ok(None);
+        };
+        if let Some(source) = &self.source {
+            let manifest = js_runtime::describe_manifest(WithoutHost::Check, source)
+                .await
+                .map_err(AtomicServerError::bad_request)?;
+            Manifest::check_contacts(manifest.as_ref(), &contacts)
+                .map_err(AtomicServerError::bad_request)?;
+        }
+        Ok(Some(contacts))
+    }
+
+    /// `agent` changed the settings: code that is still approved then runs as
+    /// `agent`, with the origins allowed now if they were sent. False for other
+    /// code, which keeps waiting as it was.
+    pub(crate) fn hand_over(
+        &self,
+        run_as: Option<&String>,
+        agent: &str,
+        contacts: Option<&[String]>,
+    ) -> Result<bool, String> {
+        if self.changed(run_as)? {
+            return Ok(false);
+        }
+        if approved_code(self.store, self.what, self.drive, self.plugin)?.is_some() {
+            let hash = self.hash_for(Some(agent));
+            set_approved_code(self.store, self.what, self.drive, self.plugin, &hash)?;
+        }
+        if contacts.is_some() {
+            self.set_contacts(contacts)?;
+        }
+        Ok(true)
+    }
+}
+
+/// `contacts`, unless `plugin` is an Installation: that runs the release that
+/// was approved when it was installed.
+pub(crate) async fn binding_contacts(
+    store: &Db,
+    plugin: &str,
+    contacts: Option<Vec<String>>,
+) -> AtomicServerResult<Option<Vec<String>>> {
+    if contacts.is_none() || pinned_release(&store.get_resource(&plugin.into()).await?).is_some() {
+        return Ok(None);
+    }
+    Ok(contacts)
+}
+
+/// Whether `last_error` is a refusal that no longer holds: the plugin has its
+/// approved code again. Under auto-apply the approved release runs.
+pub(crate) async fn refusal_is_over(
+    code: impl std::future::Future<Output = Code<'_>>,
+    last_error: Option<&String>,
+    auto_apply: Option<&AutoApplyGrant>,
+    run_as: Option<&String>,
+) -> bool {
+    last_error.is_some_and(|e| e == CODE_CHANGED)
+        && (auto_apply.is_some() || code.await.changed(run_as) == Ok(false))
+}
+
+async fn run_one(
+    appstate: &AppState,
+    place: &Place,
+    key: &PluginScheduleKey,
+) -> Result<String, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
     let schedule = appstate
@@ -406,6 +750,7 @@ async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String,
         host,
     } = prepare_run(
         appstate,
+        place,
         &key.drive,
         &key.plugin,
         schedule.auto_apply.as_ref(),
@@ -502,6 +847,27 @@ pub async fn latest_cursor(store: &Db, drive: &str, plugin: &str) -> Option<Stri
         })
         .max_by_key(|(at, _)| *at)
         .map(|(_, cursor)| cursor)
+}
+
+/// How much unattended plugin work is stored, for the log. Counts only.
+pub fn stored_work(store: &Db) -> String {
+    use atomic_lib::db::trees::Tree;
+    let count = |rows: atomic_lib::db::kv_store::KvIter| {
+        rows.map(|row| row.map(|_| 1))
+            .sum::<Result<usize, _>>()
+            .map_or("an unknown number of".to_string(), |n| n.to_string())
+    };
+    format!(
+        "{} schedules, {} triggers, {} syncs, {} background jobs",
+        count(store.kv.iter_tree(Tree::PluginSchedule)),
+        count(store.kv.iter_tree(Tree::PluginTrigger)),
+        count(
+            store
+                .kv
+                .scan_prefix(Tree::PluginMeta, super::sync_worker::PREFIX)
+        ),
+        super::background::granted(store),
+    )
 }
 
 /// Starts the loop. Does nothing but sleep on a server with no schedules.
@@ -619,6 +985,21 @@ mod tests {
     }
 
     #[actix_rt::test]
+    async fn the_log_counts_stored_work_without_naming_it() {
+        let mut f = fixture("stored_plugin_work").await;
+        write_plugin(&mut f, "Counted").await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "0 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
+        arm(&f, true).await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "1 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
+    }
+
+    #[actix_rt::test]
     async fn finished_schedule_acknowledges_without_replaying_or_reading_old_waits() {
         let mut f = fixture("finished_schedule").await;
         write_plugin(&mut f, "Finished once").await;
@@ -647,10 +1028,11 @@ mod tests {
         assert_eq!(run_due(&f.appstate).await, 0);
     }
 
-    #[actix_rt::test]
-    async fn integration_approval_resumes_same_scheduled_run_without_repeating_write() {
+    /// A scheduled run that waited for an integration action, which a person
+    /// has approved by now, and how often that action was sent.
+    async fn approved_action(name: &str, auto_apply: bool) -> (Fixture, PluginScheduleKey, usize) {
         use atomic_lib::Value;
-        let mut f = fixture("scheduled_action_continuation").await;
+        let mut f = fixture(name).await;
         write_plugin(&mut f, "After approval").await;
         let original = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
             .await
@@ -697,7 +1079,7 @@ mod tests {
             )
             .unwrap();
         plugin.save(&f.appstate.store).await.unwrap();
-        let key = arm(&f, true).await;
+        let key = arm(&f, auto_apply).await;
         assert_eq!(run_due(&f.appstate).await, 1);
         assert_eq!(children_named(&f, &f.drive, "After approval").await, 0);
         assert!(super::super::actions::waits(
@@ -724,6 +1106,7 @@ mod tests {
                     .clone(),
             ),
             manifest: None,
+            contacts: None,
         };
         let p = super::super::actions::proposals(&host)
             .await
@@ -754,9 +1137,52 @@ mod tests {
         )
         .await
         .unwrap();
+        (f, key, provider.0)
+    }
+
+    #[actix_rt::test]
+    async fn a_waiting_run_continues_only_with_the_code_it_started_with() {
+        let (f, key, _) = approved_action("scheduled_action_changed", false).await;
+        let store = &f.appstate.store;
+        let mut plugin = store.get_resource(&f.plugin.as_str().into()).await.unwrap();
+        plugin
+            .set_unsafe(
+                f.terms.property("plugin-source").unwrap().into(),
+                atomic_lib::Value::String("export function run() { return {}; }".into()),
+            )
+            .unwrap();
+        plugin.save(store).await.unwrap();
+        run_due(&f.appstate).await;
+        let schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+        assert!(
+            super::super::actions::waits(schedule.pending_verdict.as_deref().unwrap()).is_some()
+        );
+        let error = schedule.last_error.unwrap();
+        assert!(error.contains("turn it on again"), "{error}");
+
+        // Approving the new code does not drop the run: a new one would not
+        // know which action was already carried out.
+        let code = Code::current(store, "schedule", &key.drive, &key.plugin).await;
+        code.approve(schedule.run_as.as_ref().unwrap(), None)
+            .unwrap();
+        run_due(&f.appstate).await;
+        let schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+        assert_eq!(
+            super::super::actions::waits(schedule.pending_verdict.as_deref().unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
+        let error = schedule.last_error.unwrap();
+        assert!(error.contains("review before continuing"), "{error}");
+    }
+
+    #[actix_rt::test]
+    async fn integration_approval_resumes_same_scheduled_run_without_repeating_write() {
+        let (f, key, writes) = approved_action("scheduled_action_continuation", true).await;
         run_due(&f.appstate).await;
         run_due(&f.appstate).await;
-        assert_eq!(provider.0, 1);
+        assert_eq!(writes, 1);
         assert!(f
             .appstate
             .store
@@ -1073,63 +1499,6 @@ mod tests {
         assert_ne!(commit.get(urls::SIGNER).unwrap().to_string(), server_agent,);
     }
 
-    /// Gives the fixture's plugin an app agent the way `createApp` does: an
-    /// agent resource in the drive's app-identities folder, granted write on
-    /// the plugin. Everything here is ordinary resource data, so a second node
-    /// that syncs the drive has all of it. It does not get the key.
-    async fn issue_app_identity(fixture: &Fixture) -> atomic_lib::agents::Agent {
-        let store = &fixture.appstate.store;
-        let folder = crate::plugins::test_fixture::genesis(
-            store,
-            vec![
-                (
-                    urls::PARENT,
-                    atomic_lib::Value::AtomicUrl(fixture.drive.as_str().into()),
-                ),
-                (
-                    urls::NAME,
-                    atomic_lib::Value::String("App identities".into()),
-                ),
-            ],
-        )
-        .await;
-        let mut drive = store
-            .get_resource(&fixture.drive.as_str().into())
-            .await
-            .unwrap();
-        drive
-            .set_unsafe(
-                fixture.terms.property("app-identities").unwrap().into(),
-                atomic_lib::Value::AtomicUrl(folder.as_str().into()),
-            )
-            .unwrap();
-        drive.save(store).await.unwrap();
-
-        let app_agent = atomic_lib::agents::Agent::new(Some("the app")).unwrap();
-        let mut agent_resource = app_agent.to_resource().unwrap();
-        agent_resource
-            .set_unsafe(
-                urls::PARENT.into(),
-                atomic_lib::Value::AtomicUrl(folder.as_str().into()),
-            )
-            .unwrap();
-        agent_resource.save_locally(store).await.unwrap();
-
-        let mut plugin = store
-            .get_resource(&fixture.plugin.as_str().into())
-            .await
-            .unwrap();
-        plugin
-            .set_unsafe(
-                urls::WRITE.into(),
-                atomic_lib::Value::ResourceArray(vec![app_agent.subject.to_string().into()]),
-            )
-            .unwrap();
-        plugin.save(store).await.unwrap();
-
-        app_agent
-    }
-
     /// ontola/atomic-plugins#41. A node that received an app by sync has its
     /// agent resource but not its key. The run must refuse, not fall back to
     /// signing as this node's own agent.
@@ -1137,7 +1506,7 @@ mod tests {
     async fn an_app_whose_key_is_not_on_this_node_does_not_run() {
         let mut fixture = fixture("app_key_elsewhere").await;
         write_plugin(&mut fixture, "Must not be written as the server").await;
-        let app_agent = issue_app_identity(&fixture).await;
+        let app_agent = crate::plugins::test_fixture::issue_app_identity(&fixture).await;
         assert!(matches!(
             fixture
                 .appstate
@@ -1180,7 +1549,7 @@ mod tests {
     async fn the_same_app_runs_once_its_key_is_on_this_node() {
         let mut fixture = fixture("app_key_here").await;
         write_plugin(&mut fixture, "Written as the app").await;
-        let app_agent = issue_app_identity(&fixture).await;
+        let app_agent = crate::plugins::test_fixture::issue_app_identity(&fixture).await;
         let store = &fixture.appstate.store;
         store
             .set_app_agent(
@@ -1338,5 +1707,69 @@ mod tests {
             .collect();
 
         assert_eq!(statuses, vec!["applied".to_string()]);
+    }
+
+    /// Nobody is there to ask: what a run saves by itself is only on servers
+    /// that the person allowed, or that the approved release declares.
+    #[actix_rt::test]
+    async fn a_run_that_applies_itself_saves_only_what_is_on_allowed_servers() {
+        use atomic_lib::Value;
+        const PICTURES: &str = "https://pictures.example";
+        for (name, allowed, declared, refused) in [
+            ("plugin_elsewhere", None, None, true),
+            (
+                "plugin_elsewhere_other",
+                Some("https://other.example"),
+                None,
+                true,
+            ),
+            ("plugin_elsewhere_allowed", Some(PICTURES), None, false),
+            ("plugin_elsewhere_declared", None, Some(PICTURES), false),
+        ] {
+            let mut f = fixture(name).await;
+            let store = f.appstate.store.clone();
+            write_plugin(&mut f, "Row").await;
+            let source = plugin_source(&store, &f.drive, &f.plugin).await.unwrap();
+            let icon = format!(
+                r#""https://atomicdata.dev/properties/icon": "{PICTURES}/a.png", "https://atomicdata.dev/properties/name""#
+            );
+            let source = source.replacen(r#""https://atomicdata.dev/properties/name""#, &icon, 1);
+            let mut plugin = store.get_resource(&f.plugin.as_str().into()).await.unwrap();
+            let property = f.terms.property("plugin-source").unwrap();
+            plugin
+                .set_unsafe(property.into(), Value::String(source))
+                .unwrap();
+            plugin.save(&store).await.unwrap();
+            let key = arm(&f, true).await;
+            let mut schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+            let grant = schedule.auto_apply.as_mut().unwrap();
+            if let Some(origin) = allowed {
+                Code::current(&store, "schedule", &f.drive, &f.plugin)
+                    .await
+                    .approve(&grant.agent, Some(&[origin.to_string()]))
+                    .unwrap();
+            }
+            if let Some(origin) = declared {
+                let mut release = store
+                    .get_plugin_release(grant.release.as_ref().unwrap())
+                    .unwrap();
+                release.manifest =
+                    serde_json::json!({ "schemaVersion": 2, "network": { "origins": [origin] } });
+                grant.release = Some(store.publish_plugin_release(&release).unwrap());
+                store.set_plugin_schedule(&key, &schedule).unwrap();
+            }
+
+            assert_eq!(run_due(&f.appstate).await, 1);
+            let error = store.get_plugin_schedule(&key).unwrap().unwrap().last_error;
+            assert_eq!(
+                children_named(&f, &f.drive, "Row").await,
+                usize::from(!refused),
+                "{name}: {error:?}"
+            );
+            match error {
+                Some(error) => assert!(refused && error.contains("pictures.example"), "{error}"),
+                None => assert!(!refused, "{name}"),
+            }
+        }
     }
 }

@@ -3,11 +3,13 @@
   The frame `run_code` (src/chunks/AI/codeMode.ts) runs model-written JS in.
   Loaded by URL, not srcdoc, so it does not inherit the app's CSP; it carries
   its own: no network, one inline script allowed by hash (not nonce: import()
-  would inherit a nonce and fetch any URL). Editing the script changes its
-  hash; codeMode.test.ts checks they agree.
+  would inherit a nonce and fetch any URL). What the model wrote runs as a
+  `blob:` module this frame makes, not with eval: the desktop app puts its own
+  CSP on every page it ships, and that allows blob: and no eval. Editing the
+  script changes its hash; codeMode.test.ts checks they agree.
 -->
 <html><head><meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-drZW0vA1N2FKL3t7qvCfI35ZSuf4d/p1dRQgD0RwTfs=' 'unsafe-eval'; connect-src 'none'; webrtc 'block'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-QWwW6qfqDzNefEZeE4SKwMiUAK6m2/F+W1OY05pDKWE=' blob:; connect-src 'none'; webrtc 'block'; base-uri 'none'; form-action 'none'; object-src 'none'" />
 <script type="module">
 const MAX_LOG_LINES = 50;
 const MAX_LOG_CHARS = 1000;
@@ -22,7 +24,7 @@ const show = v => {
   }
 };
 
-function createSandbox(post) {
+function createSandbox(post, load) {
   const pending = new Map();
   let nextId = 0;
 
@@ -59,11 +61,13 @@ function createSandbox(post) {
     );
 
     try {
-      const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-      const value = await new AsyncFunction('tools', 'console', msg.source)(
-        tools,
-        { log, info: log, warn: log, error: log },
-      );
+      const run = await load(msg.source);
+      const value = await run(tools, {
+        log,
+        info: log,
+        warn: log,
+        error: log,
+      });
 
       post({ type: 'done', json: JSON.stringify(value) ?? 'null', logs });
     } catch (e) {
@@ -76,7 +80,22 @@ function createSandbox(post) {
   };
 }
 
-const handle = createSandbox(m => port.postMessage(m));
+/** The function that `source` is the body of. */
+async function loadModule(source) {
+  const url = URL.createObjectURL(
+    new Blob([`export default async (tools, console) => {\n${source}\n};`], {
+      type: 'text/javascript',
+    }),
+  );
+
+  try {
+    return (await import(url)).default;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const handle = createSandbox(m => port.postMessage(m), loadModule);
 let port;
 // The parent hands over one private port; everything else travels on it, so a
 // page this frame navigates to cannot be talked to or hear from the parent.

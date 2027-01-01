@@ -35,11 +35,12 @@ abstract final class SyncGap {
 }
 
 /// The colours of [AppColors], or the matching default when the app registers
-/// none (a test, a host without them).
+/// none (a test, a host without them), with that app's own main colour.
 AppColors syncColors(BuildContext context) {
   final theme = Theme.of(context);
   return theme.extension<AppColors>() ??
-      (theme.brightness == Brightness.dark ? AppColors.dark : AppColors.light);
+      (theme.brightness == Brightness.dark ? AppColors.dark : AppColors.light)
+          .copyWith(main: theme.colorScheme.primary);
 }
 
 /// Text styles, built from the colours so dark and light both read.
@@ -143,7 +144,7 @@ class SyncHeader extends StatelessWidget {
           child: Semantics(
             header: true,
             child: Text(title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: SyncText.header(c)),
           ),
@@ -293,7 +294,7 @@ class KeyValueRow extends StatelessWidget {
     final valueStyle = mono ? SyncText.mono(c) : SyncText.caption(c);
     final labelText = Text(label,
         key: const Key('kv-label'),
-        maxLines: stacked ? null : 1,
+        maxLines: stacked ? null : 2,
         overflow: stacked ? null : TextOverflow.ellipsis,
         style: SyncText.body(c));
     final Widget valueColumn = valueWidget != null
@@ -305,7 +306,8 @@ class KeyValueRow extends StatelessWidget {
               Text(value ?? '',
                   key: const Key('kv-value'),
                   style: valueStyle,
-                  maxLines: 1,
+                  // An id that does not fit wraps: it is already shortened.
+                  maxLines: mono ? 2 : 1,
                   overflow: TextOverflow.ellipsis),
               if (subtitle != null && subtitle!.isNotEmpty)
                 Text(subtitle!,
@@ -433,12 +435,19 @@ class SyncActionButton extends StatelessWidget {
     const shape = RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(12)));
     const size = Size(0, 48);
-    final text = Text(label, style: const TextStyle(fontSize: 14));
+    final text = Text(label,
+        textAlign: TextAlign.center, style: const TextStyle(fontSize: 14));
     final iconWidget = icon == null ? null : Icon(icon, size: 20);
     switch (kind) {
       case SyncButtonKind.primary:
         final style = FilledButton.styleFrom(
-            minimumSize: size, shape: shape, backgroundColor: c.main);
+            minimumSize: size,
+            shape: shape,
+            backgroundColor: c.main,
+            // On an app's own main colour, that app's colour for it.
+            foregroundColor: Theme.of(context).extension<AppColors>() == null
+                ? Theme.of(context).colorScheme.onPrimary
+                : c.bgBody);
         return iconWidget == null
             ? FilledButton(onPressed: onPressed, style: style, child: text)
             : FilledButton.icon(
@@ -491,15 +500,16 @@ class SyncTextAction extends StatelessWidget {
       foregroundColor: c.main,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(12))),
-      textStyle: const TextStyle(fontSize: 14),
     );
+    // On the text, not the button's style: that one drops the app's font.
+    final text = Text(label, style: const TextStyle(fontSize: 14));
     return icon == null
-        ? TextButton(onPressed: onPressed, style: style, child: Text(label))
+        ? TextButton(onPressed: onPressed, style: style, child: text)
         : TextButton.icon(
             onPressed: onPressed,
             style: style,
             icon: Icon(icon, size: 20),
-            label: Text(label));
+            label: text);
   }
 }
 
@@ -589,6 +599,7 @@ class SyncRow extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.iconColor,
+    this.leading,
     this.trailing,
     this.onTap,
     this.destructive = false,
@@ -598,6 +609,9 @@ class SyncRow extends StatelessWidget {
   final String? subtitle;
   final IconData? icon;
   final Color? iconColor;
+
+  /// In place of [icon]: a picture.
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool destructive;
@@ -611,10 +625,12 @@ class SyncRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(
             horizontal: SyncGap.l, vertical: SyncGap.s),
         child: Row(children: [
-          if (icon != null) ...[
-            Icon(icon,
-                size: 24,
-                color: iconColor ?? (destructive ? c.textSecondary : c.main)),
+          if (leading != null || icon != null) ...[
+            leading ??
+                Icon(icon,
+                    size: 24,
+                    color:
+                        iconColor ?? (destructive ? c.textSecondary : c.main)),
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(

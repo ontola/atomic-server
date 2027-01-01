@@ -159,7 +159,11 @@ pub fn spec(write: bool) -> Value {
         "$DRIVES every drive shared with this connection, $AGENT who you are, $PERSON who you act for. Listings print the start of a subject (atomic:us_FswwqxZ), which every command and value takes; --full-ids prints whole ones.",
         true,
     )
-    .replacen("\nText:", &format!("\n{}\nText:", super::app::OVERVIEW), 1);
+    .replacen("\nText:", &format!(
+            "\n{}\n{}\nText:",
+            super::app::OVERVIEW,
+            super::website::OVERVIEW
+        ), 1);
     json!({
         "name": NAME,
         "title": "Shell",
@@ -225,7 +229,7 @@ impl CommitGate for Gate {
             .write_rate_limiter
             .check(&self.agent, false)
             .map_err(|limited| atomic_lib::errors::AtomicError::from(limited.to_string()))?;
-        super::write::check_keeps_sharing(&self.appstate.store, commit).await?;
+        super::write::check_change(&self.appstate.store, commit).await?;
         super::write::check_is_hosted(&self.appstate.store, commit)
             .await
             .map_err(Into::into)
@@ -1189,6 +1193,7 @@ create --class table --json \"{{\\\"name\\\":\\\"Chores\\\",\\\"classtype\\\":\\
             saved.get_subjects(&format!("{v}/assignees")),
             [grant.person.clone()]
         );
+        assert!(saved.get(urls::GENESIS).is_ok());
         assert!(saved.get(urls::CREATED_AT).is_ok());
         let ran = sh(
             &appstate,

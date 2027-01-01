@@ -32,6 +32,11 @@ export const shortcuts = {
   moveLineDown: osAlt('down'),
   /** Delete line (documents) */
   deleteLine: osAlt('backspace'),
+  // Handled by the browser; here to show them in menus.
+  cut: osCtrl('x'),
+  copy: osCtrl('c'),
+  paste: osCtrl('v'),
+  pastePlain: osCtrl('shift+v'),
 };
 
 // A function declaration (hoisted: `shortcuts` above calls it while this module

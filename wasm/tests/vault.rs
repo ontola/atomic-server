@@ -459,6 +459,43 @@ async fn a_fetched_plugin_release_is_taken_in() {
     );
 }
 
+/// A file that the desktop app's virtual drive stored in chunks, as the browser
+/// reads it: a `Map`, with the chunks of that file only.
+#[wasm_bindgen_test]
+async fn the_chunks_of_a_file_cross_as_a_map() {
+    let drive = "did:ad:vaultchunktest";
+    let (whole, chunk, other) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let file = |name: &str, hash: &str, rest: &str| {
+        format!(
+            r#"{{"@id":"did:ad:vault{name}","https://atomicdata.dev/properties/isA":["https://atomicdata.dev/classes/File"],"https://atomicdata.dev/properties/parent":"{drive}","https://atomicdata.dev/properties/internalId":"{hash}","https://atomicdata.dev/properties/blob":"atomic:blob:{hash}"{rest}}}"#
+        )
+    };
+    let chunks = format!(
+        r#","https://atomicdata.dev/properties/chunks":["atomic:blob:{chunk}","did:ad:blob:{other}"]"#
+    );
+    for row in [
+        format!(r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"Mine"}}"#),
+        file("large", &whole, &chunks),
+        file("small", &chunk, ""),
+    ] {
+        db.put_resource(&row).await.expect("seed the drive");
+    }
+
+    let files = js_sys::Map::from(db.vault_file_chunks(drive).await.expect("read"));
+    assert_eq!(files.size(), 2);
+    let chunks_of = |file: &str| -> Vec<_> {
+        let chunks = files.get(&JsValue::from_str(file));
+        assert!(js_sys::Array::is_array(&chunks));
+        js_sys::Array::from(&chunks)
+            .iter()
+            .filter_map(|hash| hash.as_string())
+            .collect()
+    };
+    assert_eq!(chunks_of(&chunk), Vec::<String>::new());
+    assert_eq!(chunks_of(&whole), [chunk, other]);
+}
+
 /// One sealed object as JS hands it to `vaultImport`.
 fn sealed_object(out: &JsValue) -> (String, JsValue) {
     use wasm_bindgen::JsCast;
@@ -892,7 +929,7 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
         .await
         .contains("Only in the deleted note"));
 
-    a.remove_resource(note).await.expect("delete");
+    a.remove_resource(note, None).await.expect("delete");
     let deletion = export(&a, drive, &key, 2, true).await;
     let again = AtomicLoroDoc::new();
     again

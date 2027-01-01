@@ -75,6 +75,9 @@ class _Backend extends shared.AtomicSettingsBackend {
 
   /// Whether the profile can be edited natively (the app's backend can).
   final bool editable;
+
+  /// Whether it can open an invite, to `did:ad:b`.
+  final bool opening;
   String name = 'Joep';
   String description = '';
   String? emoji;
@@ -86,7 +89,10 @@ class _Backend extends shared.AtomicSettingsBackend {
   List<Map<String, String>> peers = [];
   List<Map<String, String>> unsaved = [];
 
-  _Backend({shared.AtomicServerBackend? servers, this.editable = false})
+  _Backend(
+      {shared.AtomicServerBackend? servers,
+      this.editable = false,
+      this.opening = false})
       : _servers = servers;
 
   @override
@@ -125,9 +131,9 @@ class _Backend extends shared.AtomicSettingsBackend {
             }
           : null;
   @override
-  Future<shared.ProfilePicture?> Function()? get pickProfilePicture =>
-      editable && toPick != null
-          ? () async {
+  Future<shared.ProfilePicture?> Function(BuildContext context)?
+      get pickProfilePicture => editable && toPick != null
+          ? (_) async {
               picks++;
               return toPick;
             }
@@ -136,6 +142,13 @@ class _Backend extends shared.AtomicSettingsBackend {
   Future<String> exportSecret() async => 'secret';
   @override
   Future<List<String>> listDrives() async => ['did:ad:a', 'did:ad:b'];
+  @override
+  Future<String> Function(String linkOrToken)? get openInvite => opening
+      ? (_) async {
+          active = 'did:ad:b';
+          return 'It is open.';
+        }
+      : null;
   @override
   String? getActiveDrive() => active;
   @override
@@ -212,6 +225,8 @@ void main() {
         ..unsaved = [
           {'node_id': 'abcdef0123456789abcdef', 'name': 'Visitor phone'},
           {'node_id': '0011223344556677889900', 'name': ''},
+          // Connected by browser sync, which knows neither.
+          {'node_id': '', 'name': ''},
         ],
       loadAccount: (_) async => null,
     )));
@@ -221,8 +236,9 @@ void main() {
     expect(find.text('Visitor phone'), findsOneWidget);
     // Nameless: the short node id is the title.
     expect(find.text('001122334455…'), findsOneWidget);
+    expect(find.text('Another device'), findsOneWidget);
     expect(
-        find.textContaining('Connected to you · not saved'), findsNWidgets(2));
+        find.textContaining('Connected to you · not saved'), findsNWidgets(3));
     expect(find.byTooltip('Remove'), findsNothing);
   });
 
@@ -397,7 +413,7 @@ void main() {
     expect(find.text('P'), findsOneWidget);
   });
 
-  testWidgets('Edit profile is a labelled button on the identity block',
+  testWidgets('the identity block opens the profile, and says so',
       (tester) async {
     final backend = _Backend(editable: true);
     await tester.pumpWidget(_app(SyncScreen(
@@ -405,9 +421,17 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(OutlinedButton).first).height,
-        greaterThanOrEqualTo(48));
-    await tester.tap(find.text('Edit profile'));
+    final semantics = tester.ensureSemantics();
+    final block = find
+        .ancestor(
+            of: find.byTooltip('Edit profile'), matching: find.byType(InkWell))
+        .first;
+    expect(tester.getSize(block).height, greaterThanOrEqualTo(48));
+    expect(
+        tester.getSemantics(block),
+        isSemantics(tooltip: 'Edit profile', hasTapAction: true));
+    semantics.dispose();
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     // The fields are prefilled.
     expect(find.widgetWithText(TextField, 'Joep'), findsOneWidget);
@@ -422,7 +446,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('profile-name')), 'Pelican');
     await tester.ensureVisible(find.byKey(const Key('profile-cancel')));
@@ -443,7 +467,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     expect(find.text('Add photo'), findsOneWidget);
     expect(find.byKey(const Key('profile-remove-photo')), findsNothing);
@@ -457,6 +481,33 @@ void main() {
     expect(backend.removedPicture, isNull);
   });
 
+  testWidgets('tapping the picture picks one too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final backend = _Backend(editable: true)
+      ..toPick = shared.ProfilePicture(
+          name: 'me.png', mimeType: 'image/png', bytes: _png);
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: backend,
+      loadAccount: (_) async => null,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit profile'));
+    await tester.pumpAndSettle();
+    final picture = find.byKey(const Key('profile-picture'));
+    expect(
+        tester.getSemantics(picture),
+        isSemantics(
+            label: 'Add photo',
+            isButton: true,
+            isEnabled: true,
+            hasTapAction: true));
+    await tester.tap(picture);
+    await tester.pumpAndSettle();
+    expect(backend.picks, 1);
+    expect(tester.getSemantics(picture), isSemantics(label: 'Change photo'));
+    semantics.dispose();
+  });
+
   testWidgets('Remove photo is saved as removing the picture', (tester) async {
     final backend = _Backend(editable: true)
       ..toPick = shared.ProfilePicture(
@@ -467,7 +518,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('profile-remove-photo')));
     await tester.pumpAndSettle();
@@ -633,6 +684,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Link your account'), findsNothing);
     expect(find.text('Account'), findsNothing);
+  });
+
+  testWidgets('the home follows to the drive of an invite opened here',
+      (tester) async {
+    final backend = _Backend(opening: true);
+    final shell = ShellController(drive: backend.active)
+      ..layout = ShellLayout.split;
+    addTearDown(shell.dispose);
+    await tester.pumpWidget(_app(ShellScope(
+      controller: shell,
+      layout: shell.layout,
+      child: SyncScreen(backend: backend, loadAccount: (_) async => null),
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open an invite'));
+    await tester.tap(find.text('Open an invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'https://a.example/i');
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(shell.drive.value, 'did:ad:b');
+    expect(find.text('It is open.'), findsOneWidget);
   });
 
   testWidgets('the profile opens Drives and follows a switch in the sidebar',
@@ -804,6 +877,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
           find.byKey(const Key('ai-settings-row')), 300);
+      await tester.ensureVisible(find.byKey(const Key('ai-settings-row')));
+      await tester.pumpAndSettle();
       expect(find.text('AI credits'), findsNothing);
       expect(find.byKey(const Key('ai-model-row')), findsNothing);
       await tester.tap(find.byKey(const Key('ai-settings-row')));
@@ -1156,10 +1231,10 @@ void main() {
               slotRight.add(tester.getRect(slot).right);
               if (value.evaluate().isNotEmpty) {
                 valueX.add(tester.getTopLeft(value).dx);
-                // Both text boxes are one line of the same row: their
-                // vertical centres differ only by the font-size difference.
-                baselineDiff.add((tester.getRect(label).bottom -
-                        tester.getRect(value).bottom)
+                // The first lines share a baseline (a label may take two), so
+                // their tops differ only by the font-size difference.
+                baselineDiff.add((tester.getRect(label).top -
+                        tester.getRect(value).top)
                     .abs());
               }
               if (find
@@ -1187,7 +1262,7 @@ void main() {
             // The header's text sits at the same x as the labels.
             final nameX = tester.getTopLeft(find.text('Pixel')).dx;
             expect(nameX, labelX.single);
-            // Baselines: label (14 sp) and value (13 sp) bottoms are within a
+            // Baselines: label (14 sp) and value (13 sp) tops are within a
             // pixel or two of each other once baseline-aligned.
             for (final d in baselineDiff) {
               expect(d, lessThan(3));

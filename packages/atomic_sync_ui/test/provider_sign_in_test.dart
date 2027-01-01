@@ -54,8 +54,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     if (cancel) {
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.byTooltip('Close'));
     } else {
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue in your browser'));
+      await tester.pump();
+      await tester.pump();
       await tester.pump(const Duration(seconds: 3));
       await tester.pump(const Duration(seconds: 3));
     }
@@ -151,8 +155,11 @@ void main() {
       (tester) async {
     final store = MemoryAccountSessionStore();
     final result = await openDialog(tester, store) as List<Object?>;
-    await tester.tap(find.text('Sign in with a secret key'));
+    await tester.tap(find.text('More options'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in with a secret key'), findsOneWidget);
 
     final field = find.byKey(const ValueKey('account-link-secret'));
     await tester.enterText(field, 'hello');
@@ -174,7 +181,33 @@ void main() {
   testWidgets('an app with its own secret field can leave it out',
       (tester) async {
     await openDialog(tester, MemoryAccountSessionStore(), offerSecret: false);
-    expect(find.text('Cancel'), findsOneWidget);
-    expect(find.text('Sign in with a secret key'), findsNothing);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use another device'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsNothing);
+  });
+
+  testWidgets('a screen that offered the choice opens the browser right away',
+      (tester) async {
+    final opened = <Uri>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => signInWithAccountProvider(context,
+                    provider: Uri.parse('https://accounts.example'),
+                    store: MemoryAccountSessionStore(),
+                    openUrl: (url) async => opened.add(url),
+                    initialStep: AtomicLinkStep.browser,
+                    client: AtomicAccountClient('https://accounts.example',
+                        client: MockClient(approvedThenNoIdentity))),
+                child: const Text('go')))));
+    await tester.tap(find.text('go'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(opened.single.path, '/app/send-identity');
+    expect(find.text('Continue with email'), findsNothing);
+    expect(find.byTooltip('Back'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
   });
 }

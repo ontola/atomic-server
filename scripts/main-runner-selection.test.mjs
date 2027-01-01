@@ -35,6 +35,24 @@ test('the private checkout requires a trusted group and an internal event', () =
   assert.equal(downstream.match(/persist-credentials: false/g)?.length, 2);
 });
 
+test('control jobs run no repository code and stay hosted for PR events', () => {
+  const result = workflow.split(/^  Main:\n/m)[1];
+  const runsOn = job => job.match(/^    runs-on: >-\n((?:      .*\n)+)/m)?.[1];
+  assert.ok(runsOn(pick));
+  assert.equal(runsOn(result), runsOn(pick));
+  for (const hosted of [
+    "github.event_name == 'pull_request' ||",
+    "github.event_name == 'pull_request_target' ||",
+    'inputs.github_hosted',
+    `vars.CI_RUNNER_OVERRIDE == '["ubuntu-latest"]'`,
+  ]) {
+    assert.ok(runsOn(pick).includes(hosted), hosted);
+  }
+  for (const job of [pick, result]) {
+    assert.doesNotMatch(job, /uses:|secrets\./);
+  }
+});
+
 test('only matching downstream builds share a Cargo cache', () => {
   const script = stepShell('cargo-cache', downstream);
   const home = mkdtempSync(join(tmpdir(), 'atomic downstream-'));

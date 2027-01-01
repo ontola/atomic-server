@@ -20,8 +20,8 @@ pub enum Change<'a> {
         bytes: &'a [u8],
         commit_id: Option<&'a str>,
     },
-    /// The subject was deleted.
-    Destroyed,
+    /// The subject was deleted, `at` (Unix ms) if that is known.
+    Destroyed { at: Option<i64> },
 }
 
 /// The `UPDATE` / `DESTROY` frame that tells a subscriber `subject` changed,
@@ -81,7 +81,7 @@ pub fn encode_change_frame_for_caps(
                 commit_id.map(|c| atomic_lib::identifiers::emit_subject_for_caps(c, caps));
             encode_update(bits, 0, &resolved, commit_id.as_deref(), bytes)
         }
-        Change::Destroyed => encode_destroy(0, &resolved),
+        Change::Destroyed { at } => encode_destroy(0, &resolved, at),
     };
     Arc::from(frame.into_boxed_slice())
 }

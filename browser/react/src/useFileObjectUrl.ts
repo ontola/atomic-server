@@ -1,17 +1,17 @@
 import {
-  hexToBytes,
+  BLOB,
+  CHUNKS,
   isBlobSubject,
-  blobHashHex,
+  localFileBytes,
   allowedLocalNetworkOrigins,
   localNetworkSafeUrl,
   onLocalNetworkChange,
+  resolveDownloadUrl,
   server,
   type Resource,
 } from '@tomic/lib';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useStore } from './hooks.js';
-
-const BLOB = 'https://atomicdata.dev/properties/blob';
 
 /**
  * Object URLs already made for a blob, per database, most recently used last.
@@ -90,12 +90,14 @@ export function useFileObjectUrl(
   fallbackUrl?: string,
 ): string | undefined {
   const blobValue = resource.get(BLOB);
+  const chunks = resource.get(CHUNKS);
   const mimetypeValue = resource.get(server.properties.mimetype);
 
   return useBlobObjectUrl(
     typeof blobValue === 'string' ? blobValue : undefined,
     fallbackUrl,
     typeof mimetypeValue === 'string' ? mimetypeValue : undefined,
+    Array.isArray(chunks) ? chunks.map(String) : undefined,
   );
 }
 
@@ -103,12 +105,14 @@ export function useFileObjectUrl(
  * {@link useFileObjectUrl} for a bare blob reference (`atomic:blob:<hash>`),
  * for places that have no File resource at hand, such as an image in a
  * document, which keeps only its URL. Pass the file's `mimetype` when it is
- * known: an SVG only renders from an object URL typed `image/svg+xml`.
+ * known: an SVG only renders from an object URL typed `image/svg+xml`. A file
+ * that is stored in chunks is only found here with its `chunks`.
  */
 export function useBlobObjectUrl(
   blobDid: string | undefined,
   networkUrl?: string,
   mimetype?: string,
+  chunks?: string[],
 ): string | undefined {
   const store = useStore();
   // Data names this URL, nobody chose it: never let it set off the browser's
@@ -118,10 +122,15 @@ export function useBlobObjectUrl(
     allowedLocalNetworkOrigins,
     allowedLocalNetworkOrigins,
   );
-  const fallbackUrl = localNetworkSafeUrl(networkUrl, store.getServerUrl?.());
+  const fallbackUrl = localNetworkSafeUrl(
+    networkUrl && resolveDownloadUrl(store, networkUrl),
+    store.getServerUrl?.(),
+  );
   const clientDb = store.getClientDb?.();
   // The same bytes with a different type are a different object URL.
   const cacheKey = blobDid ? `${blobDid}|${mimetype ?? ''}` : undefined;
+  // The list can be a new array on every render.
+  const chunkRefs = chunks?.join(' ');
   const [resolved, setResolved] = useState<{
     blobDid: string;
     clientDb: typeof clientDb;
@@ -137,10 +146,11 @@ export function useBlobObjectUrl(
 
     (async () => {
       try {
-        const hashHex = blobHashHex(blobDid);
-        if (!hashHex) return;
-        const hash = hexToBytes(hashHex);
-        const bytes = await clientDb.getBlob(hash);
+        const bytes = await localFileBytes(
+          clientDb,
+          blobDid,
+          chunkRefs?.split(' '),
+        );
         if (cancelled) return;
 
         // The Blob's type becomes the object URL's Content-Type. Without it
@@ -166,7 +176,7 @@ export function useBlobObjectUrl(
     return () => {
       cancelled = true;
     };
-  }, [blobDid, cacheKey, clientDb, mimetype]);
+  }, [blobDid, cacheKey, chunkRefs, clientDb, mimetype]);
 
   if (!blobDid || !isBlobSubject(blobDid) || !clientDb) return fallbackUrl;
 

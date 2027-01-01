@@ -2,6 +2,8 @@ import {
   useCreatedBy,
   useCreatedAt,
   useCanWrite,
+  useResource,
+  useTitle,
   core,
   type Resource,
 } from '@tomic/react';
@@ -9,6 +11,8 @@ import { lazy, useState } from 'react';
 import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { styled } from 'styled-components';
 import AllProps from '@tomic/resource-ui/components/AllProps';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { useItemTask } from '../components/MyTasks/useTaskLink';
 import { ClassDetail } from '../components/ClassDetail';
 import { ContainerNarrow } from '../components/Containers';
 import { ResourcePageProps } from './ResourcePage';
@@ -24,6 +28,7 @@ import {
 import { useInlineTitleAffordances } from '@tomic/resource-ui/hooks/useInlineTitleAffordances';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import { FaPencil } from 'react-icons/fa6';
+import { TaskTitle } from '../components/MyTasks/TaskTitle';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -56,13 +61,39 @@ export function ResourcePageDefault({
   const inlineAffordances = useInlineTitleAffordances();
   const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
 
+  const itemTask = useItemTask(resource);
+
+  if (itemTask) {
+    return (
+      <ContainerNarrow>
+        <Column gap='1.25rem'>
+          <TaskTitle resource={resource}>
+            <h1>{itemTask.title}</h1>
+          </TaskTitle>
+          <TaskFields
+            resource={resource}
+            partOf={
+              itemTask.linkTo && (
+                <AtomicLink path={itemTask.path}>
+                  <ResourceTitle subject={itemTask.linkTo} />
+                </AtomicLink>
+              )
+            }
+          />
+        </Column>
+      </ContainerNarrow>
+    );
+  }
+
   if (isTask) {
     return (
       <>
         <ResourceCoverImage resource={resource} />
         <ContainerNarrow>
           <Column gap='1.25rem'>
-            <EditableTitle resource={resource} />
+            <TaskTitle resource={resource}>
+              <EditableTitle resource={resource} />
+            </TaskTitle>
             <TaskFields resource={resource}>
               <EditResourceButton resource={resource} />
             </TaskFields>
@@ -114,6 +145,12 @@ export function ResourcePageDefault({
       )}
     </>
   );
+}
+
+function ResourceTitle({ subject }: { subject: string }) {
+  const [title] = useTitle(useResource(subject));
+
+  return <>{title}</>;
 }
 
 const Header = styled(Column)`

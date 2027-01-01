@@ -27,17 +27,23 @@ export function usePluginRPC(
   const pluginResource = useResource(pluginData.resource);
   const currentResource = useResource(currentSubject);
 
-  const [
-    requestReadPermission,
-    requestReadPermissionDialog,
-    hasReadPermission,
-  ] = useRequestPermissionDialog(
+  const {
+    request: requestReadPermission,
+    dialog: requestReadPermissionDialog,
+    has: hasReadPermission,
+  } = useRequestPermissionDialog(
     pluginData.plugin,
     'read',
     pluginData.resource,
   );
-  const [requestWritePermission, requestWritePermissionDialog] =
-    useRequestPermissionDialog(pluginData.plugin, 'write', pluginData.resource);
+  const {
+    request: requestWritePermission,
+    dialog: requestWritePermissionDialog,
+  } = useRequestPermissionDialog(
+    pluginData.plugin,
+    'write',
+    pluginData.resource,
+  );
   const [pickResource, resourcePickerDialog] = useResourcePicker(
     pluginData.resource,
   );
@@ -50,6 +56,10 @@ export function usePluginRPC(
     writeRoot: currentSubject ?? '',
     mayWriteUnder: async subject =>
       (await serverRef.current?.mayWrite(subject)) ?? false,
+    requireRead: async subject => {
+      if (!serverRef.current) throw new Error('This view is closed');
+      await serverRef.current.requireRead(subject);
+    },
     appTitle: pluginResource.title,
     frame: frameRef,
   });

@@ -14,16 +14,3 @@ export function formatClock(ms: number): string {
     seconds,
   ).padStart(2, '0')}`;
 }
-
-/** Formats a millisecond span compactly for totals, e.g. `2h 15m` / `45m`. */
-export function formatCompact(ms: number): string {
-  const totalMinutes = Math.max(0, Math.round(ms / 60000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  if (hours === 0) {
-    return `${minutes}m`;
-  }
-
-  return `${hours}h ${String(minutes).padStart(2, '0')}m`;
-}

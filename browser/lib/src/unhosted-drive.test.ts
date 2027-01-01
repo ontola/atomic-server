@@ -52,6 +52,63 @@ describe('Unhosted drives', () => {
       vi.restoreAllMocks();
     }
   });
+
+  /** Copies a drive to a server that has all of it but `lacks`. */
+  async function copyWithout(lacks: (me: string) => string) {
+    const { store, agentDID } = await testStore();
+    const drive = 'atomic:uploading-drive';
+    store.registerUnhostedDrive(drive);
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      resyncDrive: async () => {},
+      fetch: async () => ({}),
+      subscribeToDrive: () => {},
+      driveInventory: async () => [{ subject: drive, vv: { peer: 1 } }],
+    } as never);
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      flush: async () => {},
+      getResourcesWithSnapshots: async (ids: string[]) =>
+        ids.map(() => ({ jsonAd: '{}', snapshot: new Uint8Array([1]) })),
+      getVersionVectorsForDrive: async () => ({
+        [drive]: { peer: 1 },
+        [lacks(agentDID)]: { peer: 1 },
+      }),
+    } as never);
+
+    // Shorter than the wait between two attempts: exactly one attempt, also
+    // on a machine that is busy.
+    const copied = await store
+      .syncDriveToServerAndVerify(drive, 1_000)
+      .then(() => 'copied')
+      .catch(String);
+
+    return { copied, unhosted: store.isUnhostedDrive(drive) };
+  }
+
+  it('does not wait for the profile of an agent that only it can send', async ({
+    expect,
+  }) => {
+    const other = `atomic:agent:${'A'.repeat(43)}`;
+    expect(await copyWithout(() => other)).toEqual({
+      copied: 'copied',
+      unhosted: false,
+    });
+  });
+
+  it.for([
+    ['an ordinary item', () => 'atomic:page'],
+    ['a property', () => 'atomic:prop:column'],
+    ['a public key that is no agent', () => 'https://a.test/agents/abc'],
+    ["the person's own profile", (me: string) => me],
+  ] as const)(
+    'is not copied while the server lacks %s',
+    async ([, lacks], { expect }) => {
+      const { copied, unhosted } = await copyWithout(lacks);
+      expect(copied).toContain('missing 1 item');
+      expect(unhosted).toBe(true);
+    },
+  );
+
   it('saves the drive without POSTing or enrolling the outbox', async ({
     expect,
   }) => {

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:atomic_app/atomic/vault_backup_host.dart' show VaultArrivals;
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_chat/atomic_chat.dart'
     show BackgroundActivity, BackgroundState;
@@ -86,6 +87,7 @@ void main() {
   Future<void> pump(WidgetTester tester, List<DriveSyncStatus> drives,
       {Brightness brightness = Brightness.light,
       double scale = 1,
+      ValueListenable<VaultArrivals>? arrivals,
       String? error}) async {
     tester.view.physicalSize = const Size(360, 3000);
     tester.view.devicePixelRatio = 1;
@@ -107,7 +109,10 @@ void main() {
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(scale)),
           child: child!),
-      home: SyncScreen(backend: _Backend(), loadAccount: (_) async => null),
+      home: SyncScreen(
+          backend: _Backend(),
+          vaultArrivals: arrivals,
+          loadAccount: (_) async => null),
     ));
     // Not pumpAndSettle: a spinner never settles.
     for (var i = 0; i < 5; i++) {
@@ -160,13 +165,38 @@ void main() {
         expectWhole(tester, find.byType(OtherDrivesSync));
         expectWhole(tester, find.byKey(const Key('background-activity-row')));
         expectWhole(tester, find.byKey(const Key('background-sync-row')));
-        // The switch stays inside its card.
-        final card = tester.getRect(find.ancestor(
-            of: find.byType(Switch), matching: find.byType(SyncCard)));
-        expect(tester.getRect(find.byType(Switch)).right,
-            lessThanOrEqualTo(card.right - 1));
+        expectWhole(tester, find.byKey(const Key('notifications-row')));
+        // The switches stay inside their card.
+        final switches = find.byType(Switch);
+        expect(switches, findsNWidgets(2));
+        final card = tester.getRect(find
+            .ancestor(of: switches.first, matching: find.byType(SyncCard))
+            .first);
+        for (var i = 0; i < 2; i++) {
+          expect(tester.getRect(switches.at(i)).right,
+              lessThanOrEqualTo(card.right - 1));
+        }
         debugDefaultTargetPlatformOverride = null;
       });
     }
   }
+
+  testWidgets('a drive that Cloud Vault has does not wait for a device',
+      (tester) async {
+    final arrivals = ValueNotifier<VaultArrivals>(
+        (drives: const {'d'}, onWifi: true));
+    await pump(
+        tester,
+        [_status(DriveSyncState.waiting, drive: 'atomic:d?drive=x', side: null)],
+        arrivals: arrivals);
+    expect(find.text("Comes from Cloud Vault when you're on wifi"),
+        findsOneWidget);
+    arrivals.value = (drives: const {'d'}, onWifi: false);
+    await tester.pump();
+    expect(find.text('Still to come from Cloud Vault'), findsOneWidget);
+    arrivals.value = (drives: const {'other'}, onWifi: false);
+    await tester.pump();
+    expect(find.text('Waiting for a device that has this drive'),
+        findsOneWidget);
+  });
 }

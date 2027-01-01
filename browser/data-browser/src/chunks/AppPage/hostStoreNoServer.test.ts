@@ -154,8 +154,8 @@ it('saves and removes through the host, and a read then sees the new value', asy
   const writes = calls.filter(([m]) => m === 'appWrite').map(c => c[1][2]);
 
   expect(writes.slice(1)).toEqual([
-    { op: 'remove', subject: ROW, properties: [other] },
     { op: 'save', subject: ROW, propVals: { [name]: 'two' } },
+    { op: 'remove', subject: ROW, properties: [other] },
   ]);
 
   const read = (await handleRequest(store, APP, DRIVE, {
@@ -228,5 +228,10 @@ it('finds the app’s table on a device that has not read the drive’s schema',
     op: 'data',
   });
 
-  expect(data).toEqual({ table, rowClass });
+  expect(data).toEqual({
+    table,
+    rowClass,
+    // By name, as when there are more.
+    tables: { main: { table, rowClass } },
+  });
 });

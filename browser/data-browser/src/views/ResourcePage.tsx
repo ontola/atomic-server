@@ -18,6 +18,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
 import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { useSettings } from '../helpers/AppSettings';
+import { useLiveOutsideSelectedDrive } from '../hooks/useLiveOutsideSelectedDrive';
 import { addRecentResource } from '../helpers/recentResources';
 import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
@@ -156,6 +157,8 @@ function ResourceContent({
   // App and plugin classes are minted per drive, and a link can lead into
   // another drive than the open one.
   const ownDrive = useOwningOrOpenDrive(error ? undefined : subject);
+  // The socket pushes the selected drive only (#3357).
+  useLiveOutsideSelectedDrive(error ? undefined : subject, ownDrive);
   const isPlugin = useIsPlugin(resource, ownDrive);
   const appClass = useAppClass(ownDrive);
   // The drive's schema can be unread on a device that has only part of the

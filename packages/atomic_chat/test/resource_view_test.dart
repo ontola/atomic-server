@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
@@ -354,6 +355,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('the page'), findsNothing);
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('every page hands over its edits before somebody else signs in',
+      (tester) async {
+    await open(tester);
+    final closing = page;
+    // Closed without a back: still handing over.
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+
+    var done = false;
+    unawaited(ResourceView.flushAll().then((_) => done = true));
+    await tester.pump();
+    expect(page.askedToFlush, isTrue);
+    page.answerFlushes();
+    await tester.pump();
+    expect(done, isFalse);
+    closing.answerFlushes();
+    await tester.pump();
+    expect(done, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('back still leaves when the page never answers', (tester) async {

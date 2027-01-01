@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, HoldFan, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, HoldFan, AtomicSpinner, tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -116,7 +116,7 @@ class ShowMineChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilterChip(
         key: const Key('show-mine'),
-        label: const Text('Show mine'),
+        label: Text(tOf(context)('Show mine')),
         selected: value,
         onSelected: onChanged,
         visualDensity: VisualDensity.compact,
@@ -172,6 +172,10 @@ class ShellController extends ChangeNotifier {
     sectionRequest.value =
         (section: section, n: (sectionRequest.value?.n ?? 0) + 1);
   }
+
+  /// Whether My tasks looks through all drives, as last chosen on its page;
+  /// null while no page said so. The home lists its tasks by it.
+  final ValueNotifier<bool?> allTaskDrives = ValueNotifier(null);
 
   /// The search palette is open over the window (split layout).
   final ValueNotifier<bool> searching = ValueNotifier(false);
@@ -269,6 +273,10 @@ class ShellController extends ChangeNotifier {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// Shows the accounts of this device to switch between, from the menu of the
+  /// Profile button; null when the host app has none.
+  final VoidCallback? switchAccount;
+
   /// The web page kept loaded for the next resource (see
   /// [WarmResourceWebView]); null where there is none.
   WarmResourceWebView? warm;
@@ -339,7 +347,12 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  ShellController({String drive = '', this.api, this.profile, this.editProfile})
+  ShellController(
+      {String drive = '',
+      this.api,
+      this.profile,
+      this.editProfile,
+      this.switchAccount})
       : drive = ValueNotifier(drive) {
     // The page left was one of the drive before.
     this.drive.addListener(() {
@@ -414,6 +427,8 @@ class ShellController extends ChangeNotifier {
     }
     if (hasPage(kind)) {
       navigator.popUntil((r) => kindOf(r) == kind);
+      // Asked for a call, not only for the page.
+      if (kind == ShellPage.voiceChat) _reselect[_top]?.call();
       return null;
     }
     _settling =
@@ -704,6 +719,7 @@ class ShellController extends ChangeNotifier {
     searching.dispose();
     listCollapsed.dispose();
     driveSwitcher.dispose();
+    allTaskDrives.dispose();
     listWidth.dispose();
     selected.dispose();
     searchReset.dispose();
@@ -815,6 +831,9 @@ class AppShell extends StatefulWidget {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// See [ShellController.switchAccount].
+  final VoidCallback? switchAccount;
+
   /// The resource to start with, once the shell is up (the first run's "Start
   /// here" document). On a phone the menu shows, with its row marked, so that
   /// the person has seen where things are; next to the menu it is opened.
@@ -827,6 +846,7 @@ class AppShell extends StatefulWidget {
     required this.home,
     this.profile,
     this.editProfile,
+    this.switchAccount,
     this.warmPool,
     this.landOn,
   });
@@ -840,7 +860,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       drive: widget.drive,
       api: widget.api,
       profile: widget.profile,
-      editProfile: widget.editProfile);
+      editProfile: widget.editProfile,
+      switchAccount: widget.switchAccount);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
       call: widget.api.embedCall, server: () => ResourceView.serverFactory());
@@ -1046,6 +1067,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// pane goes back to the home first.
   bool get _listCanPop => !_shell.split || _shell.list.value == ShellPage.home;
 
+  late final _backTakers = Listenable.merge([_shell.list, HoldFan.menuOpen]);
+
+  /// Back closes an open New (or Search) list before anything else. Both back
+  /// handlers below hear the same Back, so it counts until the list is gone.
+  bool _closeMenu() {
+    if (!HoldFan.menuOpen.value) return false;
+    HoldFan.dismissOpenMenu();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = ShellLayout.forWidth(MediaQuery.sizeOf(context).width);
@@ -1067,12 +1098,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     return ShellScope(
       controller: _shell,
       layout: layout,
-      child: ValueListenableBuilder<String>(
-        valueListenable: _shell.list,
-        builder: (context, _, child) => PopScope(
-          canPop: _listCanPop,
+      child: ListenableBuilder(
+        listenable: _backTakers,
+        builder: (context, child) => PopScope(
+          canPop: _listCanPop && !HoldFan.menuOpen.value,
           onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
+            if (didPop || _closeMenu()) return;
             if (_shell.navigatorKey.currentState?.canPop() ?? false) return;
             _shell.showList(ShellPage.home);
           },
@@ -1091,8 +1122,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
             child: NavigatorPopHandler(
               onPopWithResult: (_) {
-                // Back closes an open New (or Search) list before a page.
-                if (HoldFan.dismissOpenMenu()) return;
+                if (_closeMenu()) return;
                 _shell.navigatorKey.currentState?.maybePop();
               },
               child: layout == ShellLayout.split
@@ -1713,7 +1743,7 @@ class _PaneHandleState extends State<_PaneHandle> {
                 shape: const CircleBorder(),
                 child: IconButton(
                   key: const Key('list-toggle'),
-                  tooltip: 'Show list',
+                  tooltip: tOf(context)('Show list'),
                   onPressed: onTap,
                   icon: const Icon(Icons.menu),
                 ),
@@ -1729,10 +1759,10 @@ class _PaneHandleState extends State<_PaneHandle> {
                   onEnter: (_) => setState(() => _hover = true),
                   onExit: (_) => setState(() => _hover = false),
                   child: drag(Tooltip(
-                    message: 'Hide list',
+                    message: tOf(context)('Hide list'),
                     child: Semantics(
                       button: true,
-                      label: 'Hide list',
+                      label: tOf(context)('Hide list'),
                       excludeSemantics: true,
                       child: GestureDetector(
                         key: const Key('list-toggle'),
@@ -1795,7 +1825,7 @@ class _ReopenBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
           child: IconButton(
             key: const Key('reopen-sidebar'),
-            tooltip: mac ? 'Show sidebar (\u2318B)' : 'Show sidebar (Ctrl+B)',
+            tooltip: mac ? tOf(context)('Show sidebar (\u2318B)') : tOf(context)('Show sidebar (Ctrl+B)'),
             onPressed: onTap,
             mouseCursor: SystemMouseCursors.click,
             iconSize: 18,
@@ -1855,7 +1885,7 @@ class _NothingOpen extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: Row(children: [
                     Expanded(
-                      child: Text('Activity',
+                      child: Text(tOf(context)('Activity'),
                           style: Theme.of(context)
                               .textTheme
                               .headlineSmall
@@ -1877,11 +1907,10 @@ class _NothingOpen extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Text(
                         feed.mine
-                            ? 'Nothing yet: what you and others change in '
-                                'your drives shows up here.'
-                            : 'Nothing yet: what others change in your '
-                                'drives shows up here. "Show mine" adds '
-                                'your own changes.',
+                            ? tOf(context)(
+                                'Nothing yet: what you and others change in your drives shows up here.')
+                            : tOf(context)(
+                                'Nothing yet: what others change in your drives shows up here. "Show mine" adds your own changes.'),
                         style: TextStyle(color: c.textSecondary)),
                   )
                 else

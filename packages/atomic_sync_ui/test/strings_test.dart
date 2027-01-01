@@ -100,7 +100,7 @@ void main() {
   testWidgets('the panel is Dutch when the locale is Dutch', (tester) async {
     await openPanel(tester, const Locale('nl'));
     expect(find.text('Gebruiker'), findsOneWidget);
-    expect(find.text('Secret kopiëren'), findsOneWidget);
+    expect(find.text('Secret'), findsOneWidget);
     expect(find.text('Uitloggen'), findsOneWidget);
     expect(find.text('Inloggen met een secret'), findsOneWidget);
     expect(find.text('Dit apparaat'), findsOneWidget);
@@ -122,7 +122,7 @@ void main() {
       (tester) async {
     await openPanel(tester, const Locale('ja'));
     expect(find.text('Sign out'), findsOneWidget);
-    expect(find.text('Copy secret key'), findsOneWidget);
+    expect(find.text('Secret key'), findsOneWidget);
     expect(find.text('Me'), findsOneWidget);
     // Nobody typed a name yet: a person, not an "M".
     expect(find.byIcon(Icons.person), findsOneWidget);

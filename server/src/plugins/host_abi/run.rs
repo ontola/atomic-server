@@ -32,6 +32,7 @@ use super::{
 use crate::plugins::{
     app_schema::check_values,
     host_core::{self, HostCore, Runtime},
+    js_runtime,
     manifest::{ExportEffect, Manifest},
 };
 
@@ -609,7 +610,8 @@ async fn run_invoke(
         Some(app.manifest.as_ref()),
     )
     .await;
-    let limits = host_core::limits(Runtime::App, grants);
+    let limits = host_core::limits(Runtime::App, grants)
+        .with_memory_ceiling(Runtime::App, js_runtime::settings().memory_mib);
 
     let mut store = Store::new(&app.engine, AbiState::new(host, limits.store_limits()));
     store.limiter(|state| &mut state.limits);

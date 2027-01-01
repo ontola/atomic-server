@@ -18,7 +18,8 @@ Future<String> startPeer() =>
 /// [`start_peer`] opens it again under the same node id.
 Future<void> stopPeer() => RustLib.instance.api.crateApiSimplePeersStopPeer();
 
-/// What the search for this account's other devices is doing, as JSON:
+/// What the search for this account's other devices is doing, as JSON. Devices
+/// that browser sync is connected to count as connected:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,
 /// "devices"?, "reason"?, "last_checked_ms": …, "attempts": …}`.
@@ -39,6 +40,11 @@ void peerSearchAgain() =>
 /// inactive (a window that merely lost focus) is not a reason to stop.
 void setAppForeground({required bool foreground}) => RustLib.instance.api
     .crateApiSimplePeersSetAppForeground(foreground: foreground);
+
+/// What [`set_app_foreground`] said last, by any Dart isolate of this process:
+/// a background run has its own, and must not notify over an open app.
+bool isAppInForeground() =>
+    RustLib.instance.api.crateApiSimplePeersIsAppInForeground();
 
 /// Get this device's Iroh NodeID (if peer is running).
 String? getPeerId() => RustLib.instance.api.crateApiSimplePeersGetPeerId();
@@ -93,5 +99,6 @@ String getKnownPeersJson() =>
 
 /// Devices connected to us right now that are not paired, as JSON
 /// `[{"node_id":"...","name":"..."}]` (name empty when unknown). Display only.
+/// One that only browser sync is connected to has no node id.
 String liveUnsavedPeersJson() =>
     RustLib.instance.api.crateApiSimplePeersLiveUnsavedPeersJson();

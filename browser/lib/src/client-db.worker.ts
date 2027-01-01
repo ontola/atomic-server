@@ -209,7 +209,7 @@ export interface ClientDbRpc {
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
   applyPeerCommit: [{ commitJsonAd: string }, void];
-  removeResource: [{ subject: string }, void];
+  removeResource: [{ subject: string; destroyedAt?: number }, void];
   query: [ClientDbQueryOpts, ClientDbQueryResult];
   search: [
     {
@@ -225,6 +225,8 @@ export interface ClientDbRpc {
   allSubjects: [object, string[]];
   populate: [object, void];
   flush: [object, void];
+  /** Flush, close the database file and end this worker. */
+  release: [object, void];
   exportAllResources: [object, string];
   importAllResources: [{ jsonArray: string }, number];
   getLoroSnapshot: [{ subject: string }, Uint8Array | null];
@@ -255,7 +257,12 @@ export interface ClientDbRpc {
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
-    { drive: string; expectedPeer?: string; challenge: string },
+    {
+      drive: string;
+      expectedPeer?: string;
+      challenge: string;
+      ownAgent?: string;
+    },
     number,
   ];
   handlePeerFrame: [
@@ -263,6 +270,7 @@ export interface ClientDbRpc {
     { frames: number[][]; changed: string[]; ephemeral?: number[] },
   ];
   canSendPeerFrame: [{ session: number; subject: string }, boolean];
+  peerReconcileDue: [{ session: number }, boolean];
   closePeerSession: [{ session: number }, void];
   // Cloud Vault. These live in the worker because it holds the only Db handle;
   // the network half stays on the main thread, where the control-plane session
@@ -319,7 +327,7 @@ export interface ClientDbRpc {
   ];
   // File bytes (`planning/vault-file-blobs.md`): hashing, chunking, sealing
   // and opening are Rust; the main thread only moves sealed chunks.
-  vaultFileHashes: [{ driveSubject: string }, string[]];
+  vaultFileChunks: [{ driveSubject: string }, Map<string, string[]>];
   vaultBlobPresent: [{ hash: string }, boolean];
   vaultBlobOpen: [
     { hash: string; key: Uint8Array; keyEpoch: number },
@@ -360,10 +368,14 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
   );
 }
 
-/** Message types sent from worker back to main thread */
-export type WorkerResponse =
-  | { id: number; type: 'ok'; data?: unknown; t?: WorkerTiming }
-  | { id: number; type: 'error'; message: string; t?: WorkerTiming };
+/** Message types sent from worker back to main thread. `clean`: every write so
+ *  far is on disk, so ending the worker loses nothing. A periodic flush says so
+ *  too, with a `flushed` message. */
+export type WorkerResponse = {
+  id: number;
+  clean?: boolean;
+  t?: WorkerTiming;
+} & ({ type: 'ok'; data?: unknown } | { type: 'error'; message: string });
 
 /** How long a message waited in {@link workQueue} before its handler ran
  *  (`q`) and how long the handler took (`w`), in milliseconds. Measured here
@@ -464,8 +476,9 @@ const handlers: Handlers = {
     return initPromise;
   },
   canSendPeerFrame: m => db!.canSendPeerFrame(m.session, m.subject),
+  peerReconcileDue: m => db!.peerReconcileDue(m.session),
   createPeerSession: m =>
-    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge),
+    db!.createPeerSession(m.drive, m.expectedPeer, m.challenge, m.ownAgent),
   handlePeerFrame: m => db!.handlePeerFrame(m.session, m.frame),
   closePeerSession: m => db!.closePeerSession(m.session),
   getResource: m => db!.getResource(m.subject),
@@ -545,7 +558,7 @@ const handlers: Handlers = {
     dirty = true;
   },
   removeResource: async m => {
-    await db!.removeResource(m.subject);
+    await db!.removeResource(m.subject, m.destroyedAt);
     dirty = true;
   },
   query: m =>
@@ -585,6 +598,22 @@ const handlers: Handlers = {
   flush: () => {
     db!.flush();
     dirty = false;
+  },
+  // The last message a worker gets, when its page goes into the back/forward
+  // cache. Dropping the database closes its OPFS handle at once: a worker that
+  // is frozen before it ends would otherwise keep the file locked.
+  release: async () => {
+    // An open that failed left nothing to close.
+    await initPromise?.catch(() => undefined);
+    const open = db;
+    if (!open) return;
+
+    try {
+      flushNow();
+    } finally {
+      db = null;
+      open.free();
+    }
   },
   exportAllResources: () => db!.exportAllResources(),
   importAllResources: async m => {
@@ -674,7 +703,7 @@ const handlers: Handlers = {
     db!.vaultCommitSegment(m.drivePseudonym, m.devicePubkey, m.segment);
     flushNow();
   },
-  vaultFileHashes: m => db!.vaultFileHashes(m.driveSubject),
+  vaultFileChunks: m => db!.vaultFileChunks(m.driveSubject),
   vaultBlobPresent: m => db!.vaultBlobPresent(m.hash),
   vaultBlobOpen: m => db!.vaultBlobOpen(m.hash, m.key, m.keyEpoch),
   vaultBlobChunk: m => db!.vaultBlobChunk(m.hash, m.key, m.keyEpoch, m.index),
@@ -747,8 +776,9 @@ const handlers: Handlers = {
     db!.getVersionVectorsForSubjects(m.subjects),
 };
 
-/** `init` creates the database, and `flush` has always run without waiting for it. */
-const WITHOUT_DB = new Set<RpcType>(['init', 'flush']);
+/** `init` creates the database, `flush` has always run without waiting for it,
+ *  and `release` also ends a worker whose open failed. */
+const WITHOUT_DB = new Set<RpcType>(['init', 'flush', 'release']);
 
 async function handleMessage(msg: WorkerRequest): Promise<unknown> {
   const handler = handlers[msg.type] as
@@ -1001,16 +1031,18 @@ let dirty = false;
 setInterval(() => {
   if (!dirty || !db) return;
 
-  dirty = false;
   // Route the flush through the same queue as writes so it never races an
   // in-flight mutation against the single redb instance.
   workQueue = workQueue.then(async () => {
+    // Flushed since, or closed by a `release`.
+    if (!dirty || !db) return;
+
     try {
-      db!.flush();
+      flushNow();
+      self.postMessage({ type: 'flushed' });
     } catch (e) {
-      // Re-arm so the next tick retries; a transient flush failure shouldn't
-      // permanently strand un-persisted writes.
-      dirty = true;
+      // Still dirty, so the next tick retries; a transient flush failure
+      // shouldn't permanently strand un-persisted writes.
       console.error('[ClientDb] OPFS flush failed:', e);
       reportTrap(e);
     }
@@ -1109,9 +1141,10 @@ function respond(
           id,
           type: 'error',
           message: errorMessage(outcome.error),
+          clean: !dirty,
           t,
         }
-      : { id, type: 'ok', data: outcome.data, t };
+      : { id, type: 'ok', data: outcome.data, clean: !dirty, t };
 
   self.postMessage(response);
 }
@@ -1130,6 +1163,9 @@ async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
     respond(msg.id, { error }, timing());
     reportTrap(error);
   }
+
+  // Ending closes the file too, should the release itself have failed.
+  if (msg.type === 'release') self.close();
 }
 
 /** Take the oldest background request, unless it arrived after a request that

@@ -25,6 +25,14 @@ function hideBootSplash(): void {
   splash()?.classList.add(LEAVING);
 }
 
+/** Cover the page at once while it reloads by itself. Returns the undo. */
+export function coverWithBootSplash(): () => void {
+  const element = splash();
+  element?.setAttribute('data-reloading', '');
+
+  return () => element?.removeAttribute('data-reloading');
+}
+
 let holds = 0;
 let lastBusyAt = 0;
 let settleTimer: ReturnType<typeof setInterval> | undefined;

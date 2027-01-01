@@ -69,6 +69,7 @@ export function AiToolsHost({ drive }: { drive?: string }): null {
   const { tools: atomic } = useAtomicMCPTools({
     editModel: { id: 'app', provider: AIProvider.Hosted },
     hosted: true,
+    skills: true,
     onResourceEdited: aiChanges.reportAIEdit,
   });
 

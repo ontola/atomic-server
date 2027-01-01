@@ -10,7 +10,7 @@ name = "atomic-server-tauri"
 # crates.io forbids — see the note on `publish` in ../wasm/Cargo.toml.
 publish = false
 repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.42.3"
+version = "0.42.7"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -69,9 +69,10 @@ toml = "0.8"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "=2.1.1"
 # Same version tauri-nspanel already pulls in: remember the frontmost app when
-# the launcher opens and reactivate it on dismissal, and hear when the main
-# window has left fullscreen (`block2` for the callback).
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWindow", "NSWorkspace"] }
+# the launcher opens and reactivate it on dismissal, hear when the main window
+# has left fullscreen, and see clicks on the menu bar icon before it does
+# (`block2` for the callbacks).
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSColor", "NSControl", "NSEvent", "NSGraphics", "NSPanel", "NSResponder", "NSRunningApplication", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWorkspace"] }
 block2 = "0.6"
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
@@ -95,7 +96,7 @@ path = "../server"
 
 [dependencies.atomic_lib]
 path = "../lib"
-features = ["db-redb", "iroh", "discovery"]
+features = ["db-redb", "iroh", "discovery", "shell", "webrtc", "ws"]
 
 [dependencies.serde]
 features = ["derive"]

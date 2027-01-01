@@ -109,8 +109,16 @@ pub struct OutboxEntry {
     pub last_attempt_at: Option<i64>,
     #[serde(default)]
     pub last_error: Option<String>,
+    /// The [`error_code`] of the last refusal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_code: Option<u16>,
+    /// Tried again after a sync of its drive since the last edit
+    /// ([`Outbox::retry_missing_parent`]): that happens once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retried: bool,
     /// Parked after a refusal retrying cannot fix. Stays visible; skipped by
-    /// the drain until a fresh local edit re-arms it.
+    /// the drain until a fresh local edit re-arms it, or a sync that may have
+    /// brought the parent it was refused for.
     #[serde(default)]
     pub blocked: bool,
 }
@@ -356,6 +364,7 @@ impl Outbox {
         let value = format!("{}{origin}", if chosen { "" } else { FOUND });
         db.kv
             .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())?;
+        super::ws_apply::forget_found(db, drive)?;
         db.flush()?;
         drop(guard);
         if before.is_none_or(|(server, _)| server != origin) {
@@ -369,21 +378,47 @@ impl Outbox {
     /// Call it after the new server is stored: a drain that still talks to the
     /// old one then records nothing any more.
     async fn retry_refused(db: &Db, drive: &str) -> AtomicResult<()> {
+        Self::retry_where(db, drive, false, |entry| entry.failures > 0)
+            .await
+            .map(|_| ())
+    }
+
+    /// A sync of `drive` with whoever refused its edits has finished, which may
+    /// have brought a parent that was not there. Edits parked for that are
+    /// tried once more; one that is refused again waits for the next edit.
+    /// Returns how many there are.
+    pub async fn retry_missing_parent(db: &Db, drive: &str) -> AtomicResult<usize> {
+        Self::retry_where(db, &pure(drive), true, |entry| {
+            entry.blocked && !entry.retried && entry.last_code == Some(error_code::MISSING_PARENT)
+        })
+        .await
+    }
+
+    async fn retry_where(
+        db: &Db,
+        drive: &str,
+        retried: bool,
+        wanted: impl Fn(&OutboxEntry) -> bool,
+    ) -> AtomicResult<usize> {
+        let mut count = 0;
         for queue in Self::all_signers(db) {
             for entry in queue.entries()? {
-                if entry.failures == 0 || entry.owner(db).await.as_deref() != Some(drive) {
+                if !wanted(&entry) || entry.owner(db).await.as_deref() != Some(drive) {
                     continue;
                 }
                 let _guard = db.subject_locks.lock(&entry.subject).await;
-                if let Some(mut current) = queue.get(&entry.subject)? {
+                if let Some(mut current) = queue.get(&entry.subject)?.filter(&wanted) {
                     current.blocked = false;
                     current.failures = 0;
                     current.last_error = None;
+                    current.last_code = None;
+                    current.retried = retried;
                     queue.put(&current)?;
+                    count += 1;
                 }
             }
         }
-        Ok(())
+        Ok(count)
     }
 
     /// The drives of this account whose server is `origin`.
@@ -608,6 +643,23 @@ impl Outbox {
         })
     }
 
+    /// `subject`, parked for a parent that is not there.
+    #[cfg(all(test, any(feature = "ws", feature = "iroh")))]
+    pub(crate) fn park_for_missing_parent(&self, subject: &str) {
+        let mut entry = self.get(subject).unwrap().unwrap();
+        entry.blocked = true;
+        entry.failures = BLOCK_AFTER_FAILURES;
+        entry.last_code = Some(error_code::MISSING_PARENT);
+        self.put(&entry).unwrap();
+    }
+
+    #[cfg(all(test, feature = "ws"))]
+    pub(crate) fn is_parked(&self, subject: &str) -> bool {
+        self.get(subject)
+            .unwrap()
+            .is_some_and(|entry| entry.blocked)
+    }
+
     fn put(&self, entry: &OutboxEntry) -> AtomicResult<()> {
         self.db.kv.apply_batch(&[self.insert(entry)?])
     }
@@ -716,6 +768,8 @@ impl Outbox {
             failures: 0,
             last_attempt_at: None,
             last_error: None,
+            last_code: None,
+            retried: false,
             blocked: false,
         });
 
@@ -751,6 +805,8 @@ impl Outbox {
         entry.blocked = false;
         entry.failures = 0;
         entry.last_error = None;
+        entry.last_code = None;
+        entry.retried = false;
         self.insert(&entry).map(Some)
     }
 
@@ -856,6 +912,7 @@ impl Outbox {
                     entry.envelope_json = None;
                     entry.failures = 0;
                     entry.last_error = None;
+                    entry.last_code = None;
                     self.put(&entry)?;
                 }
                 Err(refused) if !(entry.destroy && refused.code == error_code::DESTROY_SETTLED) => {
@@ -918,6 +975,7 @@ impl Outbox {
         entry.failures += 1;
         entry.last_attempt_at = Some(crate::utils::now());
         entry.last_error = Some(refused.message.clone());
+        entry.last_code = Some(refused.code);
         if refused.is_blocking() && entry.failures >= BLOCK_AFTER_FAILURES {
             entry.blocked = true;
             self.put(&entry)?;
@@ -931,6 +989,18 @@ impl Outbox {
         self.put(&entry)?;
         Ok(SubjectOutcome::Deferred)
     }
+}
+
+/// [`Outbox::retry_missing_parent`], for a sync that is done whatever comes of
+/// it. Returns how many edits can be sent again.
+#[cfg(any(feature = "ws", feature = "iroh"))]
+pub(crate) async fn retry_after_sync(db: &Db, drive: &str) -> usize {
+    Outbox::retry_missing_parent(db, drive)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("outbox: edits of {drive} could not be tried again: {e}");
+            0
+        })
 }
 
 fn server_of(transport: &impl CommitTransport) -> Option<&str> {
@@ -1428,6 +1498,8 @@ mod tests {
                 failures: 0,
                 last_attempt_at: None,
                 last_error: None,
+                last_code: None,
+                retried: false,
                 blocked: false,
             })
             .unwrap();
@@ -1493,6 +1565,52 @@ mod tests {
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert!(!entry.blocked);
         assert_eq!(entry.failures, 0);
+    }
+
+    /// An edit parked for a parent that is not there is tried once more after a
+    /// sync of its drive. Any other refusal is not.
+    #[tokio::test]
+    async fn a_missing_parent_is_tried_again_once_after_a_sync() {
+        let device = Db::init_temp("outbox_missing_parent").await.unwrap();
+        let (_alice, drive) = device.setup("Alice").await.unwrap();
+        let (subject, edit) = create_and_edit(&device, &drive).await;
+        let outbox = Outbox::new(device.clone());
+        let entry = || outbox.get(&subject).unwrap().unwrap();
+        let park = async |code: u16| {
+            let mut transport = Refusing(CommitRefused {
+                code,
+                message: "wording is irrelevant".into(),
+            });
+            for _ in 0..BLOCK_AFTER_FAILURES {
+                let mut entry = outbox.get(&subject).unwrap().unwrap();
+                assert!(!entry.blocked);
+                entry.last_attempt_at = Some(0);
+                outbox.put(&entry).unwrap();
+                drain(&device, &mut transport).await.unwrap();
+            }
+            assert!(outbox.get(&subject).unwrap().unwrap().blocked);
+        };
+        let again = async |drive: &str| Outbox::retry_missing_parent(&device, drive).await;
+
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::UNAUTHORIZED_WRITE).await;
+        assert_eq!(again(&drive).await.unwrap(), 0);
+
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again("did:ad:another").await.unwrap(), 0);
+        assert!(entry().blocked);
+        assert_eq!(again(&drive).await.unwrap(), 1);
+        assert_eq!((entry().blocked, entry().failures), (false, 0));
+
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again(&drive).await.unwrap(), 0);
+        // Until the next edit.
+        outbox.mark_dirty(&edit).await.unwrap();
+        park(error_code::MISSING_PARENT).await;
+        assert_eq!(again(&drive).await.unwrap(), 1);
+        let report = drain(&device, &mut Recording::default()).await.unwrap();
+        assert_eq!(report.remaining, 0, "{report:?}");
     }
 
     #[tokio::test]
@@ -1844,6 +1962,8 @@ mod tests {
                 failures: 0,
                 last_attempt_at: None,
                 last_error: None,
+                last_code: None,
+                retried: false,
                 blocked: false,
             };
             queue.put(&edit).unwrap();
@@ -1908,6 +2028,8 @@ mod tests {
             failures: BLOCK_AFTER_FAILURES,
             last_attempt_at: Some(crate::utils::now()),
             last_error: Some("No write right".into()),
+            last_code: Some(error_code::UNAUTHORIZED_WRITE),
+            retried: false,
             blocked: true,
         };
         let (mine, elsewhere) = (
@@ -2004,6 +2126,8 @@ mod tests {
                 failures: 0,
                 last_attempt_at: None,
                 last_error: None,
+                last_code: None,
+                retried: false,
                 blocked: false,
             };
             queue.put(&entry).unwrap();

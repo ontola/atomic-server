@@ -168,7 +168,7 @@ async fn drain(rx: &mut Receiver<WsMessage>, wait: Duration) -> HashSet<String> 
                 Ok(WsMessage::Update { subject, .. }) => {
                     seen.insert(subject);
                 }
-                Ok(WsMessage::Destroy { subject }) => {
+                Ok(WsMessage::Destroy { subject, .. }) => {
                     seen.insert(subject);
                 }
                 Ok(_) => {}

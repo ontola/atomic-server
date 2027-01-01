@@ -6,7 +6,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { randomItem } from '../../helpers/randomItem.js';
-import { stringToSlug } from '../../helpers/stringToSlug.js';
+import { shortnameOf } from '../../helpers/stringToSlug.js';
 import { tagColours } from './tagColours.js';
 
 /** A new Tag with a random colour from the palette. Does not save it. */
@@ -21,7 +21,10 @@ export async function createTag(
   // subject for HTTP parents.
   const subject = isAtomicIdentifier(parent)
     ? undefined
-    : await store.buildUniqueSubjectFromParts(['tag', name], parent);
+    : await store.buildUniqueSubjectFromParts(
+        ['tag', shortnameOf(name)],
+        parent,
+      );
 
   const tag = await store.newResource({
     subject,
@@ -32,7 +35,7 @@ export async function createTag(
       // text as typed, since labels like "Strongly agree — daily" do not
       // survive slugification. `useTitle` prefers `name`, so tags render
       // as written.
-      [core.properties.shortname]: stringToSlug(name),
+      [core.properties.shortname]: shortnameOf(name),
       [core.properties.name]: name,
       [dataBrowser.properties.color]: randomItem(tagColours),
     },

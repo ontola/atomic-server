@@ -1,5 +1,6 @@
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { propertyId } from './property-identity.js';
 import type { SchemaStore } from './plugin-schema.js';
 import type { JSONValue } from './value.js';
 
@@ -32,6 +33,7 @@ export function fakeSchemaStore(
         [property]: value,
       });
     },
+    loadRights: async () => undefined,
     // Issuing the app's key pushes its DID onto the app's read/write lists.
     push: (property: string, values: string[]) => {
       const existing = resources.get(subject) ?? {};
@@ -49,7 +51,9 @@ export function fakeSchemaStore(
       return 'persisted';
     },
     destroy: async () => undefined,
-    remove: () => undefined,
+    remove: (property: string) => {
+      delete resources.get(subject)?.[property];
+    },
   });
 
   const store: SchemaStore = {
@@ -73,19 +77,30 @@ export function fakeSchemaStore(
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,
     isUnhostedSubject: () => true,
+    isDestroyed: () => false,
     getResource: async (subject: string) => wrap(subject),
     newResource: async ({
       subject: given,
       parent,
       isA,
       propVals,
+      contentAddressedProperty,
     }: {
       subject?: string;
       parent: string;
       isA: string[] | string;
       propVals: Record<string, JSONValue>;
+      contentAddressedProperty?: boolean;
     }) => {
-      const subject = given ?? `local:minted-${++minted}`;
+      const subject =
+        given ??
+        (contentAddressedProperty
+          ? propertyId(
+              parent,
+              String(propVals[core.properties.shortname]),
+              String(propVals[core.properties.datatype]),
+            )
+          : `local:minted-${++minted}`);
       resources.set(subject, {
         [core.properties.parent]: parent,
         [core.properties.isA]: isA as unknown as JSONValue,

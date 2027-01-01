@@ -11,6 +11,7 @@ import { ThemeProvider } from 'styled-components';
 import {
   AtomicError,
   ErrorType,
+  NativeClientDb,
   NOT_AVAILABLE_LOCALLY_MESSAGE,
   NOT_AVAILABLE_SERVER_UNREACHABLE_MESSAGE,
 } from '@tomic/react';
@@ -23,6 +24,8 @@ const store = vi.hoisted(() => ({
   fetchResourceFromServer: vi.fn(),
   getAgent: vi.fn(() => ({ subject: 'did:ad:agent:x' })),
   getServerUrl: () => 'https://node.example',
+  getDrive: () => 'atomic:open-drive',
+  getClientDb: vi.fn((): unknown => undefined),
   on: vi.fn((_event: string, listener: (connected: boolean) => void) => {
     connection.listener = listener;
 
@@ -42,6 +45,11 @@ const vaultState = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }));
 
+const timer = vi.hoisted(() => ({ current: undefined as unknown }));
+
+vi.mock('../components/MyTasks/TaskTimerControl', () => ({
+  useTaskTimer: () => timer.current,
+}));
 vi.mock('../helpers/managed/useDriveVault', () => ({
   useDriveVault: () => vaultState.current,
 }));
@@ -250,6 +258,77 @@ describe('wording', () => {
         name: "This item hasn't reached this device yet",
       }),
     ).toBeTruthy();
+  });
+});
+
+describe('in the app', () => {
+  const calls: unknown[][] = [];
+
+  const inApp = (answer: unknown) => {
+    const db = new NativeClientDb({
+      call: async (method, args) => {
+        calls.push([method, ...args]);
+
+        return answer;
+      },
+    });
+
+    store.getClientDb.mockReturnValue(db);
+  };
+
+  afterEach(() => {
+    store.getClientDb.mockReset();
+    timer.current = undefined;
+    calls.length = 0;
+  });
+
+  it.each([
+    ['deleted', 'This page no longer exists', /deleted on this device/],
+    ['notFound', 'This page could not be found', /server does not have it/],
+    ['refused', 'This account does not have access', /ask its owner/],
+    ['unreachable', 'The server did not answer', /keeps trying/],
+    ['noServer', 'This page could not be found', /has no server/],
+    [null, 'This page could not be found', /keeps looking/],
+  ])('says what the app found out (%s)', async (answer, title, text) => {
+    inApp(answer);
+    await show({ error: notFound, drive: false });
+
+    expect(screen.getByRole('heading').textContent).toBe(title);
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it('has the app look for the page before it reads it again', async () => {
+    inApp('found');
+    store.fetchResourceFromServer.mockImplementation(async () => {
+      calls.push(['read']);
+    });
+    vi.useFakeTimers();
+    render(page({ error: notFound, drive: false }));
+    await advance(300);
+
+    expect(calls).toEqual([
+      ['fetchMissing', SUBJECT, 'atomic:open-drive'],
+      ['read'],
+    ]);
+  });
+
+  it('looks for a timed task in its own drive', async () => {
+    inApp('notFound');
+    timer.current = { task: SUBJECT, drive: 'atomic:far-drive' };
+    await show({ error: notFound, drive: false });
+
+    expect(calls).toEqual([['fetchMissing', SUBJECT, 'atomic:far-drive']]);
+  });
+
+  it('leaves a web address alone', async () => {
+    inApp('notFound');
+    await show({
+      subject: 'https://example.com/page',
+      error: timedOut,
+      drive: false,
+    });
+
+    expect(calls).toEqual([]);
   });
 });
 

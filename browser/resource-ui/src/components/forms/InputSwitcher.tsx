@@ -3,6 +3,8 @@ import { Datatype, server } from '@tomic/react';
 import { InputProps } from './ResourceField.js';
 import InputString from './InputString.js';
 import { InputResource } from './InputResource.js';
+import { InputOptions } from './InputOptions.js';
+import { useResourceFormContext } from './ResourceFormContext.js';
 import InputResourceArray from './InputResourceArray.js';
 import InputMarkdown from './InputMarkdown.js';
 import InputNumber from './InputNumber.js';
@@ -28,6 +30,7 @@ export default function InputSwitcher(inputProps: InputProps): JSX.Element {
     inputProps.property,
   );
   const props = { ...inputProps, property };
+  const { simple } = useResourceFormContext();
 
   switch (props.property.datatype) {
     case Datatype.STRING: {
@@ -59,6 +62,10 @@ export default function InputSwitcher(inputProps: InputProps): JSX.Element {
     }
 
     case Datatype.RESOURCEARRAY: {
+      if (simple && props.property.allowsOnly?.length) {
+        return <InputOptions {...props} />;
+      }
+
       return <InputResourceArray {...props} />;
     }
 

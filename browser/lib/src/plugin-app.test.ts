@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addAppTable,
+  appIdentityOf,
+  appBuildingSince,
   appSourceOf,
   createApp,
   createLocalFirstApp,
   createAppShell,
   describeApp,
   reissueAppKey,
+  setAppBuilding,
   setAppTables,
   updateApp,
 } from './plugin-app.js';
@@ -17,6 +21,52 @@ import { pluginSchema } from './plugin-log.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
 
 const SOURCE = 'export function view({ root }) { root.textContent = "hi"; }';
+
+/** Every resource of a new app, with roles and terms in place of subjects. */
+async function madeBy(
+  options: Parameters<typeof createApp>[1],
+): Promise<Record<string, Record<string, unknown>>> {
+  const { store, resources } = fakeStore();
+  const created = await createApp(store, options);
+  const terms = await ensureSchema(store, 'drive', pluginSchema());
+  const folder = resources.get(created.agent)![core.properties.parent];
+  const roles: Record<string, string> = {
+    drive: 'drive',
+    app: created.app,
+    ontology: created.ontology,
+    entrypoint: created.entrypoint,
+    rowClass: created.rowClass,
+    table: created.data,
+    identities: folder as string,
+    agent: created.agent,
+  };
+  // Subjects differ per run: what they are is written instead.
+  const names = new Map(
+    Object.entries(roles).map(([role, subject]) => [subject, `{${role}}`]),
+  );
+  for (const [shortname, subject] of [
+    ...Object.entries(terms.properties),
+    ...Object.entries(terms.classes),
+  ])
+    names.set(subject, `{term ${shortname}}`);
+  const named = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(named)
+      : (names.get(value as string) ?? value);
+
+  return Object.fromEntries(
+    Object.entries(roles)
+      .filter(([role]) => role !== 'drive')
+      .map(([role, subject]) => {
+        const props = Object.entries(resources.get(subject)!)
+          .filter(([property]) => property !== core.properties.publicKey)
+          .map(([property, value]) => [named(property), named(value)])
+          .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+
+        return [role, Object.fromEntries(props)];
+      }),
+  );
+}
 
 describe('createApp', () => {
   it('binds shared vocabulary without rewriting its constraints', async () => {
@@ -69,57 +119,34 @@ describe('createApp', () => {
     expect(resources.get(shared)).toEqual(definition);
   });
   it('makes the resources the server makes too (`app create` over MCP)', async () => {
-    const { store, resources } = fakeStore();
-    const created = await createApp(store, {
+    const options = {
       drive: 'drive',
       name: 'Baby 2 log',
       emoji: '🍼',
       description: 'Weights and lengths',
       rowName: { singular: 'Measurement', plural: 'Measurements' },
-      source: SOURCE,
-    });
-    const terms = await ensureSchema(store, 'drive', pluginSchema());
-    const folder = resources.get(created.agent)![core.properties.parent];
-    const roles: Record<string, string> = {
-      drive: 'drive',
-      app: created.app,
-      ontology: created.ontology,
-      entrypoint: created.entrypoint,
-      rowClass: created.rowClass,
-      table: created.data,
-      identities: folder as string,
-      agent: created.agent,
     };
-    // Subjects differ per run: what they are is written instead.
-    const names = new Map(
-      Object.entries(roles).map(([role, subject]) => [subject, `{${role}}`]),
-    );
-    for (const [shortname, subject] of [
-      ...Object.entries(terms.properties),
-      ...Object.entries(terms.classes),
-    ])
-      names.set(subject, `{term ${shortname}}`);
-    const named = (value: unknown): unknown =>
-      Array.isArray(value)
-        ? value.map(named)
-        : (names.get(value as string) ?? value);
-    const made = Object.fromEntries(
-      Object.entries(roles)
-        .filter(([role]) => role !== 'drive')
-        .map(([role, subject]) => {
-          const props = Object.entries(resources.get(subject)!)
-            .filter(([property]) => property !== core.properties.publicKey)
-            .map(([property, value]) => [named(property), named(value)])
-            .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+    const made = await madeBy({ ...options, source: SOURCE });
+    const building = await madeBy(options);
+    // Without code it is the same app, that says it is still being built.
+    const since = '{term building-since}';
+    expect(building.app[since]).toBeTypeOf('number');
+    building.app[since] = '{now}';
+    const withoutSource = Object.fromEntries(
+      Object.entries(building).flatMap(([role, props]) => {
+        const differs = Object.entries(props).filter(
+          ([property, value]) =>
+            JSON.stringify(value) !== JSON.stringify(made[role][property]),
+        );
 
-          return [role, Object.fromEntries(props)];
-        }),
+        return differs.length > 0 ? [[role, Object.fromEntries(differs)]] : [];
+      }),
     );
 
     // `server/src/mcp/app_tests.rs` holds the server's to the same file.
-    await expect(`${JSON.stringify(made, null, 2)}\n`).toMatchFileSnapshot(
-      '../../../lib/tests/fixtures/app-create.json',
-    );
+    await expect(
+      `${JSON.stringify({ ...made, withoutSource }, null, 2)}\n`,
+    ).toMatchFileSnapshot('../../../lib/tests/fixtures/app-create.json');
   });
 
   it('puts every part of the app under the app', async () => {
@@ -442,6 +469,34 @@ describe('saving a new app', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ['createApp', createApp],
+    ['createAppShell', createAppShell],
+  ])('gives its key away before it names it, with %s', async (_, create) => {
+    const { store, resources } = fakeStore();
+    const kept: unknown[] = [];
+    const made = await create(store, app, async key => {
+      kept.push(key);
+      expect(resources.get(key.app)![core.properties.write]).toBeUndefined();
+    });
+    expect(kept).toEqual([
+      { subject: made.agent, secret: made.secret, app: made.app },
+    ]);
+  });
+
+  it('gets no rights for a key that could not be stored, and still opens', async () => {
+    const { store, resources } = fakeStore();
+    let subject = '';
+    await expect(
+      createApp(store, app, async key => {
+        subject = key.app;
+        throw new Error('storage is full');
+      }),
+    ).rejects.toThrow('storage is full');
+    expect(resources.get(subject)![core.properties.write]).toBeUndefined();
+    expect((await describeApp(store, 'drive', subject)).source).toBe(SOURCE);
+  });
+
   it('still opens when only its key could not be made', async () => {
     const { store, resources } = fakeStore(async subject => {
       if (subject.startsWith('atomic:agent:')) throw new Error('refused');
@@ -490,6 +545,93 @@ describe('an app made together with its tables', () => {
       );
     // The first is the one it opens with.
     expect((await describeApp(store, 'drive', created.app)).data).toBe('hours');
+  });
+});
+
+describe('a table added to an app', () => {
+  it('joins the ones the view finds, and the app opens with the same one', async () => {
+    const { store, resources } = fakeStore();
+    const { app, data } = await createApp(store, {
+      drive: 'drive',
+      name: 'Schaak',
+      rowName: { singular: 'Partij', plural: 'Gespeelde partijen' },
+    });
+
+    const add = (table: string, name: string) => {
+      resources.set(table, { [core.properties.parent]: app });
+
+      return addAppTable(store, 'drive', app, {
+        table,
+        rowClass: `${table}-row`,
+        name,
+      });
+    };
+
+    // At the same time, as a model that asks for two in one answer.
+    expect(
+      await Promise.all([
+        add('players', 'Spelers'),
+        add('other', 'Gespeelde partijen'),
+      ]),
+    ).toEqual(['spelers', 'gespeelde-partijen-2']);
+    // Adding it again changes nothing.
+    expect(await add('players', 'Players')).toBe('spelers');
+
+    expect(await destinationTablesFor(store, 'drive', data)).toMatchObject({
+      'gespeelde-partijen': { table: data },
+      spelers: { table: 'players', rowClass: 'players-row' },
+      'gespeelde-partijen-2': { table: 'other' },
+    });
+    expect((await describeApp(store, 'drive', app)).data).toBe(data);
+  });
+});
+
+describe('an app that is still being built', () => {
+  it('says so from the first save until it is called ready', async () => {
+    const { store } = fakeStore();
+    const { app } = await createApp(store, { drive: 'drive', name: 'Schaak' });
+    const since = () => appBuildingSince(store, 'drive', app);
+
+    expect(await since()).toBeTypeOf('number');
+    await setAppBuilding(store, 'drive', app, 0);
+    expect(await since()).toBe(0);
+    // New code is work on it, so it is not stopped any more.
+    await updateApp(store, 'drive', { app, source: SOURCE });
+    expect(await since()).toBeGreaterThan(0);
+    // A new name is not.
+    await setAppBuilding(store, 'drive', app, 0);
+    await updateApp(store, 'drive', { app, name: 'Chess' });
+    expect(await since()).toBe(0);
+
+    expect(await setAppBuilding(store, 'drive', app, undefined)).toBe(true);
+    expect(await since()).toBeUndefined();
+  });
+
+  it('never closes an app that was finished', async () => {
+    const { store } = fakeStore();
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Schaak',
+      source: SOURCE,
+    });
+
+    expect(await appBuildingSince(store, 'drive', app)).toBeUndefined();
+    await updateApp(store, 'drive', { app, source: `${SOURCE}//` });
+    expect(await setAppBuilding(store, 'drive', app, Date.now())).toBe(false);
+    expect(await appBuildingSince(store, 'drive', app)).toBeUndefined();
+  });
+
+  it('can have code that is not checked yet', async () => {
+    const { store } = fakeStore();
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Schaak',
+      source: SOURCE,
+      building: true,
+    });
+
+    expect(await appBuildingSince(store, 'drive', app)).toBeTypeOf('number');
+    expect((await describeApp(store, 'drive', app)).source).toBe(SOURCE);
   });
 });
 
@@ -735,7 +877,20 @@ describe('reissueAppKey', () => {
     const app = await store.getResource(made.app);
     app.push!(core.properties.write, ['did:ad:agent:me', 'did:ad:agent:token']);
 
-    const key = await reissueAppKey(store, { drive: 'drive', app: made.app });
+    const ref = { drive: 'drive', app: made.app };
+    expect(await appIdentityOf(store, ref)).toBe(made.agent);
+    const kept: unknown[] = [];
+    const key = await reissueAppKey(store, ref, async issued => {
+      kept.push(issued);
+      // Not named yet: whoever loses the key now has lost nothing.
+      expect(resources.get(made.app)![core.properties.write]).not.toContain(
+        issued.subject,
+      );
+    });
+    expect(kept).toEqual([
+      { subject: key!.agent, secret: key!.secret, app: made.app },
+    ]);
+    expect(await appIdentityOf(store, ref)).toBe(key!.agent);
 
     expect(key!.previous).toEqual([made.agent]);
     expect(key!.agent).not.toBe(made.agent);
@@ -760,6 +915,9 @@ describe('reissueAppKey', () => {
 
     expect(
       await reissueAppKey(store, { drive: 'drive', app: 'packaged' }),
+    ).toBeUndefined();
+    expect(
+      await appIdentityOf(store, { drive: 'drive', app: 'packaged' }),
     ).toBeUndefined();
     expect(resources.size).toBe(before);
   });

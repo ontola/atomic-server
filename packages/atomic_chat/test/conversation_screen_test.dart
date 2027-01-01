@@ -16,6 +16,7 @@ ConversationMessage _msg(String id, String who, String text, int at,
       authorName: who,
       mine: mine,
       text: text,
+      shown: text,
       createdAt: at,
     );
 
@@ -154,6 +155,7 @@ void main() {
         authorName: 'alice',
         mine: false,
         text: null,
+        shown: null,
         createdAt: _t0,
       ),
     ]);

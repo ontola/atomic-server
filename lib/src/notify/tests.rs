@@ -1013,6 +1013,26 @@ fn mentions_are_read_from_the_composer_markup() {
     );
 }
 
+#[test]
+fn one_space_shows_after_a_mention() {
+    // The composer puts a space behind a picked name; people type their own.
+    let anna = "[@ id=\"did:ad:agent:a\" label=\"Anna\"]";
+    for (after, shown) in [
+        ("  hoi  daar", " hoi  daar"),
+        ("   hoi", " hoi"),
+        (" hoi", " hoi"),
+        (", hoi", ", hoi"),
+        // Line breaks and what is indented on purpose stay.
+        ("  \n    code", "  \n    code"),
+        ("\n\n  - item", "\n\n  - item"),
+    ] {
+        assert_eq!(
+            plain_text(&format!("  {anna}{after}")),
+            format!("  @Anna{shown}")
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_mention_in_a_comment_tells_the_mentioned_agent_once() {
     let w = World::new().await;
@@ -1570,6 +1590,58 @@ async fn an_assigned_document_item_names_the_document_and_the_item() {
         text(&items[0], NOTIFICATION_SOURCE).map(|s| pure(&s)),
         Some(pure(&task)),
         "the task is the source, so the app opens the item"
+    );
+}
+
+#[tokio::test]
+async fn a_person_and_a_document_without_a_name_are_not_told_by_id() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "",
+        vec![],
+    )
+    .await;
+    w.store.remove_resource(&w.bert.subject).await.unwrap();
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    assign_doc_item(&w, &w.bert, &document, "- [ ] One", &[&w.anna], false).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].title, "Someone assigned you something in an item");
+
+    let owner = n.owners().await.remove(&pure(&w.inbox)).unwrap();
+    let mut q = Queued {
+        agent: owner.agent.clone(),
+        about: pure(&document),
+        kind: "changed".into(),
+        first_at: 1,
+        last_at: 1,
+        count: 1,
+        actors: vec![w.bert.subject.to_string()],
+        // A property this server does not hold.
+        props: [format!("atomic:prop:{}", "a".repeat(43))].into(),
+        source: None,
+        action_required: false,
+        title: None,
+        body: None,
+        item: None,
+    };
+    assert_eq!(
+        n.texts(&owner, &q).await,
+        ("Changed: an item".into(), "1 change by Someone".into())
+    );
+    q.kind = "created".into();
+    let mut owner = owner;
+    owner.prefs.language = "nl".into();
+    assert_eq!(
+        n.texts(&owner, &q).await,
+        ("Nieuw: een item".into(), "Toegevoegd door Iemand".into())
     );
 }
 
@@ -2247,6 +2319,19 @@ async fn an_own_inbox_goes_before_one_that_was_given() {
         text(&written, urls::PARENT).map(|p| pure(&p)),
         Some(pure(&inbox[0]))
     );
+}
+
+/// A device that was offline sends the drive before the Inbox it made.
+#[tokio::test]
+async fn an_inbox_that_has_not_arrived_yet_is_not_replaced() {
+    let w = World::new().await;
+    let drive = older_drive(&w).await;
+    let on_its_way = "atomic:inboxThatIsNotHereYet";
+    let link = Value::AtomicUrl(on_its_way.into());
+    edit_as(&w.store, &w.anna, &drive, INBOX, link).await;
+    assert_eq!(ensure_inbox(&w.store, &drive).await.unwrap(), on_its_way);
+    let drive = w.store.get_resource(&drive.into()).await.unwrap();
+    assert_eq!(drive.get(INBOX).unwrap().to_string(), on_its_way);
 }
 
 #[tokio::test]

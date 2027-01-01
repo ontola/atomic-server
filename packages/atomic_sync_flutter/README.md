@@ -134,9 +134,9 @@ AtomicAccountButton(
 )
 ```
 
-The panel then shows "Sign in with <provider>". It opens the provider's
-approval page in the system browser; the account's identity comes back sealed
-and replaces the node's agent, exactly like a pasted secret. The account's
+The panel then shows "Sign in to <provider>": with a code from an email, or on
+the provider's approval page in the system browser. The account's identity
+replaces the node's agent, exactly like a pasted secret. The account's
 session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 `AtomicAccountSessionStore` as `accountSession`), the panel shows which account
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
@@ -175,7 +175,9 @@ one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
   With `startOnlyWhenAsked` a drive that has no vault yet is `off` until
   `setEnabled(drive, true)`; vaults the account has are used without asking. Pass
   a `VaultRequests` that keeps the drives switched on, so that a switch without a
-  connection still counts after a restart.
+  connection still counts after a restart. With `madeHere` as well, a drive for
+  which the app calls `setMadeHere(drive, true)` right after making it is backed
+  up without that switch when the private drive is; otherwise it stays off.
 - sends changes 5 seconds after the last one (30 at most), looks every minute
   for what other devices did, and sends the rest when the app is hidden or quits.
 - retries by itself, and continues after a restart. `backedUp` is only said once
@@ -200,6 +202,12 @@ for (final found in await backup.restorable()) {
 }
 ```
 
+`found.hosted` tells that a Cloud Server has the drive too. Pass `mayGetFiles` to
+leave files for a better network, and `restoring` (to `VaultBackup`) to remember
+over restarts which drives are not complete: `isUnfinished(drive)` is then true,
+and nothing is sent to that vault until the rest was read. A
+`VaultBackupException` with `unreachable` set is worth trying again later.
+
 A restore merges with what is on the device. The drive key is made, unwrapped
 and used in the native library; Dart only handles sealed bytes. Not in the web
 build: use the web app's own backup there.
@@ -215,7 +223,8 @@ build: use the web app's own backup there.
     next start (see below);
   - `node.connect(serverOrigin)` / `disconnect()`: sync with an Atomic Server
     over WebSocket (same as `node.sync.connect`);
-  - `node.identity`, `node.drives`, `node.sync`, `node.peers`, `node.sharing`:
+  - `node.identity`, `node.drives`, `node.sync`, `node.peers`,
+    `node.browserSync`, `node.sharing`:
     the typed parts, below;
   - `node.handle`: the raw bridge handle for everything else.
 - `BridgeStoreBackend`: the `StoreBackend` itself, for building a `Store` on a
@@ -421,8 +430,11 @@ final status = await node.sync.resume(savedOrigin);  // on app start, 10 s at mo
 node.sync.watchStatus().listen((s) => print(s.connected));
 
 // A drive that is not here and no server is saved: look it up. Its public
-// record (pkarr) names servers; each must prove it hosts the drive.
-final origin = await node.sync.discover(drive);      // connects to the first that proves it
+// record (pkarr) names servers; each must prove it hosts the drive. The first
+// that does is connected once you agree: it will receive the person's changes,
+// so ask them about a server your app has not used before.
+final origin = await node.sync.discover(drive,
+    agree: (origin) async => known.contains(origin) || await askPerson(origin));
 ```
 
 `resume` never throws for an unreachable server (`offline`: writes wait on
@@ -514,6 +526,35 @@ devices do not see each other, check that first. What is tested: two Iroh
 endpoints in one process (no relay, no pkarr) find each other through the
 advertised tags (`sync::local_directory` tests in `atomic_lib`).
 
+### Web browsers (`node.browserSync`)
+
+A browser cannot be reached over Iroh. `node.browserSync` syncs over WebRTC with
+the web app of the same person, or of someone they share a drive with, while both
+are open. No server holds the drive. **It is off until you start it**, with the
+address of the service through which the two find each other:
+
+```dart
+await node.browserSync.start(portal: 'https://atomic.place');
+node.browserSync.watch().listen((drives) {
+  final connected = drives.any((drive) => drive.connected > 0);
+});
+await node.browserSync.stop();                       // when the app is paused
+```
+
+- That service is told a hash of each drive on the device and the device's network
+  address, not the drive or what is in it. It also names the STUN and TURN servers
+  to use, unless you pass `iceServers`. Say so in your privacy notice.
+- Both sides must use the same service. The web app on atomic.place uses
+  `https://atomic.place`. For your own, pass the address of the site, whose
+  `/webrtc-signal` is used, or the `wss://` address of the service itself. A drive
+  with a `signalingUrl` uses that one.
+- A new device can start it right after the sign-in: the person's private drive,
+  and the drives in it, come from their own browser and from nobody else.
+- It follows sign-in, sign-out and new drives by itself. Rights are checked as
+  for any other device. What arrives is an ordinary change of the store.
+- Connected browsers count as devices in `node.peers.searchStatus`.
+- Not in the web build, where the browser has its own.
+
 ### Your own messages between devices (`node.apps`)
 
 Messages and datagrams of your app to another device of the drive, over the
@@ -545,11 +586,14 @@ An experiment for people who write in one drive and are never online together:
 their devices leave each other's changes, sealed, at the account service. A
 device of the drive's creator lets the others in over an app stream; after that
 `sync` is one small request when there is no news. See the class for the steps.
+Everyone who takes part has to be in the drive's own list of writers; a right
+through a parent or for everyone is not enough.
 
-Taking away someone's right to write the drive does not by itself close the
-vault to them: the key stays the same, and a new one needs the devices of the
-writers who stay. The owner has to pair again. `sync` on the device the owner
-paired from lists who it concerns in `formerWriters`, on every pass:
+When you take away someone's right to write the drive, the next `sync` of one
+of the owner's devices closes the vault to them. The key stays the same: a new
+one needs the devices of the writers who stay, so the owner has to pair again.
+`sync` on the owner's devices that took part in the pairing lists who it
+concerns in `formerWriters`, on every pass:
 
 ```dart
 final report = await node.sharedVault.sync(session, drive, changed: true);
@@ -560,8 +604,7 @@ if (report.formerWriters.isNotEmpty) {
 }
 ```
 
-What a person already received stays readable to them; a new key only keeps
-later changes from them.
+What a person already received stays readable to them.
 
 This is not the [backup](#back-up-to-cloud-vault), which is one person's own
 drives. An account has one vault per drive, so a device leaves a drive with a
@@ -594,6 +637,10 @@ Two link forms carry the same token:
 | `https://<server>/app/invite?token=<token>` | the server's web app (or its `/invites` endpoint) |
 | `atomic:invite?token=<token>` (no server) | `node.sharing.acceptInvite(link)` |
 
+A browser and the atomic.place app make the first form too for a drive on no
+server. `acceptInvite` gets such a drive over `node.browserSync`, which has to
+be started; without the inviter's device it fails after about half a minute.
+
 `inviteLink` gives the first when the node is connected to a server and the
 second when you pass a `null` origin (the user panel does this on its own).
 The `atomic:` form needs no server address: `acceptInvite` looks the target
@@ -604,9 +651,8 @@ still write the drive, signs the right for the invitee and answers; the drive
 then syncs from it like from any peer. So the inviter's device (or another one
 signed in as the same agent) has to be online when the link is opened; if not,
 the error says so. A usage limit (`maxUsages`) is not counted for this form.
-`acceptInvite` also takes a server link or a bare token, but it opens those
-through the inviter's devices as well: this package has no client for a
-server's `/invites` endpoint.
+`acceptInvite` also takes a bare token, and the link of the server that the node
+is connected to.
 
 ```dart
 final link = node.sharing.inviteLink(null, drive);          // atomic:invite?token=…
@@ -638,7 +684,8 @@ final sharing = Sharing(store, (t, w, e, m) => 'token');      // real rights log
 ## Still on you
 
 - Which server to use and remembering it: `sync.connect` takes an origin you
-  choose, `sync.discover(drive)` finds one for a drive.
+  choose, `sync.discover(drive, agree: ...)` finds one for a drive and leaves it
+  to you whether it may be used.
 - Catching an `atomic:invite` link opened from outside the app (a URL scheme or
   app link in your manifest); pass it to `acceptInvite`.
 - Files/blobs, history and the assistant/chat calls exist in the raw bridge
@@ -650,7 +697,8 @@ final sharing = Sharing(store, (t, w, e, m) => 'token');      // real rights log
 
 ```
 lib/atomic_sync_flutter.dart   AtomicFlutter, AtomicNode, BridgeStoreBackend,
-                                Peers, ServerSync, Drives, Identity, Sharing
+                                Peers, BrowserSync, ServerSync, Drives, Identity,
+                                Sharing
 lib/testing.dart                fakes of the above (no native library)
 lib/bridge/                     GENERATED Dart bindings (do not edit); public
                                 as package:atomic_sync_flutter/bridge/api/*.dart

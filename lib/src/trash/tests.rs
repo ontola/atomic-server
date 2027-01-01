@@ -189,6 +189,37 @@ async fn is_trashed_is_direct_by_default_and_walks_ancestors_when_deep() {
     ));
 }
 
+/// The Trash that counts is that of the drive a resource is in now.
+#[tokio::test]
+#[timeout(120000)]
+async fn is_in_trash_follows_a_folder_to_another_drive() {
+    let (store, drive) = setup("moved").await;
+    let other = crate::test_utils::create_test_drive(&store)
+        .await
+        .unwrap()
+        .to_string();
+    let outer = folder(&store, &drive, "Outer").await;
+    let leaf = folder(&store, &outer, "Leaf").await;
+    let in_trash = async || is_in_trash(&store, &get(&store, &leaf).await);
+
+    assert!(!in_trash().await);
+    assert!(trash(&store, &outer, &drive).await.unwrap());
+    assert!(in_trash().await);
+    restore(&store, &outer, &drive).await.unwrap();
+    assert!(!in_trash().await);
+
+    let mut moved = get(&store, &outer).await;
+    apply_restore(&mut moved, &other).unwrap();
+    moved.save(&store).await.unwrap();
+    assert!(!in_trash().await);
+    assert!(trash(&store, &outer, &other).await.unwrap());
+    assert!(in_trash().await);
+
+    let folder = peek_trash_folder(&store, &other).unwrap();
+    assert!(!is_in_trash(&store, &get(&store, &folder).await));
+    assert!(!is_in_trash(&store, &get(&store, &other).await));
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn is_trashed_survives_parent_cycles() {
@@ -224,6 +255,57 @@ async fn a_stale_trash_pointer_is_replaced_but_a_live_one_is_kept() {
     let second = get_or_create_trash_folder(&store, &drive).await.unwrap();
     assert_ne!(second, first);
     assert_eq!(peek_trash_folder(&store, &drive).unwrap(), second);
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn a_second_trash_folder_moves_into_the_one_the_drive_points_at() {
+    let (store, drive) = setup("fold").await;
+    let first = folder(&store, &drive, "First").await;
+    let second = folder(&store, &drive, "Second").await;
+    assert!(trash(&store, &first, &drive).await.unwrap());
+    let old = peek_trash_folder(&store, &drive).unwrap();
+    // Only one Trash: nothing to do, also not with a folder that happens to
+    // have the same name.
+    let own = folder(&store, &drive, TRASH_FOLDER_NAME).await;
+    let kept = folder(&store, &own, "Kept").await;
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        0
+    );
+
+    // Another copy of the drive made its own, and that pointer won.
+    let new = folder(&store, &drive, TRASH_FOLDER_NAME).await;
+    let mut pointer = get(&store, &drive).await;
+    pointer
+        .set_unsafe(
+            urls::TRASH_FOLDER.into(),
+            Value::AtomicUrl(new.as_str().into()),
+        )
+        .unwrap();
+    pointer.save(&store).await.unwrap();
+    assert!(trash(&store, &second, &drive).await.unwrap());
+    assert!(!is_subject_trashed(&store, &first, &drive, true));
+
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        prop(&get(&store, &old).await, urls::PARENT),
+        Some(new.clone())
+    );
+    for item in [&first, &second] {
+        assert!(is_subject_trashed(&store, item, &drive, true));
+    }
+    assert!(!is_subject_trashed(&store, &kept, &drive, true));
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        0
+    );
+
+    restore(&store, &first, &drive).await.unwrap();
+    assert!(!is_subject_trashed(&store, &first, &drive, true));
 }
 
 fn builder(parent: &str, drive: &str, include_trashed: bool) -> CollectionBuilder {

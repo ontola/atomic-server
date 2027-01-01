@@ -1,7 +1,7 @@
 // @wc-ignore-file
 import { APPEND_RIGHT, core, type Resource } from '@tomic/react';
 import { expect, it, vi } from 'vitest';
-import { grantShareAccess, setShareRole } from './useShareRights';
+import { directRights, grantShareAccess, setShareRole } from './useShareRights';
 
 const me = 'atomic:agent:me';
 const reader = 'did:ad:agent:reader';
@@ -23,6 +23,7 @@ function fixture(appenders: string[] = []) {
     rights[prop] = next;
   });
   const resource = {
+    loadRights: async () => undefined,
     getSubjects: (prop: string) => [...rights[prop]],
     set,
     save,
@@ -130,4 +131,45 @@ it('drops `append` when someone is promoted to writer', async () => {
 
   expect(rights[core.properties.write]).toContain(key);
   expect(rights[APPEND_RIGHT]).toEqual([]);
+});
+
+it('leaves `write` alone when only a reader is added', async () => {
+  const { resource, set } = fixture();
+  await grantShareAccess(resource, ['atomic:agent:new'], 'read', me, []);
+
+  expect(set.mock.calls.map(([property]) => property)).toEqual([
+    core.properties.read,
+  ]);
+});
+
+it('adds to the rights the server has', async () => {
+  const { resource, rights } = fixture();
+  rights[core.properties.write] = [];
+
+  resource.loadRights = async () => {
+    rights[core.properties.write] = [writer];
+  };
+
+  await setShareRole(resource, 'atomic:agent:new', 'write');
+
+  expect(rights[core.properties.write]).toEqual([writer, 'atomic:agent:new']);
+});
+
+it('lists one person once, whatever spelling each list uses', () => {
+  expect(
+    directRights(
+      ['did:ad:agent:writer'],
+      ['atomic:agent:appender'],
+      [
+        'atomic:agent:writer',
+        'did:ad:agent:appender',
+        'atomic:agent:reader',
+        'did:ad:agent:reader',
+      ],
+    ),
+  ).toEqual([
+    { agentSubject: 'did:ad:agent:writer', role: 'write' },
+    { agentSubject: 'atomic:agent:appender', role: 'append' },
+    { agentSubject: 'atomic:agent:reader', role: 'read' },
+  ]);
 });

@@ -103,7 +103,7 @@ void main() {
     tall(tester);
     await tester.pumpWidget(_screen(portal: Uri.parse('https://p.example')));
     await tester.pumpAndSettle();
-    expect(find.text('Included AI'), findsOneWidget);
+    expect(find.text('atomic.place (included)'), findsOneWidget);
     expect(find.textContaining('6 of 10 this month · 4 used · 2 purchased'),
         findsOneWidget);
     expect(find.byKey(const Key('ai-buy-credits')), findsOneWidget);

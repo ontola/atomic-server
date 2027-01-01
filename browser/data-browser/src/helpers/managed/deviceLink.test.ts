@@ -10,7 +10,6 @@ import {
   pollDeviceLink,
   redeemDeviceLink,
   requestDeviceLink,
-  unlinkDevice,
   type LinkRequest,
 } from './deviceLink';
 import {
@@ -200,17 +199,6 @@ describe('awaitDeviceLink', () => {
     );
 
     await awaitDeviceLink(PORTAL, { ...request, expires_in: 0 });
-    expect(getManagedDeviceToken()).toBeNull();
-  });
-});
-
-describe('unlinkDevice', () => {
-  it('forgets the session', () => {
-    setManagedDeviceToken('sess');
-    expect(isDeviceLinked()).toBe(true);
-
-    unlinkDevice();
-    expect(isDeviceLinked()).toBe(false);
     expect(getManagedDeviceToken()).toBeNull();
   });
 });

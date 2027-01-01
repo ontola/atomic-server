@@ -55,6 +55,20 @@ export class OutboxPermissionError extends Error {
   }
 }
 
+/**
+ * How the node inside an app refuses a change by a person who may only read
+ * (`READ_ONLY` in `lib/src/runtime/node.rs`). An app's channel hands over the
+ * text of an error only, so it is recognised by its words.
+ */
+const READ_ONLY_REFUSAL = 'You can only read this, so nothing was changed.';
+
+/** Whether the node inside this app refused a change for want of rights. It
+ * keeps nothing of the change, unlike a server's refusal, where the change
+ * waits on this device. */
+export function isReadOnlyRefusal(error: unknown): boolean {
+  return asError(error).message.includes(READ_ONLY_REFUSAL);
+}
+
 export enum ErrorType {
   Unauthorized = 'Unauthorized',
   NotFound = 'NotFound',

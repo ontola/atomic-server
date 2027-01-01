@@ -1,14 +1,13 @@
 // @wc-ignore-file
 import {
-  blobHashHex,
-  hexToBytes,
-  isBlobSubject,
+  BLOB,
+  CHUNKS,
+  localFileBytes,
+  resolveDownloadUrl,
   server,
   type Resource,
   type Store,
 } from '@tomic/lib';
-
-const BLOB = 'https://atomicdata.dev/properties/blob';
 
 /** Files above this are refused rather than parsed in the tab. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -31,17 +30,13 @@ export async function readFileResourceText(
     );
   }
 
-  const blob = file.get(BLOB);
-  const clientDb = store.getClientDb?.();
+  const bytes = await localFileBytes(
+    store.getClientDb?.(),
+    file.get(BLOB),
+    file.get(CHUNKS),
+  );
 
-  if (typeof blob === 'string' && isBlobSubject(blob) && clientDb) {
-    const hex = blobHashHex(blob);
-    const bytes = hex ? await clientDb.getBlob(hexToBytes(hex)) : null;
-
-    if (bytes) {
-      return new TextDecoder().decode(bytes);
-    }
-  }
+  if (bytes) return new TextDecoder().decode(bytes);
 
   const url = file.get(server.properties.downloadUrl);
 
@@ -49,7 +44,9 @@ export async function readFileResourceText(
     throw new Error('This resource has no downloadable file.');
   }
 
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await fetch(resolveDownloadUrl(store, url), {
+    credentials: 'include',
+  });
 
   if (!response.ok) {
     throw new Error(`Could not download the file (${response.status}).`);

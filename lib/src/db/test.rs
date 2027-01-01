@@ -527,6 +527,67 @@ async fn signing_in_again_with_the_secret_keeps_the_agents_name() {
     assert_eq!(Subject::from(home.as_str()), Subject::from(drive.as_str()));
 }
 
+/// Get started in the desktop app: the page writes the profile, and then hands
+/// the node the secret. Storing the agent as a new document dropped what the
+/// page had written before, so its next change was refused.
+#[tokio::test]
+async fn signing_in_with_the_secret_keeps_the_history_of_the_agent() {
+    let db = Db::init_redb(None).await.unwrap();
+    let mut agent = crate::agents::Agent::new(None).unwrap();
+    agent.initial_drive = Some(Subject::from_raw("atomic:somedrive", None));
+    let mut profile = Resource::new(agent.subject.to_string());
+    profile.set_class(urls::AGENT).unwrap();
+    for name in ["One", "Two"] {
+        profile
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+    }
+    db.add_resource_opts(&profile, false, false, true)
+        .await
+        .unwrap();
+    let version = || async {
+        let stored = db.get_resource(&agent.subject).await.unwrap();
+        stored.build_state_doc().unwrap().doc().oplog_vv()
+    };
+    let written = version().await;
+
+    let secret = agent.build_secret().unwrap();
+    db.load_agent_from_secret(&secret).await.unwrap();
+    let signed_in = version().await;
+    assert!(signed_in.includes_vv(&written));
+    let stored = db.get_resource(&agent.subject).await.unwrap();
+    assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "Two");
+    assert!(stored.get(urls::PRIVATE_DRIVE).is_ok());
+
+    // Every app start signs in again, which has nothing left to add.
+    db.load_agent_from_secret(&secret).await.unwrap();
+    assert_eq!(version().await, signed_in);
+}
+
+#[tokio::test]
+async fn signing_in_goes_on_with_a_damaged_profile_and_leaves_it_alone() {
+    for tree in [Tree::Resources, Tree::LoroSnapshots] {
+        let db = Db::init_redb(None).await.unwrap();
+        let mut agent = crate::agents::Agent::new(None).unwrap();
+        agent.initial_drive = Some(Subject::from_raw("atomic:somedrive", None));
+        let mut profile = Resource::new(agent.subject.to_string());
+        profile.set_class(urls::AGENT).unwrap();
+        db.add_resource_opts(&profile, false, false, true)
+            .await
+            .unwrap();
+        let key = agent.subject.pure_id();
+        assert!(db.kv.get(tree, key.as_bytes()).unwrap().is_some());
+        db.kv.insert(tree, key.as_bytes(), b"damaged").unwrap();
+
+        let secret = agent.build_secret().unwrap();
+        let loaded = db.load_agent_from_secret(&secret).await.unwrap();
+        assert_eq!(loaded.agent.subject, agent.subject);
+        assert_eq!(db.get_default_agent().unwrap().subject, agent.subject);
+        let left = db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+        assert_eq!(left, b"damaged");
+    }
+}
+
 #[tokio::test]
 async fn agent_profile_under_padded_key_answers_for_unpadded_subject() {
     let db = Db::init_temp("agent_padded_spelling").await.unwrap();
@@ -5487,6 +5548,125 @@ async fn sort_order_added_by_a_later_commit_replaces_the_created_at_entry() {
     assert_eq!(order.len(), 3, "no duplicate entries, got {order:?}");
 }
 
+/// The date of the genesis certificate wins over a `createdAt` that an app
+/// wrote, when it is made and in a later commit, in the value and in queries
+/// that sort or filter by it. A row that was stored under the date of the app
+/// moves with its next commit.
+#[tokio::test]
+#[timeout(120000)]
+async fn the_certificate_date_wins_over_one_an_app_wrote() {
+    use crate::commit::{Commit, CommitBuilder, CommitOpts};
+    use crate::storelike::Query;
+
+    const APP_DATE: i64 = 1_000;
+    let store = Db::init_temp("certificate_date").await.unwrap();
+    let agent = store.create_agent(Some("test-agent")).await.unwrap();
+    store.set_default_agent(agent.clone());
+    let drive = store.create_drive("Test Drive").await.unwrap();
+    let folder = store
+        .create_resource(urls::FOLDER, &drive, "Folder", None)
+        .await
+        .unwrap();
+    let opts = CommitOpts {
+        update_index: true,
+        ..CommitOpts::no_validations_no_index()
+    };
+
+    // The dates of the makers' clocks; the app says another one for the last.
+    let mut rows: Vec<String> = Vec::new();
+    for at in [10_000, 20_000, 30_000] {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(folder.clone().into()));
+        b.set_genesis_date(at);
+        if at == 30_000 {
+            b.set(urls::CREATED_AT.into(), Value::Timestamp(APP_DATE));
+        }
+        let commit = Commit::create_did(b, &agent, &store).await.unwrap();
+        rows.push(commit.subject.to_string());
+        store.apply_commit(commit, &opts).await.unwrap();
+    }
+
+    let sorted_by = |property: &str| {
+        let mut query = Query::new_prop_val(urls::PARENT, &folder);
+        query.sort_by = Some(property.into());
+        query.drive = Some(drive.clone().into());
+        query
+    };
+    let check = async |when: &str| {
+        let row = store.get_resource(&rows[2].as_str().into()).await.unwrap();
+        assert_eq!(
+            row.get(urls::CREATED_AT).unwrap().to_string(),
+            "30000",
+            "{when}"
+        );
+        // Without its own `sortOrder` a row sorts by its date there too.
+        for property in [urls::CREATED_AT, urls::SORT_ORDER] {
+            let found = store.query(&sorted_by(property)).await.unwrap().subjects;
+            let found: Vec<String> = found.iter().map(|s| s.to_string()).collect();
+            assert_eq!(found, rows, "{when}, by {property}");
+        }
+        for (date, hits) in [(APP_DATE, 0), (30_000, 1)] {
+            let query = Query::new_prop_val(urls::CREATED_AT, &date.to_string());
+            let found = store.query(&query).await.unwrap().subjects;
+            assert_eq!(found.len(), hits, "{when}, at {date}");
+        }
+    };
+    check("made with a date").await;
+
+    let edit = async |property: &str, value: Value| {
+        let stored = store.get_resource(&rows[2].as_str().into()).await.unwrap();
+        let mut b = CommitBuilder::new(rows[2].as_str().into());
+        b.set(property.into(), value);
+        let commit = b.sign(&agent, &store, &stored).await.unwrap();
+        store.apply_commit(commit, &opts).await.unwrap();
+    };
+    edit(urls::CREATED_AT, Value::Timestamp(APP_DATE + 1)).await;
+    check("given a date later").await;
+
+    // As an older version stored it.
+    let mut old = store.get_resource(&rows[2].as_str().into()).await.unwrap();
+    old.insert_propval_raw(urls::CREATED_AT.into(), Value::Timestamp(APP_DATE));
+    store
+        .add_resource_opts(&old, false, true, true)
+        .await
+        .unwrap();
+    let found = store.query(&sorted_by(urls::CREATED_AT)).await.unwrap();
+    assert_eq!(found.subjects[0].to_string(), rows[2], "the old order");
+    edit(urls::NAME, Value::String("Edited".into())).await;
+    check("an old row, edited").await;
+}
+
+/// Without a certificate there is nothing to overrule: a stored date stays.
+/// The certificate of the private drive has no date (0), which is not 1970.
+#[test]
+fn a_date_without_a_certificate_date_stays() {
+    use crate::genesis::GenesisCert;
+
+    let private = GenesisCert::for_private_drive([1; 32]);
+    let cert = crate::agents::encode_base64(&private.encode());
+    for genesis in [None, Some(cert)] {
+        let doc = crate::loro::AtomicLoroDoc::new();
+        if let Some(cert) = &genesis {
+            doc.set_property(urls::GENESIS, &Value::String(cert.clone()))
+                .unwrap();
+        }
+        doc.set_property(urls::NAME, &Value::String("Old".into()))
+            .unwrap();
+        doc.commit_with_message("");
+        let date = |doc: &crate::loro::AtomicLoroDoc| {
+            Resource::materialize_propvals_from_loro_doc(doc)
+                .get(urls::CREATED_AT)
+                .cloned()
+        };
+        if genesis.is_some() {
+            assert_eq!(date(&doc), None);
+        }
+        doc.set_property(urls::CREATED_AT, &Value::Timestamp(1_000))
+            .unwrap();
+        assert_eq!(date(&doc), Some(Value::Timestamp(1_000)));
+    }
+}
+
 /// Shift+Enter in a table: the third row is created after the first query
 /// built the index and carries a `sortOrder` between the other two, so it must
 /// list between them.
@@ -6239,8 +6419,9 @@ mod lenses {
         let subject = stored.get_subject().clone();
         let mut transaction = Transaction::new();
         db.build_projection_tx(
-            &Resource::from_propvals(row, subject.clone()),
+            &mut std::borrow::Cow::Owned(Resource::from_propvals(row, subject.clone())),
             crate::db::ProjectionOptions::REPLICA,
+            None,
             db.get_loro_snapshot_bytes(subject.as_str()),
             &mut transaction,
         )
@@ -7513,6 +7694,73 @@ async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
     }
 }
 
+/// The phone made the private drive itself, before it saw the real one. What
+/// the laptop's says about its name and who may read and write it stands,
+/// whichever way they merge.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_private_drive_made_before_the_first_sync_gives_way() {
+    // One database per device for every run: making one takes seconds on a busy
+    // machine. Each run is a new person, so it has a private drive of its own.
+    let laptop = Db::init_temp("gives_way_laptop").await.unwrap();
+    let phone = Db::init_temp("gives_way_phone").await.unwrap();
+    for run in 0..20 {
+        let bob = laptop.create_agent(Some("Bob")).await.unwrap();
+        let commit = crate::home_seed::tests::real_home(&laptop, &bob).await;
+        let home = commit.subject.to_string();
+        let opts = crate::commit::CommitOpts::no_validations_no_index();
+        laptop.apply_commit(commit, &opts).await.unwrap();
+        let real = laptop.get_resource(&home.as_str().into()).await.unwrap();
+
+        phone.set_default_agent(bob);
+        phone.ensure_private_drive().await.unwrap();
+        let made = phone.get_resource(&home.as_str().into()).await.unwrap();
+        assert_eq!(made.get(urls::NAME).unwrap().to_string(), "My drive");
+        let history = crate::envelopes::attribute_history(&phone, &home).await;
+        let signed = history.unwrap().attributions;
+        assert!(signed.iter().all(|a| a.verified) && signed[0].genesis);
+
+        receive(&laptop, &phone, &home).await;
+        receive(&phone, &laptop, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let now = db.get_resource(&home.as_str().into()).await.unwrap();
+            for prop in [urls::NAME, urls::DESCRIPTION, urls::READ, urls::WRITE] {
+                assert_eq!(
+                    now.get(prop).unwrap().to_string(),
+                    real.get(prop).unwrap().to_string(),
+                    "{name}, run {run}: {prop}"
+                );
+            }
+        }
+    }
+}
+
+/// An older secret spells the same person `did:ad:agent:`, with the key in the
+/// other base64 alphabet. The home it makes is the same.
+#[tokio::test]
+async fn an_older_secret_seeds_the_same_private_drive() {
+    let db = Db::init_temp("seed_new_secret").await.unwrap();
+    let bob = db.create_agent(Some("Bob")).await.unwrap();
+    let mut older = bob.clone();
+    older.public_key = bob.public_key.replace('-', "+").replace('_', "/");
+    older.subject = format!("did:ad:agent:{}", older.public_key).into();
+
+    let mut rights = Vec::new();
+    for (name, agent) in [("seed_new", &bob), ("seed_old", &older)] {
+        let db = Db::init_temp(name).await.unwrap();
+        db.set_default_agent(agent.clone());
+        let home = db.ensure_private_drive().await.unwrap();
+        let home = db.get_resource(&home.as_str().into()).await.unwrap();
+        rights.push([urls::READ, urls::WRITE].map(|p| home.get(p).unwrap().to_string()));
+    }
+    assert_eq!(rights[0], rights[1]);
+    assert_eq!(
+        rights[0][0],
+        crate::identifiers::agent_subject(&bob.public_key)
+    );
+}
+
 /// A drive made while the private drive is not here yet waits for it too, and
 /// one that is removed again meanwhile does not come back.
 #[tokio::test]
@@ -8291,4 +8539,23 @@ async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
     let mut children = crate::storelike::Query::new_prop_val(urls::PARENT, &drive_a);
     children.drive = Some(drive_b.clone().into());
     assert_eq!(store.query(&children).await.unwrap().count, 2);
+}
+
+#[tokio::test]
+async fn a_held_resource_is_never_fetched_from_another_server() {
+    let store = Db::init_temp("held_resource").await.unwrap();
+    let elsewhere = Subject::from("https://elsewhere.invalid/x");
+
+    let missing = store.get_held_resource(&elsewhere).await.unwrap_err();
+    assert!(
+        missing.to_string().contains("is not fetched"),
+        "refused before a request: {missing}"
+    );
+
+    // Stored here, it is read like any other.
+    store
+        .add_resource(&Resource::new(elsewhere.to_string()))
+        .await
+        .unwrap();
+    store.get_held_resource(&elsewhere).await.unwrap();
 }

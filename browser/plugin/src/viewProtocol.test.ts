@@ -1,7 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RPCClient } from './rpc';
-import { isViewKeyEvent, isViewRequest, viewRequest } from './viewProtocol';
+import {
+  isViewActiveEvent,
+  isViewKeyEvent,
+  isViewRequest,
+  viewRequest,
+} from './viewProtocol';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -13,8 +18,9 @@ function frame() {
   const parent = { postMessage: vi.fn() };
   const window = {
     parent,
-    addEventListener: (_: string, listener: (typeof listeners)[number]) =>
-      listeners.push(listener),
+    addEventListener: (type: string, listener: (typeof listeners)[number]) => {
+      if (type === 'message') listeners.push(listener);
+    },
     removeEventListener: vi.fn(),
   };
   const reply = (data: unknown, source: unknown = parent) =>
@@ -22,6 +28,13 @@ function frame() {
 
   return { window, reply, parent };
 }
+
+/** What a view asked of the host. A drive app's client also asks for the
+ *  person's language before its first resource; that is left out. */
+const requests = (f: ReturnType<typeof frame>) =>
+  f.parent.postMessage.mock.calls
+    .map(([message]) => message)
+    .filter(message => message.op !== 'environment');
 
 it('validates version, correlation id, operation and argument envelope', () => {
   const valid = viewRequest('one', 'get', { subject: 'row' });
@@ -66,7 +79,7 @@ it.each(['packaged', 'generated'])(
     }
 
     const pending = getResource('row');
-    const request = f.parent.postMessage.mock.calls[0][0];
+    const [request] = requests(f);
     expect(isViewRequest(request)).toBe(true);
     expect(request).toMatchObject({ op: 'get', args: { subject: 'row' } });
     const result = {
@@ -173,11 +186,6 @@ async function sha256Hex(text: string) {
   ).join('');
 }
 
-/** Lets queued promise callbacks (WebCrypto, postMessage replies) run. */
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
-};
-
 it('carries the proxy ops; the relay op is gone', () => {
   for (const op of [
     'proxyCapability',
@@ -223,12 +231,18 @@ it('has the host send the proxy request it signed with its own key', async () =>
   });
 
   const next = async (op: string) => {
-    await settle();
-    const ask = f.parent.postMessage.mock.calls.at(-1)![0];
-    expect(isViewRequest(ask)).toBe(true);
-    expect(ask.op).toBe(op);
+    // Signing takes as long as it takes on a busy machine, so wait for the
+    // request itself and not for a fixed number of ticks.
+    return vi.waitFor(
+      () => {
+        const ask = f.parent.postMessage.mock.calls.at(-1)![0];
+        expect(isViewRequest(ask)).toBe(true);
+        expect(ask.op).toBe(op);
 
-    return ask;
+        return ask;
+      },
+      { timeout: 4_000, interval: 5 },
+    );
   };
 
   const answer = (id: unknown, result: unknown) =>
@@ -336,7 +350,10 @@ it('refuses a path that would leave the connection, before asking anything', asy
     connectionId: 'c1',
     path: '/../../connections',
   });
-  await settle();
+  await vi.waitFor(() => expect(f.parent.postMessage).toHaveBeenCalled(), {
+    timeout: 4_000,
+    interval: 5,
+  });
   const ask = f.parent.postMessage.mock.calls.at(-1)![0];
   f.reply({
     type: 'atomic.view.response',
@@ -448,11 +465,14 @@ it('passes up only the keys the host may act on, and none the view handled', () 
   press({});
   press({ ctrlKey: true, defaultPrevented: true });
   press({ metaKey: true, isComposing: true });
-  expect(f.parent.postMessage).not.toHaveBeenCalled();
+  const messages = () => f.parent.postMessage.mock.calls.map(call => call[0]);
+  // Only that somebody is using the view, once for all of them.
+  expect(messages()).toHaveLength(1);
+  expect(isViewActiveEvent(messages()[0])).toBe(true);
 
   press({ ctrlKey: true });
   press({ key: 'Escape', code: 'Escape' });
-  const sent = f.parent.postMessage.mock.calls.map(call => call[0]);
+  const sent = messages().slice(1);
   expect(sent).toHaveLength(2);
   expect(sent.every(isViewKeyEvent)).toBe(true);
   expect(sent[0]).toMatchObject({ key: 'k', ctrlKey: true });
@@ -505,8 +525,8 @@ it('reads many resources in one round trip, with errors in place', async () => {
   const store = generatedStore(f);
 
   const pending = store.getMany(['did:ad:a', 'did:ad:secret']);
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
-  const ask = f.parent.postMessage.mock.calls[0][0];
+  expect(requests(f)).toHaveLength(1);
+  const [ask] = requests(f);
   expect(ask).toMatchObject({
     op: 'getMany',
     args: { subjects: ['did:ad:a', 'did:ad:secret'] },
@@ -532,7 +552,7 @@ it('reads many resources in one round trip, with errors in place', async () => {
   await expect(
     store.getMany(Array.from({ length: 101 }, (_, i) => `did:ad:${i}`)),
   ).rejects.toThrow('at most 100');
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
+  expect(requests(f)).toHaveLength(1);
 });
 
 it('keeps a value set while an earlier save is on its way for the next save', async () => {
@@ -551,13 +571,16 @@ it('keeps a value set while an earlier save is on its way for the next save', as
   reply({ subject: 'did:ad:card', title: 'Card', props: {} });
   const card = await loading;
 
-  const first = card.set('interval', 1).set('answered', true).save();
-  card.set('interval', 2);
+  const first = card
+    .set('atomic:interval', 1)
+    .set('atomic:answered', true)
+    .save();
+  card.set('atomic:interval', 2);
   reply({ subject: 'did:ad:card' });
   await first;
 
   const second = card.save();
-  expect(asked().args.propVals).toEqual({ interval: 2 });
+  expect(asked().args.propVals).toEqual({ 'atomic:interval': 2 });
   reply({ subject: 'did:ad:card' });
   await second;
 });

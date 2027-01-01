@@ -142,6 +142,12 @@ const FieldStyled = styled.div`
 
 export const FieldLabel = styled.label`
   text-transform: capitalize;
+
+  // The name of a column, as a person wrote it.
+  .label-as-is & {
+    text-transform: none;
+  }
+
   display: inline-flex;
   gap: 0.2rem;
   align-items: center;

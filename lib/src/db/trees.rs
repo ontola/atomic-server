@@ -60,6 +60,10 @@ pub enum Tree {
     /// The last errors people got in an app, by the app's `pure_id`. See
     /// `db::app_errors`.
     AppErrors,
+    /// Every agent an app has had on this node, the current one included, also
+    /// after it was replaced or revoked. Key `drive \0 app \0 agent key`, value
+    /// the agent. Apart from [`Tree::AppAgent`], whose rows keep one format.
+    AppAgentNames,
 }
 
 const RESOURCES: &str = "resources_v3";
@@ -93,10 +97,11 @@ const ENVELOPES: &str = "envelopes_v1";
 const OUTBOX: &str = "outbox_v1";
 const VERSION_VECTORS: &str = "version_vectors_v1";
 const APP_ERRORS: &str = "app_errors_v1";
+const APP_AGENT_NAMES: &str = "app_agent_names_v1";
 
 impl Tree {
     /// Every tree, in the order backends create them.
-    pub const ALL: [Tree; 21] = [
+    pub const ALL: [Tree; 22] = [
         Tree::Resources,
         Tree::WatchedQueries,
         Tree::PropValSub,
@@ -118,6 +123,7 @@ impl Tree {
         Tree::Outbox,
         Tree::VersionVectors,
         Tree::AppErrors,
+        Tree::AppAgentNames,
     ];
 
     /// The on-disk name of this tree. Every backend (sled tree, redb table)
@@ -146,6 +152,7 @@ impl Tree {
             Tree::Outbox => OUTBOX,
             Tree::VersionVectors => VERSION_VECTORS,
             Tree::AppErrors => APP_ERRORS,
+            Tree::AppAgentNames => APP_AGENT_NAMES,
         }
     }
 }

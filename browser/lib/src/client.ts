@@ -393,29 +393,27 @@ export class Client {
           // not CORS-safelisted, so signing forces a preflight, which static
           // hosts refuse (Pages answers 405). Such an origin cannot check our
           // Agent anyway: public data is all it can serve us.
-        } else if (!authTarget.startsWith('https://atomicdata.dev')) {
+        } else if (
+          hasBrowserAPI() &&
+          authTarget.startsWith(window.location.origin)
+        ) {
           // Cookies only work in browsers for same-origin requests right now
           // https://github.com/atomicdata-dev/atomic-data-browser/issues/253
-          if (
-            hasBrowserAPI() &&
-            authTarget.startsWith(window.location.origin)
-          ) {
-            if (!checkAuthenticationCookie()) {
-              // Await: the request that follows depends on this cookie.
-              // Without the await, the first call after `setAgent`
-              // race-conditions a 401 because the cookie hasn't been
-              // installed yet (the next request reads
-              // `checkAuthenticationCookie()` and re-installs anyway,
-              // but the first response is already a stale 401).
-              await setCookieAuthentication(signInfo.serverURL, signInfo.agent);
-            }
-          } else {
-            requestHeaders = await signRequest(
-              url,
-              signInfo.agent,
-              requestHeaders,
-            );
+          if (!checkAuthenticationCookie()) {
+            // Await: the request that follows depends on this cookie.
+            // Without the await, the first call after `setAgent`
+            // race-conditions a 401 because the cookie hasn't been
+            // installed yet (the next request reads
+            // `checkAuthenticationCookie()` and re-installs anyway,
+            // but the first response is already a stale 401).
+            await setCookieAuthentication(signInfo.serverURL, signInfo.agent);
           }
+        } else {
+          requestHeaders = await signRequest(
+            url,
+            signInfo.agent,
+            requestHeaders,
+          );
         }
       }
 

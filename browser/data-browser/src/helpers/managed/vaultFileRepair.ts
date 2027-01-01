@@ -3,21 +3,14 @@ import {
   type DriveKeyHandle,
   type VaultCapableDb,
 } from './vault';
+import { driveFiles, filesNotHere, type VaultFiles } from './vaultFiles';
 
-/** Files of the drive whose contents this device lacks, by BLAKE3 hash. */
+/** Files of the drive whose contents are not all on this device. */
 export async function missingDriveFiles(
   db: VaultCapableDb,
   driveSubject: string,
-): Promise<string[]> {
-  if (!db.vaultFileHashes || !db.vaultBlobPresent) return [];
-
-  const missing = new Set<string>();
-
-  for (const hash of await db.vaultFileHashes(driveSubject)) {
-    if (!(await db.vaultBlobPresent(hash))) missing.add(hash.toLowerCase());
-  }
-
-  return [...missing];
+): Promise<VaultFiles> {
+  return filesNotHere(db, await driveFiles(db, driveSubject));
 }
 
 export type FileRepairOutcome = {
@@ -52,16 +45,16 @@ export async function repairDriveFiles({
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }): Promise<FileRepairOutcome> {
-  const hashes = await missingDriveFiles(db, driveSubject);
+  const files = await missingDriveFiles(db, driveSubject);
 
-  if (hashes.length > 0) {
+  if (files.size > 0) {
     await restoreDriveFiles({
       db,
       driveSubject,
       drivePseudonym,
       driveKey,
       keyEpoch,
-      hashes,
+      files,
       onlyReferenced: true,
       onProgress,
       beforeImport: () => signal?.throwIfAborted(),
@@ -69,14 +62,8 @@ export async function repairDriveFiles({
     signal?.throwIfAborted();
   }
 
-  let recovered = 0;
-
-  for (const hash of hashes) {
-    if (await db.vaultBlobPresent!(hash)) recovered++;
-  }
-
   return {
-    recovered,
-    missing: (await missingDriveFiles(db, driveSubject)).length,
+    recovered: files.size - (await filesNotHere(db, files)).size,
+    missing: (await missingDriveFiles(db, driveSubject)).size,
   };
 }

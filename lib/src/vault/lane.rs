@@ -170,3 +170,98 @@ fn start_over(store: &Db, pseudonym: &str, stale: &mut Vec<Vec<u8>>) -> AtomicRe
     }
     Ok(next)
 }
+
+/// Stop trusting what this store has on record about one vault: it is not the
+/// vault it wrote (a folder that was put back from an older copy). The next
+/// [`begin_lane`] starts over.
+///
+/// A deletion that was stored in a checkpoint counts as not stored: that
+/// checkpoint can be one the older copy lacks, and an import lets the
+/// checkpoint that is there bring back what a later one deleted.
+#[cfg(feature = "ws")]
+pub(crate) fn distrust_vault(store: &Db, pseudonym: &str) -> AtomicResult<()> {
+    let _guard = lock_lane_state()?;
+    let mut operations = vec![Operation {
+        tree: Tree::PluginMeta,
+        method: Method::Delete,
+        key: own_lane_key(pseudonym),
+        val: None,
+    }];
+    for row in store
+        .kv
+        .scan_prefix(Tree::PluginMeta, &lane_state_prefix(pseudonym))
+    {
+        let (key, bytes) = row?;
+        let mut state = LaneState::decode(&bytes);
+        for subject in std::mem::take(&mut state.checkpoint_tombstones) {
+            let in_a_segment = state
+                .deleted_at
+                .get(&subject)
+                .is_some_and(|at| at.keys().any(|lane| !super::sync::is_checkpoint_seat(lane)));
+            if in_a_segment {
+                state.checkpoint_tombstones.insert(subject);
+            } else {
+                state.deleted_at.remove(&subject);
+                state.cursors.entry(subject).or_default();
+            }
+        }
+        operations.push(insert(key, serde_json::to_vec(&state)?));
+    }
+    store.kv.apply_batch(&operations)?;
+    store.flush()
+}
+
+/// Stop trusting what every lane row of this store says about its vaults,
+/// because `gone` is leaving this device without being deleted
+/// ([`Db::drop_local_drives`]). The next pass reads a vault again before it
+/// claims to hold any of it.
+///
+/// Every vault, not only that of the dropped drive: a row names a pseudonym,
+/// and which drive that stands for is not stored. Reading one again costs a
+/// download, claiming too much costs the only copy.
+///
+/// Call it before the data goes, so no pass can claim it meanwhile, and after,
+/// for what was read in between.
+pub(crate) fn distrust_lanes(store: &Db, gone: &[String]) -> AtomicResult<()> {
+    let _guard = lock_lane_state()?;
+    let mut operations = Vec::new();
+    for prefix in [&b"vault-own-lane:"[..], b"vault-lane-pending:"] {
+        for row in store.kv.scan_prefix(Tree::PluginMeta, prefix) {
+            operations.push(Operation {
+                tree: Tree::PluginMeta,
+                method: Method::Delete,
+                key: row?.0,
+                val: None,
+            });
+        }
+    }
+    for row in store.kv.scan_prefix(Tree::PluginMeta, b"vault-lane:") {
+        let (key, bytes) = row?;
+        let old = LaneState::decode(&bytes);
+        let mut next = LaneState {
+            // Known, so a deletion made here later is still reported.
+            cursors: old
+                .cursors
+                .into_keys()
+                .map(|subject| (subject, Default::default()))
+                .collect(),
+            deleted_at: old.deleted_at,
+            checkpoint_tombstones: old.checkpoint_tombstones,
+            unsure_lanes: old.unsure_lanes,
+            reread_own: true,
+            resets: old.resets.wrapping_add(1),
+            ..Default::default()
+        };
+        // These come back as they are in the vault, as on a new device.
+        for subject in gone {
+            next.deleted_at.remove(subject);
+            next.checkpoint_tombstones.remove(subject);
+        }
+        operations.push(insert(key, serde_json::to_vec(&next)?));
+    }
+    if operations.is_empty() {
+        return Ok(());
+    }
+    // Not flushed: what is written after it cannot be kept without it.
+    store.kv.apply_batch(&operations)
+}

@@ -18,7 +18,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
-import { Spinner } from '../Spinner';
+import { SyncingIcon } from '../SideBar/syncStatus';
 import { runPairing } from '../../helpers/pairing';
 
 /**
@@ -43,6 +43,8 @@ export interface StartPairingOptions {
   awaitWorkspace?: () => Promise<WorkspaceResult>;
   /** Called when the user chooses to open the workspace that just arrived. */
   onWorkspaceReady?: (drive: string) => void;
+  /** Called when the dialog closes, whatever came of it. */
+  onClose?: () => void;
 }
 
 type Phase =
@@ -103,12 +105,15 @@ export function PairingFlowProvider({
   }>();
   // A dismissed dialog must not be resurrected by the run it was showing.
   const runId = useRef(0);
+  const onClose = useRef<() => void>(undefined);
 
   const [dialogProps, showDialog, closeDialog] = useDialog({
     bindShow: open => {
       if (!open) {
         runId.current++;
         setPhase({ kind: 'closed' });
+        onClose.current?.();
+        onClose.current = undefined;
       }
     },
   });
@@ -167,6 +172,7 @@ export function PairingFlowProvider({
 
   const start = useCallback<StartPairing>(
     (code, options) => {
+      onClose.current = options?.onClose;
       showDialog();
       void run(code, options);
     },
@@ -323,7 +329,7 @@ function Step({
   return (
     <StepRow $status={status}>
       <StepIcon>
-        {status === 'active' && <Spinner size='1.1rem' inheritColor />}
+        {status === 'active' && <SyncingIcon />}
         {status === 'done' && <FaCheck aria-hidden />}
         {status === 'failed' && <FaCircleExclamation aria-hidden />}
         {status === 'pending' && <PendingDot aria-hidden />}

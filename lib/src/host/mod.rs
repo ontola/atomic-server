@@ -23,22 +23,30 @@
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
-//! - [`create`]: a new resource of a class in a drive (the "New" buttons).
+//! - [`create`]: a new resource of a class in a drive (the "New" buttons), and
+//!   the drive's default ontology.
 //! - [`move_resource`]: drag and drop in the drive tree: re-parent and reorder.
+//! - [`news`]: what is new for this agent since it was last told, for system
+//!   notifications: messages, comments, mentions and tasks.
 //! - [`notifications`]: the Inbox of the private drive: list, mark read.
 //! - [`files`]: upload a file (a blob and its `File`) and read its bytes.
+//! - [`folder_backup`]: an encrypted copy of the drives in a folder: back up,
+//!   restore. Needs the `ws` feature, to bring hosted drives up to date first.
 //! - [`own_profile`]: this device's agent's profile: read, edit.
 //! - [`presence`]: who is where in a drive: announce this device, list the others.
 //! - [`peer_search`]: looking for this agent's other devices, with retries and
 //!   a status a screen can show.
 //! - `shell`: one script of the assistant in the agent shell, as this
 //!   device's agent (feature `shell`).
+//! - [`shares`]: on a server: who was given access to what, for their apps to
+//!   ask; on a device: that answer as notifications.
 //! - [`shared_vault`]: experimental encrypted sync between trusted drive writers.
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
 //! - [`tasks`]: My tasks: what is assigned to this agent in every drive; mark done.
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`vault_backup`]: Cloud Vault: seal, import and restore the agent's own
 //!   drives, with the drive key kept in here.
+//! - [`wake`]: on a server: whose phone to wake for a change that can be news.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
 //!
@@ -49,7 +57,7 @@
 //!   queued in the outbox (drain it to a server, hand it to live peers). A
 //!   host without a network passes [`NoPush`].
 //! - [`AgentProfileFetcher`]: how the profile of an agent this device does not
-//!   hold is looked up (the Flutter host asks the connected server).
+//!   hold, or a resource a page misses, is looked up on a server.
 //!   [`profiles::AgentProfiles`] caches the results in memory and is shared by
 //!   the lists (names, in the background) and the embedded page (the whole
 //!   profile, with a short wait).
@@ -68,9 +76,12 @@ pub mod create;
 pub mod drive_sync;
 pub mod embed;
 pub mod files;
+#[cfg(feature = "ws")]
+pub mod folder_backup;
 pub mod lists;
 pub mod log;
 pub mod move_resource;
+pub mod news;
 pub mod notifications;
 pub mod onboarding;
 pub mod own_profile;
@@ -80,12 +91,16 @@ pub mod profiles;
 pub mod recents;
 pub mod rows;
 pub mod shared_vault;
+pub mod shares;
 #[cfg(feature = "shell")]
 pub mod shell;
 pub mod store_stats;
 pub mod tasks;
 pub mod vault_backup;
+pub mod wake;
 
+#[cfg(test)]
+mod standard_slot_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -93,6 +108,7 @@ use crate::{
     commit::{CommitOpts, CommitResponse},
     errors::AtomicResult,
     runtime::AtomicNode,
+    standard_slots::{get_or_create_location, Location},
     Commit, Resource,
 };
 use async_trait::async_trait;
@@ -126,6 +142,22 @@ pub async fn apply_and_push(
     Ok(())
 }
 
+/// [`get_or_create_location`], signed, queued and delivered like every other
+/// write of this device.
+pub(crate) async fn location(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    drive: &str,
+    pointer: &str,
+    location: &Location,
+) -> AtomicResult<String> {
+    let (id, commits) = get_or_create_location(&node.local_db()?, drive, pointer, location).await?;
+    for commit in &commits {
+        pusher.push(commit).await;
+    }
+    Ok(id)
+}
+
 /// A [`LocalWritePusher`] that sends nothing: the write waits in the outbox.
 pub struct NoPush;
 
@@ -134,7 +166,25 @@ impl LocalWritePusher for NoPush {
     async fn push(&self, _response: &CommitResponse) {}
 }
 
-/// Looks up the profile of an agent this device does not hold.
+/// What looking for a resource this device does not hold gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lookup {
+    /// It is in the store now.
+    Found,
+    /// It was deleted on this device, so no server was asked.
+    Deleted,
+    /// The server answered that it does not have it.
+    NotFound,
+    /// The server does not let this account read it.
+    Refused,
+    /// No server answered.
+    Unreachable,
+    /// It is in a drive that has no server.
+    NoServer,
+}
+
+/// Looks up what this device does not hold on a server.
 #[async_trait]
 pub trait AgentProfileFetcher: Send + Sync {
     /// The agent's resource as JSON-AD (at least its name and public key),
@@ -148,6 +198,13 @@ pub trait AgentProfileFetcher: Send + Sync {
     /// server, it refuses or it cannot be reached.
     async fn fetch_history_attribution(&self, _subject: &str) -> Option<String> {
         None
+    }
+
+    /// Ask one server for `subject`, and put it in the store when it has it:
+    /// `server`, or without one the server this device is connected to. No
+    /// other server may be asked. The host bounds how long this takes.
+    async fn fetch_missing(&self, _subject: &str, _server: Option<&str>) -> Lookup {
+        Lookup::Unreachable
     }
 }
 

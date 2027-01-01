@@ -215,6 +215,7 @@ impl Test {
                 plugin: f.plugin.clone(),
                 for_agent: account.clone(),
                 manifest: None,
+                contacts: None,
             },
             provider: Default::default(),
         };
@@ -222,6 +223,8 @@ impl Test {
             store: db.clone(),
             for_agent: account,
             signing_as: None,
+            installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         Self {
@@ -710,6 +713,7 @@ async fn hard_restart_stops_uncertain_create_then_resumes_from_verified_receipt(
                 plugin,
                 for_agent: account.clone(),
                 manifest: None,
+                contacts: None,
             },
             provider: Arc::new(Mutex::new(Provider {
                 writes: 1,
@@ -721,6 +725,8 @@ async fn hard_restart_stops_uncertain_create_then_resumes_from_verified_receipt(
             store: db,
             for_agent: account,
             signing_as: None,
+            installation: None,
+            servers: None,
             refusal_code: Default::default(),
         },
     };

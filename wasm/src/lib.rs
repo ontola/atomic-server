@@ -17,7 +17,7 @@ use atomic_lib::{
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
+        blob_chunks, blob_id_hex, commit_lane_state, drive_file_chunks, drive_prefix,
         drive_releases, export_vault_segment_split, import_vault_batch_into, merge_into_stored,
         plan_pull, read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
         seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy,
@@ -225,6 +225,7 @@ impl ClientDb {
         drive: String,
         expected_peer: Option<String>,
         challenge: String,
+        own_agent: Option<String>,
     ) -> Result<u32, JsError> {
         // Every tab of this origin shares this database, and every drive has
         // its own peer room, so the budget scales with drives, not tabs.
@@ -236,7 +237,8 @@ impl ClientDb {
             expected_peer,
             challenge,
         )
-        .map_err(to_js_err)?;
+        .map_err(to_js_err)?
+        .with_own_agent(own_agent);
         self.next_peer_session = self
             .next_peer_session
             .checked_add(1)
@@ -269,6 +271,17 @@ impl ClientDb {
         }
     }
 
+    /// Whether to send this peer the version vectors of the drive now.
+    #[wasm_bindgen(js_name = "peerReconcileDue")]
+    pub async fn peer_reconcile_due(&mut self, session_id: u32) -> bool {
+        let db = self.db().clone();
+        match self.peer_sessions.get_mut(&session_id) {
+            Some(session) => session.reconcile_due(&db).await,
+            // The link finds out that it is gone when it sends.
+            None => true,
+        }
+    }
+
     #[wasm_bindgen(js_name = "closePeerSession")]
     pub fn close_peer_session(&mut self, session_id: u32) {
         self.peer_sessions.remove(&session_id);
@@ -288,6 +301,7 @@ impl ClientDb {
     }
 
     /// Get a resource by its subject URL. Returns JSON-AD string or null.
+    /// Only from this database: a miss never contacts another server.
     #[wasm_bindgen(js_name = "getResource")]
     pub async fn get_resource(&self, subject: &str) -> Result<JsValue, JsError> {
         // Localized in, localized out: the caller addresses resources by the
@@ -295,7 +309,7 @@ impl ClientDb {
         // `Subject::from` drops the base domain and would look up an
         // `External` subject that does not exist here.
         let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
-        match self.db().get_resource(&subject).await {
+        match self.db().get_held_resource(&subject).await {
             Ok(resource) => {
                 let json = resource_to_json_ad(&resource, &self.origin())?;
                 Ok(JsValue::from_str(&json))
@@ -319,7 +333,7 @@ impl ClientDb {
         let subject = Subject::from_raw(subject, db.get_base_domain().as_deref());
         let json = match db.get_resource_shallow(&subject) {
             Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
-            Err(_) => match db.get_resource(&subject).await {
+            Err(_) => match db.get_held_resource(&subject).await {
                 Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
                 Err(_) => None,
             },
@@ -644,15 +658,19 @@ impl ClientDb {
         self.db().flush().map_err(to_js_err)
     }
 
-    /// Remove a resource by its subject URL.
+    /// Remove a resource by its subject URL. `destroyed_at` (Unix ms) is when
+    /// it was destroyed, which only a slot's tombstone keeps; without it that
+    /// is now.
     #[wasm_bindgen(js_name = "removeResource")]
-    pub async fn remove_resource(&self, subject: &str) -> Result<(), JsError> {
-        let subject = Subject::from(subject);
+    pub async fn remove_resource(
+        &self,
+        subject: &str,
+        destroyed_at: Option<f64>,
+    ) -> Result<(), JsError> {
         self.db()
-            .remove_resource(&subject)
+            .remove_resource_at(&Subject::from(subject), destroyed_at.map(|at| at as i64))
             .await
-            .map_err(to_js_err)?;
-        Ok(())
+            .map_err(to_js_err)
     }
 
     /// Query the local database.
@@ -2310,13 +2328,15 @@ impl ClientDb {
 // `atomic_lib::vault::sync`; JS only moves sealed chunks over the network.
 #[wasm_bindgen]
 impl ClientDb {
-    /// Distinct `File.internalId` hashes (lower-case hex) the drive's File
-    /// resources reference.
-    #[wasm_bindgen(js_name = "vaultFileHashes")]
-    pub async fn vault_file_hashes(&self, drive_subject: &str) -> Vec<String> {
+    /// Every file the drive references: a `Map` of its hash (lower-case hex) to
+    /// the hashes of the chunks it is cut into, none when it is one blob. The
+    /// vault holds each chunk as a file of its own.
+    #[wasm_bindgen(js_name = "vaultFileChunks")]
+    pub async fn vault_file_chunks(&self, drive_subject: &str) -> Result<JsValue, JsError> {
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let files = drive_file_chunks(self.db(), &subject).await;
 
-        drive_file_hashes(self.db(), &subject).await
+        serde_wasm_bindgen::to_value(&files).map_err(to_js_err)
     }
 
     /// The plugin Releases the drive's Installations pin and this store holds,

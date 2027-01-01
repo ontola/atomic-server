@@ -39,8 +39,12 @@ void main() {
     expect(await AtomicSession.load(), isNull);
   });
 
-  test('clear does not throw when the Keychain refuses', () async {
-    await AtomicSession.clear();
+  test('clear tells when the Keychain refuses, and changes nothing', () async {
+    await AtomicSession.save(
+        serverUrl: 'https://atomic.place', secret: 'abc', drive: null);
+    await expectLater(
+        AtomicSession.clear(), throwsA(isA<PlatformException>()));
+    expect((await AtomicSession.load())?.secret, 'abc');
   });
 
   test('keychain errors read as sentences', () {

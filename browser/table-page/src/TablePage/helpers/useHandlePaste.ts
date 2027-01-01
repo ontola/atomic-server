@@ -3,7 +3,6 @@ import {
   Resource,
   useStore,
   Collection,
-  commits,
   getEffectiveConstraint,
   type JSONValue,
 } from '@tomic/react';
@@ -16,6 +15,7 @@ import { rangeProblem } from '../useColumnConstraint.js';
 import { resolveSelectPaste } from './resolveSelectPaste.js';
 import { hasRequiredValues } from '../draftRow.js';
 import { withRowDefaults } from '../rowDefaults.js';
+import { writtenProperty } from './writtenProperty.js';
 import type { TableColumn } from '../useTableColumns.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
 import {
@@ -67,10 +67,7 @@ export function useHandlePaste(
                 isA: tableClass.subject,
                 parent: table.subject,
                 deferGenesis: true,
-                propVals: withRowDefaults(table, {
-                  ...getFilterValues(),
-                  [commits.properties.createdAt]: Date.now(),
-                }),
+                propVals: withRowDefaults(table, getFilterValues()),
               });
 
               historyItemBatch.push(createResourceCreatedHistoryItem(row));
@@ -88,9 +85,10 @@ export function useHandlePaste(
             continue;
           }
 
-          historyItemBatch.push(
-            createValueChangedHistoryItem(row, property.subject),
-          );
+          const target = writtenProperty(row, property);
+          if (!target) continue;
+
+          historyItemBatch.push(createValueChangedHistoryItem(row, target));
 
           if (property.datatype === Datatype.LOCALIZEDTEXT) {
             // Paste replaces one language and keeps the rest of the map — the
@@ -132,9 +130,9 @@ export function useHandlePaste(
                 continue;
               }
 
-              await row.set(property.subject, paste.value);
+              await row.set(target, paste.value);
             } else if (paste.action === 'clear') {
-              row.remove(property.subject);
+              row.remove(target);
             }
           }
 

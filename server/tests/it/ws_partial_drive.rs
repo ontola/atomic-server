@@ -35,7 +35,7 @@ async fn until(rx: &mut Receiver<WsMessage>, last: &str) -> Feed {
                     ..
                 } => format!("snapshot {subject}"),
                 WsMessage::Update { subject, .. } => format!("update {subject}"),
-                WsMessage::Destroy { subject } => format!("destroy {subject}"),
+                WsMessage::Destroy { subject, .. } => format!("destroy {subject}"),
                 WsMessage::Error { message, .. } => format!("error {message}"),
                 _ => continue,
             });

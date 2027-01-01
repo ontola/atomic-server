@@ -2,37 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart'
-    show
-        ActivityEntry,
-        BackgroundState,
-        BlockedPerson,
-        AssistantJson,
-        ChatEntry,
-        ChatMessage,
-        ChatPage,
-        ChatPart,
-        ChatRoomMessage,
-        ChatSummary,
-        ConversationMessage,
-        ConversationRow,
-        DriveInfo,
-        NotificationItem,
-        RecentResource,
-        SearchHit,
-        TaskItem,
-        TaskTimer;
+    show AssistantJson, BackgroundState, DriveInfo, TaskItem;
 import 'package:atomic_chat/atomic_chat.dart' as chat show driveKey;
 import 'package:flutter/foundation.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show PlatformInt64Util;
 import 'package:http/http.dart' as http;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show HomeServerDiscovery;
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
-import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show DriveSyncState, DriveSyncStatus, sameOrigin, shouldAdoptHostedServer;
+    show
+        DriveSyncState,
+        DriveSyncStatus,
+        Translate,
+        sameOrigin,
+        shouldAdoptHostedServer,
+        tEn;
 import 'account_store.dart';
 import 'drive_server.dart';
 import 'node_origin.dart';
@@ -149,6 +134,17 @@ class AtomicClient {
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
 
+  static Future<({String subject, String secret})?> activeIdentity() async {
+    final agent = await getActiveAgent();
+    return agent == null
+        ? null
+        : (subject: agent.subject, secret: agent.secret);
+  }
+
+  /// Stands for the account the app works as. Another object once `Accounts`
+  /// left it, so that what still runs for it can tell.
+  static Object account = Object();
+
   /// The active agent's profile as JSON `{subject, name, description, emoji?,
   /// imageUrl?, iconFile?}`.
   static Future<String> getOwnProfile() => ffi.getOwnProfile();
@@ -238,50 +234,33 @@ class AtomicClient {
           String subject, String property, String value) =>
       ffi.setProperty(subject: subject, property: property, value: value);
 
-  // ── 4b. Assistant reads (AI chats, search, web view) ─────────────────────
-  // The JSON of `atomic_lib::host` is read by `AssistantJson` (atomic_chat).
-
-  /// The person's newest AI chats, across all drives. [offset] skips that many newer chats, to page through all of them.
-  static Future<List<ChatSummary>> listAiChats(
-          {int limit = 50, int offset = 0}) async =>
-      AssistantJson.parseChats(
-          await assistant.listAiChats(limit: limit, offset: offset));
+  // ── 4b. Tasks (the watch, the lock screen), chats, new resources ─────────
+  // What the chat screens read and write is `StoreAssistantApi`
+  // (atomic_chat_store).
 
   /// Remember that this device opened [subject]; local, nothing is synced.
   static void noteResourceOpened(String drive, String subject) =>
       assistant.noteResourceOpened(drive: drive, subject: subject);
 
-  static Future<List<RecentResource>> recentResources(String drive,
-          {int limit = 20}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listRecentResources(drive: drive, limit: limit));
+  /// What is new since the person was last told, for system notifications:
+  /// `{token, agent, items}` (`atomic_lib::host::news`).
+  static Future<Map<String, dynamic>> listNews() async =>
+      jsonDecode(await assistant.listNews()) as Map<String, dynamic>;
 
-  /// The person's favorites (all drives), newest added first. `openedAt` is 0.
-  static Future<List<RecentResource>> favorites({int limit = 100}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listFavorites(limit: limit));
+  /// The news of [token] was shown.
+  static Future<void> acknowledgeNews(int token) =>
+      assistant.acknowledgeNews(token: token);
 
-  /// The notifications of the Inbox in the private drive, newest first.
-  static Future<List<NotificationItem>> notifications({int limit = 50}) async =>
-      AssistantJson.parseNotifications(
-          await assistant.listNotifications(limit: limit));
+  /// Everything on this device counts as told.
+  static Future<void> skipNews() => assistant.skipNews();
 
-  /// Marks a notification read (and its copies), synced like any other edit.
-  static Future<void> markNotificationRead(String subject) =>
-      assistant.markNotificationRead(subject: subject);
+  /// What [setAppForeground] said last, in any isolate of this process.
+  static bool isAppInForeground() => ffi.isAppInForeground();
 
   /// My tasks: the open things assigned to this agent, in every drive on
   /// this device, in the web app's order.
   static Future<List<TaskItem>> myTasks() async =>
       AssistantJson.parseTasks(await assistant.listMyTasks());
-
-  /// Marks a resource done or open again, synced like any other edit.
-  static Future<void> setTaskDone(String subject, bool done) =>
-      assistant.setTaskDone(subject: subject, done: done);
-
-  /// Adds a subtask to the task [parent], synced like any other edit.
-  static Future<void> addSubtask(String parent, String title) =>
-      assistant.addSubtask(parent: parent, title: title);
 
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
@@ -314,125 +293,6 @@ class AtomicClient {
   static Future<bool> skipTask(String subject, String id, int at) =>
       assistant.skipTask(subject: subject, id: id, at: at);
 
-  static Future<bool> undoSkipTask(String subject, String id) =>
-      assistant.undoSkipTask(subject: subject, id: id);
-
-  /// The newest interval of the person's Task time table; null without one.
-  static Future<TaskTimer?> taskTimer() async =>
-      AssistantJson.parseTaskTimer(await assistant.taskTimer());
-
-  /// Starts the timer on [subject]; null when there is no Task time table yet.
-  static Future<TaskTimer?> startTaskTimer(String subject) async =>
-      AssistantJson.parseTaskTimer(
-          await assistant.startTaskTimer(subject: subject));
-
-  static Future<void> pauseTaskTimer() => assistant.pauseTaskTimer();
-
-  /// Whether the person has the practice tasks of the getting started board.
-  static Future<bool> hasOnboardingBoard() => assistant.hasOnboardingBoard();
-
-  /// Marks the practice tasks done that the person has done; true when that
-  /// changed any.
-  static Future<bool> syncOnboarding() => assistant.syncOnboarding();
-
-  /// What other people shared with this person, newest first.
-  static Future<List<RecentResource>> sharedWithMe({int limit = 100}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listSharedWithMe(limit: limit));
-
-  static Future<List<RecentResource>> ontologies(String drive) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listOntologies(drive: drive));
-
-  static Future<List<RecentResource>> apps(String drive) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listApps(drive: drive));
-
-  /// The person's conversations (DMs and group chats), titled by who is in
-  /// them, newest message first.
-  static Future<List<ConversationRow>> conversations({int limit = 100}) async =>
-      AssistantJson.parseConversations(
-          await assistant.listConversations(limit: limit));
-
-  /// The messages of a conversation, oldest first, read from the local store.
-  static Future<List<ConversationMessage>> readConversation(
-          String subject) async =>
-      AssistantJson.parseConversationMessages(
-          await assistant.readConversation(subject: subject));
-
-  /// Sends [text] in a conversation as this device's agent (sealed, signed,
-  /// synced like any edit); returns the message's subject.
-  static Future<String> sendConversationMessage(String subject, String text) =>
-      assistant.sendConversationMessage(subject: subject, text: text);
-
-  /// The people this person blocked, newest first.
-  static Future<List<BlockedPerson>> blockedPeople() async =>
-      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
-
-  /// Blocks [agent] for this person, on all their devices.
-  static Future<void> blockPerson(String agent) =>
-      assistant.blockPerson(agent: agent);
-
-  static Future<void> unblockPerson(String agent) =>
-      assistant.unblockPerson(agent: agent);
-
-  /// The chat of a meeting or chat room, oldest first, from the local store.
-  static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>
-      AssistantJson.parseChatRoomMessages(
-          await assistant.readChatRoom(subject: subject));
-
-  /// Sends [text] in a meeting or chat room as this device's agent.
-  static Future<String> sendChatRoomMessage(String subject, String text) =>
-      assistant.sendChatRoomMessage(subject: subject, text: text);
-
-  /// Gets a conversation onto this device and follows its new messages over
-  /// the open sync session. Best effort: throws when there is no session.
-  static Future<void> followConversation(String subject) =>
-      assistant.followConversation(subject: subject);
-
-  /// The emojis (`{subject: emoji}`) of those of [subjects] that have one.
-  static Future<Map<String, String>> resourceIcons(
-          List<String> subjects) async =>
-      AssistantJson.parseIcons(
-          await assistant.resourceIcons(subjects: subjects));
-
-  /// What changed lately in every drive, newest first, by whom.
-  static Future<List<ActivityEntry>> activity(
-          {int limit = 100, bool includeOwn = false}) async =>
-      [
-        for (final a in await assistant.listActivity(
-            limit: limit, includeOwn: includeOwn))
-          _activityEntry(a),
-      ];
-
-  static ActivityEntry _activityEntry(assistant.ActivityEntry a) =>
-      ActivityEntry.withPictures(
-        subject: a.subject,
-        drive: a.drive,
-        kind: a.kind,
-        at: a.at.toInt(),
-        actor: a.actor,
-        name: a.name,
-        className: a.className,
-        classUrl: a.classUrl,
-        pictures: a.pictures,
-      );
-
-  /// One page of the full Activity feed, newest first: the entries after
-  /// [before] (null for the first page).
-  static Future<List<ActivityEntry>> activityPage(
-          {ActivityEntry? before,
-          int limit = 50,
-          bool includeOwn = false}) async =>
-      [
-        for (final a in await assistant.listActivityPage(
-            beforeAt: before == null ? null : PlatformInt64Util.from(before.at),
-            beforeSubject: before?.subject,
-            limit: limit,
-            includeOwn: includeOwn))
-          _activityEntry(a),
-      ];
-
   /// Starts an AI chat named [name] in the private drive; returns its subject.
   static Future<String> createAiChat(String name) =>
       assistant.createAiChat(name: name);
@@ -449,137 +309,6 @@ class AtomicClient {
           String drive, String classUrl, String name) =>
       assistant.createResourceOfClass(
           drive: drive, classUrl: classUrl, name: name);
-
-  /// Adds a text message by [role] (`user` or `assistant`) to [chat]; returns
-  /// the entry's id. Signed here and synced like any other edit.
-  static Future<String> appendChatEntry(
-          String chat, String role, String text) =>
-      assistant.appendChatEntry(
-        chat: chat,
-        role: role,
-        partsJson: AssistantJson.textParts(text),
-      );
-
-  /// Adds a message by [role] with all its [parts] (text, files, tool calls,
-  /// in the web app's format) to [chat]; returns the entry's id.
-  static Future<String> appendChatEntryParts(
-          String chat, String role, List<ChatPart> parts) =>
-      assistant.appendChatEntry(
-        chat: chat,
-        role: role,
-        partsJson: jsonEncode([for (final p in parts) p.toJson()]),
-      );
-
-  /// Readable text of [subject] from the local store (title, class,
-  /// properties, children, document text), at most [maxChars] long.
-  static Future<String> resourceText(String subject, {int maxChars = 4000}) =>
-      context.readResourceText(subject: subject, maxChars: maxChars);
-
-  /// What a model is told about the assistant's `sh` tool; null when the
-  /// store is not open.
-  static String? shellToolDescription() {
-    try {
-      return assistant.shellToolDescription(write: true);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// One script of the assistant in the agent shell, as this device's agent
-  /// (`run_shell` in the bridge): what it printed. It runs on a thread of the
-  /// bridge, not on the UI isolate.
-  static Future<String> runShell(String script,
-      {String? drive, List<String> drives = const []}) async {
-    final ran = jsonDecode(await assistant.runShell(
-        script: script, drive: drive, drives: drives, write: true)) as Map;
-    // A resource the script made: the lists read the store again now.
-    if ((ran['changed'] as List? ?? const []).isNotEmpty) notifyStoreChanged();
-    return ran['text'] as String;
-  }
-
-  static Future<List<ChatMessage>> readChat(String subject) async =>
-      AssistantJson.parseChatMessages(
-          await assistant.readChat(subject: subject));
-
-  /// A window of an AI chat: the newest [limit] messages before [before]
-  /// (null: the newest of all), with cursors for the windows around it.
-  static Future<ChatPage<ChatEntry>> readChatEntriesPage(String subject,
-          {String? before, int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatPage(
-              subject: subject, before: before, limit: limit),
-          'entries',
-          AssistantJson.parseChatEntries);
-
-  /// The messages of an AI chat after the cursor [after].
-  static Future<ChatPage<ChatEntry>> readChatEntriesAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatAfter(
-              subject: subject, after: after, limit: limit),
-          'entries',
-          AssistantJson.parseChatEntries);
-
-  /// A window of a meeting or chat room (see [readChatEntriesPage]).
-  static Future<ChatPage<ChatRoomMessage>> readChatRoomPage(String subject,
-          {String? before, int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatRoomPage(
-              subject: subject, before: before, limit: limit),
-          'messages',
-          AssistantJson.parseChatRoomMessages);
-
-  /// The lines of a meeting or chat room after the cursor [after].
-  static Future<ChatPage<ChatRoomMessage>> readChatRoomAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatRoomAfter(
-              subject: subject, after: after, limit: limit),
-          'messages',
-          AssistantJson.parseChatRoomMessages);
-
-  /// A window of a conversation; only its messages are decrypted.
-  static Future<ChatPage<ConversationMessage>> readConversationPage(
-          String subject,
-          {String? before,
-          int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readConversationPage(
-              subject: subject, before: before, limit: limit),
-          'messages',
-          AssistantJson.parseConversationMessages);
-
-  /// The messages of a conversation after the cursor [after].
-  static Future<ChatPage<ConversationMessage>> readConversationAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readConversationAfter(
-              subject: subject, after: after, limit: limit),
-          'messages',
-          AssistantJson.parseConversationMessages);
-
-  /// Every message of an AI chat with all its parts, oldest first.
-  static Future<List<ChatEntry>> readChatEntries(String subject) async =>
-      AssistantJson.parseChatEntries(
-          await assistant.readChat(subject: subject));
-
-  /// Searches every drive; only in [drive] when it is given. With [classes]
-  /// (`drive`, `aichat`, `conversation`, `chatroom`) only resources of those
-  /// classes, chosen before the [limit] cuts the list.
-  static Future<List<SearchHit>> search(String query,
-          {String? drive,
-          int limit = 20,
-          List<String> classes = const []}) async =>
-      AssistantJson.parseHits(await assistant.search(
-          drive: drive, query: query, limit: limit, classes: classes));
-
-  /// Reads the search index once so the first keystroke is not cold.
-  static Future<void> warmSearch() => assistant.warmSearch();
-
-  /// Where the connected server's web app shows [subject]. Throws when no
-  /// server is connected.
-  static String resourceWebUrl(String subject) =>
-      assistant.resourceWebUrl(subject: subject);
 
   // ── 6. History ───────────────────────────────────────────────────────────
 
@@ -647,19 +376,25 @@ class AtomicClient {
     );
   }
 
+  /// What the last [discoverHomeServer] did, one line per step, for showing
+  /// to the person when it did not work out.
+  static final List<String> discoveryLog = [];
+
   /// Finds the server that hosts [drive] from the DID alone and connects to it.
   ///
   /// pkarr names candidate origins (anyone may add one), each is asked for the
   /// drive's genesis certificate, and only one whose certificate verifies
   /// against the DID is trusted. The asking is done here, with the platform's
   /// own HTTPS stack, in parallel with a short deadline each, so a dead origin
-  /// cannot hold up the rest. Returns the origin, or null when none verified.
-  /// What the last [discoverHomeServer] did, one line per step, for showing
-  /// to the person when it did not work out.
-  static final List<String> discoveryLog = [];
-
+  /// cannot hold up the rest. Returns the origin, or null when none verified
+  /// or [agree] says no.
+  ///
+  /// A record is public and naming a server proves nothing about it, so [agree]
+  /// decides whether the server may be used (`agreeToDriveServer`). Before that
+  /// it only gets the unsigned question for the genesis.
   static Future<String?> discoverHomeServer(
     String drive, {
+    required Future<bool> Function(String origin) agree,
     http.Client? client,
     Future<List<String>> Function(String drive)? resolve,
     bool Function(String body, String drive)? verifies,
@@ -677,7 +412,8 @@ class AtomicClient {
     discoveryLog.clear();
     try {
       return await discovery.discover(drive,
-          connect: connect ?? (origin) => _connect(origin, chosen: false),
+          agree: agree,
+          connect: connect ?? connectFound,
           maxOrigins: maxOrigins);
     } finally {
       discoveryLog.addAll(discovery.log);
@@ -711,33 +447,27 @@ class AtomicClient {
       ffi.resolveDriveOrigins(drive: drive);
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
+
+  /// Whether only the person's own devices, and paired ones, may supply [drive]
+  /// while it is not here. The public record of a drive names the devices of a
+  /// server next to its address, without saying whose they are.
+  static void onlyFromOwnDevices(String drive, bool only) =>
+      ffi.onlyFromOwnDevices(drive: drive, only: only);
+
+  /// All the servers whose devices may not supply a drive that is missing here.
+  static void setDeclinedServers(List<String> servers) =>
+      ffi.setDeclinedServers(servers: servers);
+
+  /// Connects to a server the app found by itself for the active drive.
+  static Future<void> connectFound(String origin) =>
+      _connect(origin, chosen: false);
   static Future<void> _connect(String origin, {required bool chosen}) =>
       ffi.connectHomeServer(origin: origin, chosen: chosen);
 
   /// One call from the embedded renderer's page to the store: a method and its
   /// arguments as JSON, answered as JSON (see `planning/flutter-resource-webview.md`).
-  static Future<String> embedCall(String method, String argsJson) async {
-    final answer = await embed.embedCall(method: method, argsJson: argsJson);
-    // A resource the page made or destroyed: the lists (the sidebar's tree,
-    // the home) read the store again now, not on the next 20 s tick.
-    if (method == 'applyCommit' && _addsOrRemoves(argsJson)) {
-      notifyStoreChanged();
-    }
-    return answer;
-  }
-
-  static bool _addsOrRemoves(String argsJson) {
-    try {
-      final args = jsonDecode(argsJson);
-      final commit = args is List && args.isNotEmpty ? args.first : null;
-      final map = commit is String ? jsonDecode(commit) : commit;
-      if (map is! Map) return false;
-      return map['https://atomicdata.dev/properties/isGenesis'] == true ||
-          map['https://atomicdata.dev/properties/destroy'] == true;
-    } catch (_) {
-      return false;
-    }
-  }
+  static Future<String> embedCall(String method, String argsJson) =>
+      embed.embedCall(method: method, argsJson: argsJson);
 
   // ── 8. Known peers ──────────────────────────────────────────────────────
 
@@ -814,6 +544,13 @@ class AtomicClient {
 
   static Future<void> closeWsSync() => ffi.closeWsSync();
 
+  /// A number for one background run ([resumeSession]).
+  static int newSyncRun() => ffi.newSyncRun();
+
+  /// Closes the session that the background run [run] opened, unless it is the
+  /// app's by now.
+  static Future<void> closeSyncRun(int run) => ffi.closeSyncRun(run: run);
+
   /// The server signed in to, when it asks for client timings; else null.
   static String? clientTelemetryServer() => ws_ffi.clientTelemetryServer();
 
@@ -831,20 +568,33 @@ class AtomicClient {
   /// Boot / auto-login: load agent, WS sync, fetch drive, optional Iroh discover.
   /// Returns `ok` or `needs_sync`. A drive with a server of its own is resumed
   /// there; [serverUrl] is for one that has none.
+  ///
+  /// [switching]: to another account, so [drive] is the one to open whatever
+  /// is open now. Any other resume does nothing once that account was left.
+  ///
+  /// [run]: for a background run ([newSyncRun]). Returns [inForeground], and
+  /// does nothing, when the app is open.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
+    bool switching = false,
+    int? run,
   }) async {
     final before = getActiveDrive();
     final status = await oneSessionAtATime(() async {
+      if (!switching) {
+        if (await AtomicSession.superseded(secret)) return 'needs_sync';
+      }
       // Another drive can be opened while this waits for its turn.
       final now = getActiveDrive();
       final status = await ffi.resumeAppSession(
         serverUrl: serverUrl,
         secret: secret,
-        driveHint: now == before ? drive : now,
+        driveHint: switching || now == before ? drive : now,
+        run: run,
       );
+      if (status == inForeground) return status;
       final active = getActiveDrive();
       final server = active == null ? null : driveServer(active);
       if (server != null &&
@@ -854,9 +604,13 @@ class AtomicClient {
       return status;
     });
     // No server in use, but known ones (paired with a code, say): the drive is
-    // very likely on one of them. Looked for in the background.
+    // very likely on one of them. Looked for in the background; not for a
+    // background run, which would not close the session this opens.
     final active = getActiveDrive();
-    if (status == 'ok' && serverUrl.trim().isEmpty && active != null) {
+    if (run == null &&
+        status == 'ok' &&
+        serverUrl.trim().isEmpty &&
+        active != null) {
       unawaited(connectKnownServer(active).catchError((Object e) {
         debugPrint('Known server lookup failed: $e');
         return null;
@@ -864,6 +618,9 @@ class AtomicClient {
     }
     return status;
   }
+
+  /// What [resumeSession] returns to a background run when the app is open.
+  static const inForeground = 'in_foreground';
 
   /// When no server is in use, finds the known server that hosts [drive] (its
   /// genesis verifies against the DID), connects to it and makes it the one in
@@ -913,6 +670,7 @@ class AtomicClient {
     if (servers.isEmpty) return null;
     final origin = await discoverHomeServer(
       drive,
+      agree: (_) async => true, // One of [servers], which this device knows.
       resolve: (_) async => servers,
       client: client,
       verifies: verifies,
@@ -1108,36 +866,51 @@ class PeerSyncResult {
       );
 
   /// What moved, without who: under a "Paired with Polle's iPhone" title.
-  String counts() {
-    String n(int count) => '$count ${count == 1 ? 'resource' : 'resources'}';
-    if (imported > 0 && pushed > 0) return 'Received $imported, sent $pushed';
-    if (imported > 0) return '${n(imported)} received';
-    if (pushed > 0) return '${n(pushed)} sent';
-    return inSync ? 'Already in sync' : 'Nothing to sync';
+  String counts([Translate t = tEn]) {
+    if (imported > 0 && pushed > 0) {
+      return t('Received {received}, sent {sent}',
+          {'received': imported, 'sent': pushed});
+    }
+    if (imported > 0) {
+      return imported == 1
+          ? t('1 resource received')
+          : t('{n} resources received', {'n': imported});
+    }
+    if (pushed > 0) {
+      return pushed == 1
+          ? t('1 resource sent')
+          : t('{n} resources sent', {'n': pushed});
+    }
+    return inSync ? t('Already in sync') : t('Nothing to sync');
   }
 
   /// What happened, as a person would say it.
-  String describe([String? fallbackName]) {
+  String describe([String? fallbackName, Translate t = tEn]) {
     final name = peerName?.isNotEmpty == true ? peerName : fallbackName;
-    final withWhom = name == null ? '' : ' with $name';
+    final args = {'name': name, 'sent': pushed, 'received': imported};
 
+    if (name == null) {
+      if (imported > 0 && pushed > 0) {
+        return t('Synced: sent {sent}, received {received}', args);
+      }
+      if (pushed == 1) return t('Sent 1 resource');
+      if (pushed > 1) return t('Sent {sent} resources', args);
+      if (imported == 1) return t('Received 1 resource');
+      if (imported > 1) return t('Received {received} resources', args);
+      return inSync ? t('Already in sync') : t('Nothing to sync');
+    }
     if (imported > 0 && pushed > 0) {
-      return 'Synced$withWhom — sent $pushed, received $imported';
+      return t('Synced with {name}: sent {sent}, received {received}', args);
     }
-
-    if (pushed > 0) {
-      return 'Sent $pushed ${pushed == 1 ? 'resource' : 'resources'}$withWhom';
+    if (pushed == 1) return t('Sent 1 resource with {name}', args);
+    if (pushed > 1) return t('Sent {sent} resources with {name}', args);
+    if (imported == 1) return t('Received 1 resource with {name}', args);
+    if (imported > 1) {
+      return t('Received {received} resources with {name}', args);
     }
-
-    if (imported > 0) {
-      return 'Received $imported ${imported == 1 ? 'resource' : 'resources'}$withWhom';
-    }
-
-    if (inSync) {
-      return 'Already in sync$withWhom';
-    }
-
-    return 'Nothing to sync$withWhom';
+    return inSync
+        ? t('Already in sync with {name}', args)
+        : t('Nothing to sync with {name}', args);
   }
 }
 

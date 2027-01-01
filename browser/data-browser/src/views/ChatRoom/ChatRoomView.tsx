@@ -3,6 +3,7 @@ import {
   conversations,
   core,
   dataBrowser,
+  isReadOnlyRefusal,
   Resource,
   server,
   Store,
@@ -20,7 +21,14 @@ import {
   useTypingPresence,
   unknownSubject,
 } from '@tomic/react';
-import { memo, useRef, useState, useEffect, useLayoutEffect } from 'react';
+import {
+  memo,
+  useRef,
+  useState,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+} from 'react';
 import {
   appendToChatLog,
   deleteLogEntry,
@@ -56,11 +64,15 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { PresenceAvatarMenu } from '../../components/Presence/PresenceAvatarMenu';
 import { Button } from '@tomic/ui/components/Button';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { ChatMessagesContainer } from '../../components/ChatMessagesContainer';
+import {
+  ChatMessagesContainer,
+  useShowMessage,
+} from '../../components/ChatMessagesContainer';
 import Markdown from '../../components/datatypes/Markdown';
 import { Detail } from '../../components/Detail';
 import { Spinner } from '../../components/Spinner';
 import { editURL } from '../../helpers/navigation';
+import { otherDesktopServer } from '../../helpers/managed/desktopDrive';
 import { formatCompactDateTime } from '../../helpers/dates/compactDateTime';
 import { ResourceInline } from '../ResourceInline';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -145,6 +157,31 @@ interface Draft {
 
 /** Unsent messages by {@link ChatViewProps.draftKey}. */
 const drafts = new Map<string, Draft>();
+
+/** Adds to the composer on screen, by draft key. */
+const openComposers = new Map<string, (text: string) => void>();
+
+/** Puts `text` behind what is already typed under `draftKey`, whether or not
+ *  that composer is on screen. */
+export function addToDraft(draftKey: string, text: string): void {
+  const openComposer = openComposers.get(draftKey);
+
+  if (openComposer) {
+    openComposer(text);
+
+    return;
+  }
+
+  const draft = drafts.get(draftKey);
+  drafts.set(draftKey, {
+    mentions: [],
+    ...draft,
+    text: appendParagraph(draft?.text, text),
+  });
+}
+
+const appendParagraph = (before: string | undefined, text: string) =>
+  before?.trim() ? `${before.trimEnd()}\n\n${text}` : text;
 
 /**
  * Presentational chat: message list, reply state and composer. Data comes in
@@ -308,7 +345,8 @@ export function ChatView({
       setMentions(mentionsBackup);
       setDueOverride(dueBackup);
       setReplyTo(replyBackup);
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   };
 
@@ -321,6 +359,21 @@ export function ChatView({
       inputRef.current?.setSelectionRange(at, at);
     });
   };
+
+  const addText = useEffectEvent((added: string) => {
+    const text = appendParagraph(newMessageVal, added);
+    replaceText(text, text.length);
+  });
+
+  useEffect(() => {
+    if (draftKey === undefined) return;
+    const add = (text: string) => addText(text);
+    openComposers.set(draftKey, add);
+
+    return () => {
+      if (openComposers.get(draftKey) === add) openComposers.delete(draftKey);
+    };
+  }, [draftKey]);
 
   const cancelAssign = () => {
     if (!assignCommand) return;
@@ -477,16 +530,34 @@ export function ChatView({
     notifyTyping();
   };
 
-  // Grow the input with its text, to exactly the text's height. Counting
-  // rows at an assumed 30px each left a line-height of 24px short: a few
-  // lines in, the input could be scrolled by a line's worth. Runs on every
-  // change of the value, so it also shrinks back after sending.
+  // Runs on every change of the value, so it also shrinks back after sending.
   useLayoutEffect(() => {
+    if (inputRef.current) fitToText(inputRef.current);
+  }, [newMessageVal, inputRef]);
+
+  // Another width wraps the text, or the placeholder, differently. In the
+  // Flutter app a page can open while it has no width yet: the input measured
+  // there stayed half the screen high until you typed.
+  useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-  }, [newMessageVal, inputRef]);
+    let width = input.offsetWidth;
+    let frame = 0;
+    // Not in the callback itself: that would resize what it observes, which the
+    // browser reports as an error, for example when a dialog around it opens.
+    const observer = new ResizeObserver(() => {
+      if (input.offsetWidth === width) return;
+      width = input.offsetWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitToText(input));
+    });
+    observer.observe(input);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [canCompose, inputRef]);
 
   return (
     <ViewWrapper $fadeEdges={fadeEdges}>
@@ -691,6 +762,14 @@ interface MessageProps {
   setReplyTo?: SetReplyToType;
 }
 
+/** Makes the input exactly as high as its text. Counting rows at an assumed
+ * 30px each left a line-height of 24px short: a few lines in, the input could
+ * be scrolled by a line's worth. */
+function fitToText(input: HTMLTextAreaElement) {
+  input.style.height = 'auto';
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+}
+
 /** How many characters are shown at max by default in a message */
 const MESSAGE_MAX_LEN = 500;
 
@@ -750,15 +829,20 @@ function MessageView({
   const [showBlocked, setShowBlocked] = useState(false);
   const person = useCommentPersonItems(about, text, createdBy);
 
-  useEffect(() => {
-    if (!focused) return;
+  const showMessage = useShowMessage();
 
-    ref.current?.scrollIntoView({ block: 'center' });
+  useEffect(() => {
+    if (!focused || !ref.current) return;
+
+    const shown = showMessage(ref.current);
     // Highlighted once; the next open of the same comment scrolls again.
     const timeout = setTimeout(() => focusItem(undefined), 3000);
 
-    return () => clearTimeout(timeout);
-  }, [focused]);
+    return () => {
+      clearTimeout(timeout);
+      shown();
+    };
+  }, [focused, showMessage]);
 
   function handleCopyText() {
     navigator.clipboard.writeText(text || '');
@@ -948,7 +1032,8 @@ function LogMessage({
       await editLogEntry(store, id, editingText);
       setEditingText(undefined);
     } catch (err) {
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   }
 
@@ -958,7 +1043,8 @@ function LogMessage({
     try {
       await deleteLogEntry(store, id);
     } catch (err) {
-      toast.error(err.message);
+      // The store said that the person can only read this.
+      if (!isReadOnlyRefusal(err)) toast.error(err.message);
     }
   }
 
@@ -1560,6 +1646,10 @@ export function useChatMessages(
     threadDrive ??
     (classes.includes(server.classes.drive) ? subject : undefined);
 
+  // In the desktop app a chat can be on another server than the open drive, and
+  // only that one lists its messages.
+  const chatServer = otherDesktopServer(store, drive ?? subject);
+
   const { collection, ready, invalidateCollection } = useCollection(
     {
       property,
@@ -1569,9 +1659,19 @@ export function useChatMessages(
       sort_desc: false,
       drive,
     },
-    { pageSize: CHAT_PAGE_SIZE, preferServer: true },
+    {
+      pageSize: CHAT_PAGE_SIZE,
+      preferServer: true,
+      server: chatServer,
+    },
   );
-  const logPages = useChatLogPages(property, subject, drive, !sealed);
+  const logPages = useChatLogPages(
+    property,
+    subject,
+    drive,
+    !sealed,
+    chatServer,
+  );
   // Entries are not properties: an entry from another tab or agent, or one
   // added here changes the page’s Loro version.
   const revision = useChatLogRevision(view.loadedPages);
@@ -1708,7 +1808,7 @@ export function useChatMessages(
   ) => {
     const known = pagesReady
       ? pages
-      : await queryPages(store, property, subject, drive);
+      : await queryPages(store, property, subject, drive, chatServer);
 
     await appendToChatLog(store, {
       parent,

@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router';
 import { useStore } from '@tomic/react';
+import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import toast from 'react-hot-toast';
 import { focusItem } from '../../helpers/focusedItem';
 import { constructOpenURL } from '../../helpers/navigation';
@@ -29,7 +30,11 @@ export function useOpenNotification() {
     },
   ) => {
     const from = router.state.location.href;
-    const result = await prepareNotificationTarget(store, target);
+    const result = await prepareNotificationTarget(
+      store,
+      target,
+      comment && parseEntryId(comment)?.page,
+    );
     if (result === 'cancelled' || router.state.location.href !== from) return;
 
     if (result === 'missing') {

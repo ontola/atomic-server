@@ -1,8 +1,13 @@
+import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import { issueAccessAgent } from './issue-access-agent.js';
+import {
+  issueAccessAgent,
+  type IssuedAccessAgent,
+} from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
+import { standardSlots } from './standard-slots.js';
 import type { SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import {
@@ -13,8 +18,21 @@ import {
   type SchemaStore,
 } from './plugin-schema.js';
 import { pluginSchema } from './plugin-log.js';
-import type { DestinationTable } from './plugin-destination.js';
+import {
+  destinationTableKey,
+  ensureChild,
+  tableLocalId,
+  type DestinationTable,
+} from './plugin-destination.js';
 import type { JSONValue } from './value.js';
+import {
+  isOwnClass,
+  planAppManifest,
+  readRowClasses,
+  shareColumns,
+  type AppManifest,
+  type AppTablePlan,
+} from './app-manifest.js';
 
 /**
  * An app is a parent whose children are its parts.
@@ -29,10 +47,24 @@ import type { JSONValue } from './value.js';
 export interface CreateAppOptions {
   drive: string;
   name: string;
-  /** The module whose `view()` renders the app. */
-  source: string;
+  /**
+   * The module whose `view()` renders the app. Left out, the app has no code
+   * yet and is {@link CreateAppOptions.building} until it does.
+   */
+  source?: string;
+  /**
+   * The app is not ready to open yet: it says so (`building-since`) until
+   * {@link setAppBuilding} takes that away. The default without a `source`.
+   */
+  building?: boolean;
   /** Reuse an existing class; its definition is never copied or edited. */
   rowClass?: string;
+  /**
+   * The app's tables, and the published classes of their rows, which are
+   * never copied or edited either. Not together with `rowClass`, and
+   * `rowName` is not used then.
+   */
+  manifest?: AppManifest;
   description?: string;
   /**
    * One emoji, shown wherever the app is listed.
@@ -62,7 +94,7 @@ export interface CreatedApp {
   ontology: string;
   /** The plugin the app opens to. */
   entrypoint: string;
-  /** The table this app's rows live in. */
+  /** The table this app's rows live in: the main one, if it has several. */
   data: string;
   /** The class those rows are. */
   rowClass: string;
@@ -77,6 +109,14 @@ export interface CreatedApp {
    */
   secret: string;
 }
+
+/**
+ * Gets the new key of an app before the app names it, to store it: a page that
+ * closes after the grant and before the key is returned would lose it.
+ */
+export type BeforeAppGrant = (
+  key: IssuedAccessAgent & { app: string },
+) => Promise<void>;
 
 export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 
@@ -94,26 +134,27 @@ export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 export async function createApp(
   store: SchemaStore,
   options: CreateAppOptions,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedApp> {
-  const sharedClass = await sharedRowClass(store, options.rowClass);
+  const rows = await rowSource(store, options);
   const base = await createBase(store, options);
   const { app } = base;
-  const parts = await newTableParts(store, options, base, sharedClass);
-  const { ontology, entrypoint, rowClass, data } = parts;
+  const parts = await newTableParts(store, options, base, rows);
+  const { ontology, entrypoint, tables } = parts;
   const key = await finishApp(
     store,
     options,
     base,
     saveParts(parts),
     parts.values,
+    beforeGrant,
   );
 
   return {
     app: app.subject,
     ontology: ontology.subject,
     entrypoint: entrypoint.subject,
-    data: data.subject,
-    rowClass: rowClass.subject,
+    ...mainOf(tables),
     agent: key.subject,
     secret: key.secret,
   };
@@ -128,7 +169,9 @@ export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
    * when it is never called, the app opens and reads but has no identity to
    * write as; {@link reissueAppKey} gives it one later.
    */
-  deliver(): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
+  deliver(
+    beforeGrant?: BeforeAppGrant,
+  ): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
 }
 
 /**
@@ -142,7 +185,7 @@ export async function createLocalFirstApp(
   options: CreateAppOptions,
 ): Promise<LocalFirstApp> {
   const save: SaveOptions = { localFirst: true };
-  const sharedClass = await sharedRowClass(store, options.rowClass);
+  const rows = await rowSource(store, options);
   // Not local-first: the drive has one of each of these, and only the server
   // knows whether another device made it. All there after the first app.
   const schema = await ensureSchema(store, options.drive, pluginSchema());
@@ -150,12 +193,7 @@ export async function createLocalFirstApp(
   // Reported by `deliver`, which awaits it.
   folder.catch(() => undefined);
   const app = await newApp(store, options, schema, { deferGenesis: true });
-  const parts = await newTableParts(
-    store,
-    options,
-    { schema, app },
-    sharedClass,
-  );
+  const parts = await newTableParts(store, options, { schema, app }, rows);
 
   // Named before the parts are saved, in the one commit that makes the app:
   // here they are stored a moment later, and the page opens after that.
@@ -164,24 +202,26 @@ export async function createLocalFirstApp(
   await app.save(save);
   await saveParts(parts, save);
   // Before the app opens, which would else ask about code that was just chosen.
-  await store.notifyAppCodeSaved?.(app.subject, options.source);
+  await store.notifyAppCodeSaved?.(app.subject, options.source ?? '');
 
-  const { ontology, entrypoint, rowClass, data } = parts;
-  const made = {
+  const { ontology, entrypoint, tables } = parts;
+
+  return {
     app: app.subject,
     ontology: ontology.subject,
     entrypoint: entrypoint.subject,
-    data: data.subject,
-    rowClass: rowClass.subject,
-  };
-
-  return {
-    ...made,
-    deliver: async () => {
+    ...mainOf(tables),
+    deliver: async beforeGrant => {
       // An ordinary save of what is still queued ends when the server has it,
       // or throws its refusal. The first one sends all of them.
-      for (const subject of [...Object.values(made), await folder]) {
-        if (subject === sharedClass?.subject) continue;
+      for (const subject of [
+        app.subject,
+        ontology.subject,
+        entrypoint.subject,
+        ...parts.own.map(rowClass => rowClass.subject),
+        ...tables.map(({ data }) => data.subject),
+        await folder,
+      ]) {
         const part = await store.getResource(subject);
         if (part.error) throw part.error;
         await part.save();
@@ -192,6 +232,7 @@ export async function createLocalFirstApp(
         options,
         app.subject,
         await folder,
+        beforeGrant,
       );
 
       return { agent: subject, secret };
@@ -199,105 +240,171 @@ export async function createLocalFirstApp(
   };
 }
 
-/** The class named by `rowClass`, checked to be one. */
-async function sharedRowClass(
+/** The tables an app is made with, read before anything is made. */
+interface RowSource {
+  /** The published classes of the rows. None: one table with a class of the
+   *  app's own, whose rows have only a name. */
+  shared: SchemaResource[];
+  /** What a manifest says of them, one for each class. */
+  plan?: AppTablePlan[];
+}
+
+async function rowSource(
   store: SchemaStore,
-  subject: string | undefined,
-): Promise<SchemaResource | undefined> {
-  if (!subject) return undefined;
+  { rowClass: subject, manifest }: CreateAppOptions,
+): Promise<RowSource> {
+  if (subject && manifest)
+    throw new Error('An app takes a rowClass or a manifest, not both');
+
+  if (manifest) {
+    const plan = planAppManifest(manifest);
+
+    return { plan, shared: await readRowClasses(store, plan) };
+  }
+
+  if (!subject) return { shared: [] };
   const shared = await store.getResource(subject);
   const classes = shared.get(core.properties.isA);
 
   if (!Array.isArray(classes) || !classes.includes(core.classes.class))
     throw new Error('rowClass must resolve to an Atomic Class');
 
-  return shared;
+  return { shared: [shared] };
 }
 
-/** The parts of an app with a table, not saved yet, and what the app says of
+/** A table of a new app, and the class of its rows. */
+interface NewTable {
+  /** The key the app finds it by, when its manifest gave one. */
+  key?: string;
+  data: SchemaResource;
+  rowClass: SchemaResource;
+}
+
+/** The main table of an app is the first. */
+const mainOf = ([{ data, rowClass }]: NewTable[]) => ({
+  data: data.subject,
+  rowClass: rowClass.subject,
+});
+
+/** The parts of an app with tables, not saved yet, and what the app says of
  *  them once they are. */
 async function newTableParts(
   store: SchemaStore,
   options: CreateAppOptions,
   base: Pick<AppBase, 'schema' | 'app'>,
-  sharedClass: SchemaResource | undefined,
+  { shared, plan }: RowSource,
 ) {
   const { schema, app } = base;
-
-  // The app's rows are a Table, not a folder. Structurally they are the same
-  // thing — a table's rows are its children — but a Table carries a row class
-  // and display config, so the rows are sortable, filterable, editable and
-  // exportable without the app implementing any of it, and someone who wants
-  // the data rather than the app can just open it.
-  const rows = options.rowName ?? { singular: 'Item', plural: 'Items' };
-
   const { ontology, entrypoint } = await newParts(store, options, base);
-  const rowClass =
-    sharedClass ??
-    (await store.newResource({
-      parent: ontology.subject,
-      isA: [core.classes.class],
-      propVals: {
-        [core.properties.shortname]: slug(rows.singular),
-        [core.properties.name]: rows.singular,
-        [core.properties.description]: `A row in ${options.name}.`,
-        [core.properties.recommends]: [core.properties.name],
-      },
-    }));
+  const own =
+    shared.length > 0
+      ? []
+      : [await plainRowClass(store, options, ontology.subject)];
+  const rowClasses = shared.length > 0 ? shared : own;
+
   // Registered on the ontology, or it is a class the app's own vocabulary
   // does not list — and nothing that reads the ontology would find it.
-  await ontology.set(core.properties.classes, [rowClass.subject]);
+  await ontology.set(
+    core.properties.classes,
+    rowClasses.map(rowClass => rowClass.subject),
+  );
 
-  const data = await store.newResource({
-    parent: app.subject,
-    isA: [dataBrowser.classes.table],
-    propVals: {
-      // Named for what it holds, not for the app. Both appear in the sidebar
-      // under the app, and two entries with the same name is a question the
-      // reader has to answer every time. "Feeding sessions" also tells someone
-      // who never opens the app what is in here — which is the point of the
-      // rows being an ordinary table.
-      [core.properties.name]: rows.plural,
-      [core.properties.classtype]: rowClass.subject,
-    },
-  });
+  // The app's rows are in a Table, not a folder. Structurally they are the
+  // same thing — a table's rows are its children — but a Table carries a row
+  // class and display config, so the rows are sortable, filterable, editable
+  // and exportable without the app implementing any of it, and someone who
+  // wants the data rather than the app can just open it.
+  const tables = await Promise.all(
+    rowClasses.map(
+      async (rowClass, i): Promise<NewTable> => ({
+        key: plan?.[i].key,
+        rowClass,
+        data: await store.newResource({
+          parent: app.subject,
+          isA: [dataBrowser.classes.table],
+          propVals: {
+            // Named for what it holds, not for the app. Both appear in the
+            // sidebar under the app, and two entries with the same name is a
+            // question the reader has to answer every time. "Feeding sessions"
+            // also tells someone who never opens the app what is in here —
+            // which is the point of the rows being an ordinary table.
+            [core.properties.name]:
+              plan?.[i].name ?? options.rowName?.plural ?? 'Items',
+            [core.properties.classtype]: rowClass.subject,
+          },
+        }),
+      }),
+    ),
+  );
+  const main = mainOf(tables);
 
   return {
     ontology,
     entrypoint,
-    rowClass,
-    ownsClass: !sharedClass,
-    data,
+    tables,
+    /** The classes that are the app's own. */
+    own,
     values: {
       [server.properties.defaultOntology]: ontology.subject,
       [schema.properties.entrypoint]: entrypoint.subject,
-      [schema.properties['app-data']]: data.subject,
+      [schema.properties['app-data']]: main.data,
       // What it can show. Its own rows to begin with — an author who wants it
       // offered on someone else's table adds that class deliberately, rather
       // than every app being offered for every table.
-      [schema.properties.renders]: [rowClass.subject],
+      [schema.properties.renders]: [main.rowClass],
+      ...(plan
+        ? {
+            [schema.properties['plugin-schemas']]: {
+              tables: Object.fromEntries(
+                tables.map(({ key, data, rowClass }) => [
+                  key,
+                  { table: data.subject, rowClass: rowClass.subject },
+                ]),
+              ),
+            },
+          }
+        : {}),
       ...options.values,
     } as Record<string, JSONValue>,
   };
+}
+
+/** The class of the rows of an app without a manifest: they have a name. */
+function plainRowClass(
+  store: SchemaStore,
+  options: CreateAppOptions,
+  ontology: string,
+): Promise<SchemaResource> {
+  const singular = options.rowName?.singular ?? 'Item';
+
+  return store.newResource({
+    parent: ontology,
+    isA: [core.classes.class],
+    propVals: {
+      [core.properties.shortname]: slug(singular),
+      [core.properties.name]: singular,
+      [core.properties.description]: `A row in ${options.name}.`,
+      [core.properties.recommends]: [core.properties.name],
+    },
+  });
 }
 
 const saveParts = (
   {
     ontology,
     entrypoint,
-    rowClass,
-    ownsClass,
-    data,
+    own,
+    tables,
   }: Awaited<ReturnType<typeof newTableParts>>,
   save?: SaveOptions,
 ) =>
   Promise.all([
-    // The class is under the ontology, so it can only follow it.
+    // Its class is under the ontology, so it can only follow it.
     ontology
       .save(save)
-      .then(() => (ownsClass ? rowClass.save(save) : undefined)),
+      .then(() => Promise.all(own.map(rowClass => rowClass.save(save)))),
     entrypoint.save(save),
-    data.save(save),
+    ...tables.map(({ data }) => data.save(save)),
   ]);
 
 /**
@@ -311,6 +418,7 @@ export async function createAppShell(
     CreateAppOptions,
     'drive' | 'name' | 'source' | 'description' | 'emoji'
   >,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedAppShell> {
   const base = await createBase(store, options);
   const { schema, app } = base;
@@ -324,6 +432,7 @@ export async function createAppShell(
       [server.properties.defaultOntology]: ontology.subject,
       [schema.properties.entrypoint]: entrypoint.subject,
     },
+    beforeGrant,
   );
 
   return {
@@ -365,6 +474,130 @@ export async function setAppTables(
   await resource.save();
 }
 
+/**
+ * Adds a table under an app to the ones its view finds as
+ * `(await store.getData()).tables[key]`, and returns that key: a slug of
+ * `name`. The table the app opens with stays the same, and so do the keys of
+ * the tables it had.
+ */
+export async function addAppTable(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+  added: DestinationTable & { name: string },
+): Promise<string> {
+  const schema = await ensureSchema(store, drive, pluginSchema());
+  const resource = await store.getResource(app);
+  const main = asString(resource.get(schema.properties['app-data']));
+  // `app-data` alone names the table of an app that has one.
+  const only = main ? await store.getResource(main) : undefined;
+
+  // From here to the last `set` nothing is awaited: two tables can be added at
+  // the same time, and the second has to see the first.
+  const stored = resource.get(schema.properties['plugin-schemas']) as
+    | { tables?: Record<string, DestinationTable> }
+    | undefined;
+  const tables = { ...stored?.tables };
+
+  if (only && Object.keys(tables).length === 0)
+    tables[appTableKey(asString(only.get(core.properties.name)))] = {
+      table: only.subject,
+      rowClass: asString(only.get(core.properties.classtype)) ?? '',
+    };
+
+  const known = Object.keys(tables).find(
+    key => tables[key].table === added.table,
+  );
+  if (known) return known;
+
+  const base = slug(added.name);
+  let key = base;
+  for (let n = 2; key in tables; n++) key = `${base}-${n}`;
+
+  tables[key] = { table: added.table, rowClass: added.rowClass };
+
+  const values: Record<string, JSONValue> = {
+    [schema.properties['plugin-schemas']]: {
+      ...stored,
+      tables,
+    } as unknown as JSONValue,
+    ...(main
+      ? {}
+      : {
+          [schema.properties['app-data']]: added.table,
+          [schema.properties.renders]: [added.rowClass],
+        }),
+  };
+  await Promise.all(
+    Object.entries(values).map(([property, value]) =>
+      resource.set(property, value, false),
+    ),
+  );
+  await resource.save();
+
+  return key;
+}
+
+/** When an app that is still being built was last worked on (0: that stopped),
+ *  or undefined for one that is ready to open. */
+export async function appBuildingSince(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+): Promise<number | undefined> {
+  const resource = await store.getResource(app);
+  const values = resource.getPropVals?.();
+
+  // Nearly every app is finished and has no other number, so opening one does
+  // not wait for the drive's schema.
+  if (
+    values &&
+    Object.entries(values).every(
+      ([property, value]) =>
+        typeof value !== 'number' || property === commits.properties.createdAt,
+    )
+  )
+    return undefined;
+
+  const since = await schemaValue(
+    store,
+    await readSchema(store, drive),
+    resource,
+    'building-since',
+  );
+
+  return typeof since === 'number' ? since : undefined;
+}
+
+/**
+ * Says of an app that is being built when it was last worked on (0: nobody is
+ * working on it any more), or with `undefined` that it is ready. Leaves an app
+ * that was finished before alone, so an update never closes one that people
+ * use. Returns whether the app was being built.
+ */
+export async function setAppBuilding(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+  since: number | undefined,
+): Promise<boolean> {
+  if ((await appBuildingSince(store, drive, app)) === undefined) return false;
+
+  const property = (await readSchema(store, drive)).properties?.[
+    'building-since'
+  ];
+  if (!property) return false;
+
+  const resource = await store.getResource(app);
+
+  if (since === undefined) resource.remove?.(property);
+  else await resource.set(property, since);
+
+  await resource.save();
+
+  return true;
+}
+
 /** Gives an app an identity of its own, which may write everything under it. */
 async function issueAppKey(
   store: SchemaStore,
@@ -372,7 +605,7 @@ async function issueAppKey(
   app: string,
   /** Where the identity is kept, see {@link appIdentitiesFolder}. */
   folder: string,
-  beforeGrant?: () => Promise<void>,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // The app's own identity, and the only thing that decides what it may
   // write. An Agent already is a token: the DID is the principal, `read` and
@@ -393,7 +626,7 @@ async function issueAppKey(
     // resource kept there would be a public key the app could replace.
     // A folder beside the apps instead — see appIdentitiesFolder.
     parent: folder,
-    beforeGrant,
+    beforeGrant: beforeGrant && (key => beforeGrant({ ...key, app })),
   });
 }
 
@@ -415,6 +648,7 @@ export interface ReissuedAppKey {
 export async function reissueAppKey(
   store: SchemaStore,
   { drive, app }: { drive: string; app: string },
+  beforeGrant?: BeforeAppGrant,
 ): Promise<ReissuedAppKey | undefined> {
   const found = await readSchema(store, drive);
   const resource = await store.getResource(app);
@@ -436,6 +670,7 @@ export async function reissueAppKey(
     { name: asString(resource.get(core.properties.name)) || 'App' },
     app,
     folder,
+    beforeGrant,
   );
 
   return { agent: subject, secret, previous };
@@ -470,9 +705,31 @@ async function identitiesOf(
   return found;
 }
 
+/**
+ * The agent an app was given when it was made, from the drive alone: for a
+ * drive no server hosts, where no server can be asked. Nobody has its key
+ * there, but its place in a resource's `write` still says what the person let
+ * the app change.
+ */
+export async function appIdentityOf(
+  store: SchemaStore,
+  { drive, app }: { drive: string; app: string },
+): Promise<string | undefined> {
+  const folder = await schemaValue(
+    store,
+    await readSchema(store, drive),
+    await store.getResource(drive),
+    'app-identities',
+  );
+
+  return typeof folder === 'string'
+    ? (await identitiesOf(store, await store.getResource(app), folder)).at(-1)
+    : undefined;
+}
+
 type NewAppOptions = Pick<
   CreateAppOptions,
-  'drive' | 'name' | 'source' | 'description' | 'emoji'
+  'drive' | 'name' | 'source' | 'building' | 'description' | 'emoji'
 >;
 
 /** What the parts of a new app hang on. */
@@ -522,6 +779,9 @@ const newApp = (
       ...(options.description
         ? { [core.properties.description]: options.description }
         : {}),
+      ...((options.building ?? options.source === undefined)
+        ? { [schema.properties['building-since']]: Date.now() }
+        : {}),
     },
     ...more,
   });
@@ -555,7 +815,7 @@ async function newParts(
     isA: [schema.classes['plugin-script']],
     propVals: {
       [core.properties.name]: `${options.name} view`,
-      [schema.properties['plugin-source']]: options.source,
+      [schema.properties['plugin-source']]: options.source ?? '',
     },
   });
 
@@ -574,6 +834,7 @@ async function finishApp(
   { app, folder }: AppBase,
   parts: Promise<unknown>,
   values: Record<string, JSONValue>,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // Reported where it is awaited, below.
   parts.catch(() => undefined);
@@ -581,7 +842,7 @@ async function finishApp(
 
   const point = async () => {
     await parts;
-    await store.notifyAppCodeSaved?.(app.subject, options.source);
+    await store.notifyAppCodeSaved?.(app.subject, options.source ?? '');
     const saved = await store.getResource(app.subject);
 
     for (const [property, value] of Object.entries(values))
@@ -598,7 +859,10 @@ async function finishApp(
       options,
       app.subject,
       await folder,
-      async () => void (await point()),
+      async key => {
+        await beforeGrant?.(key);
+        await point();
+      },
     );
   } catch (error) {
     // An app without a key still opens, and can be given one later. One that
@@ -633,8 +897,8 @@ function appIdentitiesFolder(
     store as unknown as Store,
     drive,
     schema.properties['app-identities'],
-    { isA: dataBrowser.classes.folder, name: 'App identities' },
-    save,
+    standardSlots.appIdentities,
+    { save },
   );
 }
 
@@ -767,6 +1031,9 @@ export async function describeApp(
  * schema, its agent and its rights all survive a rewrite — revising the code
  * is not the same act as replacing the app, and only one of the two should
  * ever lose data.
+ *
+ * New source for an app that is still being built counts as working on it
+ * ({@link setAppBuilding}). Whoever checks the source says when it is ready.
  */
 export async function updateApp(
   store: SchemaStore,
@@ -791,8 +1058,12 @@ export async function updateApp(
       );
     }
 
+    // First, so nobody opens the new source before it is checked.
+    await setAppBuilding(store, drive, options.app, Date.now());
+
     const script = await store.getResource(current.entrypoint);
-    const previous = asString(script.get(sourceProp));
+    // '' for an app made without code: what comes first was chosen here too.
+    const previous = script.get(sourceProp) as string | undefined;
     // Unvalidated, so that it is set at once: nothing comes after `previous`.
     await script.set(sourceProp, options.source, false);
     await script.save();
@@ -816,9 +1087,105 @@ export async function updateApp(
   return describeApp(store, drive, options.app);
 }
 
+/**
+ * Gives an app the tables its manifest declares and it does not have yet, for
+ * a version of its code that needs them. Nothing is taken away.
+ *
+ * The table an app opens with is the first of the manifest, also for an app
+ * from before it had one. A table that is there keeps its class: its rows are
+ * of that class, and the table shows no others. When the class is the app's
+ * own, it gets the columns it lacks ({@link shareColumns}). A published one is
+ * nobody's to change here. An app that has no table at all is left alone.
+ *
+ * Can be repeated after it was cut off: what it made is found again.
+ */
+export async function updateAppTables(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+  manifest: AppManifest,
+): Promise<void> {
+  const plan = planAppManifest(manifest);
+  const { data: main } = await describeApp(store, drive, app);
+  const resource = await store.getResource(app);
+  const ontology = resource.get(server.properties.defaultOntology);
+  if (!main || typeof ontology !== 'string') return;
+
+  const shared = await readRowClasses(store, plan);
+  const { properties } = await ensureSchema(store, drive, pluginSchema());
+  const stored = () =>
+    (resource.get(properties['plugin-schemas']) ?? {}) as {
+      tables?: Record<string, DestinationTable>;
+    };
+  const { tables: known } = stored();
+  const added: Record<string, DestinationTable> = {};
+
+  // Unless a newer version put another table first.
+  if (
+    !known?.[plan[0].key] &&
+    !plan.some(({ key }) => known?.[key]?.table === main)
+  )
+    added[plan[0].key] = { table: main, rowClass: '' };
+
+  for (const [i, { key, name }] of plan.entries()) {
+    const there = known?.[key]?.table ?? added[key]?.table;
+
+    if (there) {
+      const rowClass = await classOfTable(store, there);
+      if (isOwnClass(rowClass, ontology))
+        await shareColumns(rowClass, shared[i]);
+      if (added[key]) added[key].rowClass = rowClass.subject;
+      continue;
+    }
+
+    const table = await ensureChild(
+      store,
+      drive,
+      app,
+      destinationTableKey(key),
+      tableLocalId(key),
+      dataBrowser.classes.table,
+      {
+        [core.properties.name]: name,
+        [core.properties.classtype]: shared[i].subject,
+      },
+    );
+    added[key] = { table: table.subject, rowClass: shared[i].subject };
+  }
+
+  if (Object.keys(added).length === 0) return;
+
+  // As it is now: another table can have been added meanwhile.
+  await resource.set(properties['plugin-schemas'], {
+    ...stored(),
+    tables: { ...added, ...stored().tables },
+  } as unknown as JSONValue);
+  await resource.save();
+}
+
+/** The class of a table's rows. */
+async function classOfTable(
+  store: SchemaStore,
+  table: string,
+): Promise<SchemaResource> {
+  const resource = await store.getResource(table);
+  // Not read is not the same as not there.
+  if (resource.error) throw resource.error;
+  const rowClass = await store.getResource(
+    asString(resource.get(core.properties.classtype)) ?? table,
+  );
+  if (rowClass.error) throw rowClass.error;
+
+  return rowClass;
+}
+
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
+
+/** The key of a table of an app in `(await store.getData()).tables`. */
+export const appTableKey = (name: string | undefined): string =>
+  slug(name ?? 'main');
 
 /** A shortname an ontology will accept: lowercase, letters, digits, dashes. */
 function slug(name: string): string {

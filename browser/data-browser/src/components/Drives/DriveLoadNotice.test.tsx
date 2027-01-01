@@ -45,7 +45,7 @@ const issues: DriveLoadIssue[] = [
   },
 ];
 
-const show = (compact = false) =>
+const show = () =>
   render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <RootWelcomeLayoutProvider>
@@ -54,7 +54,6 @@ const show = (compact = false) =>
             issues={issues}
             retry={() => undefined}
             busy={false}
-            compact={compact}
           />
         </DialogGlobalContextProvider>
       </RootWelcomeLayoutProvider>
@@ -108,9 +107,4 @@ it('keeps everything on Cancel', async () => {
     expect(screen.queryByTestId('forget-drives')).toBeNull(),
   );
   expect(mocks.forget).not.toHaveBeenCalled();
-});
-
-it('has no removal in the sidebar', () => {
-  show(true);
-  expect(screen.queryByText('Remove from my list')).toBeNull();
 });

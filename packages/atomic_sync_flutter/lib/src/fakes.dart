@@ -293,8 +293,9 @@ class FakeServerSync implements ServerSync {
   Future<List<String>> verifiedOrigins(String drive) async => List.of(hosting);
 
   @override
-  Future<String?> discover(String drive) async {
-    if (hosting.isEmpty) return null;
+  Future<String?> discover(String drive,
+      {required Future<bool> Function(String origin) agree}) async {
+    if (hosting.isEmpty || !await agree(hosting.first)) return null;
     await connect(hosting.first);
     return hosting.first;
   }
@@ -340,6 +341,34 @@ class FakeDrives implements Drives {
   Future<void> switchTo(String subject) async {
     _store.drive = subject;
   }
+
+  /// What [keepOnly] last asked for; null keeps all.
+  List<String>? kept;
+
+  @override
+  Future<DroppedDrives> keepOnly(List<String> subjects) async {
+    kept = [...subjects];
+    return const DroppedDrives();
+  }
+
+  /// What [unlisted] finds; [dropLocal] takes from it.
+  List<DriveInfo> notListed = [];
+
+  @override
+  Future<List<DriveInfo>> unlisted() async => [...notListed];
+
+  @override
+  Future<DroppedDrives> dropLocal(List<String> subjects) async {
+    final before = notListed.length;
+    notListed = [
+      for (final d in notListed)
+        if (!subjects.contains(d.subject)) d
+    ];
+    return DroppedDrives(drives: before - notListed.length);
+  }
+
+  @override
+  Future<void> keepAll() async => kept = null;
 }
 
 /// [Identity] in memory. Its secrets look like real ones, so the accounts kept
@@ -370,8 +399,7 @@ class FakeIdentity with KeptAccounts implements Identity {
   String? get secret => _secret;
 
   @override
-  String? get subject =>
-      _secret == null ? null : _subjectOf(_secret!);
+  String? get subject => _secret == null ? null : _subjectOf(_secret!);
 
   static String _subjectOf(String secret) =>
       parsePastedSecret(secret)?.subject ?? 'did:ad:agent:${secret.hashCode}';

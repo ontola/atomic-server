@@ -14,10 +14,6 @@ export function openShareDialog(subject: string): void {
   listeners.forEach(listener => listener(subject));
 }
 
-export function closeShareDialog(): void {
-  listeners.forEach(listener => listener(undefined));
-}
-
 export function subscribeShareDialog(listener: Listener): () => void {
   listeners.add(listener);
 

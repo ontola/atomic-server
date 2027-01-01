@@ -31,6 +31,7 @@ const store = (extra = {}) =>
   ({
     noServer: false,
     getClientDb: () => undefined,
+    getAgent: () => undefined,
     getServerUrl: () => OTHER,
     ...extra,
   }) as unknown as Store;
@@ -94,6 +95,18 @@ it('never offers a managed node or a server that takes no new drives', async () 
     unanswered: undefined,
   });
   expect(hasPlaceChoice(found)).toBe(false);
+});
+
+it('asks a gated server as this person, so its owner is shown it', async () => {
+  const AGENT = { subject: 'did:ad:agent:owner' };
+  // A node with an owner answers a probe signed by that owner "yes" — the
+  // public answer stays "no" for everyone else.
+  answer({ [APP]: {}, [OTHER]: { acceptsNewDrives: true } });
+
+  const found = await getNewDrivePlaces(store({ getAgent: () => AGENT }));
+
+  expect(found.places).toContain(OTHER);
+  expect(fetchManagedInfo).toHaveBeenCalledWith(OTHER, AGENT);
 });
 
 it('starts with this device on an origin without a node', async () => {

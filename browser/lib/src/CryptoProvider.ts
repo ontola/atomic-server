@@ -350,11 +350,19 @@ export interface KeyPair {
   privateKey: string;
 }
 
+const newKeys = new Set<string>();
+
+/** Whether this page made the key and nothing was made with it yet. Answers
+ *  yes once. */
+export const takeNewKey = (publicKey: string): boolean =>
+  newKeys.delete(publicKey);
+
 export async function generateKeyPair(): Promise<KeyPair> {
   const privateBytes = utils.randomSecretKey();
   const publicBytes = await getPublicKey(privateBytes);
   const privateKey = encodeB64Url(privateBytes);
   const publicKey = encodeB64Url(publicBytes);
+  newKeys.add(publicKey);
 
   return {
     publicKey,

@@ -17,10 +17,11 @@ import 'profile_avatar.dart';
 import 'new_document_sheet.dart';
 import 'resource_row.dart' show driveIcon;
 import 'resource_view.dart';
+import 'search_keyboard.dart';
 import 'search_screen.dart';
 
 /// What the New button's list offers.
-enum NewChoice { aiChat, aiVoice, document, chatRoom, drive, other }
+enum NewChoice { task, aiChat, aiVoice, document, chatRoom, drive, other }
 
 /// The web app's full "New" page, in [drive] when given.
 String newResourcePath(String? drive) => drive == null || drive.isEmpty
@@ -209,7 +210,9 @@ class AppBottomBar extends StatelessWidget {
                             // Next to the pages every slot is the same.
                             wide: roomy && !split,
                             onPressed: onUser,
+                            onSettings: _actions.settings,
                             onViewProfile: _actions.viewProfile,
+                            onSwitchAccount: shell.switchAccount,
                             onFeedback: () => showFeedbackDialog(context,
                                 api: api, source: 'profile-menu'),
                           ),
@@ -260,6 +263,21 @@ class ShellActions {
     );
   }
 
+  /// My tasks with its form for a new task open: the same form, so the date,
+  /// the repeat and the drive it goes to work as they do there.
+  Future<void> newTask() {
+    final drive = shell.drive.value;
+    return shell.openNewPage((_) => ResourceView(
+        api: api,
+        drive: drive,
+        path: panelPagePath('my-tasks', drive, const {'new': 'true'}),
+        typing: true,
+        call: (method, args) => panelPageCall(api, method, args,
+            drive: drive,
+            drives: () => api.drives().catchError((_) => <DriveInfo>[]),
+            onTaskScope: (all) => shell.allTaskDrives.value = all)));
+  }
+
   Future<void> newOther() async {
     final drive = await lastNewResourceDrive() ?? shell.drive.value;
     await shell.openNewPage((_) =>
@@ -267,19 +285,19 @@ class ShellActions {
   }
 
   /// The web app's page for a new drive.
-  Future<void> newDrive() => shell.openNewPage((_) => ResourceView(
+  Future<void> newDrive() => shell.openNewPage((context) => ResourceView(
           api: api,
           drive: shell.drive.value,
-          title: 'New drive',
+          title: tOf(context)('New drive'),
           path: '/app/new-drive'));
 
   /// The web app's form for a new chat room (a conversation) in the drive.
   Future<void> newConversation() {
     final drive = shell.drive.value;
-    return shell.openNewPage((_) => ResourceView(
+    return shell.openNewPage((context) => ResourceView(
             api: api,
             drive: drive,
-            title: 'New chat room',
+            title: tOf(context)('New chat room'),
             path: Uri(path: '/app/new', queryParameters: {
               'classSubject': chatRoomClass,
               if (drive.isNotEmpty) 'parentSubject': drive,
@@ -288,6 +306,8 @@ class ShellActions {
 
   void newOf(BuildContext context, NewChoice choice) {
     switch (choice) {
+      case NewChoice.task:
+        newTask();
       case NewChoice.aiChat:
         newChat();
       case NewChoice.aiVoice:
@@ -312,6 +332,7 @@ class ShellActions {
   /// up ([ShellController.resetSearch]); a new one never has an old query.
   Future<void> search({String? scope, SearchKind of = SearchKind.any}) async {
     final kind = ShellPage.searchFor(scope: scope, kind: of);
+    if (shell.topKind != kind) SearchKeyboard.beforeOpen();
     if (shell.split) {
       // A card over the window; the sidebar and the page stay as they are.
       return showSearchPalette(shell: shell, api: api, scope: scope, kind: of);
@@ -333,6 +354,19 @@ class ShellActions {
             scopeDrive: scope,
             kind: of,
             settings: settings));
+  }
+
+  /// The web app's settings page (the profile menu's "Settings").
+  Future<void> settings() {
+    final drive = shell.drive.value;
+    return shell.openDetail<void>(
+      (context) => ResourceView(
+          api: api,
+          drive: drive,
+          title: tOf(context)('Settings'),
+          path: '/app/settings'),
+      subject: '$drive#settings',
+    );
   }
 
   /// Opens the person's own agent as a resource page (the profile menu's
@@ -361,6 +395,7 @@ class ShellActions {
 
 /// What New offers, the most used first.
 List<HoldFanItem<NewChoice>> newItems(Translate t) => [
+  HoldFanItem(t('New task'), NewChoice.task, icon: Icons.check_box_outlined),
   HoldFanItem(t('AI chat'), NewChoice.aiChat, icon: Icons.chat_bubble_outline),
   HoldFanItem(t('AI voice'), NewChoice.aiVoice, icon: Icons.mic_none),
   HoldFanItem(t('Document'), NewChoice.document, icon: Icons.description_outlined),
@@ -420,7 +455,7 @@ class _Current extends StatelessWidget {
   }
 }
 
-enum _ProfileChoice { settings, profile, feedback }
+enum _ProfileChoice { settings, profile, accounts, feedback }
 
 /// The widest the name next to the avatar gets.
 const _profileNameWidth = 96.0;
@@ -434,7 +469,13 @@ class _ProfileButton extends StatelessWidget {
   final bool current;
   final bool wide;
   final VoidCallback? onPressed;
+
+  /// "Settings" in the menu.
+  final VoidCallback onSettings;
   final void Function(ProfileIdentity who)? onViewProfile;
+
+  /// See [ShellController.switchAccount].
+  final VoidCallback? onSwitchAccount;
 
   /// "Send feedback" in the menu.
   final VoidCallback onFeedback;
@@ -445,7 +486,9 @@ class _ProfileButton extends StatelessWidget {
     required this.current,
     required this.wide,
     required this.onPressed,
+    required this.onSettings,
     this.onViewProfile,
+    this.onSwitchAccount,
     required this.onFeedback,
   });
 
@@ -557,7 +600,8 @@ class _ProfileButton extends StatelessWidget {
             valueListenable: act,
             builder: (context, sync, child) => Semantics(
               button: true,
-              label: label + BackgroundActivityBadge.labelSuffix(sync),
+              label: label + 
+                  BackgroundActivityBadge.labelSuffix(sync, tOf(context)),
               excludeSemantics: true,
               onTap: current ? null : onPressed,
               child: child,
@@ -576,12 +620,17 @@ class _ProfileButton extends StatelessWidget {
                 if (view != null && who.subject != null)
                   HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
+                if (onSwitchAccount != null)
+                  HoldFanItem(tOf(context)('Switch account'),
+                      _ProfileChoice.accounts,
+                      icon: Icons.switch_account_outlined),
                 HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
-                _ProfileChoice.settings => onPressed?.call(),
+                _ProfileChoice.settings => onSettings(),
                 _ProfileChoice.profile => view?.call(who),
+                _ProfileChoice.accounts => onSwitchAccount?.call(),
                 _ProfileChoice.feedback => onFeedback(),
               },
               child: content,

@@ -12,20 +12,27 @@
 //! say who has access. See [`NewApp`] for how narrow that is, and
 //! `planning/mcp-endpoint.md` ("Apps") for why it is safe.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use atomic_lib::{
     agents::{Agent, ForAgent},
+    class_constraints::effective_constraint,
     db::app_agent::{AppAgent, AppAgentKey},
     hierarchy::check_write,
     schema::json_schema::{
         ensure_ontology_with, ontology_from_json_schema_str, CommitSink, EnsureTarget,
         ImportOptions, OntologyPlan,
     },
-    shell::{Clock, Host, Output, Stdin},
+    shell::{Clock, Files, Host, Output, Stdin},
+    slot::{is_slot_origin, minting_enabled},
+    standard_slots::{Location, APP_IDENTITIES},
+    sync::tombstones::destroyed_at,
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
-    Resource, Storelike, Subject, Value,
+    Commit, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -53,7 +60,7 @@ async fn code_hash(
 
 /// In the list of commands of the tool and of `help`.
 pub const OVERVIEW: &str =
-    "  app create|update|check|errors|source|open    build, test and debug an app (a screen in JavaScript); read app --help first";
+    "  app create|update|check|try|errors|source|open    build, test and debug an app (a screen in JavaScript); read app --help first";
 
 /// The terms of plugins and apps, shared with `pluginSchema()` in
 /// `browser/lib/src/plugin-log.ts`.
@@ -66,12 +73,16 @@ const TERMS: &str = include_str!(concat!(
 /// (`createAppDescription.ts`).
 const GUIDE: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-guide.md"));
 
-const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL [--description TEXT] [--fields JSON] [--drive DRIVE] < view.js
-  Makes an app with a table for its rows, and checks it. --row is what one row and the table are called: --row Measurement/Measurements
+const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL [--description TEXT] [--fields JSON] [--drive DRIVE] [< view.js]
+  Makes an app with a table for its rows, and checks it. Without a source it is made too, and shows people that it is being built until app update gives it one that works. --row is what one row and the table are called: --row Measurement/Measurements
   --fields gives the rows their fields, as the properties of a JSON Schema:
   '{\"weight\": {\"type\": \"number\"}, \"taken-on\": {\"type\": \"string\", \"format\": \"date\"}, \"mood\": {\"enum\": [\"good\", \"bad\"]}}'
 app check [APP] [< view.js]
   Runs a source without saving it, or the app as it is. Exits with 1 when it is broken.
+app try APP STEPS   or: app try [APP] STEPS < view.js, for a source that is not saved
+  Uses the app as a person does, and says what came of each step, what the app shows and what it saved. Exits with 1 when it failed. Example:
+  app try APP '[{\"type\":\"Oma\",\"into\":\"Name\"},{\"press\":\"Save\"},{\"see\":\"Oma\"},{\"reopen\":true},{\"see\":\"Oma\"}]'
+  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone). Every try starts without rows, also without those of an earlier one.
 app update APP [--name NAME] [--emoji EMOJI] [< view.js]
   Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
 app source APP
@@ -81,13 +92,63 @@ app errors APP [--limit N]
 app open APP
   Prints the address a person can open it at.";
 
-const PREFACE: &str = "AN APP IS THE LAST RESORT. A table with saved views (table, kanban by status, calendar, timer, issues) has drag and drop, live sync, undo, filters, sorting and totals already: when rows in columns are what someone needs, make a table with create --class table, not an app.";
+const PREFACE: &str = "MAKE AN APP WHEN SOMEONE ASKS FOR ONE, OR FOR A TOOL TO DO SOMETHING WITH: a seating plan, splitting costs, a game. To keep a list, make a table with create --class table, not an app: with saved views (table, kanban by status, calendar, timer, issues) it has drag and drop, live sync, undo, filters, sorting and totals already.";
 
-const HOW: &str = "WORK LIKE THIS. Write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone), then app create. The answer has the subjects of the app, its table and its columns, and a check. The check opens the app on the server, in a small stand-in for a web page, with no data: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
-A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app create < view.js.";
+const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page. It knows the app's tables and columns but no rows, presses no buttons, and what the app saves in it is gone afterwards: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Then use it with app try: do the main thing the person asked, also saving, then `reopen` and `see` that it is back, and look whether `saved` has the right rows. Never put test code or test rows in the app. Only say it is ready once that works: `failed` is something to fix, `unknown` names what only a real browser can show. Atomic asks a person once whether they trust an app before it opens.
+A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app update APP < view.js.";
 
 fn help() -> String {
     format!("{USAGE}\n\n{HOW}\n\n{PREFACE}\n\n{}", GUIDE.trim())
+}
+
+/// What a check may know of each kind of definition (`readCheckedApp.ts`).
+const TABLE: &[&str] = &[urls::NAME, urls::IS_A, urls::CLASSTYPE_PROP, urls::PARENT];
+const ROW_CLASS: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::DESCRIPTION,
+    urls::IS_A,
+    urls::REQUIRES,
+    urls::RECOMMENDS,
+    urls::CONSTRAINTS,
+];
+const COLUMN: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::DESCRIPTION,
+    urls::IS_A,
+    urls::DATATYPE_PROP,
+    urls::CLASSTYPE_PROP,
+    urls::ALLOWS_ONLY,
+    urls::IS_DYNAMIC,
+];
+const OPTION: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::IS_A,
+    urls::COLOR,
+    urls::EMOJI,
+];
+
+/// The key of a table in `getData().tables`, as `appTableKey` in
+/// `plugin-app.ts` makes it.
+fn table_key(name: &str) -> String {
+    let parts: Vec<String> = name
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(String::from)
+        .collect();
+    let key = parts.join("-");
+    match key.chars().next() {
+        Some(first) if first.is_ascii_alphabetic() => key,
+        Some(_) => format!("app-{key}"),
+        None => "app-unnamed".into(),
+    }
+}
+
+fn text(resource: &Resource, property: &str) -> Option<String> {
+    resource.get(property).ok().map(|value| value.to_string())
 }
 
 /// The commands of the shell, with `app` added.
@@ -102,7 +163,7 @@ pub struct AppHost<'a> {
 #[async_trait::async_trait(?Send)]
 impl Host for AppHost<'_> {
     fn has(&self, name: &str) -> bool {
-        name == "app" || self.verbs.has(name)
+        name == "app" || name == "website" || self.verbs.has(name)
     }
 
     async fn run(
@@ -140,19 +201,45 @@ impl Host for AppHost<'_> {
         }
     }
 
+    async fn run_with_files(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        files: &Files,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        match name {
+            "website" => self.run_website(args, stdin, files, out, clock).await,
+            _ => self.run(name, args, stdin, out, clock).await,
+        }
+    }
+
     fn overview(&self) -> String {
-        format!("{}\n{OVERVIEW}", self.verbs.overview())
+        let website = super::website::OVERVIEW;
+        format!("{}\n{OVERVIEW}\n{website}", self.verbs.overview())
     }
 }
 
 /// `--name value` and `--name=value`, and what is left.
-struct Args {
+pub(super) struct Args {
     options: BTreeMap<String, String>,
-    rest: Vec<String>,
+    pub(super) rest: Vec<String>,
 }
 
 impl Args {
     fn new(verb: &str, args: &[String], known: &[&str]) -> Result<Self, String> {
+        Self::of("app", verb, args, known)
+    }
+
+    /// The arguments of `command verb`.
+    pub(super) fn of(
+        command: &str,
+        verb: &str,
+        args: &[String],
+        known: &[&str],
+    ) -> Result<Self, String> {
         let mut options = BTreeMap::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -167,7 +254,7 @@ impl Args {
             };
             if !known.contains(&name) {
                 return Err(format!(
-                    "app {verb} has no option --{name}. See: app --help"
+                    "{command} {verb} has no option --{name}. See: {command} --help"
                 ));
             }
             let value = match value {
@@ -187,7 +274,7 @@ impl Args {
             .ok_or_else(|| format!("app create needs --{name}: {why}"))
     }
 
-    fn option(&self, name: &str) -> Option<String> {
+    pub(super) fn option(&self, name: &str) -> Option<String> {
         self.options
             .get(name)
             .map(|value| value.trim().to_string())
@@ -222,6 +309,13 @@ impl App {
         self.resource.has_class(urls::INSTALLATION)
     }
 
+    /// The property that says since when the app is being built, if it is.
+    fn building(&self) -> Option<String> {
+        let property = self.terms.property("building-since")?;
+        self.resource.get(property).ok()?;
+        Some(property.to_string())
+    }
+
     fn part(&self, shortname: &str) -> Option<String> {
         let property = self.terms.property(shortname)?;
         self.resource.get(property).ok().map(|v| v.to_string())
@@ -251,9 +345,15 @@ impl AppHost<'_> {
                     ));
                 }
                 let source = stdin.read_all();
-                let made = self.create(&args, &source).await?;
+                let mut made = self.create(&args, &source).await?;
                 let app = made["app"].as_str().unwrap_or_default().to_string();
-                self.report(made, self.checked(source, Some(&app), clock).await, out);
+                let check = if source.trim().is_empty() {
+                    made["next"] = json!("The app has no code yet: people see that it is being built. Write the source and run app update APP < view.js.");
+                    Json::Null
+                } else {
+                    self.checked_build(source, &app, clock).await?
+                };
+                self.report(made, check, out);
                 Ok(0)
             }
             "update" => {
@@ -262,7 +362,7 @@ impl AppHost<'_> {
                 let source = Some(stdin.read_all()).filter(|source| !source.trim().is_empty());
                 let updated = self.update(&app, &args, source.as_deref()).await?;
                 let check = match source {
-                    Some(source) => self.checked(source, Some(&app), clock).await,
+                    Some(source) => self.checked_build(source, &app, clock).await?,
                     None => Json::Null,
                 };
                 self.report(updated, check, out);
@@ -289,6 +389,31 @@ impl AppHost<'_> {
                 let broken = app_check::is_broken(&check);
                 out.line(&check.to_string());
                 Ok(i32::from(broken))
+            }
+            "try" => {
+                let mut args = Args::new(verb, args, &[])?;
+                let is_json = |arg: &String| arg.trim_start().starts_with(['[', '{']);
+                let steps = args.rest.iter().position(is_json);
+                let steps = steps.map(|at| args.rest.remove(at));
+                let given = stdin.read_all();
+                // What is on stdin is what was not named.
+                let (steps, given) = match steps {
+                    Some(steps) => (steps, given),
+                    None => (given, String::new()),
+                };
+                let steps = app_check::steps_of(&steps)?;
+                let app = match args.rest.is_empty() && !given.trim().is_empty() {
+                    true => None,
+                    false => Some(args.app(verb)?),
+                };
+                let source = match (&app, given.trim().is_empty()) {
+                    (Some(app), true) => self.source(&self.open(app).await?).await?,
+                    _ => given,
+                };
+                let page = self.page_of(app.as_deref()).await;
+                let report = app_check::try_steps(source, page, steps, clock.left()).await;
+                out.line(&report);
+                Ok(i32::from(app_check::has_failed(&report)))
             }
             "source" => {
                 let args = Args::new(verb, args, &[])?;
@@ -318,7 +443,7 @@ impl AppHost<'_> {
                 Ok(0)
             }
             other => Err(format!(
-                "there is no 'app {other}'. There is: create, check, update, source, errors, open. See: app --help"
+                "there is no 'app {other}'. There is: create, check, try, update, source, errors, open. See: app --help"
             )),
         }
     }
@@ -344,7 +469,7 @@ impl AppHost<'_> {
 
     /// Only what this server holds: the store would fetch any other subject
     /// from its host, and a script chooses the subject.
-    async fn read(&self, subject: &str) -> Result<Resource, String> {
+    pub(super) async fn read(&self, subject: &str) -> Result<Resource, String> {
         let subject = Subject::from(subject);
         if !self.appstate.store.has_stored_resource(&subject) {
             return Err(format!("{subject} was not found on this server."));
@@ -408,7 +533,7 @@ impl AppHost<'_> {
             .to_string())
     }
 
-    fn address(&self, app: &str) -> String {
+    pub(super) fn address(&self, app: &str) -> String {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("subject", app)
             .finish();
@@ -421,49 +546,147 @@ impl AppHost<'_> {
     // ---- check ----
 
     /// Checks a source, as the source of `app` when there is one: the check
-    /// then knows the app's columns.
+    /// then knows the app's tables and their columns.
     async fn checked(&self, source: String, app: Option<&str>, clock: &Clock) -> Json {
-        let mut page = json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") });
+        app_check::check(source, self.page_of(app).await, clock.left()).await
+    }
+
+    /// What a check starts from.
+    async fn page_of(&self, app: Option<&str>) -> Json {
         if let Some(app) = app {
             if let Ok(app) = self.open(app).await {
-                if let Some(table) = app.part("app-data") {
-                    page["schema"] = self.columns_of(&table).await.unwrap_or_default();
-                    page["table"] = json!(table);
+                if let Some(known) = self.known_of(&app).await {
+                    return known;
                 }
             }
         }
-        app_check::check(source, page, clock.left()).await
+        json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") })
     }
 
-    /// The row class of a table and its properties: what an app looks up
-    /// before it draws anything. Definitions, not data.
-    async fn columns_of(&self, table: &str) -> Option<Json> {
-        let text = |resource: &Resource, property: &str| {
-            resource.get(property).ok().map(|value| value.to_string())
-        };
-        let row_class = text(&self.read(table).await.ok()?, urls::CLASSTYPE_PROP)?;
-        let class = self.read(&row_class).await.ok()?;
-        let mut terms = vec![row_class.clone()];
-        for list in [urls::REQUIRES, urls::RECOMMENDS] {
-            if let Ok(value) = class.get(list) {
-                terms.extend(value.to_subjects(None).unwrap_or_default());
+    /// Checks a source that was just saved. When it is not broken, an app that
+    /// was being built is ready, as with `setAppBuilding` in `plugin-app.ts`.
+    async fn checked_build(
+        &self,
+        source: String,
+        app: &str,
+        clock: &Clock,
+    ) -> Result<Json, String> {
+        let check = self.checked(source, Some(app), clock).await;
+        if !app_check::is_broken(&check) {
+            let mut app = self.open(app).await?;
+            if let Some(property) = app.building() {
+                app.resource
+                    .remove_propval(&property)
+                    .map_err(|e| e.to_string())?;
+                self.edits()?.set(&mut app.resource, vec![]).await?;
             }
         }
+        Ok(check)
+    }
+
+    /// All a check may know of an app: where its tables are and how their rows
+    /// are defined, which is what an app looks up before it draws anything.
+    /// Never a row, a value or a person, as nobody read the code yet. The
+    /// browser hands over the same (`readCheckedApp.ts`, with the reasons).
+    async fn known_of(&self, app: &App) -> Option<Json> {
+        let store = &self.appstate.store;
+        let subject = app.subject();
+        let main = app.part("app-data")?;
+        let table = self.read(&main).await.ok()?;
+        let row_class = text(&table, urls::CLASSTYPE_PROP);
+        let mut data = json!({ "table": main, "rowClass": row_class });
+        // By name, as `setAppTables` in `plugin-app.ts` stores them.
+        let named: Json = app
+            .part("plugin-schemas")
+            .and_then(|stored| serde_json::from_str(&stored).ok())
+            .unwrap_or_default();
+        let named = named["tables"].as_object().cloned().unwrap_or_default();
+        let mut tables: BTreeSet<String> = named
+            .values()
+            .filter_map(|each| each["table"].as_str().map(String::from))
+            .collect();
+        if tables.contains(&main) {
+            data["tables"] = Json::Object(named);
+        } else {
+            // One table is found by name too, as the browser does (`hostStore.ts`).
+            let key = table_key(&text(&table, urls::NAME).unwrap_or_else(|| "main".into()));
+            data["tables"] = json!({ key: { "table": main, "rowClass": row_class } });
+        }
+        tables.insert(main);
+
         let mut resources = Map::new();
-        for subject in terms {
-            let Ok(resource) = self.read(&subject).await else {
+        resources.insert(
+            subject.clone(),
+            self.fields_of(&app.resource, &[urls::NAME]),
+        );
+        for table in tables {
+            let Some((resource, fields)) = self.definition(&table, urls::TABLE, TABLE).await else {
                 continue;
             };
-            let mut props: Json =
-                serde_json::from_str(&resource.to_json_ad(Some(self.origin)).ok()?).ok()?;
-            props.as_object_mut()?.remove("@id");
-            let title = text(&resource, urls::NAME).or_else(|| text(&resource, urls::SHORTNAME));
-            resources.insert(
-                subject.clone(),
-                json!({"subject": subject, "props": props, "title": title}),
-            );
+            // Another table is named, as the app may know it, but not described.
+            let above = resource.get_parent_tree(store).await.unwrap_or_default();
+            if !above.iter().any(|r| r.get_subject().as_str() == subject) {
+                continue;
+            }
+            resources.insert(table, fields);
+
+            let Some(row_class) = text(&resource, urls::CLASSTYPE_PROP) else {
+                continue;
+            };
+            let Some((class, fields)) = self.definition(&row_class, urls::CLASS, ROW_CLASS).await
+            else {
+                continue;
+            };
+            resources.insert(row_class.clone(), fields);
+
+            for list in [urls::REQUIRES, urls::RECOMMENDS] {
+                let columns = class.get(list).and_then(|value| value.to_subjects(None));
+                for column in columns.unwrap_or_default() {
+                    let Some((_, fields)) = self.definition(&column, urls::PROPERTY, COLUMN).await
+                    else {
+                        continue;
+                    };
+                    let classes = std::slice::from_ref(&row_class);
+                    let allowed = effective_constraint(store, classes, &column).await;
+                    resources.insert(column, fields);
+
+                    for option in allowed.enum_values.iter().flatten() {
+                        let Some(option) = option.as_str() else {
+                            continue;
+                        };
+                        if let Some((_, fields)) = self.definition(option, urls::TAG, OPTION).await
+                        {
+                            resources.insert(option.to_string(), fields);
+                        }
+                    }
+                }
+            }
         }
-        Some(json!({"rowClass": row_class, "resources": resources}))
+
+        Some(json!({ "app": subject, "data": data, "resources": resources }))
+    }
+
+    /// `subject` when it is a `class`, with only these fields of it: the lists
+    /// a definition is found through can hold the subject of anything.
+    async fn definition(
+        &self,
+        subject: &str,
+        class: &str,
+        fields: &[&str],
+    ) -> Option<(Resource, Json)> {
+        let resource = self.read(subject).await.ok()?;
+        let fields = self.fields_of(&resource, fields);
+        resource.has_class(class).then_some((resource, fields))
+    }
+
+    fn fields_of(&self, resource: &Resource, fields: &[&str]) -> Json {
+        let mut props: Map<String, Json> = resource
+            .to_json_ad(Some(self.origin))
+            .ok()
+            .and_then(|props| serde_json::from_str(&props).ok())
+            .unwrap_or_default();
+        props.retain(|property, _| fields.contains(&property.as_str()));
+        Json::Object(props)
     }
 
     // ---- errors ----
@@ -554,6 +777,15 @@ impl AppHost<'_> {
         let mut app = self.open(app).await?;
         let mut updated = Vec::new();
         if let Some(source) = source {
+            // First, so nobody opens the new source before it is checked.
+            if let Some(property) = app.building() {
+                edits
+                    .set(
+                        &mut app.resource,
+                        vec![(&property, json!(atomic_lib::utils::now()))],
+                    )
+                    .await?;
+            }
             let (mut script, property) = self.script(&app).await?;
             if edits
                 .set(&mut script, vec![(&property, source.into())])
@@ -602,9 +834,6 @@ impl AppHost<'_> {
             .ok_or(
                 "--row takes the singular and the plural, like --row Measurement/Measurements",
             )?;
-        if source.trim().is_empty() {
-            return Err("app create reads the source of the app from stdin: app create ... < view.js. See: app --help".into());
-        }
         let fields = args
             .option("fields")
             .map(|fields| fields_plan(&fields, &name, row))
@@ -631,9 +860,12 @@ impl AppHost<'_> {
             .await?;
 
         // The app and the agent it writes as: one commit, see `NewApp`.
+        // Being built until the source it gets is checked.
+        let building = property("building-since");
         let mut about = vec![
             (urls::NAME, Value::String(name.clone())),
             (urls::EMOJI, Value::String(emoji)),
+            (&building, Value::Timestamp(atomic_lib::utils::now())),
         ];
         if let Some(description) = args.option("description") {
             about.push((urls::DESCRIPTION, Value::Markdown(description)));
@@ -754,7 +986,7 @@ impl AppHost<'_> {
         }))
     }
 
-    fn edits(&self) -> Result<Edits<'_>, String> {
+    pub(super) fn edits(&self) -> Result<Edits<'_>, String> {
         Ok(Edits {
             writer: self.writer()?,
         })
@@ -762,7 +994,7 @@ impl AppHost<'_> {
 }
 
 /// Commits of the connection.
-struct Edits<'a> {
+pub(super) struct Edits<'a> {
     writer: Writer<'a>,
 }
 
@@ -800,7 +1032,7 @@ impl Edits<'_> {
         .map_err(|e| e.to_string())
     }
 
-    async fn create(
+    pub(super) async fn create(
         &self,
         class: &str,
         parent: &str,
@@ -813,7 +1045,7 @@ impl Edits<'_> {
     }
 
     /// Sets properties. `false` when they had these values.
-    async fn set(
+    pub(super) async fn set(
         &self,
         resource: &mut Resource,
         values: Vec<(&str, Json)>,
@@ -944,16 +1176,40 @@ impl Edits<'_> {
                 return Ok(folder);
             }
         }
-        let folder = self
-            .create(
-                urls::FOLDER,
-                drive,
-                vec![(urls::NAME, Value::String("App identities".into()))],
-            )
-            .await?;
+        let folder = match self.make_slot(drive, &APP_IDENTITIES).await? {
+            Some(slot) => slot,
+            None => {
+                self.create(
+                    APP_IDENTITIES.class,
+                    drive,
+                    vec![(urls::NAME, Value::String(APP_IDENTITIES.name.into()))],
+                )
+                .await?
+            }
+        };
         self.set(&mut resource, vec![(pointer, json!(folder))])
             .await?;
         Ok(folder)
+    }
+
+    /// Makes a standard location, unless it is there. `None` while slots are not
+    /// made yet, and in a drive with an address instead of an Atomic ID.
+    async fn make_slot(&self, drive: &str, slot: &Location) -> Result<Option<String>, String> {
+        if !minting_enabled() || !is_slot_origin(drive) {
+            return Ok(None);
+        }
+        let store = self.store();
+        let seed = slot.seed(drive).map_err(|e| e.to_string())?;
+        let id = seed.id().map_err(|e| e.to_string())?;
+        if store.get_resource(&id.as_str().into()).await.is_err() {
+            let after_deletion = destroyed_at(store, &id).map_or(0, |gone| gone + 1);
+            let at = atomic_lib::utils::now().max(after_deletion);
+            let commit = Commit::create_slot(&seed, drive, &self.writer.agent, at, store)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.submit(commit).await?;
+        }
+        Ok(Some(id))
     }
 
     /// Gives the row class its fields, after `name`, which every row has.

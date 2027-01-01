@@ -65,21 +65,15 @@ describe('passkeyRpId', () => {
 
 describe('secretAccountConflict', () => {
   const key = 'A7x4uVX5c0bGmCAX2Lr13sB8pH7gcDYHfJk9R0Wn3lE';
-  const account = {
-    owner_email: 'joep@ontola.io',
-    agent_subject: `did:ad:agent:${key}`,
-  };
+  const conflict = (secretAgent: string) =>
+    secretAccountConflict('joep@ontola.io', `did:ad:agent:${key}`, secretAgent);
 
   it('is no conflict when the secret opens the account agent', () => {
-    expect(secretAccountConflict(account, `atomic:agent:${key}`)).toBeNull();
-  });
-
-  it('is no conflict when nobody is signed in', () => {
-    expect(secretAccountConflict(null, 'atomic:agent:other')).toBeNull();
+    expect(conflict(`atomic:agent:${key}`)).toBeNull();
   });
 
   it('names both agents and the account when they differ', () => {
-    expect(secretAccountConflict(account, 'atomic:agent:other')).toEqual({
+    expect(conflict('atomic:agent:other')).toEqual({
       email: 'joep@ontola.io',
       accountAgent: `did:ad:agent:${key}`,
       secretAgent: 'atomic:agent:other',

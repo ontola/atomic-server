@@ -41,9 +41,11 @@ use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
 use crate::storelike::Storelike;
+use crate::sync::engine::{parents_in_drive, Chain};
 use crate::Subject;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::borrow::Cow;
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet, HashSet};
 use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
@@ -140,6 +142,19 @@ pub struct LaneState {
     /// lanes does not count as stored: this device ships it again in its own.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unsure_lanes: BTreeSet<String>,
+    /// This store let go of data it had read or written here
+    /// ([`super::lane::distrust_lanes`]), so its own lane is read like any
+    /// other, and covered only as far as [`Self::imported_lanes`] says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread_own: bool,
+    /// How often that happened. A pass or an import that was under way then
+    /// saw data that is gone, and may not record what it did.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub resets: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -377,6 +392,19 @@ pub fn commit_lane_state(
     // Likewise held: the parked state adds the checkpoint this pass wrote.
     state.hold_checkpoints(committed.held_checkpoints);
     state.imported_lanes = committed.imported_lanes;
+    // A lane read back up to its head stays read with each segment it adds.
+    if state.reread_own && state.segments_since_checkpoint > 0 {
+        let read = state
+            .imported_lanes
+            .get(device_pubkey)
+            .copied()
+            .unwrap_or(0);
+        if read.checked_add(1) == Some(segment) {
+            state
+                .imported_lanes
+                .insert(device_pubkey.to_string(), segment);
+        }
+    }
     // The parked record adds one thing: the segment (or the checkpoint) this
     // pass stored its own tombstones in. Everything else is what the imports
     // recorded.
@@ -439,7 +467,7 @@ fn checkpoint_seat(device: &str) -> String {
     format!("checkpoint:{device}")
 }
 
-fn is_checkpoint_seat(lane: &str) -> bool {
+pub(super) fn is_checkpoint_seat(lane: &str) -> bool {
     lane.starts_with("checkpoint:")
 }
 
@@ -510,12 +538,16 @@ fn record_restore_progress(
     store: &Db,
     drive_pseudonym: &str,
     device_pubkey: &str,
+    resets: u32,
     progress: ImportProgress,
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
     let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
+    if state.resets != resets {
+        return Err("Data left this device during the import; read the vault again".into());
+    }
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
         *covered = (*covered).max(segment);
@@ -675,8 +707,8 @@ pub struct RestoreSummary {
     /// the drive (see [`import_vault_batch_into`]).
     pub out_of_scope: usize,
     /// Of [`Self::out_of_scope`], the entries whose drive could not be told:
-    /// a DID resource without a `drive` stamp whose `parent` chain, in this
-    /// store and in the restored data, does not reach a resource that says.
+    /// a DID resource that is not stamped with the drive, and whose `parent`
+    /// chain, in this store and in the restored data, does not reach it.
     pub drive_unknown: usize,
     /// Subjects an object wrote to, as `pure_id()`. A host that keeps its own
     /// copy of a resource in memory (the browser store) has to merge these, or
@@ -725,8 +757,9 @@ impl RestoreScope {
     }
 
     /// Whether `resource` belongs to the drive by what it says itself: its
-    /// subject, its `drive` stamp, or being a drive itself. `None` for a DID
-    /// resource with none of these, whose drive only its `parent` chain can
+    /// subject, its `drive` stamp, or being a drive itself. A stamp that names
+    /// something else can be behind (see [`Self::place_stamped`]). `None` for a
+    /// DID resource with none of these, whose drive only its `parent` chain can
     /// tell (see [`Self::place`]).
     fn by_stamp(&self, resource: &Resource) -> Option<bool> {
         let subject = resource.get_subject();
@@ -754,10 +787,8 @@ impl RestoreScope {
         pending: &BTreeMap<String, PendingEntry>,
         staged: &mut Staged,
     ) -> AtomicResult<Placement> {
-        match self.by_stamp(resource) {
-            Some(true) => return Ok(Placement::Inside),
-            Some(false) => return Ok(Placement::Outside),
-            None => {}
+        if self.by_stamp(resource).is_some() {
+            return Ok(self.place_stamped(store, resource, pending, staged));
         }
         let mut current = resource.clone();
         for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
@@ -780,7 +811,7 @@ impl RestoreScope {
             };
             let next_subject = next.get_subject();
             if next.get_drive().is_some() {
-                return Ok(self.place_stamped(&next));
+                return Ok(self.place_stamped(store, &next, pending, staged));
             }
             if !next_subject.is_did() {
                 return self.place_url(store, next_subject, staged).await;
@@ -793,10 +824,23 @@ impl RestoreScope {
         Ok(Placement::Unknown)
     }
 
-    fn place_stamped(&self, resource: &Resource) -> Placement {
-        match self.by_stamp(resource) {
-            Some(true) => Placement::Inside,
-            _ => Placement::Outside,
+    /// By the stamp when it names the drive, else by the parents, which can be
+    /// in the drive all the same (see [`parents_in_drive`]).
+    fn place_stamped(
+        &self,
+        store: &Db,
+        resource: &Resource,
+        pending: &BTreeMap<String, PendingEntry>,
+        staged: &Staged,
+    ) -> Placement {
+        if self.by_stamp(resource) == Some(true) {
+            return Placement::Inside;
+        }
+        let known = |key: &str| known(key, pending, staged);
+        match parents_in_drive(store, resource, &self.drive_id, known) {
+            Chain::InDrive => Placement::Inside,
+            Chain::Elsewhere => Placement::Outside,
+            Chain::Missing(_) => Placement::Unknown,
         }
     }
 
@@ -821,7 +865,8 @@ impl RestoreScope {
     }
 
     /// Whether a resource this store already has belongs to the drive. Its
-    /// stored `parent` decides, not what the restore would make of it.
+    /// stored `parent` decides, not what the restore would make of it, nor a
+    /// stamp from before a folder above it moved to another drive.
     async fn holds_stored(
         &self,
         store: &Db,
@@ -830,15 +875,19 @@ impl RestoreScope {
     ) -> AtomicResult<bool> {
         let subject = resource.get_subject();
         Ok(match self.by_stamp(resource) {
-            Some(false) => false,
-            None => {
+            Some(false) | None => {
                 self.place(store, resource, &BTreeMap::new(), staged)
                     .await?
                     == Placement::Inside
             }
+            Some(true) if resource.get(crate::urls::DRIVE_PROP).is_ok() => {
+                self.is_drive(subject)
+                    || crate::hierarchy::current_drive(store, resource)
+                        .await
+                        .is_some_and(|drive| self.is_drive(&drive))
+            }
             Some(true) => {
                 subject.is_did()
-                    || resource.get(crate::urls::DRIVE_PROP).is_ok()
                     || self.place_url(store, subject, staged).await? == Placement::Inside
             }
         })
@@ -868,6 +917,21 @@ struct PendingEntry {
     /// The entries read for this subject, in replay order, each with the
     /// index of the object it came from (its credit waits on it).
     entries: Vec<(usize, PackEntry)>,
+}
+
+/// Restored data that is not in the store yet. A held item that names no
+/// parent may still lack history that does, so it does not answer.
+fn known<'a>(
+    key: &str,
+    pending: &'a BTreeMap<String, PendingEntry>,
+    staged: &Staged,
+) -> Option<Cow<'a, Resource>> {
+    pending
+        .get(key)
+        .map(|held| &held.resource)
+        .filter(|held| held.get(crate::urls::PARENT).is_ok())
+        .map(Cow::Borrowed)
+        .or_else(|| staged.resource(key).map(Cow::Owned))
 }
 
 fn pending_key(store: &Db, subject: &Subject) -> String {
@@ -1107,6 +1171,22 @@ fn cheap_version_vector(store: &Db, subject: &str) -> Option<VersionVectorMap> {
     Some(vv.into_iter().collect())
 }
 
+/// Which version of what a whole export of `drive` would hold, for telling
+/// whether it changed. `None` for a resource that cannot be read cheaply.
+#[cfg(feature = "ws")]
+pub(crate) async fn drive_versions(
+    store: &Db,
+    drive: &Subject,
+) -> BTreeMap<String, Option<VersionVectorMap>> {
+    let mut subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    subjects.extend(drive_agent_subjects(store, drive).await);
+    let versions = subjects.into_iter().map(|subject| {
+        let version = cheap_version_vector(store, &subject);
+        (subject, version)
+    });
+    versions.collect()
+}
+
 /// One resource's contribution to this pass.
 enum Contribution {
     /// Ship these bytes and advance the cursor to this vector.
@@ -1154,8 +1234,17 @@ async fn contribution(
         (false, Some(cursor)) => AtomicLoroDoc::vv_from_map(&cursor.clone().into_iter().collect()),
         _ => Default::default(),
     };
-    let shallow = full && history == HistoryKeep::CurrentStateOnly;
-    let update = if shallow && !doc.oplog_vv_map().is_empty() {
+    // A slot keeps its history: another device's copy starts with the same
+    // seed, and could not merge into a document that has lost it.
+    let is_slot = crate::identifiers::is_slot_id(subject_str);
+    let shallow = full && history == HistoryKeep::CurrentStateOnly && !is_slot;
+    let update = if is_slot && !doc.export_updates_since(&since).is_empty() {
+        // Always whole. After a deletion one device may have let go of
+        // operations that another merged into the slot as it was made again;
+        // an edit of the other then builds on what the first no longer has.
+        // Slots are small: what is in one has it as parent.
+        doc.export_all_updates()
+    } else if shallow && !doc.oplog_vv_map().is_empty() {
         doc.export_shallow_snapshot()
     } else {
         doc.export_updates_since(&since)
@@ -1291,7 +1380,12 @@ pub(crate) async fn export_scoped(
     if usage == VaultUse::Personal {
         subjects.extend(drive_agent_subjects(store, drive).await);
     } else {
-        subjects.retain(|id| !Subject::from_raw(id, None).is_agent_did());
+        let shared = |id: &String| !Subject::from_raw(id, None).is_agent_did();
+        subjects.retain(shared);
+        // The lane may have been a personal backup's, which has profiles. One
+        // that was deleted since is no news for a shared drive.
+        state.cursors.retain(|id, _| shared(id));
+        state.checkpoint_tombstones.retain(shared);
     }
 
     let mut entries = Vec::new();
@@ -1322,7 +1416,10 @@ pub(crate) async fn export_scoped(
             Contribution::Update(update, reached) => {
                 // Envelopes attribute ops; a shallow checkpoint no longer
                 // carries those ops, so it ships none.
-                let stored = if full && policy.history == HistoryKeep::CurrentStateOnly {
+                let stored = if full
+                    && policy.history == HistoryKeep::CurrentStateOnly
+                    && !crate::identifiers::is_slot_id(subject_str)
+                {
                     Vec::new()
                 } else {
                     let found = crate::envelopes::envelopes_checked(store, subject_str);
@@ -1477,7 +1574,7 @@ pub(crate) async fn export_scoped(
         // Every other lane keeps its full history until its own device
         // publishes a checkpoint.
         let mut coverage = state.imported_lanes.clone();
-        if segment > 1 {
+        if segment > 1 && !state.reread_own {
             coverage.insert(device_pubkey.to_string(), segment - 1);
         }
         let observed = observed_lanes.clone();
@@ -1530,6 +1627,15 @@ pub(crate) async fn export_scoped(
         }
     }
     pack.recreated_after = recreated_after;
+    pack.slots_destroyed_at = pack
+        .tombstones
+        .iter()
+        .filter(|subject| crate::identifiers::is_slot_id(subject))
+        .filter_map(|subject| {
+            let at = crate::sync::tombstones::destroyed_at(store, subject)?;
+            Some((subject.clone(), at))
+        })
+        .collect();
     pack.contains = contains.clone();
     let contains: Vec<u64> = contains.into_iter().collect();
     if kind == SegmentKind::Pack {
@@ -1633,6 +1739,10 @@ pub(crate) async fn export_scoped(
     // this lane's progress official. Getting this wrong matters more now than
     // it did in Phase 1: an advanced cursor whose segment never landed leaves
     // ops that no future delta will ever ship again.
+    let guard = lock_lane_state()?;
+    if read_lane_state(store, drive_pseudonym, device_pubkey).resets != state.resets {
+        return Err("Data left this device during the backup; read the vault again".into());
+    }
     if let Ok(bytes) = serde_json::to_vec(&state) {
         let _ = store.kv.insert(
             crate::db::trees::Tree::PluginMeta,
@@ -1640,6 +1750,7 @@ pub(crate) async fn export_scoped(
             &bytes,
         );
     }
+    drop(guard);
 
     Ok(Some(BackupSummary {
         kind,
@@ -1822,11 +1933,14 @@ pub async fn import_vault_batch_into(
 ///
 /// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
 /// the stored document, so a commit landing after the read would be lost.
+///
+/// `drive` is the drive the entry was admitted to, if the import is held to one.
 async fn apply_entry(
     store: &Db,
     entry: &PackEntry,
     fresh: bool,
     guard: OwnedMutexGuard<()>,
+    drive: Option<&str>,
 ) -> AtomicResult<Merged> {
     let subject = Subject::from_raw(&entry.subject, None);
 
@@ -1855,7 +1969,7 @@ async fn apply_entry(
     // the resource is stored either way, and a tombstone left on a stored
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
-    write_rows(store, rows, vec![guard], None, Some(&entry.subject)).await?;
+    write_rows(store, rows, vec![guard], drive, Some(&entry.subject)).await?;
     keep_envelopes(store, std::iter::once(entry)).await;
     Ok(merged)
 }
@@ -1906,6 +2020,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
         },
         false,
         guard,
+        None,
     )
     .await?;
     match merged {
@@ -1956,6 +2071,8 @@ struct Origin {
     observed: BTreeMap<String, u32>,
     /// The pack's [`Pack::deleted_at`]; only a checkpoint has one.
     deleted_at: BTreeMap<String, Deletions>,
+    /// The pack's [`Pack::slots_destroyed_at`].
+    slots_destroyed_at: BTreeMap<String, i64>,
     /// A checkpoint older than the newest one this device holds, applied late
     /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
     /// give it, before everything this device holds: see [`admit`].
@@ -2072,7 +2189,13 @@ impl DeletionLedger {
 ///
 /// A checkpoint keeps the place [`plan_restore`] gives it: its entries apply
 /// over deletions from before it, and lose to a deletion stored after it.
+///
+/// A slot goes by time instead, see [`decide`]: what is stored of one is never
+/// older than a deletion.
 fn admit(tombstoned: bool, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
+    if crate::identifiers::is_slot_id(subject) && !tombstoned {
+        return Admit::Merge;
+    }
     let known = ledger.deleted_at.get(subject);
 
     if origin.late {
@@ -2205,7 +2328,8 @@ async fn write_admitted(
 ) -> AtomicResult<Option<PackEntry>> {
     let subject = entry.subject.clone();
     let key = ledger_key(&subject);
-    let (admitted, tombstoned, guard) = decide(store, ledger, &key, origin, staged).await?;
+    let (admitted, tombstoned, guard) =
+        decide(store, ledger, &key, &entry.update, origin, staged).await?;
     if admitted == Admit::Drop {
         return Ok(None);
     }
@@ -2213,7 +2337,8 @@ async fn write_admitted(
     let at_once = guard.is_some();
     let (merged, waiting) = match guard {
         Some(guard) => {
-            let merged = apply_entry(store, &entry, admitted == Admit::Fresh, guard).await?;
+            let fresh = admitted == Admit::Fresh;
+            let merged = apply_entry(store, &entry, fresh, guard, staged.drive.as_deref()).await?;
             (merged, (merged != Merged::All).then_some(entry))
         }
         None => staged.merge(store, origin.object, entry).await?,
@@ -2244,15 +2369,27 @@ async fn write_admitted(
 /// it takes the place of what is stored, or lifts a tombstone. The lock is
 /// taken before the decision, so a deletion made here meanwhile is not undone.
 /// Everything else is staged, and [`Staged::flush`] looks again.
+///
+/// Two devices can make the same slot without knowing of each other, so a lane
+/// that did not see a deletion can hold a slot that was made after it. Its
+/// entry then comes in, and an older one does not.
 async fn decide(
     store: &Db,
     ledger: &DeletionLedger,
     subject: &str,
+    update: &[u8],
     origin: &Origin,
     staged: &mut Staged,
 ) -> AtomicResult<(Admit, bool, Option<OwnedMutexGuard<()>>)> {
     let look = || {
         let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
+        if tombstoned && crate::identifiers::is_slot_id(subject) {
+            let admitted = match crate::sync::tombstones::refuses(store, subject, update) {
+                true => Admit::Drop,
+                false => Admit::Merge,
+            };
+            return (admitted, tombstoned);
+        }
         (admit(tombstoned, ledger, subject, origin), tombstoned)
     };
     let (admitted, tombstoned) = look();
@@ -2354,6 +2491,7 @@ pub(crate) async fn import_scoped(
     let lane_state = drive_pseudonym
         .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
         .unwrap_or_default();
+    let resets = lane_state.resets;
     // A checkpoint older than the newest one this device holds is a catch-up
     // ([`plan_pull`]), not an anchor: what is stored here is newer than it,
     // so it applies late, as if before everything else ([`Origin::late`]).
@@ -2459,6 +2597,7 @@ pub(crate) async fn import_scoped(
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
+            slots_destroyed_at: pack.slots_destroyed_at,
             late: late && parse_checkpoint_key(object_key).is_some(),
         });
 
@@ -2536,6 +2675,23 @@ pub(crate) async fn import_scoped(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            let slot_gone_at = origins[object]
+                .slots_destroyed_at
+                .get(&subject_str)
+                .copied();
+            if let Some(at) = slot_gone_at {
+                let made_at = store
+                    .get_resource(&subject)
+                    .await
+                    .and_then(|slot| slot.build_state_doc())
+                    .ok()
+                    .and_then(|doc| crate::slot::made_at(&doc));
+                if made_at.is_some_and(|made| made > at) {
+                    // Made again after this deletion, here or on a device that
+                    // never heard of it.
+                    continue;
+                }
+            }
             if origins[object].late {
                 // Before everything stored here: a resource stored here is
                 // newer than this deletion (its re-creation, as a restore
@@ -2546,7 +2702,11 @@ pub(crate) async fn import_scoped(
                 if store.get_resource(&subject).await.is_err()
                     && !crate::sync::tombstones::is_tombstoned(store, &pure)
                 {
-                    crate::sync::tombstones::record_tombstone(store, &subject_str);
+                    crate::sync::tombstones::record_tombstone_at(
+                        store,
+                        &subject_str,
+                        slot_gone_at.unwrap_or_else(crate::utils::now),
+                    );
                     ledger.in_vault.insert(pure.clone());
                     progress.tombstones.insert(pure);
                 }
@@ -2617,6 +2777,9 @@ pub(crate) async fn import_scoped(
             // the outcome depend on which lane sorts first. The same goes for
             // what waits on history.
             let saw_it = |from: usize, entry: &PackEntry| {
+                if let Some(at) = slot_gone_at {
+                    return crate::slot::made_at_of(&entry.update).is_none_or(|made| made > at);
+                }
                 !named.is_empty()
                     && named
                         .iter()
@@ -2656,6 +2819,9 @@ pub(crate) async fn import_scoped(
                 // wrote it after would leave it stored and tombstoned, and
                 // the next checkpoint would carry both.
                 let _guard = lock_subject(store, &subject_str).await;
+                if let Some(at) = slot_gone_at {
+                    crate::sync::tombstones::record_tombstone_at(store, &subject_str, at);
+                }
                 match store.remove_resource(&subject).await {
                     Ok(()) => {}
                     // Already absent is the normal case when restoring into an
@@ -2849,7 +3015,7 @@ pub(crate) async fn import_scoped(
             let deletions = ledger.deleted_at.remove(&subject).unwrap_or_default();
             progress.deleted_at.insert(subject, deletions);
         }
-        record_restore_progress(store, pseudonym, device, progress)?;
+        record_restore_progress(store, pseudonym, device, resets, progress)?;
     }
 
     Ok(summary)
@@ -2939,7 +3105,7 @@ pub fn plan_pull(
     let mut plan = PullPlan::default();
     for (lane, head) in &heads {
         let have = state.imported_lanes.get(lane).copied().unwrap_or(0);
-        if lane == device_pubkey || *head <= have {
+        if (lane == device_pubkey && !state.reread_own) || *head <= have {
             continue;
         }
         plan.behind = true;
@@ -2988,7 +3154,7 @@ pub fn plan_pull(
 
 /// What reading one history object gave.
 enum HistoryRead {
-    Pack(Pack),
+    Pack(Box<Pack>),
     /// Not history (an index, say).
     Skip,
     /// A head whose parts do not add up, or that is larger than this client
@@ -3015,7 +3181,7 @@ fn read_history_pack(
     if !matches!(header.kind, ObjectKind::Pack | ObjectKind::Checkpoint) {
         return Ok(HistoryRead::Skip);
     }
-    Ok(HistoryRead::Pack(Pack::decode(&plaintext)?))
+    Ok(HistoryRead::Pack(Box::new(Pack::decode(&plaintext)?)))
 }
 
 // ── File contents ───────────────────────────────────────────────────────────
@@ -3134,9 +3300,9 @@ pub async fn read_verified_blob(store: &Db, hash_hex: &str) -> AtomicResult<Opti
 /// Outcome of uploading a drive's files.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlobBackupSummary {
-    /// Distinct files written this pass.
+    /// Distinct blobs (a file, or a chunk of one) written this pass.
     pub blobs_uploaded: usize,
-    /// Distinct files already in this vault, not written again.
+    /// Distinct blobs already in this vault, not written again.
     pub blobs_already_stored: usize,
     /// Referenced files whose bytes this device does not have (or that do not
     /// match their hash). They cannot be backed up from here.
@@ -3150,6 +3316,7 @@ pub struct BlobBackupSummary {
 /// Outcome of restoring a drive's files.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlobRestoreSummary {
+    /// Files, not chunks, like the other counts here.
     pub blobs_restored: usize,
     /// Already in the local blob store, nothing to fetch.
     pub blobs_present: usize,
@@ -3177,6 +3344,7 @@ pub enum BlobGroupOutcome {
 /// in the blob store. `wanted` holds plain BLAKE3 hashes (lower-case hex), the
 /// `File.internalId` values: the match is made by computing the hash of the
 /// decrypted bytes, since the vault id says nothing about it.
+/// For a file in chunks these are the hashes of its chunks ([`MissingFiles`]).
 pub async fn restore_blob_group(
     store: &Db,
     key: &DriveVaultKey,
@@ -3195,39 +3363,299 @@ pub async fn restore_blob_group(
     Ok(BlobGroupOutcome::Restored(plain))
 }
 
-/// Distinct `File.internalId` hashes (lower-case hex BLAKE3) referenced by
-/// File resources under `drive`, and the packages of the plugin Releases its
+/// Files by the hash of all their bytes (lower-case hex BLAKE3), each with the
+/// blobs it is cut into. None: the whole is one blob.
+///
+/// A file in chunks (the desktop app's virtual drive) is normally stored
+/// nowhere under its own hash, so a vault holds its chunks, each as a file of
+/// its own. It can also be here or in a vault as one blob, and everything that
+/// reads a file in chunks takes that too.
+pub type FileChunks = BTreeMap<String, BTreeSet<String>>;
+
+/// The files that File resources under `drive` name by `internalId`, and the
+/// packages of the plugin Releases its Installations pin.
+pub async fn drive_file_chunks(store: &Db, drive: &Subject) -> FileChunks {
+    let mut files = FileChunks::new();
+    for file in drive_files(store, drive).await {
+        let (true, Some(whole)) = (file.in_blobs, file.whole) else {
+            continue;
+        };
+        match files.entry(whole) {
+            Entry::Vacant(new) => {
+                new.insert(file.chunks.into_iter().collect());
+            }
+            // The same bytes in two resources. One without chunks can only be
+            // read from the whole.
+            Entry::Occupied(mut known) => {
+                if known.get().is_empty() || file.chunks.is_empty() {
+                    known.get_mut().clear();
+                } else {
+                    known.get_mut().extend(file.chunks);
+                }
+            }
+        }
+    }
+    files
+}
+
+/// The blobs a backup of `drive` has to store: the chunks of a file that is in
+/// chunks here, and otherwise the whole.
+///
+/// A file that is not completely here is listed by its own hash, which then
+/// has no bytes either, next to the chunks that are here. So the entries
+/// without bytes are exactly the files that cannot be backed up.
+pub async fn blobs_to_back_up(store: &Db, drive: &Subject) -> AtomicResult<Vec<String>> {
+    let files = drive_file_chunks(store, drive).await;
+    let blobs = blobs_to_store(store, &files, |_| false).await?;
+    Ok(blobs.into_iter().collect())
+}
+
+/// See [`blobs_to_back_up`]. What the backup already has counts as here, and
+/// a file it has as a whole needs nothing else.
+pub(crate) async fn blobs_to_store(
+    store: &Db,
+    files: &FileChunks,
+    is_stored: impl Fn(&str) -> bool,
+) -> AtomicResult<BTreeSet<String>> {
+    let mut blobs = BTreeSet::new();
+    for (whole, chunks) in files {
+        if is_stored(whole) {
+            blobs.insert(whole.clone());
+            continue;
+        }
+        let mut here = BTreeSet::new();
+        for chunk in chunks {
+            if is_stored(chunk) || has_blob_hex(store, chunk).await? {
+                here.insert(chunk.clone());
+            }
+        }
+        if chunks.is_empty() || here.len() < chunks.len() {
+            if has_blob_hex(store, whole).await? {
+                here.clear();
+            }
+            here.insert(whole.clone());
+        }
+        blobs.extend(here);
+    }
+    Ok(blobs)
+}
+
+async fn has_blob_hex(store: &Db, hash_hex: &str) -> AtomicResult<bool> {
+    let hash = blake3::Hash::from_hex(hash_hex).map_err(|e| e.to_string())?;
+    store.has_blob(hash.as_bytes()).await
+}
+
+/// The files of a drive whose bytes are not all on this device, each with the
+/// chunks that are not.
+#[derive(Debug, Default)]
+pub struct MissingFiles(FileChunks);
+
+impl MissingFiles {
+    /// Those among `files`.
+    pub async fn among(store: &Db, files: FileChunks) -> AtomicResult<Self> {
+        let mut missing = FileChunks::new();
+        for (whole, chunks) in files {
+            if has_blob_hex(store, &whole).await? {
+                continue;
+            }
+            let in_chunks = !chunks.is_empty();
+            let mut absent = BTreeSet::new();
+            for chunk in chunks {
+                if !has_blob_hex(store, &chunk).await? {
+                    absent.insert(chunk);
+                }
+            }
+            if !in_chunks || !absent.is_empty() {
+                missing.insert(whole, absent);
+            }
+        }
+        Ok(Self(missing))
+    }
+
+    /// Those among `files` of which `has` does not know all bytes.
+    #[cfg(feature = "ws")]
+    pub(crate) fn without(mut files: FileChunks, has: impl Fn(&str) -> bool) -> Self {
+        files.retain(|whole, chunks| {
+            let in_chunks = !chunks.is_empty();
+            chunks.retain(|chunk| !has(chunk));
+            !has(whole) && !(in_chunks && chunks.is_empty())
+        });
+        Self(files)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The hashes of the files.
+    pub fn files(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// Every blob that helps to complete one of `files`: the whole, or a chunk.
+    pub fn blobs_of<'a>(&self, files: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+        let mut blobs = HashSet::new();
+        for file in files {
+            blobs.extend(self.0.get(file).into_iter().flatten().cloned());
+            blobs.insert(file.clone());
+        }
+        blobs
+    }
+
+    /// This blob is here now. Returns the files that it completes, which are
+    /// no longer missing.
+    pub fn arrived(&mut self, blob: &str) -> Vec<String> {
+        let mut complete = Vec::new();
+        self.0.retain(|file, chunks| {
+            let done = file == blob || (chunks.remove(blob) && chunks.is_empty());
+            if done {
+                complete.push(file.clone());
+            }
+            !done
+        });
+        complete
+    }
+
+    /// [`Self::arrived`], which also keeps `wanted` equal to the blobs of all
+    /// files that are still missing.
+    pub(crate) fn take(&mut self, blob: &str, wanted: &mut HashSet<String>) -> Vec<String> {
+        let had_chunks = self.0.get(blob).is_some_and(|absent| !absent.is_empty());
+        let complete = self.arrived(blob);
+        if had_chunks || complete.iter().any(|file| file != blob) {
+            *wanted = self.blobs_of(self.files());
+        } else {
+            wanted.remove(blob);
+        }
+        complete
+    }
+
+    /// The chunks of `file` that are not here yet. `None` once it is complete.
+    #[cfg(feature = "ws")]
+    pub(crate) fn chunks_of(&self, file: &str) -> Option<&BTreeSet<String>> {
+        self.0.get(file)
+    }
+}
+
+/// A file the drive refers to, and which blobs hold its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DriveFile {
+    pub name: String,
+    /// Hash of all its bytes.
+    pub whole: Option<String>,
+    /// The blobs its bytes are cut into, in order. Such a file is normally not
+    /// stored under `whole`.
+    pub chunks: Vec<String>,
+    /// Whether the resource says that its bytes are blobs. A file from before
+    /// that, or one that only links to an address elsewhere, does not.
+    pub in_blobs: bool,
+}
+
+impl DriveFile {
+    /// Every blob that can hold bytes of this file: the whole and the chunks.
+    /// None when nothing says which.
+    #[cfg(feature = "ws")]
+    pub fn blobs(&self) -> impl Iterator<Item = &String> {
+        self.whole.iter().chain(&self.chunks)
+    }
+
+    /// Whether the blobs that `has` knows make up all of it: the whole, or
+    /// every chunk.
+    #[cfg(feature = "ws")]
+    pub fn is_held(&self, has: impl Fn(&str) -> bool) -> bool {
+        self.whole.as_deref().is_some_and(&has)
+            || (!self.chunks.is_empty() && self.chunks.iter().all(|chunk| has(chunk)))
+    }
+}
+
+/// Every File under `drive` and every package of a plugin Release that its
 /// Installations pin.
-pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
+pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
     let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
-    let mut hashes: BTreeSet<String> = pinned_releases(store, &subjects)
+    let mut files: Vec<DriveFile> = pinned_releases(store, &subjects)
         .await
         .into_values()
         .filter_map(|release| release.package)
-        .map(|package| package.to_ascii_lowercase())
+        .map(|package| DriveFile {
+            name: "App".into(),
+            whole: Some(package.to_ascii_lowercase()),
+            chunks: Vec::new(),
+            in_blobs: true,
+        })
         .collect();
     for subject_str in subjects {
         let subject = Subject::from_raw(&subject_str, store.get_base_domain().as_deref());
         let Ok(resource) = store.get_resource(&subject).await else {
             continue;
         };
-        if resource.get(crate::urls::BLOB).is_err() {
+        let in_blobs = resource.get(crate::urls::BLOB).is_ok();
+        if !in_blobs && resource.get(crate::urls::DOWNLOAD_URL).is_err() {
             continue;
         }
-        if let Ok(id) = resource.get(crate::urls::INTERNAL_ID) {
-            let id = id.to_string().to_ascii_lowercase();
-            if blake3::Hash::from_hex(&id).is_ok() {
-                hashes.insert(id);
-            }
-        }
+        let whole = resource
+            .get(crate::urls::INTERNAL_ID)
+            .ok()
+            .map(|id| id.to_string().to_ascii_lowercase())
+            .filter(|id| blake3::Hash::from_hex(id).is_ok());
+        let chunks = resource.chunk_hashes().iter().map(hex::encode).collect();
+        files.push(DriveFile {
+            name: resource
+                .get(crate::urls::NAME)
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+            whole,
+            chunks,
+            in_blobs,
+        });
     }
-    hashes.into_iter().collect()
+    files
+}
+
+/// What a stored history object claims about others, after reading it whole.
+/// An error when it does not open, or not completely.
+#[cfg(feature = "ws")]
+pub(crate) fn read_claims(
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    object_key: &str,
+) -> AtomicResult<Claims> {
+    match read_history_pack(key, vault, object_key)? {
+        HistoryRead::Pack(pack) => Ok(Claims {
+            coverage: pack.coverage,
+            contains: pack.contains,
+        }),
+        HistoryRead::Skip => Err(format!("{object_key} holds no history").into()),
+        HistoryRead::Incomplete(why) => Err(why.into()),
+    }
+}
+
+/// See [`Pack::coverage`] and [`Pack::contains`]. Empty for a segment.
+#[cfg(feature = "ws")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Claims {
+    coverage: BTreeMap<String, u32>,
+    contains: BTreeSet<u64>,
+}
+
+#[cfg(feature = "ws")]
+impl Claims {
+    /// Whether the checkpoint holds everything `object_key` does.
+    pub fn include(&self, object_key: &str) -> bool {
+        if let Some((lane, segment)) = parse_segment_key(object_key) {
+            return self.coverage.get(&lane).is_some_and(|to| segment <= *to);
+        }
+        parse_checkpoint_key(object_key).is_some_and(|n| self.contains.contains(&n))
+    }
 }
 
 /// Upload the sealed bytes of every File in `drive` that this vault does not
-/// hold yet.
+/// hold yet. Each chunk of a file in chunks goes as a file of its own, so an
+/// edit uploads only the chunks it changed.
 ///
-/// Each distinct file is written once, however many File resources point at
+/// Each distinct blob is written once, however many File resources point at
 /// it: the id is the keyed hash of its bytes, so identical files collapse to
 /// one object set. Existing objects are found by listing, so a second pass or
 /// a second device never re-uploads.
@@ -3239,7 +3667,7 @@ pub async fn export_vault_blobs(
     vault: &dyn VaultObjectStore,
 ) -> AtomicResult<BlobBackupSummary> {
     let mut summary = BlobBackupSummary::default();
-    for hash_hex in drive_file_hashes(store, drive).await {
+    for hash_hex in blobs_to_back_up(store, drive).await? {
         let Some(bytes) = read_verified_blob(store, &hash_hex).await? else {
             summary.blobs_missing += 1;
             continue;
@@ -3270,8 +3698,9 @@ pub async fn export_vault_blobs(
 /// Fetch the bytes of every File in `drive` that this store lacks.
 ///
 /// Run after the resources are restored. Stored files are opened, reassembled
-/// per keyed id and matched to File resources by their plain BLAKE3 hash; a
-/// file is stored only when it hashes to the `File.internalId` that names it.
+/// per keyed id and matched to File resources by their plain BLAKE3 hash; one is
+/// stored only when it hashes to the `File.internalId` that names it, or to one
+/// of a File's `chunks`.
 pub async fn import_vault_blobs(
     store: &Db,
     drive: &Subject,
@@ -3280,15 +3709,11 @@ pub async fn import_vault_blobs(
     vault: &dyn VaultObjectStore,
 ) -> AtomicResult<BlobRestoreSummary> {
     let mut summary = BlobRestoreSummary::default();
-    let mut wanted = HashSet::new();
-    for hash_hex in drive_file_hashes(store, drive).await {
-        let hash = blake3::Hash::from_hex(&hash_hex).map_err(|e| e.to_string())?;
-        if store.has_blob(hash.as_bytes()).await? {
-            summary.blobs_present += 1;
-        } else {
-            wanted.insert(hash_hex);
-        }
-    }
+    let files = drive_file_chunks(store, drive).await;
+    let total = files.len();
+    let mut missing = MissingFiles::among(store, files).await?;
+    summary.blobs_present = total - missing.len();
+    let mut wanted = missing.blobs_of(missing.files());
 
     // Listing is sorted, so one file's chunks are adjacent and in order.
     let mut groups: Vec<(String, Vec<(u32, String)>)> = Vec::new();
@@ -3326,16 +3751,16 @@ pub async fn import_vault_blobs(
         };
         match outcome {
             BlobGroupOutcome::Restored(hash) => {
-                wanted.remove(&hash);
-                summary.blobs_restored += 1;
+                summary.blobs_restored += missing.take(&hash, &mut wanted).len();
             }
             BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }
     // A file that failed to open is one wanted file we know about; do not
-    // count it twice.
-    summary.blobs_missing = wanted.len().saturating_sub(summary.blobs_unreadable);
+    // count it twice. Several can be chunks of one file.
+    summary.blobs_unreadable = summary.blobs_unreadable.min(missing.len());
+    summary.blobs_missing = missing.len() - summary.blobs_unreadable;
     Ok(summary)
 }
 
@@ -3751,6 +4176,7 @@ mod tests {
             &source,
             PSEUDONYM,
             DEVICE,
+            0,
             ImportProgress {
                 checkpoint: BTreeMap::from([(foreign_lane.clone(), 7)]),
                 tombstones: BTreeSet::from([deleted.to_string()]),
@@ -5008,6 +5434,145 @@ mod tests {
         assert_eq!(summary.drive_unknown, 1, "{summary:?}");
     }
 
+    /// Older clients stamped the classes and tags of a table with the ontology
+    /// they were made in instead of the drive (see
+    /// `sync::engine::parents_in_drive`). They come back, whichever pack is
+    /// read first, and are kept up to date and deleted like anything else.
+    #[tokio::test]
+    async fn items_stamped_with_an_item_in_the_drive_are_restored() {
+        let source = Db::init_temp("vault_item_stamp_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let made = crate::sync::engine::stamped_with_ontology(&source, &drive).await;
+        let drive_subject = Subject::from_raw(&drive, None);
+        let holds = |store: &Db, subject: &str| store.get_resource_shallow(&subject.into()).is_ok();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key(), &vault, DEVICE)
+            .await
+            .unwrap();
+        let target = Db::init_temp("vault_item_stamp_backup").await.unwrap();
+        let summary = restore_drive(&target, &vault, &drive).await;
+        assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+        for subject in &made {
+            assert!(holds(&target, subject), "{summary:?}");
+        }
+
+        let [ontology, class, tag, moved, moved_tag] = made.each_ref().map(|s| s.as_str());
+        rename(&source, moved, "renamed").await;
+        source.remove_resource(&tag.into()).await.unwrap();
+        backup_delta(&source, &drive_subject, &key(), &vault, DEVICE)
+            .await
+            .unwrap();
+        let summary = restore_drive(&target, &vault, &drive).await;
+        assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+        assert_eq!(name_of(&target, &moved.into()).await, "renamed");
+        assert!(!holds(&target, tag));
+
+        let above: &[&str] = &[&drive, ontology];
+        let below: &[&str] = &[moved_tag, moved, class];
+        for (i, order) in [[above, below], [below, above]].into_iter().enumerate() {
+            let target = Db::init_temp(&format!("vault_item_stamp_{i}"))
+                .await
+                .unwrap();
+            let vault = packs_of(&source, &order);
+            let summary = restore_drive(&target, &vault, &drive).await;
+            assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+            for subject in order.concat() {
+                assert!(holds(&target, subject), "{summary:?}");
+            }
+        }
+    }
+
+    /// A stamp that names another drive, or an item in one, does not keep a
+    /// resource out when its parents are in the drive: a folder above it moved
+    /// there. When its parents lead elsewhere, or it is stamped as a drive of
+    /// its own, it stays out.
+    #[tokio::test]
+    async fn items_stamped_with_another_drive_go_by_their_parents() {
+        let source = Db::init_temp("vault_other_stamp_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let [_, _, _, moved, moved_tag] =
+            crate::sync::engine::stamped_with_ontology(&source, &drive).await;
+        let (_agent, other) = source.setup("alice").await.unwrap();
+        let foreign = source
+            .create_resource(FOLDER, &other, "Elsewhere", None)
+            .await
+            .unwrap();
+        let mut round = 0;
+        for parent in [&drive, &foreign] {
+            let mut class = source.get_resource(&moved.as_str().into()).await.unwrap();
+            let value = crate::Value::AtomicUrl(parent.as_str().into());
+            class.set_unsafe(crate::urls::PARENT.into(), value).unwrap();
+            source
+                .add_resource_opts(&class, false, true, true)
+                .await
+                .unwrap();
+            for (stamp, with_other) in [
+                (&other, false),
+                (&other, true),
+                (&foreign, false),
+                (&foreign, true),
+                (&moved, false),
+            ] {
+                for subject in [&moved, &moved_tag] {
+                    crate::sync::engine::restamp(&source, subject, stamp).await;
+                }
+                let vault = packs_of(&source, &[&[&moved_tag], &[&moved], &[&drive]]);
+                round += 1;
+                let target = Db::init_temp(&format!("vault_other_stamp_{round}"))
+                    .await
+                    .unwrap();
+                if with_other {
+                    restore(&target, &key(), &packs_of(&source, &[&[&other, &foreign]])).await;
+                    assert!(target.get_resource(&foreign.as_str().into()).await.is_ok());
+                }
+                let summary = restore_drive(&target, &vault, &drive).await;
+                // Below one that is left out, nothing says where it is.
+                let (out, unknown) = if stamp == &moved {
+                    (2, 1)
+                } else if parent == &drive {
+                    (0, 0)
+                } else {
+                    (2, 2 - usize::from(with_other))
+                };
+                assert_eq!(summary.out_of_scope, out, "{summary:?}");
+                assert_eq!(summary.drive_unknown, unknown, "{summary:?}");
+                for subject in [&moved, &moved_tag] {
+                    let row = target.get_resource_shallow(&subject.as_str().into());
+                    assert_eq!(row.is_ok(), out == 0);
+                    if let Ok(row) = row {
+                        assert_eq!(row.get_drive().unwrap().to_string(), drive);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn restore_drive(store: &Db, vault: &MemoryVaultStore, drive: &str) -> RestoreSummary {
+        let drive = Subject::from_raw(drive, None);
+        let prefix = drive_prefix(PSEUDONYM);
+        import_vault_batch_into(store, &key(), vault, &prefix, None, Some(&drive))
+            .await
+            .unwrap()
+    }
+
+    /// A vault with one segment for each list of subjects, as `source` has them.
+    fn packs_of(source: &Db, packs: &[&[&str]]) -> MemoryVaultStore {
+        let vault = MemoryVaultStore::new();
+        for (segment, subjects) in (1..).zip(packs) {
+            let entries = subjects.iter().map(|subject| PackEntry {
+                subject: subject.to_string(),
+                update: source.get_loro_snapshot(&(*subject).into()).unwrap(),
+                envelopes: Vec::new(),
+            });
+            let pack = Pack::new(entries.collect(), vec![]).encode().unwrap();
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, DEVICE, segment), &sealed)
+                .unwrap();
+        }
+        vault
+    }
+
     /// A scoped restore of three lanes, for the tests of a deletion that
     /// meets an entry still waiting for its parent. Lane `lane-b` deletes the
     /// note in its segment 1, lane `lane-c` holds the drive, the folder the
@@ -6096,6 +6661,46 @@ mod tests {
         Subject::from_raw(&file, store.get_base_domain().as_deref())
     }
 
+    /// Make `file` hold these chunks, as the virtual drive stores a large file:
+    /// the whole is named by its hash and stored nowhere.
+    async fn cut_file(store: &Db, file: &Subject, chunks: &[&[u8]]) {
+        use crate::{identifiers::blob_subject, urls, values::SubResource, Value};
+        let whole = blake3::hash(&chunks.concat()).to_hex().to_string();
+        let mut refs = Vec::new();
+        for chunk in chunks {
+            let hash = blake3::hash(chunk);
+            store.put_blob(hash.as_bytes(), chunk).await.unwrap();
+            refs.push(SubResource::from(blob_subject(&hash.to_hex())));
+        }
+        let mut resource = store.get_resource(file).await.unwrap();
+        for (property, value) in [
+            (urls::INTERNAL_ID, Value::String(whole.clone())),
+            (urls::BLOB, Value::AtomicUrl(blob_subject(&whole).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+            (urls::DOWNLOAD_URL, Value::String("/download".into())),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save_locally(store).await.unwrap();
+    }
+
+    async fn add_cut_file(store: &Db, drive: &str, name: &str, chunks: &[&[u8]]) -> Subject {
+        let file = store
+            .create_resource(crate::urls::FILE, drive, name, None)
+            .await
+            .unwrap();
+        let file = Subject::from_raw(&file, store.get_base_domain().as_deref());
+        cut_file(store, &file, chunks).await;
+        file
+    }
+
+    async fn has(store: &Db, bytes: &[u8]) -> bool {
+        store
+            .has_blob(blake3::hash(bytes).as_bytes())
+            .await
+            .unwrap()
+    }
+
     fn blob_keys(vault: &MemoryVaultStore) -> Vec<String> {
         vault.list(&blob_prefix(PSEUDONYM)).unwrap()
     }
@@ -6407,5 +7012,124 @@ mod tests {
                 .unwrap(),
             b"identical bytes"
         );
+    }
+
+    /// A file the virtual drive stored in chunks: each chunk is a file of its
+    /// own in the vault, and an edit sends only the chunks it changed.
+    #[tokio::test]
+    async fn a_file_in_chunks_is_backed_up_by_chunk_and_restored() {
+        let source = Db::init_temp("vault_blob_cut").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let file = add_cut_file(&source, &drive, "film.mov", &[b"one", b"two", b"three"]).await;
+        add_file(&source, &drive, "small.txt", b"one blob").await;
+        let (key, vault) = (key(), MemoryVaultStore::new());
+
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (4, 0));
+        cut_file(&source, &file, &[b"one", b"2", b"three"]).await;
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_already_stored), (1, 3));
+        assert_eq!(up.bytes_uploaded as usize, 1 + BLOB_SEAL_OVERHEAD);
+
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let target = Db::init_temp("vault_blob_cut_restored").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!(
+            done,
+            BlobRestoreSummary {
+                blobs_restored: 2,
+                ..Default::default()
+            },
+            "two files, however many chunks"
+        );
+        for chunk in [b"one".as_slice(), b"2", b"three", b"one blob"] {
+            assert!(has(&target, chunk).await);
+        }
+        assert!(!has(&target, b"two").await, "of the version before");
+        let again = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((again.blobs_present, again.blobs_missing), (2, 0));
+    }
+
+    /// One file is reported once, whichever and however many chunks lack. The
+    /// chunks that are here still go: another device may have the others.
+    #[tokio::test]
+    async fn a_file_that_lacks_chunks_is_one_missing_file() {
+        let source = Db::init_temp("vault_blob_cut_gap").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        add_cut_file(&source, &drive, "a", &[b"a1", b"shared", b"a3", b"a4"]).await;
+        add_cut_file(&source, &drive, "b", &[b"b1", b"shared"]).await;
+        for gone in [b"a3", b"a4"] {
+            let hash = blake3::hash(gone);
+            source
+                .kv
+                .remove(crate::db::trees::Tree::Blobs, hash.as_bytes())
+                .unwrap();
+        }
+        let (key, vault) = (key(), MemoryVaultStore::new());
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (3, 1));
+
+        let target = Db::init_temp("vault_blob_cut_gap_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((done.blobs_restored, done.blobs_missing), (1, 1));
+
+        // Three damaged chunks are two files that cannot be read.
+        for chunk in [b"a1".as_slice(), b"shared", b"b1"] {
+            let object = blob_object_key(PSEUDONYM, &blob_id_hex(&key, chunk), 0);
+            vault.put(&object, b"damaged").unwrap();
+        }
+        let target = Db::init_temp("vault_blob_cut_bad_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!(
+            (
+                done.blobs_restored,
+                done.blobs_missing,
+                done.blobs_unreadable
+            ),
+            (0, 0, 2)
+        );
+    }
+
+    /// A vault can hold a file in chunks as one blob, from before it was cut
+    /// or from a device that has it that way. That is just as good.
+    #[tokio::test]
+    async fn a_file_in_chunks_also_comes_back_as_a_whole() {
+        let source = Db::init_temp("vault_blob_cut_whole").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let file = add_file(&source, &drive, "film.mov", b"onetwo").await;
+        let (key, vault) = (key(), MemoryVaultStore::new());
+        export_blobs(&source, &drive_subject, &key, &vault).await;
+        cut_file(&source, &file, &[b"one", b"two"]).await;
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        let target = Db::init_temp("vault_blob_cut_whole_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((done.blobs_restored, done.blobs_missing), (1, 0));
+        assert!(has(&target, b"onetwo").await);
+
+        // And from there it can be backed up again.
+        let empty = MemoryVaultStore::new();
+        let up = export_blobs(&target, &drive_subject, &key, &empty).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (1, 0));
+
+        // The same bytes in a resource without chunks: that one needs the
+        // whole, also when another resource has it in chunks.
+        add_file(&source, &drive, "copy.mov", b"onetwo").await;
+        let up = export_blobs(&source, &drive_subject, &key, &empty).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_already_stored), (0, 1));
     }
 }

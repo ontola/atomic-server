@@ -262,6 +262,7 @@ void main() {
             kind: 'chat',
             occurredAt: DateTime.now().millisecondsSinceEpoch,
             read: false,
+            comment: null,
             actor: const ResourcePicture(name: 'Dora', person: true),
           ),
         ],

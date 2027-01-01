@@ -20,7 +20,8 @@ class EditProfileScreen extends StatefulWidget {
 
   /// Lets the person pick a picture; null when they cancel. Null here: the
   /// picture cannot be changed.
-  final Future<shared.ProfilePicture?> Function()? pickPicture;
+  final Future<shared.ProfilePicture?> Function(BuildContext context)?
+      pickPicture;
 
   /// Starts typing in the name field, with the present name selected.
   final bool editName;
@@ -37,6 +38,8 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
+  shared.Translate get t => shared.tOf(context);
+
   late final _name = TextEditingController(text: widget.agent.name ?? '');
   late final _description =
       TextEditingController(text: widget.agent.description ?? '');
@@ -56,7 +59,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final pick = widget.pickPicture;
     if (pick == null || _saving) return;
     try {
-      final picture = await pick();
+      final picture = await pick(context);
       if (picture == null || !mounted) return;
       setState(() {
         _picked = picture;
@@ -65,7 +68,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '$e'.replaceFirst('Bad state: ', ''));
+        setState(() => _error = '$e');
       }
     }
   }
@@ -119,10 +122,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final photoLabel = _hasPicture ? t('Change photo') : t('Add photo');
     final canSave = _name.text.trim().isNotEmpty && !_saving;
     return Scaffold(
       backgroundColor: c.bgBody,
-      appBar: AppTopBar(title: 'Profile', actions: [
+      appBar: AppTopBar(title: t('Profile'), actions: [
         TextButton(
           onPressed: canSave ? _save : null,
           child: _saving
@@ -130,23 +134,50 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   width: 16,
                   height: 16,
                   child: shared.AtomicSpinner())
-              : const Text('Save'),
+              : Text(t('Save')),
         ),
       ]),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Center(
-            child: ProfileAvatar(
-              key: ValueKey(_picked ?? _removed),
-              name: _name.text,
-              imageUrl:
-                  _picked != null || _removed ? null : widget.agent.imageUrl,
-              imageBytes: _picked != null
-                  ? _picked!.bytes
-                  : (_removed ? null : widget.agent.imageBytes),
-              emoji: widget.agent.emoji,
-              radius: 44,
+            child: Stack(
+              children: [
+                ExcludeSemantics(
+                  excluding: widget.pickPicture != null,
+                  child: ProfileAvatar(
+                    key: ValueKey(_picked ?? _removed),
+                    name: _name.text,
+                    imageUrl: _picked != null || _removed
+                        ? null
+                        : widget.agent.imageUrl,
+                    imageBytes: _picked != null
+                        ? _picked!.bytes
+                        : (_removed ? null : widget.agent.imageBytes),
+                    emoji: widget.agent.emoji,
+                    radius: 44,
+                  ),
+                ),
+                if (widget.pickPicture != null)
+                  // Over the picture, which would hide the ink.
+                  Positioned.fill(
+                    child: MergeSemantics(
+                      child: Semantics(
+                        button: true,
+                        enabled: !_saving,
+                        label: photoLabel,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            key: const Key('profile-picture'),
+                            customBorder: const CircleBorder(),
+                            onTap: _saving ? null : _pick,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (widget.pickPicture != null) ...[
@@ -160,7 +191,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: _saving ? null : _pick,
                   icon: const Icon(Icons.photo_outlined, size: 20),
-                  label: Text(_hasPicture ? 'Change photo' : 'Add photo'),
+                  label: Text(photoLabel),
                 ),
                 if (_hasPicture)
                   TextButton.icon(
@@ -169,7 +200,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         TextButton.styleFrom(minimumSize: const Size(48, 48)),
                     onPressed: _saving ? null : _remove,
                     icon: const Icon(Icons.delete_outline, size: 20),
-                    label: const Text('Remove photo'),
+                    label: Text(t('Remove photo')),
                   ),
               ],
             ),
@@ -181,8 +212,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             autofocus: widget.editName,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-                labelText: 'Name', border: OutlineInputBorder()),
+            decoration: InputDecoration(
+                labelText: t('Name'), border: const OutlineInputBorder()),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -191,10 +222,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             minLines: 3,
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-                labelText: 'Description',
+            decoration: InputDecoration(
+                labelText: t('Description'),
                 alignLabelWithHint: true,
-                border: OutlineInputBorder()),
+                border: const OutlineInputBorder()),
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
@@ -205,12 +236,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             key: const Key('profile-cancel'),
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(t('Cancel')),
           ),
           const SizedBox(height: 16),
           Text(
-            'Others see this name and description wherever you show up: '
-            'in chats, comments and the history of what you edit.',
+            t('Others see this name and description wherever you show up: '
+            'in chats, comments and the history of what you edit.'),
             style: TextStyle(color: c.textSecondary, fontSize: 13),
           ),
         ],

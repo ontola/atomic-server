@@ -27,10 +27,13 @@ class WatchTasks {
   })  : ai = ai ?? NewTaskAi(),
         agent = agent ??
             (() async => (await AtomicClient.getActiveAgent())?.subject),
-        enabled = enabled ??
-            (const bool.fromEnvironment('ATOMIC_WEAR') &&
-                !kIsWeb &&
-                defaultTargetPlatform == TargetPlatform.android);
+        enabled = enabled ?? supported;
+
+  /// Whether this build has a watch app to share the tasks with.
+  static bool get supported =>
+      const bool.fromEnvironment('ATOMIC_WEAR') &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   final WearSync wear;
   final Future<String?> Function() agent;
@@ -164,9 +167,7 @@ class WatchTasks {
               path: path,
               at: at,
               added: id,
-              // Unlike a check, it does not name whose task it is.
               apply: () async {
-                if (await agent() != owner) throw StateError('another account');
                 final isNew = await add(text, id, at);
                 if (isNew) await ai.remember(owner, id, text, at);
                 return isNew;
@@ -198,6 +199,8 @@ class WatchTasks {
     mine.sort((a, b) => a.at.compareTo(b.at));
     var changed = false;
     for (final item in mine) {
+      // Another account signed in meanwhile, and would sign these.
+      if (await agent() != owner) return;
       try {
         if (await item.apply()) changed = true;
         handled.add(item.path);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { server, useStore, type Resource } from '@tomic/react';
 import { managedFetch } from '../../helpers/managed/api';
-import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
+import { useAccountState } from '../../hooks/useAccountState';
 
 export interface EditorSeats {
   drive: string;
@@ -16,7 +16,7 @@ export interface EditorSeats {
  */
 export function useEditorSeats(target: Resource): EditorSeats | undefined {
   const store = useStore();
-  const hasAccount = useHasManagedAccount() === true;
+  const hasAccount = useAccountState().status === 'signed-in';
   const [seats, setSeats] = useState<EditorSeats>();
   const drive = target.hasClasses(server.classes.drive)
     ? target.subject

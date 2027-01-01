@@ -1,4 +1,5 @@
 import {
+  dueProperty,
   frequency,
   isResourceDone,
   isSubtask,
@@ -105,6 +106,18 @@ function progressOf(
       ...routineProgress(state.entries, state.plan, day, agent, repeatOn),
     }
   );
+}
+
+/** When the task is due, and the property that a new deadline goes to. */
+export function useTaskDue(resource: Resource) {
+  const [agent] = useCurrentAgent();
+  const today = useToday();
+  const { state } = useRoutineState(resource);
+  const [repeatOn] = useValue(resource, taskSchema.properties.repeatOn);
+  const [due] = useValue(resource, taskSchema.properties.dueDate);
+  const progress = progressOf(state, today, agent?.subject, repeatOn);
+
+  return { due: progress?.due ?? due, property: dueProperty(state?.plan) };
 }
 
 export function useTaskDone(resource: Resource) {

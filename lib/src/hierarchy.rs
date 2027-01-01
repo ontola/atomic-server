@@ -126,12 +126,23 @@ pub fn check_write<'a>(
 /// Does the Agent have the right to read / view the properties of the selected resource, or any of its parents?
 /// Throws if not allowed.
 /// Returns string with explanation if allowed.
+/// For a slot the refusal is the answer for one that is not here.
 pub fn check_read<'a>(
     store: &'a impl Storelike,
     resource: &'a Resource,
     for_agent: &'a ForAgent,
 ) -> AsyncResult<'a, AtomicResult<String>> {
-    Box::pin(check_rights(store, resource, for_agent, Right::Read))
+    Box::pin(async move {
+        check_rights(store, resource, for_agent, Right::Read)
+            .await
+            .map_err(|e| {
+                let subject = resource.get_subject();
+                if crate::identifiers::is_slot_id(subject.as_str()) {
+                    return crate::slot::not_found(subject.as_str());
+                }
+                e
+            })
+    })
 }
 
 /// Whether anyone may read `subject` who knows it: an Agent or a hashed
@@ -506,13 +517,22 @@ pub(crate) async fn drive_of_parent(
 /// its own `drive`. That stamp can be behind: moving a folder leaves the
 /// stamps of its contents as they were until their next commit.
 pub async fn current_drive(store: &impl Storelike, resource: &Resource) -> Option<crate::Subject> {
+    current_drive_with(store, resource, None).await
+}
+
+/// [`current_drive`] when some of the parents are about to be written.
+pub(crate) async fn current_drive_with(
+    store: &impl Storelike,
+    resource: &Resource,
+    staged: Option<&StagedDrives<'_>>,
+) -> Option<crate::Subject> {
     let own = resource.get_drive();
     if own.as_ref() == Some(resource.get_subject()) {
         return own;
     }
     if let Ok(parent) = resource.get(urls::PARENT) {
         let parent = crate::Subject::from(parent.to_string());
-        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, None).await {
+        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, staged).await {
             return Some(drive.into());
         }
     }
@@ -558,6 +578,35 @@ pub async fn check_append(
     check_append_inner(store, resource, for_agent)
         .await
         .map_err(|e| code_write_denial(e, Right::Append))
+}
+
+/// Whether the agent may append to `parent`, for a child that is not made yet.
+/// The parent has to be here: nothing stands in for it.
+pub(crate) async fn check_append_on(
+    store: &impl Storelike,
+    parent: &crate::Subject,
+    for_agent: &ForAgent,
+) -> AtomicResult<String> {
+    let parent = store.get_resource(parent).await?;
+    check_rights(store, &parent, for_agent, Right::Append)
+        .await
+        .map_err(|e| code_write_denial(e, Right::Append))
+}
+
+/// Whether the agent may learn that this slot exists: it can read the slot, or
+/// it may make it. A slot's id can be computed by anyone who knows its origin,
+/// so for everyone else a slot that is here has to look like one that is not.
+pub async fn may_know_slot(store: &impl Storelike, slot: &Resource, for_agent: &ForAgent) -> bool {
+    if check_read(store, slot, for_agent).await.is_ok() {
+        return true;
+    }
+    match slot.get(urls::SLOT_ORIGIN) {
+        Ok(origin) => {
+            let origin = crate::Subject::from(origin.to_string());
+            check_append_on(store, &origin, for_agent).await.is_ok()
+        }
+        Err(_) => false,
+    }
 }
 
 /// A refusal to write or append is `UNAUTHORIZED_WRITE`: the signer may not
@@ -1019,7 +1068,8 @@ fn check_rights_impl<'a, S: Storelike>(
                 }
             }
             Err(parent_err) => {
-                tracing::warn!(
+                // Once per resource that a sync leaves out, so not a warning.
+                tracing::debug!(
                     subject = %resource.get_subject(),
                     agent = %for_agent,
                     ?right,

@@ -1,9 +1,5 @@
 import { uiTheme } from '../../theme.js';
-import {
-  ComponentType,
-  ButtonHTMLAttributes,
-  AnchorHTMLAttributes,
-} from 'react';
+import { ComponentType, ButtonHTMLAttributes } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { transition } from '../../helpers/transition.js';
 import { adjustHue } from 'polished';
@@ -47,31 +43,6 @@ export const IconButton: React.FC<React.PropsWithChildren<IconButtonProps>> = ({
 
   return (
     <Comp ref={ref} color={color} size={size} {...props}>
-      {children}
-    </Comp>
-  );
-};
-
-export type IconButtonLinkProps = BaseProps &
-  AnchorHTMLAttributes<HTMLAnchorElement> & {
-    href: string;
-    ref?: React.Ref<HTMLAnchorElement | null>;
-  };
-
-export const IconButtonLink: React.FC<
-  React.PropsWithChildren<IconButtonLinkProps>
-> = ({
-  variant = IconButtonVariant.Simple,
-  color = 'inherit',
-  size = '1em',
-  ref,
-  children,
-  ...props
-}) => {
-  const Comp = ComponentMap.get(variant ?? IconButtonVariant.Simple)!;
-
-  return (
-    <Comp ref={ref} color={color!} size={size} as='a' {...props}>
       {children}
     </Comp>
   );

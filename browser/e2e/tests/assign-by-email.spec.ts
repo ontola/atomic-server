@@ -490,7 +490,8 @@ test.describe('assign by email', () => {
       .getByRole('main')
       .getByTestId('issue-row')
       .filter({ hasText: TASK });
-    await mine.getByRole('button', { name: `Reassign ${TASK}` }).click();
+    await mine.getByRole('button', { name: `Open ${TASK} menu` }).click();
+    await page.getByTestId('menu-item-reassign').click();
 
     // Nobody else is in this drive, so it asks for an address at once.
     await typeAddress(dialog);

@@ -43,9 +43,9 @@ class SharedVaultReport {
   /// Sealed bytes sent and received, without HTTP overhead.
   final BigInt bytes;
 
-  /// On the device the owner paired from: agents that still take part but
-  /// may no longer write the drive. They can read what is written until the
-  /// owner pairs again with `replace`.
+  /// On the owner's devices that took part in the pairing: agents that were
+  /// paired but may no longer write the drive. The vault is closed to them,
+  /// and they keep the key until the owner pairs again with `replace`.
   final List<String> formerWriters;
 
   const SharedVaultReport({

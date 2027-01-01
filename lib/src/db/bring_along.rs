@@ -21,7 +21,7 @@
 //! have both secrets at sign-in time (A is the agent that was signed in, B is
 //! the secret just entered). Archiving A's secret is the caller's job.
 
-use super::{trees::Tree, Db};
+use super::{kept_drives::key_of, trees::Tree, Db};
 use crate::{
     agents::{Agent, ForAgent},
     errors::AtomicResult,
@@ -49,6 +49,12 @@ fn unsynced_home_key(home: &str) -> Vec<u8> {
     format!("unsynced_home:{home}").into_bytes()
 }
 
+/// The key that marks a private drive as still coming in from a backup, so its
+/// list may be an older one.
+fn incoming_home_key(home: &str) -> Vec<u8> {
+    format!("incoming_home:{home}").into_bytes()
+}
+
 /// Hold it while changing a drive list: each write replaces the whole list, so
 /// two at once would lose one. Not reentrant.
 pub(crate) async fn lock_drive_lists() -> futures::lock::MutexGuard<'static, ()> {
@@ -67,8 +73,12 @@ fn home_of(agent: &Agent) -> AtomicResult<String> {
 impl Db {
     /// Does this device hold the private drive `home`, with the list its other
     /// devices see? False too for one that was made here because something had
-    /// to be put in it, until it is synced or turns out to have a list.
+    /// to be put in it, until it is synced or turns out to have a list, and for
+    /// one that is still coming in from a backup.
     pub fn holds_private_drive(&self, home: &str) -> bool {
+        if self.private_drive_is_incoming(home) {
+            return false;
+        }
         let Ok(stored) = self.get_resource_shallow(&home.into()) else {
             return false;
         };
@@ -85,6 +95,36 @@ impl Db {
             .insert(Tree::PluginMeta, &unsynced_home_key(home), b"1")
     }
 
+    fn private_drive_is_incoming(&self, home: &str) -> bool {
+        matches!(
+            self.kv.get(Tree::PluginMeta, &incoming_home_key(home)),
+            Ok(Some(_))
+        )
+    }
+
+    /// `home` is about to come in from a backup. That can take several rounds,
+    /// also over a restart, and until [`Self::private_drive_came_in`] its list
+    /// is not the newest: a list written on top of it would compete with the
+    /// one still to come. Does nothing when this device holds it already.
+    pub fn private_drive_is_coming_in(&self, home: &str) -> AtomicResult<()> {
+        if self.holds_private_drive(home) {
+            return Ok(());
+        }
+        self.kv
+            .insert(Tree::PluginMeta, &incoming_home_key(home), b"1")
+    }
+
+    /// All there is of `home`, the signed-in agent's private drive, came in
+    /// from its backup: it takes the drives that waited for it. Does nothing
+    /// when nothing came in, so one that was made here stays unsynced.
+    pub async fn private_drive_came_in(&self, home: &str) -> AtomicResult<()> {
+        if !self.private_drive_is_incoming(home) {
+            return Ok(());
+        }
+        self.mark_private_drive_synced(home)?;
+        self.list_waiting_drives().await
+    }
+
     /// `home` was handed to the device `node_id`, which did not have it. That
     /// the two are level later says nothing about the real one.
     pub fn private_drive_given_to(&self, home: &str, node_id: &str) -> AtomicResult<()> {
@@ -98,9 +138,10 @@ impl Db {
     /// A sync of `home` with another device completed, or its agent was made
     /// here: what this device holds is the real private drive.
     pub fn mark_private_drive_synced(&self, home: &str) -> AtomicResult<()> {
-        self.kv
-            .remove(Tree::PluginMeta, &unsynced_home_key(home))
-            .map(|_| ())
+        for key in [unsynced_home_key(home), incoming_home_key(home)] {
+            self.kv.remove(Tree::PluginMeta, &key)?;
+        }
+        Ok(())
     }
 
     fn all_waiting_drives(&self) -> BTreeMap<String, Vec<String>> {
@@ -144,7 +185,8 @@ impl Db {
     /// here. Returns whether it was neither listed nor waiting before.
     async fn list_drive_for(&self, agent: &Agent, drive: &str) -> AtomicResult<bool> {
         let (listed, home) = self.home_list_of(agent)?;
-        if home == drive || listed.iter().any(|d| d == drive) {
+        let key = key_of(drive);
+        if key_of(&home) == key || listed.iter().any(|d| key_of(d) == key) {
             return Ok(false);
         }
         self.change_waiting_drives(&home, |waiting| waiting.push(drive.to_string()))?;
@@ -177,7 +219,10 @@ impl Db {
         };
         let before = listed.len();
         for drive in &waiting {
-            if !listed.iter().any(|d| d.to_string() == *drive) {
+            if !listed
+                .iter()
+                .any(|d| key_of(&d.to_string()) == key_of(drive))
+            {
                 listed.push(drive.as_str().into());
             }
         }
@@ -288,8 +333,10 @@ impl Db {
 
     /// Lists `drive` among the signed-in agent's drives (on its private
     /// drive, signed by it), so a drive someone shared with it stays in its
-    /// drive list after it switches away. Idempotent.
+    /// drive list after it switches away. Puts back a drive that was removed
+    /// from the list. Idempotent.
     pub async fn list_drive_in_home(&self, drive: &str) -> AtomicResult<()> {
+        self.note_drive_listed(drive)?;
         self.list_drive_for(&self.get_default_agent()?, drive)
             .await?;
         Ok(())

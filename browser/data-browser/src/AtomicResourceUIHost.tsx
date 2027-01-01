@@ -1,4 +1,5 @@
 import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
+import { TaskTitle } from './components/MyTasks/TaskTitle';
 import { RowComments } from './components/CommentsPanel/CommentsPanelContainer';
 import { openTaskGuide } from './helpers/tasks/onboardingGuide';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
@@ -14,6 +15,7 @@ import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
 import { useAllDrives } from './hooks/useAllDrives';
+import { useRepairHome } from './hooks/useRepairHome';
 import { useStableSubjects } from './hooks/useStableSubjects';
 import {
   DEFAULT_VIEW_CATALOG_URL,
@@ -130,8 +132,9 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
   const store = useStore();
   const appSettings = useSettings();
   // Class pickers also search the user's other drives.
-  const { drives: allDrives } = useAllDrives();
-  const drives = useStableSubjects(allDrives);
+  const allDrives = useAllDrives();
+  useRepairHome(allDrives);
+  const drives = useStableSubjects(allDrives.drives);
   const settings = useMemo(
     () => ({ ...appSettings, drives }),
     [appSettings, drives],
@@ -167,6 +170,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       TaskTimerControl: KanbanTaskTimerControl,
       TaskListView,
       TaskFields,
+      TaskTitle,
       RowComments,
       openTaskGuide: row =>
         openTaskGuide(row, store, settings, navigateWithTransition),

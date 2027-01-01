@@ -501,11 +501,14 @@ class AtomicVaultClient {
   Future<http.Response> _storage(
     String method,
     Uri url,
-    Duration? timeout,
-    String what, {
+    Duration? timeout, {
     Map<String, String> headers = const {},
     Uint8List? bytes,
   }) async {
+    // Whole sentences, so that they can be translated (`errorTexts`).
+    final failed = method == 'PUT'
+        ? 'Uploading the backup failed'
+        : 'Downloading the backup failed';
     final request = http.Request(method, url)
       ..followRedirects = false
       ..headers.addAll(headers);
@@ -530,14 +533,16 @@ class AtomicVaultClient {
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
         e is TimeoutException
-            ? '$what took too long'
-            : '$what failed (${e.runtimeType})',
+            ? (method == 'PUT'
+                ? 'Uploading the backup took too long'
+                : 'Downloading the backup took too long')
+            : '$failed (${e.runtimeType})',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
-        '$what failed (${response.statusCode})',
+        '$failed (${response.statusCode})',
       );
     }
     return response;
@@ -556,7 +561,6 @@ class AtomicVaultClient {
       'PUT',
       url,
       transferTimeout(bytes.length),
-      'Uploading the backup',
       headers: slot._headers,
       bytes: bytes,
     );
@@ -624,7 +628,6 @@ class AtomicVaultClient {
               'GET',
               _storageUrl(urls[batch[coming.length].key]),
               null,
-              'Downloading the backup',
               // Told when it is its turn.
             )..ignore(),
           );
@@ -639,7 +642,8 @@ class AtomicVaultClient {
   }
 
   /// The agents this account is known to belong to: the identity it keeps a
-  /// recovery backup of, else those of its hosted drives. Empty when the
+  /// recovery backup of, else the one it was made with (which proved itself to
+  /// the account service), else those of its hosted drives. Empty when the
   /// account names none. The same evidence the web app goes by
   /// (`evaluateIdentityReconciliation`).
   Future<List<String>> accountAgents() async {
@@ -662,6 +666,11 @@ class AtomicVaultClient {
                   'allows it again within an hour'
               : 'The account could not be checked',
         );
+      }
+      final me = await account._request('GET', 'me');
+      if (me.statusCode == 200) {
+        final linked = account._object(me)['linked_agent'];
+        if (linked is String && linked.isNotEmpty) return [linked];
       }
       return [
         for (final e in await account.enrollments())

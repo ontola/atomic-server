@@ -366,6 +366,12 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::client_telemetry::handle),
     )
     .service(
+        web::resource("/push-devices")
+            .app_data(web::PayloadConfig::new(crate::push_devices::BODY_LIMIT))
+            .route(web::post().to(crate::push_devices::register))
+            .route(web::delete().to(crate::push_devices::unregister)),
+    )
+    .service(
         web::resource("/push/fcm/{token}")
             .guard(guard::Method(Method::POST))
             .to(crate::push_gateway::handle),
@@ -412,6 +418,18 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::form::form_page),
     )
     .service(web::resource("/ws").to(handlers::web_sockets::web_socket_handler))
+    .service(
+        web::resource("/sync-feed/{id}/feed")
+            .route(web::get().to(handlers::sync_feed::handle_feed)),
+    )
+    .service(
+        web::resource("/sync-feed/{id}/snapshot")
+            .route(web::get().to(handlers::sync_feed::handle_snapshot)),
+    )
+    .service(
+        web::resource("/sync-feed/{id}")
+            .route(web::get().to(handlers::sync_feed::handle_service_document)),
+    )
     .service(web::resource("/genesis").route(web::get().to(handlers::genesis::handle_genesis)))
     .service(web::resource("/drive-usage").to(handlers::drive_usage::handle_drive_usage))
     .service(
@@ -421,6 +439,10 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
     .service(
         web::resource("/task-activity")
             .route(web::get().to(handlers::task_activity::handle_task_activity)),
+    )
+    .service(
+        web::resource("/shared-with-me")
+            .route(web::get().to(handlers::shared_with_me::handle_shared_with_me)),
     )
     .service(
         web::resource("/history-attribution")

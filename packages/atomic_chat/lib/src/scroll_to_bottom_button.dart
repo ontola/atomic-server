@@ -1,3 +1,4 @@
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -127,6 +128,7 @@ class _ScrollToBottomButtonState extends State<ScrollToBottomButton>
         color: scheme.onPrimaryContainer,
       ),
     );
+    final t = tOf(context);
     return Positioned(
       right: 16 - 4,
       bottom: 16 - 4,
@@ -137,9 +139,15 @@ class _ScrollToBottomButtonState extends State<ScrollToBottomButton>
           scale: _scale,
           child: Semantics(
             button: true,
-            label: unseen > 0 ? '$unseen new messages' : 'Scroll to newest',
+            label: unseen == 0
+                ? t('Scroll to newest')
+                : unseen == 1
+                    ? t('1 new message')
+                    : t('{n} new messages', {'n': unseen}),
             child: Tooltip(
-              message: unseen > 0 ? '$unseen new' : 'Scroll to newest',
+              message: unseen > 0
+                  ? t('{n} new', {'n': unseen})
+                  : t('Scroll to newest'),
               child: InkResponse(
                 mouseCursor: WidgetStateMouseCursor.clickable,
                 key: const Key('scroll-to-bottom'),

@@ -61,6 +61,8 @@ export interface DashboardSpec {
   blocks: DashboardBlockSpec[];
 }
 
+type Json = Record<string, unknown>;
+
 export interface CreatedDashboard {
   dashboardSubject: string;
   /** Block title → subject, so a follow-up call can address one. */
@@ -85,25 +87,25 @@ function columnSubject(map: TableColumnMap, name: string): string | undefined {
  * Builds a whole dashboard — the resource, its blocks and their layout — in one
  * call, the way `create_table` builds a table.
  *
- * Names are resolved here rather than by the caller, and a block that names
- * something that doesn't exist is created *unconfigured* with a warning instead
- * of failing the call: a dashboard of six blocks where one column name was wrong
- * should arrive with five working blocks and a note, not as an error.
+ * Names are resolved here rather than by the caller. A block that would have
+ * nothing to show fails the call before anything is made: an assistant that was
+ * told about an empty block afterwards left it there ("Pick something to
+ * measure"). What still works without a detail comes with a warning.
  */
 export async function buildDashboardFromSpec(
   store: Store,
   spec: DashboardSpec,
   opts: { parent: string },
 ): Promise<CreatedDashboard> {
-  const dashboard = await store.newResource({
-    parent: opts.parent,
-    isA: dataBrowser.classes.dashboard,
-    propVals: { [core.properties.name]: spec.name },
-  });
-  await dashboard.save();
-
-  const blocks: Record<string, string> = {};
   const warnings: string[] = [];
+  /** Why blocks would be empty. */
+  const problems: string[] = [];
+  const planned: {
+    spec: DashboardBlockSpec;
+    kind: BlockKind;
+    propVals: Json;
+  }[] = [];
+  const blocks: Record<string, string> = {};
   const subjects: string[] = [];
   const layout: BlockPlacement[] = [];
 
@@ -139,7 +141,9 @@ export async function buildDashboardFromSpec(
     const kind: BlockKind = isBlockKind(blockSpec.kind)
       ? blockSpec.kind
       : 'text';
-    const propVals: Record<string, unknown> = {
+    const missing = (what: string) =>
+      problems.push(`"${blockSpec.title}": ${what}`);
+    const propVals: Json = {
       [core.properties.name]: blockSpec.title,
       [dataBrowser.properties.blockKind]: kind,
     };
@@ -149,14 +153,12 @@ export async function buildDashboardFromSpec(
         propVals[core.properties.description] = blockSpec.text;
       }
     } else if (!blockSpec.table) {
-      warnings.push(`"${blockSpec.title}": needs a table, so it is empty.`);
+      missing('needs a `table`.');
     } else {
       const table = await store.getResource(blockSpec.table);
 
       if (table.error) {
-        warnings.push(
-          `"${blockSpec.title}": could not read table ${blockSpec.table}, so it is empty.`,
-        );
+        missing(`could not read table ${blockSpec.table}.`);
       } else {
         propVals[dataBrowser.properties.blockSource] = table.subject;
 
@@ -174,21 +176,18 @@ export async function buildDashboardFromSpec(
           }
         }
 
-        if (blockSpec.measure && (kind === 'stat' || kind === 'chart')) {
-          const aggregate = resolveMeasure(blockSpec, map, view, warnings);
+        if (kind === 'stat' || kind === 'chart') {
+          const aggregate = resolveMeasure(blockSpec, map, view);
 
-          if (aggregate) {
-            propVals[dataBrowser.properties.blockAggregate] = aggregate;
-          }
+          if (typeof aggregate === 'string') missing(aggregate);
+          else propVals[dataBrowser.properties.blockAggregate] = aggregate;
         }
 
         if (kind === 'create') {
           const button = blockSpec.button;
 
           if (!button) {
-            warnings.push(
-              `"${blockSpec.title}": a button block needs a \`button\`, so it is empty.`,
-            );
+            missing('needs a `button`.');
           } else {
             propVals[dataBrowser.properties.blockQuickAdd] = {
               label: button.label,
@@ -228,7 +227,11 @@ export async function buildDashboardFromSpec(
           }
         }
 
-        if (kind === 'chart' && blockSpec.chartBy) {
+        if (kind === 'chart' && !blockSpec.chartBy) {
+          missing(
+            `needs \`chartBy\`, like {"column":${JSON.stringify(map.columns[0]?.name ?? 'name')}}.`,
+          );
+        } else if (kind === 'chart' && blockSpec.chartBy) {
           const field = columnSubject(map, blockSpec.chartBy.column);
 
           if (field) {
@@ -238,14 +241,29 @@ export async function buildDashboardFromSpec(
               granularity: blockSpec.chartBy.bucket ?? 'exact',
             };
           } else {
-            warnings.push(
-              `"${blockSpec.title}": no column called "${blockSpec.chartBy.column}" to group by.`,
-            );
+            missing(noColumn(blockSpec.chartBy.column, map));
           }
         }
       }
     }
 
+    planned.push({ spec: blockSpec, kind, propVals });
+  }
+
+  if (problems.length > 0) {
+    throw new Error(
+      `No dashboard was made, as some blocks would be empty. ${problems.join(' ')}`,
+    );
+  }
+
+  const dashboard = await store.newResource({
+    parent: opts.parent,
+    isA: dataBrowser.classes.dashboard,
+    propVals: { [core.properties.name]: spec.name },
+  });
+  await dashboard.save();
+
+  for (const { spec: blockSpec, kind, propVals } of planned) {
     const created = await store.newResource({
       parent: dashboard.subject,
       isA: dataBrowser.classes.block,
@@ -279,39 +297,27 @@ export async function buildDashboardFromSpec(
   return { dashboardSubject: dashboard.subject, blocks, warnings };
 }
 
+const noColumn = (name: string, map: TableColumnMap) =>
+  `no column called "${name}". Its columns: ${map.columns.map(column => column.name).join(', ')}.`;
+
 /**
- * "sum of Amount" → an aggregate spec. A computed column is matched by its label
- * on the block's view, because that is the only place it is declared.
+ * "sum of Amount" → an aggregate spec, or what is wrong with it. A computed
+ * column is matched by its label on the block's view, because that is the only
+ * place it is declared.
  */
 function resolveMeasure(
-  blockSpec: DashboardBlockSpec,
+  { measure }: DashboardBlockSpec,
   map: TableColumnMap,
   view: Resource | undefined,
-  warnings: string[],
-): Record<string, string> | undefined {
-  const measure = blockSpec.measure;
-
-  if (!measure) {
-    return undefined;
-  }
-
-  if (measure.function === 'count') {
-    return { function: 'count' };
-  }
-
-  if (!measure.column) {
-    warnings.push(
-      `"${blockSpec.title}": ${measure.function} needs a column to measure.`,
-    );
-
-    return undefined;
-  }
+): Record<string, string> | string {
+  if (!measure) return 'needs `measure`, like {"function":"count"}.';
+  if (measure.function === 'count') return { function: 'count' };
+  if (!measure.column)
+    // @wc-ignore
+    return `${measure.function} needs a column to measure.`;
 
   const property = columnSubject(map, measure.column);
-
-  if (property) {
-    return { function: measure.function, property };
-  }
+  if (property) return { function: measure.function, property };
 
   const wanted = measure.column.toLowerCase();
   const derived = parseDerivedColumnSpecs(
@@ -320,15 +326,7 @@ function resolveMeasure(
     column => column.id === wanted || column.label.toLowerCase() === wanted,
   );
 
-  if (derived) {
-    return { function: measure.function, derived: derived.id };
-  }
-
-  warnings.push(
-    `"${blockSpec.title}": no column called "${measure.column}"${
-      view ? ` on the table or computed by "${view.title}"` : ''
-    }.`,
-  );
-
-  return undefined;
+  return derived
+    ? { function: measure.function, derived: derived.id }
+    : noColumn(measure.column, map);
 }

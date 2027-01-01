@@ -66,37 +66,6 @@ export const PROPERTIES = {
   loroUpdate: 'https://atomicdata.dev/properties/loroUpdate',
 } as const;
 
-/**
- * Click "Page edit" on a website resource, waiting as long as the draft build
- * behind it can take.
- *
- * That button is `disabled={!draft || busy || refreshing || !!problem}`
- * (`WebsitePage.tsx`), and `refreshing` stays true until the page's effect has
- * read the website config and run `buildWebsiteArtifact`. So the click is not a
- * click, it is a wait on that build, and it was sitting on Playwright's 10 s
- * ACTION default rather than on any assertion budget.
- *
- * Measured on this container (4 cores, so a four-worker round is oversubscribed),
- * over the website specs at four workers:
- *
- *     website-inline-content.spec.ts   3708 to 9170 ms   (n=8)
- *     website-inline-fixture.ts        1235 to 7629 ms   (n=11)
- *
- * 9170 ms is 91% of the old budget, and a further round blew past it outright:
- * `locator.click: Timeout 10000ms exceeded`, the element `disabled` for all
- * fifteen retries. A CI shard runs ~71 tests against one server with three other
- * shards alongside, so 91% locally is not a budget at all.
- *
- * 30 s is ~3x the worst sample, matching the wait in `waitForSynced` below.
- * `website.spec.ts`'s own "Page edit" click needs none of this and is left alone:
- * it happens after a release round-trip, by which time the draft is long settled,
- * and it measures 109 to 203 ms (2%) over the same eight rounds.
- */
-export const clickPageEdit = (page: Page) =>
-  page
-    .getByRole('button', { name: 'Page edit', exact: true })
-    .click({ timeout: 30_000 });
-
 export const SERVER_URL = process.env.SERVER_URL || 'http://localhost:9883';
 export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:6747';
 
@@ -193,10 +162,15 @@ export async function browserDay(page: Page, offset = 0) {
     return {
       /** `YYYY-MM-DD`, what a date input takes. */
       iso: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-      /** "16 Dec", how the app shows it. */
+      /** "16 Dec", how the app shows it; with the year when it is not this
+       * year ("2 Jan 2027"). */
       short: date.toLocaleDateString(undefined, {
         day: 'numeric',
         month: 'short',
+        year:
+          date.getFullYear() === new Date().getFullYear()
+            ? undefined
+            : 'numeric',
       }),
       /** Of today, not of the day: Sunday is 0. */
       todayWeekday: new Date().getDay(),
@@ -1442,6 +1416,113 @@ export async function createFromCatalog(page: Page, title: string) {
   }
 }
 
+/**
+ * Asks for a new app and waits for its frame.
+ *
+ * The first app on a drive materializes that drive's plugin schema before
+ * anything can render: `createApp` calls `ensureSchema(pluginSchema())`, which
+ * is nineteen properties and classes, each its own resource. The browser sends
+ * those writes together, but the server applies commits one at a time, so the
+ * step costs what nineteen sequential writes cost. That is the same wait
+ * `newPlugin` in plugins.spec.ts documents: measured against a debug build,
+ * 5.2s on a fresh store and around 11s once the suite's shared store holds a
+ * handful of drives, which is where the app specs run. The suite's 10s default
+ * was never a budget this step could meet on CI hardware, and it is what made
+ * every app test fail there while passing on a clean laptop.
+ *
+ * So the wait is widened here rather than for the whole suite, and the test
+ * gets room for the part that comes after it. The wait is the symptom; making
+ * the schema cheaper to create is its own change.
+ */
+export async function newApp(page: Page) {
+  // `test.setTimeout` applies to the RUNNING TEST, not to the function it is
+  // written in, so a bare call here would overwrite whatever the caller asked
+  // for, downward and without an error. `newPlugin` in `plugins.spec.ts` was
+  // the same shape and did exactly that: its sidebar test declared 240s two
+  // lines before calling it, ran on 120s, and died at a wall it had itself
+  // raised. Nothing in this file declares a budget today, which is the only
+  // reason this one was harmless, and that stops being true the first time
+  // someone adds one.
+  //
+  // So raise, never lower. Playwright uses 0 for "no timeout", so that case is
+  // left alone rather than handed a ceiling it deliberately removed; a bare
+  // `Math.max` here would be the same bug pointing the other way.
+  const currentTimeout = test.info().timeout;
+
+  // 180s, raised with `createFromCatalog`'s own ceiling. That step may now
+  // wait 90s and the frame below it another 45s, so a 120s wall could expire
+  // while a budget underneath it still had room — and a wall failure names
+  // whichever assertion happened to be in flight, not the step that ran long.
+  // The wall has to stay above what the budgets under it can spend, or they
+  // cannot fire and say so themselves.
+  if (currentTimeout !== 0 && currentTimeout < 180000) test.setTimeout(180000);
+  await createFromCatalog(page, 'App');
+  await expect(
+    page.getByRole('main').locator('iframe[title="App"]'),
+  ).toBeVisible({ timeout: 45000 });
+}
+
+/**
+ * Replaces the source of the app on screen, through `window.store`.
+ *
+ * The entry point is a child of the app and the source property is drive-local
+ * with no fixed subject, so both are found by value rather than by a path this
+ * test would then have to keep up with.
+ */
+export async function setAppSource(page: Page, source: string) {
+  await page.evaluate(async (next: string) => {
+    const store = (
+      window as unknown as {
+        store: {
+          getResource(s: string): Promise<{
+            getPropVals(): Record<string, unknown>;
+            set(p: string, v: unknown): Promise<void>;
+            save(): Promise<unknown>;
+          }>;
+          notifyAppCodeSaved(
+            app: string,
+            code: string,
+            previous?: string,
+          ): Promise<void>;
+        };
+      }
+    ).store;
+
+    const subject = decodeURIComponent(
+      new URL(location.href).searchParams.get('subject')!,
+    );
+    const app = await store.getResource(subject);
+
+    for (const value of Object.values(app.getPropVals())) {
+      if (typeof value !== 'string' || !value.includes(':')) continue;
+
+      const child = await store.getResource(value).catch(() => undefined);
+
+      if (!child) continue;
+
+      const found = Object.entries(child.getPropVals()).find(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === 'string' &&
+          entry[1].includes('export async function view'),
+      );
+
+      if (!found) continue;
+
+      const [sourceProp, previous] = found;
+
+      await child.set(sourceProp, next);
+      await child.save();
+      // As the code editor does: this person changed code they had agreed to,
+      // so the app opens without asking again.
+      await store.notifyAppCodeSaved(subject, next, previous);
+
+      return;
+    }
+
+    throw new Error('could not find the app’s entry point');
+  }, source);
+}
+
 export async function newResource(klass: string, page: Page) {
   await openNewResourcePage(page);
 
@@ -2038,6 +2119,7 @@ export async function waitForRowsMaterialized(page: Page, timeoutMs = 15_000) {
         'https://atomicdata.dev/properties/parent',
         'https://atomicdata.dev/properties/drive',
         'https://atomicdata.dev/properties/genesis',
+        'https://atomicdata.dev/properties/createdAt',
       ]);
       const stillVirtual = resources.some(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

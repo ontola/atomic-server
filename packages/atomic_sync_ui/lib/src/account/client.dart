@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
+import '../strings.dart' show Translate, tEn;
 import 'identity_handback.dart';
 
 part 'vault_backup.dart';
@@ -14,6 +15,33 @@ part 'vault_backup.dart';
 class AtomicBotCheckRequired extends StateError {
   AtomicBotCheckRequired(super.message);
 }
+
+/// No answer from the provider: a lost connection or a timeout. A [StateError]
+/// with a sentence fit to show.
+class AtomicProviderUnreachable extends StateError {
+  AtomicProviderUnreachable(super.message);
+}
+
+/// The code in the sign-in email expired, was used or was guessed wrong too
+/// often: only a new email helps. The link in the old one may still work. A
+/// [StateError] with a sentence fit to show.
+class AtomicEmailCodeSpent extends StateError {
+  AtomicEmailCodeSpent(super.message);
+}
+
+/// What makes the code in a sign-in email usable by this app and nowhere else
+/// (see [AtomicAccountClient.requestEmailCode]). With the code it opens a
+/// session, so it is kept in memory only and never printed.
+class AtomicEmailCodeRequest {
+  const AtomicEmailCodeRequest._(this._secret);
+  final String _secret;
+}
+
+/// An identity that can prove itself: [sign] signs a message as [subject].
+typedef AtomicAgentSigner = ({
+  String subject,
+  Future<String> Function(String message) sign
+});
 
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
@@ -86,6 +114,7 @@ class AtomicAccountClient {
   void forgetSession() {
     _token = null;
     _cookie = null;
+    _handedBack = null;
   }
 
   /// An agent as the portal names it. An older secret spells its agent as a
@@ -158,6 +187,10 @@ class AtomicAccountClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError(_errorOf(response) ?? 'Could not sign in with the link');
     }
+    _keepSessionOf(response);
+  }
+
+  void _keepSessionOf(http.Response response) {
     final cookie = _sessionCookieOf(response);
     if (cookie == null) {
       throw StateError('The portal did not start a session');
@@ -168,12 +201,77 @@ class AtomicAccountClient {
 
   /// Request the portal's normal email link without starting device pairing.
   /// Throws [AtomicBotCheckRequired] when only the portal's page can send it.
+  ///
+  /// The email has only a link. An app that shows a field for the code asks
+  /// with [requestEmailCode] instead.
   Future<void> requestEmailSignIn(String email) async {
-    final response = await _request('POST', 'signup',
-        authenticated: false, body: {'email': email.trim()});
+    await _requestEmail({'email': email.trim()});
+  }
+
+  /// As [requestEmailSignIn], with a 6-digit code next to the link, for an app
+  /// that has a field to type it in ([loginWithEmailCode]). Null when this
+  /// portal mails no codes: then the email has only the link.
+  ///
+  /// With [agent] the account signs in as that identity too, as
+  /// [signUpWithAgent] arranges it.
+  Future<AtomicEmailCodeRequest?> requestEmailCode(String email,
+      {AtomicAgentSigner? agent}) async {
+    final answer = await _requestEmail({
+      'email': email.trim(),
+      'code': true,
+      if (agent != null) 'agent': await _agentProof(agent),
+    });
+    Object? request;
+    try {
+      final json = jsonDecode(answer);
+      if (json is Map) request = json['code_request'];
+    } on FormatException {
+      // The email is on its way all the same.
+    }
+    return request is String && request.isNotEmpty
+        ? AtomicEmailCodeRequest._(request)
+        : null;
+  }
+
+  Future<String> _requestEmail(Map<String, dynamic> body) async {
+    final response =
+        await _request('POST', 'signup', authenticated: false, body: body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _signupRefusal(response, 'Could not send the email');
     }
+    return response.body;
+  }
+
+  /// Signs in with the [code] from the email that [request] asked for, and
+  /// keeps the session, as [loginWithLinkToken] does for the link. Throws an
+  /// [AtomicEmailCodeSpent] when the code is no use anymore, and a
+  /// [StateError] with a sentence fit to show for a wrong code or a portal
+  /// that cannot be reached; the person can then try again.
+  Future<void> loginWithEmailCode(
+      AtomicEmailCodeRequest request, String code) async {
+    final response = await _request('POST', 'login/code',
+        authenticated: false,
+        body: {'code_request': request._secret, 'code': code});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // A refused code is told in our own words, which are translated; the
+      // portal only knows English.
+      if (response.statusCode == 410) {
+        throw AtomicEmailCodeSpent(
+            'This code no longer works. Ask for a new email.');
+      }
+      if (response.statusCode == 401) {
+        throw StateError(
+            'That code is not right. Check the email and try again.');
+      }
+      String? said;
+      try {
+        said = _errorOf(response);
+      } on FormatException {
+        // Not the portal's own answer; say it in our words.
+      }
+      throw StateError(said ?? 'Could not sign in with the code');
+    }
+    _keepSessionOf(response);
   }
 
   /// Asks the portal to create an account for [email] whose identity is the
@@ -184,26 +282,10 @@ class AtomicAccountClient {
   /// null. Throws a [StateError] with the portal's own words when it refuses.
   Future<String?> signUpWithAgent(String email, String agentSubject,
       Future<String> Function(String message) sign) async {
-    final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false,
-        body: {'agent_subject': _agentName(agentSubject)});
-    final challenge = _decode(issued.body);
-    if (issued.statusCode != 200 ||
-        challenge is! Map ||
-        challenge['nonce'] is! String ||
-        challenge['challenge'] is! String) {
-      throw StateError(_errorOf(issued) ?? 'Could not start the sign-up');
-    }
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final signature = await sign('${challenge['challenge']} $timestamp');
     final response =
         await _request('POST', 'signup', authenticated: false, body: {
       'email': email.trim(),
-      'agent': {
-        'nonce': challenge['nonce'],
-        'timestamp': timestamp,
-        'signature': signature,
-      },
+      'agent': await _agentProof((subject: agentSubject, sign: sign)),
     });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _signupRefusal(response, 'Could not create the account');
@@ -212,6 +294,26 @@ class AtomicAccountClient {
     return json is Map && json['magic_link'] is String
         ? json['magic_link'] as String
         : null;
+  }
+
+  /// Proves to the portal that [agent] asks, by signing its challenge.
+  Future<Map<String, dynamic>> _agentProof(AtomicAgentSigner agent) async {
+    final issued = await _request('POST', 'auth/agent/challenge',
+        authenticated: false,
+        body: {'agent_subject': _agentName(agent.subject)});
+    final challenge = _decode(issued.body);
+    if (issued.statusCode != 200 ||
+        challenge is! Map ||
+        challenge['nonce'] is! String ||
+        challenge['challenge'] is! String) {
+      throw StateError(_errorOf(issued) ?? 'Could not start the sign-up');
+    }
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'nonce': challenge['nonce'],
+      'timestamp': timestamp,
+      'signature': await agent.sign('${challenge['challenge']} $timestamp'),
+    };
   }
 
   StateError _signupRefusal(http.Response response, String fallback) {
@@ -259,20 +361,22 @@ class AtomicAccountClient {
           .timeout(timeout);
     } catch (e) {
       // Network exceptions can contain the polling URL, including device_code.
-      throw StateError(unreachable(e));
+      throw AtomicProviderUnreachable(unreachable(e));
     }
   }
 
   /// A bearer token needs nothing more. A cookie session also names the portal
   /// as `Origin`, which the portal requires of cookie-authenticated writes.
-  void _authorize(http.BaseRequest req) {
-    if (_token != null) {
-      req.headers['Authorization'] = 'Bearer $_token';
-    } else {
-      req.headers['Cookie'] = 'session_token=$_cookie';
-      req.headers['Origin'] = origin.toString().replaceAll(RegExp(r'/$'), '');
-    }
-  }
+  void _authorize(http.BaseRequest req) => req.headers.addAll(authHeaders());
+
+  /// The headers that carry the session, for a connection this client does
+  /// not make itself ([liveVoiceUrl]). A credential: only for [origin].
+  Map<String, String> authHeaders() => _token != null
+      ? {'Authorization': 'Bearer $_token'}
+      : {
+          'Cookie': 'session_token=$_cookie',
+          'Origin': origin.toString().replaceAll(RegExp(r'/$'), ''),
+        };
 
   dynamic _decode(String body) {
     try {
@@ -334,6 +438,11 @@ class AtomicAccountClient {
     _handedBack = null;
     return identity;
   }
+
+  /// [recoverIdentity], kept for [takeHandedBackIdentity]: after a sign-in
+  /// that gives only a session, such as [loginWithEmailCode].
+  Future<void> recoverForHandback() async =>
+      _handedBack = await recoverIdentity();
 
   Future<AtomicLinkProgress> pollLink(AtomicDeviceLink request) async {
     if (request.origin != origin) {
@@ -524,6 +633,22 @@ class AtomicAccountClient {
   /// session is not valid (401).
   Future<Map<String, dynamic>?> voiceStatus() async {
     final response = await _request('GET', 'ai/voice/status');
+    if (response.statusCode == 404 || response.statusCode == 401) return null;
+    return _object(response);
+  }
+
+  /// The WebSocket of a live voice call (GPT-Live, relayed by the portal and
+  /// paid from the account's credits), with [authHeaders].
+  Uri get liveVoiceUrl => origin.replace(
+      // Plain only where the account itself is (a portal in development).
+      scheme: origin.isScheme('http') ? 'ws' : 'wss',
+      path: '/api/ai/live');
+
+  /// Whether the account may make live voice calls (`enabled`), what they cost
+  /// (`credits_per_minute`) and the credits left (`remaining_micros`). Null
+  /// when the portal offers none (404) or the session is not valid (401).
+  Future<Map<String, dynamic>?> liveVoiceStatus() async {
+    final response = await _request('GET', 'ai/live/status');
     if (response.statusCode == 404 || response.statusCode == 401) return null;
     return _object(response);
   }
@@ -794,9 +919,12 @@ class AtomicNoAssistedRecovery implements Exception {
   const AtomicNoAssistedRecovery(
       [this.reason = "This account's backup can't be opened in the app yet."]);
 
-  @override
-  String toString() => '$reason Paste your Atomic secret, or open your '
+  /// What to do about it, for after the [reason].
+  static const advice = 'Paste your Atomic secret, or open your '
       'identity once in the web app of your account and try again.';
+
+  @override
+  String toString() => '$reason $advice';
 }
 
 class AtomicDeviceLink {
@@ -888,11 +1016,15 @@ class AtomicAiModel {
   String get name => label.isEmpty ? id : label;
 
   /// `$0.5 in, $3 out per 1M tokens`; empty when no price is given.
-  String get priceHint {
+  String get priceHint => priceHintIn(tEn);
+
+  /// [priceHint] in the language of [t].
+  String priceHintIn(Translate t) {
     if (maxPrompt <= 0 && maxCompletion <= 0) return '';
     String usd(double v) =>
         '\$${v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}';
-    return '${usd(maxPrompt)} in, ${usd(maxCompletion)} out per 1M tokens';
+    return t('{input} in, {output} out per 1M tokens',
+        {'input': usd(maxPrompt), 'output': usd(maxCompletion)});
   }
 }
 

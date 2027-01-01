@@ -11,6 +11,7 @@
   },
   "include": [
     "./tests",
+    "./live",
     "playwright.config.ts",
     "./global.d.ts",
     "./scripts/owned-process.d.mts"

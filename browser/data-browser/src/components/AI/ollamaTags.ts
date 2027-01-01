@@ -2,6 +2,9 @@ export type OllamaModel = {
   name: string;
   model: string;
   size?: number;
+  digest?: string;
+  /** What the model can do, such as `tools`. Unknown on older Ollamas. */
+  capabilities?: string[];
   details?: {
     format?: string;
     parent_model?: string;

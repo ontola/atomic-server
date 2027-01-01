@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_parts.dart';
+import 'live/live_voice.dart';
 import 'models.dart';
 import 'web_tool_bridge.dart';
 
@@ -176,10 +177,12 @@ class HostedAi {
     required Future<Map<String, dynamic>> Function() enable,
     this.transcribe,
     this.voiceStatus,
+    this.live,
     this.ownKey = false,
     this.acceptsImages = false,
     this.portal,
     this.loadModels,
+    this.maxToolRounds = maxSteps,
   })  : assert(
             stream != null || completions != null || chatCompletions != null),
         _stream = stream,
@@ -197,6 +200,9 @@ class HostedAi {
   /// The account's voice status (`enabled`, `remaining_micros`); null result
   /// when the portal offers none.
   final Future<Map<String, dynamic>?> Function()? voiceStatus;
+
+  /// Live voice calls; null when not offered.
+  final LiveVoice? live;
 
   /// The AI is the person's own provider key, not the account: voice input
   /// is then transcribed through it too and costs no credits.
@@ -218,9 +224,13 @@ class HostedAi {
   static const maxHistoryMessages = 40;
   static const maxHistoryChars = 24000;
 
-  /// The most rounds of tool calls in one answer (as the web app's hosted
-  /// chat).
+  /// The most rounds of tool calls in one answer, unless the host sets
+  /// [maxToolRounds] (as the web app's hosted chat).
   static const maxSteps = 8;
+
+  /// The most rounds of tool calls in one answer. Building an app with several
+  /// tables can take more than [maxSteps]; every round costs credits.
+  final int maxToolRounds;
 
   /// How long a tool call may take before it is given up (the model is told).
   static Duration toolTimeout = const Duration(seconds: 60);
@@ -235,7 +245,8 @@ class HostedAi {
   /// opens, so this is only felt on a cold page). After this the request goes
   /// with the short prompt and the built-in tools, an [AiNotice] says the
   /// web tools are missing, and the web ones are used from the next step or
-  /// answer on if they come up.
+  /// answer on if they come up. Later answers do not wait again until they
+  /// did.
   static Duration webGrace = const Duration(seconds: 10);
 
   /// The web chat's search tool: when the web app lacks it, the answer has
@@ -295,23 +306,40 @@ class HostedAi {
 
   /// What the person agrees to before the AI is used: what is sent, and to
   /// whom. The route is OpenRouter for both the account (which adds its own
-  /// server in between) and an own key; voice goes to the model each uses for
-  /// transcription.
-  String get consentText {
+  /// server in between) and an own key; recordings go to the model each uses
+  /// for transcription, a live voice call to GPT-Live. For that the account's
+  /// server can also go straight to OpenAI ([LiveVoiceStatus.direct]).
+  String get consentText => consentTextIn(shared.tEn);
+
+  /// [consentText] in the language of [t].
+  String consentTextIn(shared.Translate t) {
     final company = modelCompany(model);
-    final by = company == null
-        ? 'the company that runs the model picked for you'
-        : 'the company that runs the chosen model (now $company)';
-    const what = 'Your messages, the files you add and what the assistant '
-        'reads in your drives to answer';
-    const search = 'Web searches go to Exa.';
-    return ownKey
-        ? '$what are sent to OpenRouter with your key, and from there to $by. '
-            'Voice recordings go through OpenRouter to Google. $search '
-            'OpenRouter bills your key.'
-        : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
-            'there to OpenRouter, and then to $by. Voice recordings go the '
-            "same way to OpenAI. $search This uses your account's credits.";
+    final args = {
+      'company': company,
+      'provider': portal?.host ?? t('your account provider'),
+    };
+    final search = t('Web searches go to Exa.');
+    if (ownKey) {
+      return [
+        company == null
+            ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.')
+            : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).',
+                args),
+        t('Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.'),
+        search,
+        t('OpenRouter bills your key.'),
+      ].join(' ');
+    }
+    return [
+      company == null
+          ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.',
+              args)
+          : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).',
+              args),
+      t('Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.'),
+      search,
+      t("This uses your account's credits."),
+    ].join(' ');
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).
@@ -422,12 +450,13 @@ class HostedAi {
   /// Credits left, in the provider's unit; null when it does not say.
   int? get remaining => (status['remaining_micros'] as num?)?.toInt();
 
-  /// Where more credits are bought (the portal's dashboard, as the web app
-  /// links it); null when the portal is not known or this app may not link to
-  /// it ([mayLinkToPurchases]). Offered even when
+  /// Where more credits are bought (a tab of the portal's dashboard, as the
+  /// web app links it); null when the portal is not known or this app may not
+  /// link to it ([mayLinkToPurchases]). Offered even when
   /// `purchases_enabled` is false: the dashboard then explains why.
-  Uri? get creditsUrl =>
-      mayLinkToPurchases ? portal?.replace(path: '/dashboard') : null;
+  Uri? get creditsUrl => mayLinkToPurchases
+      ? portal?.replace(path: '/dashboard', query: 'tab=ai')
+      : null;
 
   /// Whether [error] says the account has no credits left (the portal's own
   /// words, as the web app matches them).
@@ -512,7 +541,7 @@ class HostedAi {
 
   /// The answer to [history] (oldest first): its text as it is written, and
   /// each call to one of [tools] as it starts and ends. Calls are run here,
-  /// and the model goes on with their results, at most [maxSteps] rounds.
+  /// and the model goes on with their results, at most [maxToolRounds] rounds.
   ///
   /// [context], when given, is sent as a second system message ahead of the
   /// history: resources the person attached. It is not part of the chat.
@@ -542,12 +571,16 @@ class HostedAi {
         bridge != null && _completions != null ? _prepare(bridge) : null;
     if (webState != null) {
       var web = webState.ready;
-      if (web == null && webGrace > Duration.zero) {
+      if (web == null && !webState.missed && webGrace > Duration.zero) {
         // Not ready: wait a moment at most (a warm page answers at once).
         web = await webState.future.timeout(webGrace, onTimeout: () => null);
+        webState.missed = web == null;
       }
-      final ownSearch = builtIn.any((t) => t.name == webSearchTool);
-      if (web != null && !_hasSearch(web) && !ownSearch) {
+      // The page's web search is not missed: the device has its own, or the
+      // host left it out.
+      final searchSettled = builtIn.any((t) => t.name == webSearchTool) ||
+          bridge is SelectedToolBridge && !bridge.names.contains(webSearchTool);
+      if (web != null && !_hasSearch(web) && !searchSettled) {
         // The page adds web search once its MCP server connects, which can
         // be after it was first read: read it again before going without.
         _refreshWeb(bridge!);
@@ -561,9 +594,9 @@ class HostedAi {
         usedWeb = true;
         webReady = true;
       }
-      if (web == null || !(_hasSearch(web) || ownSearch)) {
+      if (web == null || !(_hasSearch(web) || searchSettled)) {
         yield AiNotice(
-            ownSearch ? webToolsUnavailableNotice : webUnavailableNotice);
+            searchSettled ? webToolsUnavailableNotice : webUnavailableNotice);
       }
     }
     final system = [
@@ -592,6 +625,7 @@ class HostedAi {
       ...system,
       for (final e in recent) ..._wire(e),
     ];
+    _tellTime(messages, DateTime.now());
     var defs = tools.isEmpty ? null : [for (final t in tools) t.definition];
     debugPrint('[ai] sending ${messages.length} messages '
         '(${recent.length} of ${history.length} of the chat, '
@@ -599,7 +633,7 @@ class HostedAi {
     var calledTools = false;
     var chunks = 0;
     try {
-      for (var step = 0; step < maxSteps; step++) {
+      for (var step = 0; step < maxToolRounds; step++) {
         if (webState != null && !usedWeb) {
           // The page became ready meanwhile: its tools and prompt from here on.
           final web = webState.ready;
@@ -614,21 +648,37 @@ class HostedAi {
         }
         final text = StringBuffer();
         final calls = <_Call>[];
+        // Gemini's signatures of its thinking: without them it loses its place
+        // after a tool call. They go back as they came (OpenRouter's
+        // "preserving reasoning"); the web chat does this for every model.
+        final thoughts = <Map>[];
+        var came = false;
         debugPrint(
             '[ai-perf] step $step request sent +${clock.elapsedMilliseconds}ms '
             '(web tools ${usedWeb ? 'on' : webReady ? 'on' : 'off'})');
         await for (final chunk in _complete(messages, defs, chat?.call())) {
-          if (chunks++ == 0) {
-            debugPrint('[ai-perf] first chunk +${clock.elapsedMilliseconds}ms');
+          chunks++;
+          if (!came) {
+            came = true;
+            debugPrint('[ai-perf] step $step first chunk '
+                '+${clock.elapsedMilliseconds}ms');
           }
           // The last chunk has no choices, only what the request used.
           final usage = chunk['usage'];
           final used = usage is Map ? AiUsage.fromJson(usage) : null;
-          if (used != null) yield used;
+          if (used != null) {
+            debugPrint('[ai-perf] step $step used ${_tokens(usage)}');
+            yield used;
+          }
           final choices = chunk['choices'];
           if (choices is! List || choices.isEmpty) continue;
           final delta = (choices.first as Map)['delta'];
           if (delta is! Map) continue;
+          if (delta['reasoning_details'] case final List details) {
+            thoughts.addAll(details
+                .whereType<Map>()
+                .where((d) => '${d['format']}'.startsWith('google-gemini')));
+          }
           final content = delta['content'];
           if (content is String && content.isNotEmpty) {
             text.write(content);
@@ -654,7 +704,9 @@ class HostedAi {
                 'function': {'name': c.name, 'arguments': c.args.toString()},
               },
           ],
+          if (thoughts.isNotEmpty) 'reasoning_details': thoughts,
         });
+        final toolsFrom = clock.elapsedMilliseconds;
         for (final c in calls) {
           final raw = c.args.toString();
           final input = _decodeArgs(raw);
@@ -694,6 +746,8 @@ class HostedAi {
             'content': result,
           });
         }
+        debugPrint('[ai-perf] step $step ${calls.length} tool calls took '
+            '${clock.elapsedMilliseconds - toolsFrom}ms');
         yield const AiStepFinished();
       }
     } finally {
@@ -705,6 +759,16 @@ class HostedAi {
         _refreshWeb(bridge);
       }
     }
+  }
+
+  /// How much of a request was read from the cache, and thought about.
+  static String _tokens(Map usage) {
+    Object? of(String key, String part) =>
+        usage[key] is Map ? (usage[key] as Map)[part] ?? 0 : '?';
+    return '${usage['prompt_tokens']} tokens in '
+        '(${of('prompt_tokens_details', 'cached_tokens')} cached), '
+        '${usage['completion_tokens']} out '
+        '(${of('completion_tokens_details', 'reasoning_tokens')} thinking)';
   }
 
   static bool _hasSearch(_WebSetup web) =>
@@ -919,29 +983,87 @@ class HostedAi {
     return out;
   }
 
+  /// Tells the model [now], in the person's own time zone, at the end of the
+  /// latest user message. Not in the system prompt: providers cache a request
+  /// from its start up to the first difference, and the web app's prompt is
+  /// kept between answers. The web chat does the same (`currentTime.ts`).
+  static void _tellTime(List<Map<String, dynamic>> messages, DateTime now) {
+    final at = messages.lastIndexWhere((m) => m['role'] == 'user');
+    if (at < 0) return;
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    String two(int n) => '$n'.padLeft(2, '0');
+    final offset = now.timeZoneOffset;
+    final minutes = offset.inMinutes.abs();
+    final note = '[Added by the app: it is now ${days[now.weekday - 1]} '
+        '${now.year}-${two(now.month)}-${two(now.day)} '
+        '${two(now.hour)}:${two(now.minute)}, UTC${offset.isNegative ? '-' : '+'}'
+        '${two(minutes ~/ 60)}:${two(minutes % 60)}.]';
+    final content = messages[at]['content'];
+    messages[at] = {
+      'role': 'user',
+      'content': content is List
+          ? [
+              ...content,
+              {'type': 'text', 'text': note},
+            ]
+          : '$content\n\n$note',
+    };
+  }
+
   /// The AI of the account whose saved session is [session] (as
   /// [shared.AtomicAccountClient.restoreSession] takes it), or null when the
   /// provider offers none. Throws when the provider cannot be reached. The
   /// host reads the session from its own storage.
-  static Future<HostedAi?> forSession(String session) async {
+  ///
+  /// [client] is one for that provider that the host made itself; it is closed
+  /// when null is returned. [requests] goes around every request to the model,
+  /// for a host that adds to what is sent or asks again after a refusal. With
+  /// [acceptsImages] true attached images are sent, whatever the model says.
+  static Future<HostedAi?> forSession(
+    String session, {
+    shared.AtomicAccountClient? client,
+    ChatCompletionChunks Function(ChatCompletionChunks send)? requests,
+    bool acceptsImages = false,
+    int maxToolRounds = maxSteps,
+  }) async {
     final origin = shared.AtomicAccountClient.sessionOrigin(session);
-    final client = shared.AtomicAccountClient(origin.toString())
-      ..restoreSession(session);
-    final status = await client.aiStatus();
+    final account = client ?? shared.AtomicAccountClient(origin.toString());
+    account.restoreSession(session);
+    final status = await account.aiStatus();
     if (status == null) {
-      client.close();
+      account.close();
       return null;
     }
+    Stream<Map<String, dynamic>> send(List<Map<String, dynamic>> messages,
+            String model, List<Map<String, dynamic>>? tools, String? chat) =>
+        account.chatCompletionChunks(messages,
+            model: model, tools: tools, chat: chat);
     final ai = HostedAi(
       status: status,
-      chatCompletions: (messages, model, tools, chat) =>
-          client.chatCompletionChunks(messages,
-              model: model, tools: tools, chat: chat),
-      enable: client.aiConsent,
+      acceptsImages: acceptsImages,
+      maxToolRounds: maxToolRounds,
+      chatCompletions: requests == null ? send : requests(send),
+      enable: account.aiConsent,
       transcribe: (wav, {language}) =>
-          client.transcribe(wav, language: language),
-      voiceStatus: client.voiceStatus,
-      loadModels: client.aiModels,
+          account.transcribe(wav, language: language),
+      voiceStatus: account.voiceStatus,
+      live: LiveVoice.at(
+        account.liveVoiceUrl,
+        account.authHeaders,
+        status: () async {
+          final status = await account.liveVoiceStatus();
+          return status == null ? null : LiveVoiceStatus.fromJson(status);
+        },
+      ),
+      loadModels: account.aiModels,
       portal: origin,
     );
     await ai.restoreChoice();
@@ -961,6 +1083,10 @@ class _WebSetup {
 /// is kept).
 class _WebState {
   _WebSetup? ready;
+
+  /// An answer waited for it in vain. It is still read again for every answer,
+  /// but none waits for that.
+  bool missed = false;
   Future<_WebSetup?>? loading;
   Future<_WebSetup?> future = Future.value(null);
 }

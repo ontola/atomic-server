@@ -30,7 +30,12 @@ import { sameDrive } from '../driveSubjects';
 import type { ManagedInfo } from '../managedServer';
 import { isRunningInTauri } from '../tauri';
 import { isE2E } from '../../config';
-import { signRequest, type Store } from '@tomic/react';
+import {
+  createReplicationProof,
+  signRequest,
+  type Agent,
+  type Store,
+} from '@tomic/react';
 
 /**
  * The portal this build or the connected node names, never the default: "is
@@ -60,7 +65,7 @@ export function getManagedPortalUrl(info?: ManagedInfo | null): string | null {
  *
  * An offer, not a connection: nothing contacts it until a flow engages it
  * (`engageAccountService`). Offers show with a service, features that need an
- * account show with a session (`useHasManagedAccount`).
+ * account show with a session (`useAccountState`).
  */
 export function getAccountServiceUrl(info?: ManagedInfo | null): string | null {
   const configured = safePortalUrl(
@@ -275,7 +280,7 @@ export async function enableCloudSyncForDrive(params: {
 
   // A browser may only have a partial cache. Have the source server push its
   // complete drive and verify the remote hash before reporting success.
-  // Keep reading from the source, which also retains the replication target.
+  // Keep reading from the source.
   if (
     !wasUnhosted &&
     params.sourceServer &&
@@ -287,28 +292,12 @@ export async function enableCloudSyncForDrive(params: {
       );
     }
 
-    const url = new URL('/replicate-drive', params.sourceServer).toString();
-    const headers = await signRequest(url, agent, {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+    await copyDriveToServer({
+      drive,
+      agent,
+      source: params.sourceServer,
+      target: httpOrigin,
     });
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ drive, target: httpOrigin }),
-      signal: AbortSignal.timeout(120_000),
-    });
-
-    if (!response.ok) {
-      // The source server says why (no copy of the drive, no write rights,
-      // the cloud server unreachable): a bare "HTTP 500" left nothing to act
-      // on (Sentry ATOMIC-BROWSER-2A).
-      const reason = await serverErrorDescription(response);
-
-      throw new Error(
-        `Could not replicate this drive to Cloud Server (HTTP ${response.status}${reason ? `: ${reason}` : ''}). Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
-      );
-    }
 
     return { ok: true, httpOrigin, replicated: true };
   }
@@ -340,6 +329,47 @@ export async function enableCloudSyncForDrive(params: {
   await store.syncDriveToServerAndVerify(drive);
 
   return { ok: true, httpOrigin, replicated: false };
+}
+
+/**
+ * Have `source` copy its complete `drive` to `target`, and check that it
+ * arrived. The source has no rights on the drive at the target, so it takes a
+ * proof that `agent` signs for this one copy.
+ */
+export async function copyDriveToServer({
+  drive,
+  agent,
+  source,
+  target,
+}: {
+  drive: string;
+  agent: Agent;
+  source: string;
+  target: string;
+}): Promise<void> {
+  const url = new URL('/replicate-drive', source).toString();
+  const headers = await signRequest(url, agent, {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  });
+  const auth = await createReplicationProof(drive, target, agent);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ drive, target, auth }),
+    signal: AbortSignal.timeout(120_000),
+  });
+
+  if (!response.ok) {
+    // The source server says why (no copy of the drive, no write rights,
+    // the cloud server unreachable): a bare "HTTP 500" left nothing to act
+    // on (Sentry ATOMIC-BROWSER-2A).
+    const reason = await serverErrorDescription(response);
+
+    throw new Error(
+      `Could not replicate this drive to Cloud Server (HTTP ${response.status}${reason ? `: ${reason}` : ''}). Your source server is still connected. Retry setup after checking that it supports replication and can reach the cloud server.`,
+    );
+  }
 }
 
 /** The `description` of an Atomic Server error response (JSON-AD), or its

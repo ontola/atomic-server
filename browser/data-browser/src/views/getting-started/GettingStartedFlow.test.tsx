@@ -15,8 +15,9 @@ import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
-  dockable: true,
-  setSideBarLocked: vi.fn(),
+  identity: { status: 'none' } as { status: string; agent?: string },
+  /** The account has another identity than the one held here. */
+  choice: false,
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
@@ -29,7 +30,15 @@ const state = vi.hoisted(() => ({
   setServer: vi.fn(),
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
+  connectRecorded: vi.fn(),
+  discover: vi.fn(),
+  setBaseURL: vi.fn(),
   recovery: vi.fn(),
+  kept: [] as {
+    subject: string;
+    details?: { name: string; address?: string };
+  }[],
+  switchTo: vi.fn(async () => true),
   account: null as { email: string } | null,
   hasData: true,
   drive: 'did:ad:home',
@@ -39,6 +48,7 @@ const state = vi.hoisted(() => ({
     notifyError: vi.fn(),
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
+    isUnhostedDrive: () => false,
     getAgent: () => state.agent,
     getDrive: () => state.drive,
     privateDriveSubject: async () => 'did:ad:home',
@@ -81,17 +91,25 @@ vi.mock('@tomic/react', async original => ({
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
-    sideBarDockable: state.dockable,
-    setSideBarLocked: state.setSideBarLocked,
     baseURL: 'https://node.example',
     setAgent: state.setAgent,
     setDrive: state.setDrive,
     setServer: state.setServer,
-    setBaseURL: vi.fn(),
+    setBaseURL: state.setBaseURL,
   }),
 }));
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => state.navigate,
+}));
+vi.mock('../../hooks/useKeptAccounts', () => ({
+  useKeptAccounts: () => ({
+    accounts: state.kept,
+    busy: false,
+    switchTo: state.switchTo,
+  }),
+}));
+vi.mock('../../helpers/accountSwitch', () => ({
+  listKeptAccounts: async () => state.kept,
 }));
 vi.mock('../../hooks/useWelcomeLayoutEffect', () => ({
   useWelcomeLayoutEffect: () => undefined,
@@ -102,7 +120,7 @@ vi.mock('../../helpers/managed', () => ({
   logoutManagedSession: vi.fn(),
 }));
 vi.mock('../../helpers/managed/signOut', () => ({
-  endAccountSession: () => logoutManagedSession(),
+  endAccountSession: async () => logoutManagedSession(),
 }));
 vi.mock('../../helpers/managed/cloudSync', () => ({
   getAccountServiceUrl: () => state.portal,
@@ -137,16 +155,11 @@ vi.mock('../../helpers/managed/recovery', () => ({
   unlockMethods: () => state.methods,
   unlockBackup: () => promptForPasskey('get', {}),
   secretAccountConflict: (
-    stored: { owner_email: string; agent_subject: string } | null,
+    email: string,
+    accountAgent: string,
     secretAgent: string,
   ) =>
-    stored && stored.agent_subject !== secretAgent
-      ? {
-          email: stored.owner_email,
-          accountAgent: stored.agent_subject,
-          secretAgent,
-        }
-      : null,
+    accountAgent === secretAgent ? null : { email, accountAgent, secretAgent },
 }));
 // The tests sign in with placeholder secrets; Agent.fromSecret is stubbed below.
 vi.mock('../../helpers/verifyAgentSecret', async original => ({
@@ -159,11 +172,19 @@ vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   restoreListedDrives: state.restoreListed,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
+  accountIdentity: async () => state.identity,
+  accountHasIdentity: async () => state.identity.status !== 'none',
+  evaluateIdentityReconciliation: async () => ({ ok: !state.choice }),
+  needsIdentityChoice: (result: { ok: boolean }) => !result.ok,
   connectHostedDrive: state.connectHosted,
   shortDid: (subject: string) => subject,
 }));
 vi.mock('../../helpers/discoverHomeServer', () => ({
-  discoverHomeServerForApp: async () => false,
+  discoverHomeServerForApp: state.discover,
+}));
+vi.mock('../../helpers/managed/desktopDrive', async original => ({
+  ...(await original<typeof import('../../helpers/managed/desktopDrive')>()),
+  connectDesktopRecordedHome: state.connectRecorded,
 }));
 vi.mock('../../helpers/agentStorage', () => ({ saveAgentToIDB: vi.fn() }));
 vi.mock('../../helpers/bringAlong', () => ({
@@ -252,6 +273,8 @@ vi.mock('./chrome', () => ({
     <p role='status'>{caption}</p>
   ),
 }));
+import { currentDriveServerQuestion } from '../../components/DriveServerQuestion/driveServerQuestionState';
+import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { promptForPasskey } from '../../helpers/passkeyPrompt';
 import { logoutManagedSession } from '../../helpers/managed';
@@ -272,7 +295,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
-  state.dockable = true;
+  state.kept = [];
+  state.identity = { status: 'none' };
+  state.choice = false;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
@@ -286,6 +311,8 @@ beforeEach(() => {
   state.account = null;
   state.accountReady.mockResolvedValue('signed-in');
   state.connectHosted.mockResolvedValue(true);
+  state.discover.mockResolvedValue(false);
+  state.connectRecorded.mockResolvedValue(false);
   state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
   state.drive = 'did:ad:home';
@@ -342,16 +369,57 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.nudge).not.toHaveBeenCalled();
 });
 
-it('starts in the menu where the sidebar is a drawer', async () => {
-  state.dockable = false;
+// Joep's phone, 25 Dec 2026: signed in on the website, then Get started in the
+// app made a new identity that carried his address and had none of his drives.
+it.each(['backup', 'linked', 'unknown'])(
+  'opens the account instead of making a new identity when signed in (identity: %s)',
+  async status => {
+    state.agent = { subject: undefined };
+    state.account = { email: 'robin@example.com' };
+    state.identity = { status, agent: 'did:ad:agent:robin' };
+    await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    });
+    expect(state.startLocalIdentity).not.toHaveBeenCalled();
+    expect(state.setAgent).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  },
+);
+
+it('stays on the sign-in step when the account has another identity than this browser', async () => {
+  state.account = { email: 'robin@example.com' };
+  state.choice = true;
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  });
+  expect(await screen.findByText('Continue where you started')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('starts with a new identity when the account has none yet', async () => {
+  state.account = { email: 'robin@example.com' };
   await show();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
   });
-  expect(state.navigate).toHaveBeenCalledWith(
-    '/app/show?subject=did:ad:welcome',
-  );
-  expect(state.setSideBarLocked).toHaveBeenCalledWith(true);
+  expect(state.startLocalIdentity).toHaveBeenCalledOnce();
+});
+
+it('lets someone sign out of an account whose identity is elsewhere, to start anew', async () => {
+  state.agent = { subject: undefined };
+  state.account = { email: 'robin@example.com' };
+  state.identity = { status: 'linked', agent: 'did:ad:agent:robin' };
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  await screen.findByText('Continue where you started');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  });
+  expect(screen.getByRole('button', { name: 'Get started' })).toBeTruthy();
 });
 
 it('opens the personal drive when the welcome drive cannot be made', async () => {
@@ -403,6 +471,23 @@ it('opens settings requests directly at unlock', async () => {
   expect(screen.getByLabelText('Agent secret')).toBeTruthy();
 });
 
+it('opens an account kept on this device with one click, and asks for another one to sign in', async () => {
+  state.kept = [{ subject: 'did:ad:agent:kept', details: { name: 'Work' } }];
+  // Without a session, the backup cached here is the kept account's own.
+  state.recovery.mockResolvedValue({
+    agent_subject: 'atomic:agent:kept',
+    owner_email: 'work@example.com',
+  });
+  await show('?step=signin');
+
+  await waitFor(() =>
+    expect(screen.getByText('or sign in to another account')).toBeTruthy(),
+  );
+  expect(screen.queryByText('work@example.com')).toBeNull();
+  expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('Switch to Work'));
+  expect(state.switchTo).toHaveBeenCalledWith('did:ad:agent:kept');
+});
 it('preserves private-drive unlock', async () => {
   await show('?next=did%3Aad%3Ashared');
   expect(
@@ -825,6 +910,21 @@ it('points to the device that holds the identity when the account has no backup'
   expect(state.navigate).not.toHaveBeenCalled();
 });
 
+it('offers the kept account when its identity is on this device after all', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  state.kept = [
+    {
+      subject: 'did:ad:agent:kept',
+      details: { name: 'Work', address: 'new@example.com' },
+    },
+  ];
+  await show('?step=signin');
+
+  expect(await screen.findByTitle('Switch to Work')).toBeTruthy();
+  expect(screen.queryByText('Continue where you started')).toBeNull();
+});
+
 it('says why when it could not look for a backup', async () => {
   state.account = { email: 'new@example.com' };
   state.agent = undefined as never;
@@ -944,6 +1044,146 @@ async function signInOnDesktop() {
     });
   });
 }
+
+describe('a home on a server this device does not know', () => {
+  const FOUND = 'https://found.example';
+  const setDriveServer = vi.fn();
+  const setServerUrl = vi.fn();
+
+  /** The real lookup, with a stand-in for the network. */
+  beforeEach(async () => {
+    localStorage.clear();
+    setDriveServer.mockClear();
+    setServerUrl.mockClear();
+    const { discoverHomeServerForApp } = await vi.importActual<
+      typeof import('../../helpers/discoverHomeServer')
+    >('../../helpers/discoverHomeServer');
+    state.connectHosted.mockResolvedValue(false);
+    state.hasData = false;
+    state.discover.mockImplementation((_, drive, setBaseURL, _has, options) =>
+      discoverHomeServerForApp(
+        {
+          ...state.store,
+          getAgent: () => state.agent as Agent,
+          getKnownDriveServer: () => undefined,
+          setDriveServer,
+          setServerUrl,
+          waitForServerConnected: async () => true,
+          resources: new Map(),
+          normalizeSubject: (subject: string) => subject,
+          getClientDb: () => undefined,
+        },
+        drive,
+        setBaseURL,
+        async () => state.hasData,
+        options,
+        {
+          resolveOrigins: async () => [FOUND],
+          verifyGenesis: async () => true,
+        },
+      ),
+    );
+  });
+  afterEach(() => {
+    act(() => currentDriveServerQuestion()?.answer('gone'));
+    localStorage.clear();
+  });
+
+  const signIn = async () => {
+    await show('?step=signin');
+    await act(async () => {
+      fireEvent.input(screen.getByLabelText('Agent secret'), {
+        target: { value: 'test-secret' },
+        inputType: 'insertText',
+      });
+    });
+  };
+
+  const question = () =>
+    waitFor(() => {
+      expect(currentDriveServerQuestion()).toBeDefined();
+
+      return currentDriveServerQuestion()!;
+    });
+
+  const nothingSet = () => {
+    expect(setDriveServer).not.toHaveBeenCalled();
+    expect(setServerUrl).not.toHaveBeenCalled();
+    expect(state.setBaseURL).not.toHaveBeenCalled();
+    expect(serverURLStorage.getKnownServers()).toEqual([]);
+  };
+
+  it('opens there after a yes, and changes nothing before it', async () => {
+    await signIn();
+    const asked = await question();
+    nothingSet();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    state.hasData = true;
+    await act(async () => asked.answer('yes'));
+    expect(setDriveServer).toHaveBeenCalledWith('did:ad:home', FOUND);
+    expect(setServerUrl).toHaveBeenCalledWith(FOUND);
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith(
+        '/app/show?subject=did:ad:home',
+      ),
+    );
+  });
+
+  it('goes on to Cloud Vault and the other device after a no, and asks again at the next sign-in only', async () => {
+    state.restoreVault.mockResolvedValue({
+      status: 'failed',
+      error: new Error('offline'),
+    });
+    await signIn();
+    const first = await question();
+    await act(async () => first.answer('no'));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).toHaveBeenCalled();
+    nothingSet();
+
+    // Trying the same sign-in once more is no new answer.
+    await act(async () => fireEvent.click(screen.getByText('Connect device')));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.discover).toHaveBeenCalledTimes(2);
+    expect(currentDriveServerQuestion()).toBeUndefined();
+
+    cleanup();
+    await signIn();
+    expect((await question()).question.found).toBe(FOUND);
+  });
+
+  it('makes no empty drive after a no, also without a backup', async () => {
+    state.accountReady.mockResolvedValue('unlinked');
+    await signIn();
+    await act(async () => currentDriveServerQuestion()!.answer('no'));
+    expect(await screen.findByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).toHaveBeenCalled();
+    expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  });
+
+  it('ends the question when the person leaves', async () => {
+    await signIn();
+    const asked = await question();
+    cleanup();
+    expect(currentDriveServerQuestion()).toBeUndefined();
+    await act(async () => asked.answer('yes'));
+    nothingSet();
+    expect(
+      serverURLStorage.getDeclined('did:ad:agent:test', 'did:ad:home'),
+    ).toEqual([]);
+  });
+
+  it('does not connect on a yes once someone else is signed in', async () => {
+    await signIn();
+    const asked = await question();
+    state.agent = { subject: 'did:ad:agent:other' };
+    await act(async () => asked.answer('yes'));
+    nothingSet();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+});
 
 it('waits for the desktop account and opens its host before attempting a Vault restore', async () => {
   state.hasData = false;
@@ -1128,11 +1368,55 @@ it('waits for the account before checking Vault on an empty desktop', async () =
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
 });
 
+it.each(['signed-out', 'unavailable'])(
+  'opens the server that the record names on an empty desktop, after the backup (account %s)',
+  async account => {
+    state.hasData = false;
+    state.accountReady.mockResolvedValue(account);
+    state.connectRecorded.mockImplementationOnce(async () => {
+      expect(state.restoreVault).toHaveBeenCalledTimes(
+        account === 'unavailable' ? 0 : 1,
+      );
+      state.hasData = true;
+
+      return true;
+    });
+    await signInOnDesktop();
+    expect(state.connectRecorded).toHaveBeenCalledWith(
+      state.store,
+      'did:ad:home',
+      expect.objectContaining({ askAgain: true }),
+    );
+    expect(state.nudge).not.toHaveBeenCalled();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  },
+);
+
+it('does not ask again on "Try again" after a no', async () => {
+  state.hasData = false;
+  state.accountReady.mockResolvedValue('unavailable');
+  await signInOnDesktop();
+  expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(screen.getByText('Connect device')));
+  expect(
+    state.connectRecorded.mock.calls.map(([, , options]) => options.askAgain),
+  ).toEqual([true, false]);
+});
+
 it('opens an existing local home without waiting for the account', async () => {
   state.accountReady.mockReturnValueOnce(new Promise(() => {}));
   await signInOnDesktop();
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(state.restoreVault).not.toHaveBeenCalled();
+});
+
+it('stays on the server they sign in on, also after one drive brought the app there', async () => {
+  const here = state.store.getServerUrl();
+  serverURLStorage.setBefore(here, 'https://earlier.example');
+  await signInOnDesktop();
+  expect(serverURLStorage.getBefore(here)).toBeUndefined();
 });
 
 it('offers recovery when the account check times out without creating a home', async () => {
@@ -1263,10 +1547,7 @@ it('restores no listed drives when the home itself did not come back', async () 
 
 const pasteOtherAgentsSecret = async () => {
   state.account = { email: 'joep@ontola.io' };
-  state.recovery.mockResolvedValue({
-    owner_email: 'joep@ontola.io',
-    agent_subject: 'did:ad:agent:account',
-  });
+  state.identity = { status: 'linked', agent: 'did:ad:agent:account' };
   await show('?return_to=agent');
   await act(async () => {
     fireEvent.input(screen.getByLabelText('Agent secret'), {
@@ -1309,10 +1590,8 @@ it('signs out of the account only once the user picks the secret', async () => {
 });
 
 it('signs in without asking when the secret is the account agent', async () => {
-  state.recovery.mockResolvedValue({
-    owner_email: 'joep@ontola.io',
-    agent_subject: 'did:ad:agent:test',
-  });
+  state.account = { email: 'joep@ontola.io' };
+  state.identity = { status: 'linked', agent: 'did:ad:agent:test' };
   await show('?return_to=agent');
   await act(async () => {
     fireEvent.input(screen.getByLabelText('Agent secret'), {

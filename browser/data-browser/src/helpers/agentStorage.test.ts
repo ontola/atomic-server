@@ -12,6 +12,10 @@ vi.mock('idb-keyval', () => ({
     if (writeDelayMs) await new Promise(r => setTimeout(r, writeDelayMs));
     store.set(key, value);
   },
+  setMany: async (entries: [string, unknown][]) =>
+    entries.forEach(([key, value]) => store.set(key, value)),
+  update: async (key: string, change: (old: unknown) => unknown) =>
+    void store.set(key, change(store.get(key))),
   del: async (key: string) => void store.delete(key),
   keys: async () => [...store.keys()],
 }));
@@ -148,7 +152,11 @@ describe('keeping a replaced identity', () => {
 
     await archiveStoredAgent(subject, ['did:ad:kept']);
     await archiveStoredAgent(subject, ['did:ad:kept', 'did:ad:other']);
-    await saveAgentToIDB(await makeSecret(), { adoptOnDevice: false });
+    const other = await Agent.generateKeyPair();
+    await saveAgentToIDB(
+      Agent.buildSecret(other.privateKey, `did:ad:agent:${other.publicKey}`),
+      { adoptOnDevice: false },
+    );
 
     const [previous, ...rest] = await readPreviousIdentities();
     expect(rest).toEqual([]);

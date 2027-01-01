@@ -1,5 +1,6 @@
 export 'src/strings.dart';
 export 'src/settings_backend.dart';
+export 'src/account_row.dart';
 export 'src/user_panel.dart';
 export 'src/server_settings_section.dart';
 export 'src/server_info.dart';
@@ -7,6 +8,7 @@ export 'src/server_url.dart';
 
 export 'src/account/client.dart';
 export 'src/account/delete_account_dialog.dart';
+export 'src/account/email_code_field.dart';
 export 'src/account/hosted_drive.dart';
 export 'src/account/identity_handback.dart';
 export 'src/account/link_dialog.dart';
@@ -14,6 +16,7 @@ export 'src/account/pasted_secret.dart';
 export 'src/account/provider_sign_in.dart';
 export 'src/account/secret_sign_in.dart';
 export 'src/account/session_store.dart';
+export 'src/account/sign_in_steps.dart';
 
 export 'src/theme.dart';
 export 'src/app_scroll_physics.dart';
@@ -24,6 +27,7 @@ export 'src/interaction_theme.dart';
 
 export 'src/copyable_error.dart';
 export 'src/error_snack.dart';
+export 'src/error_texts.dart';
 export 'src/perf.dart';
 
 export 'src/device_stats.dart';

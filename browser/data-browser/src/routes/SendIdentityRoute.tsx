@@ -33,6 +33,7 @@ import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
 import { useSettings } from '../helpers/AppSettings';
 import { useSignOut } from '../hooks/useSignOut';
+import { useSignOutGuard } from '../hooks/useSignOutGuard';
 import {
   AccountSignInPanel,
   AccountSignInViaBrowser,
@@ -113,6 +114,7 @@ function SendIdentityPage() {
   const { baseURL } = useSettings();
   const store = useStore();
   const signOutAndReset = useSignOut();
+  const { guard, checking, dialog } = useSignOutGuard();
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [portalUrl, setPortalUrl] = useState<string | null>(() =>
@@ -394,8 +396,8 @@ function SendIdentityPage() {
               </PillButton>
               <PillButton
                 subtle
-                disabled={busy}
-                onClick={() => void switchAccount()}
+                disabled={busy || checking}
+                onClick={() => void guard(switchAccount)}
               >
                 Use another account
               </PillButton>
@@ -460,6 +462,7 @@ function SendIdentityPage() {
             ) : null}
           </>
         ) : null}
+        {dialog}
       </Page>
     </Shell>
   );

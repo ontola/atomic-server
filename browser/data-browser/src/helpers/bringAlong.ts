@@ -2,7 +2,8 @@
 // (Wuchale: log strings only, nothing user-facing.)
 import * as Sentry from '@sentry/react';
 import type { Store } from '@tomic/react';
-import { archiveStoredAgent } from './agentStorage';
+import { carryGuestSettings } from './agentSettings';
+import { archiveStoredAgent, isWaitingForBackup } from './agentStorage';
 import { isClientDbEnabled } from './clientDbMode';
 import { localAgentWorkspace, sameAgent } from './managed';
 import {
@@ -106,15 +107,19 @@ export async function prepareIdentitySwitch(
     );
   }
 
-  const drives = await workToBring(store, from);
-
-  if (drives?.length === 0) return 'left';
-
   // A guest has no account of its own: its work goes with whoever signs
   // in here, as the reconcile gate does, so there is nothing to ask.
   const guest = store.isUnhostedDrive(from);
+  const drives = await workToBring(store, from);
+  const hasWork = drives?.length !== 0;
 
-  if (!guest && !(await ask(drives ?? []))) return 'left';
+  if (hasWork && !guest && !(await ask(drives ?? []))) return 'left';
+
+  // A guest on a node (the desktop app) is hosted, so it is asked, but its AI
+  // key and tools go along like those of any guest.
+  if (guest || (await isWaitingForBackup(from))) carryGuestSettings(from, to);
+
+  if (!hasWork) return 'left';
 
   await handOverFrom(store, from, to);
 

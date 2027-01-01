@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
-import 'package:atomic_sync_flutter/src/agent_secrets.dart'
-    show ArchivedAgents, sameAgent;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FilePickerDialog } from './FilePickerDialog.js';
 import { InputProps } from '../ResourceField.js';
+import { useResourceFormContext } from '../ResourceFormContext.js';
 import { StoreEvents, useStore, useSubject } from '@tomic/react';
 import { useUpload } from '../../../hooks/useUpload.js';
 import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
@@ -26,7 +27,9 @@ export function FilePicker({
   allowedMimes,
 }: InputProps & { allowedMimes?: Set<string> }): React.JSX.Element {
   const store = useStore();
-  const { upload } = useUpload(resource);
+  // A draft is never saved, so a file goes under what it is a draft of.
+  const { edits } = useResourceFormContext();
+  const { upload } = useUpload(edits ? { subject: edits } : resource);
   const [value, setValue] = useSubject(resource, property.subject, {
     validate: false,
     commit,
@@ -70,7 +73,7 @@ export function FilePicker({
     if (selectedSubject) {
       setValue(selectedSubject);
     } else if (selectedFile) {
-      if (resource.new && !store.getClientDb()) {
+      if (resource.new && !edits && !store.getClientDb()) {
         // Legacy multipart uploads require an existing parent. With ClientDb,
         // uploadFiles stores the blob locally and batches the real File resource
         // behind its unsaved parent, so no placeholder is needed.

@@ -7,7 +7,9 @@
 use actix_web::{web, HttpResponse};
 use atomic_lib::{
     agents::ForAgent,
-    db::plugin_schedule::{AutoApplyGrant, PluginSchedule, PluginScheduleInfo, PluginScheduleKey},
+    db::plugin_schedule::{
+        AutoApplyGrant, PluginSchedule, PluginScheduleInfo, PluginScheduleKey, CODE_CHANGED,
+    },
     Storelike,
 };
 
@@ -15,7 +17,7 @@ use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     helpers::authorize_plugin_in_drive,
-    plugins::scheduler::drive_terms,
+    plugins::scheduler::{drive_terms, Code},
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -25,6 +27,14 @@ pub struct SetScheduleBody {
     pub plugin: String,
     /// How often to run. `null` stops it.
     pub interval_seconds: Option<u64>,
+    /// The `codeHash` a person looked at and approves. Without it a change
+    /// keeps what was approved before.
+    #[serde(default)]
+    pub approve_code: Option<String>,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -47,24 +57,44 @@ pub async fn handle_set_schedule(
             .await?;
 
     let key = PluginScheduleKey::new(&body.drive, &body.plugin);
+    let code = Code::current(&appstate.store, "schedule", &body.drive, &body.plugin).await;
+    code.expect(body.approve_code.as_deref())?;
 
     match body.interval_seconds {
         None => appstate.store.delete_plugin_schedule(&key)?,
         Some(interval) => {
             refuse_if_unattended_is_impossible(&appstate, &body.drive, &body.plugin).await?;
+            let contacts = code.allowed_contacts(body.contacts).await?;
 
             // A new schedule rather than a reset: changing the interval should
             // not discard a verdict nobody has reviewed yet.
             let existing = appstate.store.get_plugin_schedule(&key)?;
             let now = atomic_lib::utils::now();
             let mut schedule = PluginSchedule::new(interval, now)?;
-            schedule.run_as = Some(agent.to_string());
+            let agent = agent.to_string();
+            // Turning it on approves the code. Changing it does not.
+            let approved = match &existing {
+                Some(previous) if body.approve_code.is_none() => {
+                    code.hand_over(previous.run_as.as_ref(), &agent, contacts.as_deref())?
+                }
+                _ => {
+                    code.approve(&agent, contacts.as_deref())?;
+                    true
+                }
+            };
+            schedule.run_as = if approved {
+                Some(agent)
+            } else {
+                existing.as_ref().and_then(|s| s.run_as.clone())
+            };
 
             if let Some(previous) = existing {
                 schedule.running = previous.running;
                 schedule.last_run_at = previous.last_run_at;
                 schedule.pending_verdict = previous.pending_verdict;
-                schedule.last_error = previous.last_error;
+                schedule.last_error = previous
+                    .last_error
+                    .filter(|e| !approved || e != CODE_CHANGED);
                 // Consent is about what may be written, not how often — so
                 // changing the interval does not silently revoke it.
                 schedule.auto_apply = previous.auto_apply;
@@ -74,7 +104,7 @@ pub async fn handle_set_schedule(
         }
     }
 
-    Ok(HttpResponse::Ok().json(read(&appstate, &key)?))
+    Ok(HttpResponse::Ok().json(read(&appstate, &key).await?))
 }
 
 #[tracing::instrument(skip(appstate, req))]
@@ -86,10 +116,13 @@ pub async fn handle_get_schedule(
 ) -> AtomicServerResult<HttpResponse> {
     authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
-    Ok(HttpResponse::Ok().json(read(
-        &appstate,
-        &PluginScheduleKey::new(&query.drive, &query.plugin),
-    )?))
+    Ok(HttpResponse::Ok().json(
+        read(
+            &appstate,
+            &PluginScheduleKey::new(&query.drive, &query.plugin),
+        )
+        .await?,
+    ))
 }
 
 /// Clears the verdict a background run left, once it has been dealt with.
@@ -109,7 +142,7 @@ pub async fn handle_clear_pending(
         appstate.store.set_plugin_schedule(&key, &schedule)?;
     }
 
-    Ok(HttpResponse::Ok().json(read(&appstate, &key)?))
+    Ok(HttpResponse::Ok().json(read(&appstate, &key).await?))
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -118,6 +151,10 @@ pub struct AutoApplyBody {
     pub drive: String,
     pub plugin: String,
     pub enabled: bool,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 /// Lets a scheduled run write without anyone looking at the diff first.
@@ -149,15 +186,27 @@ pub async fn handle_set_auto_apply(
         schedule.auto_apply = None;
         appstate.store.set_plugin_schedule(&key, &schedule)?;
 
-        return Ok(HttpResponse::Ok().json(read(&appstate, &key)?));
+        return Ok(HttpResponse::Ok().json(read(&appstate, &key).await?));
     }
 
-    schedule.auto_apply =
-        Some(build_auto_apply_grant(&appstate, &agent, &body.drive, &body.plugin).await?);
+    let current = Code::current(&appstate.store, "schedule", &body.drive, &body.plugin).await;
+    let contacts = current.allowed_contacts(body.contacts).await?;
+    let grant = build_auto_apply_grant(&appstate, &agent, &body.drive, &body.plugin).await?;
+    // The grant rests on a review of this code, so that is approved with it and
+    // goes on when the grant is taken back. New code runs as who approved it.
+    let code = current.reviewed(&grant)?;
+    if schedule.run_as.is_none() || code.changed(schedule.run_as.as_ref())? {
+        code.approve(&grant.agent, contacts.as_deref())?;
+        schedule.run_as = Some(grant.agent.clone());
+    } else if contacts.is_some() {
+        code.set_contacts(contacts.as_deref())?;
+    }
+    schedule.last_error = schedule.last_error.filter(|e| e != CODE_CHANGED);
+    schedule.auto_apply = Some(grant);
 
     appstate.store.set_plugin_schedule(&key, &schedule)?;
 
-    Ok(HttpResponse::Ok().json(read(&appstate, &key)?))
+    Ok(HttpResponse::Ok().json(read(&appstate, &key).await?))
 }
 
 /// The grant that lets a plugin write unattended as `agent`: the reviewed run
@@ -170,7 +219,11 @@ pub(crate) async fn build_auto_apply_grant(
     plugin: &str,
 ) -> AtomicServerResult<AutoApplyGrant> {
     let (reviewed, approved_source) = reviewed_run(appstate, drive, plugin).await?;
-    let manifest = crate::plugins::js_runtime::describe_manifest(&approved_source).await?;
+    let manifest = crate::plugins::js_runtime::describe_manifest(
+        crate::plugins::run_places::WithoutHost::Check,
+        &approved_source,
+    )
+    .await?;
 
     let ForAgent::AgentSubject(subject) = agent else {
         return Err(AtomicServerError::bad_request(
@@ -304,15 +357,45 @@ pub async fn reviewed_run(
         })
 }
 
-fn read(
+async fn read(
     appstate: &AppState,
     key: &PluginScheduleKey,
-) -> AtomicServerResult<Option<PluginScheduleInfo>> {
-    Ok(appstate
-        .store
-        .get_plugin_schedule(key)?
-        .as_ref()
-        .map(PluginScheduleInfo::from))
+) -> AtomicServerResult<Option<serde_json::Value>> {
+    let Some(schedule) = appstate.store.get_plugin_schedule(key)? else {
+        return Ok(None);
+    };
+    let mut info = serde_json::json!(PluginScheduleInfo::from(&schedule));
+    let code = Code::current(&appstate.store, "schedule", &key.drive, &key.plugin).await;
+    describe_code(
+        &mut info,
+        code,
+        schedule.auto_apply.as_ref(),
+        schedule.run_as.as_ref(),
+    )?;
+    Ok(Some(info))
+}
+
+/// Adds to what a caller sees of a schedule or trigger: which code it has now,
+/// whether that waits for approval, and whether a run that already started waits
+/// for an integration action.
+pub(crate) fn describe_code(
+    info: &mut serde_json::Value,
+    code: Code<'_>,
+    auto_apply: Option<&AutoApplyGrant>,
+    run_as: Option<&String>,
+) -> AtomicServerResult<()> {
+    // Automatic writes run their own approved release.
+    let changed = auto_apply.is_none() && code.changed(run_as)?;
+    info["codeHash"] = code.hash().into();
+    info["codeChanged"] = changed.into();
+    info["waitsForAction"] = info["pendingVerdict"]
+        .as_str()
+        .is_some_and(|verdict| crate::plugins::actions::waits(verdict).is_some())
+        .into();
+    if !changed && info["lastError"] == CODE_CHANGED {
+        info["lastError"] = serde_json::Value::Null;
+    }
+    Ok(())
 }
 
 /// Resume the saved plan under its original approval, never rerun the script.
@@ -352,5 +435,5 @@ pub async fn handle_resume(
         Err(error) => schedule.last_error = Some(error),
     }
     appstate.store.set_plugin_schedule(&key, &schedule)?;
-    Ok(HttpResponse::Ok().json(PluginScheduleInfo::from(&schedule)))
+    Ok(HttpResponse::Ok().json(read(&appstate, &key).await?))
 }

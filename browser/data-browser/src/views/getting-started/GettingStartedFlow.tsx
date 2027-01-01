@@ -23,6 +23,10 @@ import { parseReturnPath, returnNeedsKeyOnly } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
+import { useKeptAccounts } from '../../hooks/useKeptAccounts';
+import { listKeptAccounts } from '../../helpers/accountSwitch';
+import { KeptAccountList } from '../../components/KeptAccounts';
+import { pickAccountAddress } from '../../components/SideBar/accountRowName';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
@@ -33,9 +37,17 @@ import {
 } from '../../helpers/bringAlong';
 import { beat } from '../../helpers/deviceLock';
 import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
-import { connectHostedDrive, shortDid } from '../../helpers/managed/reconcile';
+import {
+  accountHasIdentity,
+  accountIdentity,
+  connectHostedDrive,
+  evaluateIdentityReconciliation,
+  needsIdentityChoice,
+  shortDid,
+} from '../../helpers/managed/reconcile';
 import { deviceHasDriveData } from '../../helpers/driveData';
 import { discoverHomeServerForApp } from '../../helpers/discoverHomeServer';
+import { connectDesktopRecordedHome } from '../../helpers/managed/desktopDrive';
 import { startLocalIdentity } from '../../helpers/startLocalIdentity';
 import { startWelcomeDrive } from '../../helpers/startWelcomeDrive';
 import { openPrivateHome } from '../../helpers/openPrivateHome';
@@ -78,7 +90,6 @@ import {
   buildEnvelopeWithPasskeyAndCode,
   FreshSignInRequiredError,
   saveRecoverySecret,
-  getRecoverySecret,
   getUnlockableRecoverySecret,
   forgetCachedRecoverySecret,
   readUnlockableCachedBackups,
@@ -132,7 +143,8 @@ type Step =
 type RestoreState =
   | { phase: 'checking' }
   | { phase: 'no-session' }
-  | { phase: 'no-backup'; email: string }
+  /** `elsewhere`: the account has an identity, just not on this device. */
+  | { phase: 'no-backup'; email: string; elsewhere?: boolean }
   | {
       phase: 'ready';
       secret: RecoverySecret;
@@ -157,6 +169,22 @@ type Props = {
  * that never stopped, on a device holding nothing.
  */
 const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
+
+/**
+ * Whether this browser is signed in to an account that has an identity, or
+ * may have one. No answer about the session itself counts as not signed in, so
+ * starting offline works; the reconcile gate still checks later.
+ */
+async function signedInWithIdentity(): Promise<boolean> {
+  const account = await withDeadline(
+    getManagedAccountOrNull({ fresh: true }),
+    SIGN_IN_LOOKUP_TIMEOUT_MS,
+    null,
+  );
+  if (!account) return false;
+
+  return withDeadline(accountHasIdentity(), SIGN_IN_LOOKUP_TIMEOUT_MS, true);
+}
 
 /**
  * How long sign-in waits for a vault restore to start downloading before
@@ -279,14 +307,7 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const {
-    setAgent,
-    setDrive,
-    setBaseURL,
-    baseURL,
-    sideBarDockable,
-    setSideBarLocked,
-  } = useSettings();
+  const { setAgent, setDrive, setBaseURL, baseURL } = useSettings();
   const { enableAI, needsAccountForAI } = useAISettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
@@ -634,14 +655,20 @@ export function GettingStartedFlow({
     null,
   );
   const [upgradedCodeSaved, setUpgradedCodeSaved] = useState(false);
+  /** Accounts that are still on this device: opened with one click, so a
+   * backup of one is not what "Sign in" is about. */
+  const { accounts: keptAccounts } = useKeptAccounts();
+  const isKept = (backup: RecoverySecret) =>
+    keptAccounts.some(kept => sameAgentKey(kept.subject, backup.agent_subject));
   /** Accounts this device holds an unlockable backup for. Several means the
    * sign-in step has to ask which one before raising a passkey prompt. */
-  const [knownAccounts, setKnownAccounts] = useState<RecoverySecret[]>([]);
+  const [cachedBackups, setCachedBackups] = useState<RecoverySecret[]>([]);
+  const knownAccounts = cachedBackups.filter(backup => !isKept(backup));
 
   useEffect(() => {
     if (step !== 'signin' && step !== 'welcome') return;
 
-    setKnownAccounts(readUnlockableCachedBackups());
+    setCachedBackups(readUnlockableCachedBackups());
   }, [step]);
   // Which unlock affordances this particular backup supports. A v1 blob has
   // neither wrapper kind, so it falls through to the password input.
@@ -687,7 +714,15 @@ export function GettingStartedFlow({
   // Signed in to an account that has no backup, on a device without the
   // identity: the identity only exists where the account was created.
   const identityElsewhere =
-    restore.phase === 'no-backup' && !inviteToken && !store.getAgent();
+    restore.phase === 'no-backup' &&
+    !inviteToken &&
+    (restore.elsewhere || !store.getAgent()?.subject) &&
+    // Kept on this device after all: the list of kept accounts opens it.
+    !keptAccounts.some(
+      ({ details }) =>
+        restore.email ===
+        pickAccountAddress(details?.address, details?.binding?.owner_email),
+    );
 
   const accountOffered =
     !!knownPortalUrl &&
@@ -740,12 +775,19 @@ export function GettingStartedFlow({
   async function findSecretConflict(
     agentSubject: string,
   ): Promise<SecretAccountConflict | null> {
-    try {
-      return secretAccountConflict(await getRecoverySecret(), agentSubject);
-    } catch {
-      // No session, or the control plane is unreachable: nothing to replace.
-      return null;
-    }
+    const account = await getManagedAccountOrNull();
+    if (!account) return null;
+
+    const identity = await accountIdentity();
+
+    // Unreachable, or no identity yet: nothing to replace.
+    return 'agent' in identity
+      ? secretAccountConflict(
+          accountAddress(account),
+          identity.agent,
+          agentSubject,
+        )
+      : null;
   }
 
   /**
@@ -771,9 +813,12 @@ export function GettingStartedFlow({
   /** Finishes signing in once the missing drive arrived. */
   const finishWorkspace = useRef<(() => void) | null>(null);
   const [stepRestored, setStepRestored] = useState(false);
+  /** Ends the question which server to use, for the attempt that asked it. */
+  const serverQuestion = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
       retryWorkspace.current = null;
+      serverQuestion.current?.abort();
     },
     [],
   );
@@ -854,6 +899,8 @@ export function GettingStartedFlow({
     arrived = false,
   ) {
     let target: string | undefined;
+    serverQuestion.current?.abort();
+    const { signal } = (serverQuestion.current = new AbortController());
     const current = () => store.getAgent()?.subject === newAgent.subject;
 
     const retry = () => {
@@ -933,9 +980,19 @@ export function GettingStartedFlow({
         hostedByAccount ||
         (!desktop &&
           !!target &&
-          (await discoverHomeServerForApp(store, target, setBaseURL, subject =>
-            deviceHasDriveData(store, subject),
+          (await discoverHomeServerForApp(
+            store,
+            target,
+            setBaseURL,
+            subject => deviceHasDriveData(store, subject),
+            // Signing in again asks again, also after an earlier "Not now". A
+            // retry of the same sign-in does not.
+            { askAgain: !refresh && !arrived, signal },
           )));
+
+      // Their own home is on this server now: no going back to an earlier one.
+      if (target && !nextDrive && !store.isUnhostedDrive(target))
+        serverURLStorage.forgetBefore(store.getServerUrl());
 
       // Check for existing data before creating anything, so a newly writable
       // home is never mistaken for successful recovery of previous content.
@@ -1005,7 +1062,41 @@ export function GettingStartedFlow({
           // A blocked or slow account request used to look like "no backup":
           // the cached signed-out result won the race and we created an empty
           // home before the existing one could be restored.
-          if (account === 'unavailable' || account === 'timeout') {
+          const unanswered = account === 'unavailable' || account === 'timeout';
+
+          if (!unanswered) {
+            const vault = await restoreHomeFromVault(
+              store,
+              target,
+              account === 'signed-in',
+              current,
+              subject => canRead(subject, false),
+              setRestoreFraction,
+            );
+
+            if (vault === 'stale') return;
+
+            if (vault === 'recover') {
+              offerWorkspaceRecovery(target);
+
+              return;
+            }
+
+            ({ hasData, restored, vaultReason } = vault);
+          }
+
+          // Last, because a server that only the public record of the drive
+          // names can have an older copy than the backup.
+          if (!hasData && desktop) {
+            hasData =
+              (await connectDesktopRecordedHome(store, target, {
+                askAgain: !refresh && !arrived,
+                signal,
+              })) && (await canRead(target, true));
+            if (signal.aborted) return;
+          }
+
+          if (!hasData && unanswered) {
             offerWorkspaceRecovery(target);
 
             if (account === 'timeout' && desktop) {
@@ -1021,25 +1112,6 @@ export function GettingStartedFlow({
 
             return;
           }
-
-          const vault = await restoreHomeFromVault(
-            store,
-            target,
-            account === 'signed-in',
-            current,
-            subject => canRead(subject, false),
-            setRestoreFraction,
-          );
-
-          if (vault === 'stale') return;
-
-          if (vault === 'recover') {
-            offerWorkspaceRecovery(target);
-
-            return;
-          }
-
-          ({ hasData, restored, vaultReason } = vault);
         }
       }
 
@@ -1192,7 +1264,18 @@ export function GettingStartedFlow({
           return;
         }
 
-        if (secret) {
+        // Without a session the backup is one cached here. That of an account
+        // still on this device has its own button.
+        const forKept =
+          !account &&
+          !!secret &&
+          (await listKeptAccounts()).some(kept =>
+            sameAgentKey(kept.subject, secret.agent_subject),
+          );
+
+        if (cancelled) return;
+
+        if (secret && !forKept) {
           setRestore({
             phase: 'ready',
             secret,
@@ -1223,6 +1306,17 @@ export function GettingStartedFlow({
           return;
         }
 
+        const held = store.getAgent()?.subject;
+        const elsewhere =
+          !!account &&
+          !!held &&
+          !unknown &&
+          needsIdentityChoice(
+            await evaluateIdentityReconciliation(held),
+            agent => store.isUnhostedDrive(agent),
+          );
+        if (cancelled) return;
+
         // Signed in, nothing to unlock, and this browser already holds an
         // unlocked identity (the "Continue in the browser" case after the
         // email link): the form would only dead-end. Go into the app, where
@@ -1231,7 +1325,8 @@ export function GettingStartedFlow({
           account?.email &&
           !nextDrive &&
           !inviteToken &&
-          store.getAgent()?.subject
+          held &&
+          !elsewhere
         ) {
           const drive = store.getDrive();
           navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
@@ -1253,7 +1348,7 @@ export function GettingStartedFlow({
 
         setRestore(
           account?.email
-            ? { phase: 'no-backup', email: accountAddress(account) }
+            ? { phase: 'no-backup', email: accountAddress(account), elsewhere }
             : { phase: 'no-session' },
         );
       } catch {
@@ -1304,6 +1399,15 @@ export function GettingStartedFlow({
     setStep('opening-workspace');
 
     try {
+      // Signed in already, for example on the account's website: open that
+      // account. A new identity next to it would show its address, but none of
+      // its drives. Only an account that has no identity yet gets this one.
+      if (await signedInWithIdentity()) {
+        setStep('signin');
+
+        return;
+      }
+
       const { agent, drive } = await startLocalIdentity(store);
       let open: { drive: string; landing?: string } = { drive };
 
@@ -1321,15 +1425,9 @@ export function GettingStartedFlow({
 
       setAgent(agent);
       setDrive(open.drive);
-      // Its Start here document, which says what to try first, next to the
-      // sidebar that lists it. Where the sidebar is a drawer, start there: it
-      // is the place to come back to. Without a Welcome drive, the personal
-      // drive's page.
-      const inMenu = !returnPath && !!open.landing && !sideBarDockable;
-      navigate(
-        returnPath ?? constructOpenURL((!inMenu && open.landing) || open.drive),
-      );
-      if (inMenu) setSideBarLocked(true);
+      // Its Start here document, which says what to try first and, on a phone,
+      // where the menu is. Without a Welcome drive, the personal drive's page.
+      navigate(returnPath ?? constructOpenURL(open.landing ?? open.drive));
     } catch (err) {
       setError(asError(err));
       setStep('welcome');
@@ -1350,7 +1448,7 @@ export function GettingStartedFlow({
   async function handleSignInClick() {
     setError(undefined);
 
-    const unlockable = readUnlockableCachedBackups();
+    const unlockable = readUnlockableCachedBackups().filter(b => !isKept(b));
 
     if (unlockable.length === 1 && (await unlockWithPasskey(unlockable[0]))) {
       return;
@@ -1510,6 +1608,7 @@ export function GettingStartedFlow({
               want.
             </Subtitle>
             <ButtonStack key='buttons'>
+              <KeptAccountList key='kept' disabled={loading} />
               {/* A node with an owner has nowhere to put a new account, so
                   offering one would be offering a dead end. Sign in and invites
                   still work, and are what someone arriving here actually needs.
@@ -1589,6 +1688,13 @@ export function GettingStartedFlow({
               )}
             </Subtitle>
 
+            {keptAccounts.length > 0 && !identityElsewhere && !nextDrive ? (
+              <Column key='kept' gap='0.75rem'>
+                <KeptAccountList disabled={loading} />
+                <OtherWaysLabel>or sign in to another account</OtherWaysLabel>
+              </Column>
+            ) : null}
+
             {accountSignIn()}
 
             {/* Several accounts on this machine: ask which, rather than
@@ -1630,7 +1736,7 @@ export function GettingStartedFlow({
                         disabled={loading}
                         onClick={() => {
                           forgetCachedRecoverySecret(account.agent_subject);
-                          setKnownAccounts(readUnlockableCachedBackups());
+                          setCachedBackups(readUnlockableCachedBackups());
                         }}
                       >
                         <FaXmark />
@@ -1682,9 +1788,23 @@ export function GettingStartedFlow({
               </AccountHeading>
             ) : null}
             {identityElsewhere ? (
-              <Details key='unlock' title='I have my secret' noIndent>
-                {unlockForm}
-              </Details>
+              <Column key='unlock' gap='0.75rem'>
+                <Details title='I have my secret' noIndent>
+                  {unlockForm}
+                </Details>
+                {/* The way on for someone who wants to start anew. */}
+                {store.getAgent()?.subject ? null : (
+                  <Button
+                    type='button'
+                    subtle
+                    onClick={() =>
+                      void endAccountSession().finally(() => setStep('welcome'))
+                    }
+                  >
+                    Sign out
+                  </Button>
+                )}
+              </Column>
             ) : (
               unlockForm
             )}

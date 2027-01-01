@@ -21,7 +21,6 @@ import { ErrorBoundary } from './views/ErrorPage';
 import CrashPage from './views/CrashPage';
 import { AppSettingsContextProvider } from './helpers/AppSettings';
 import { RootWelcomeLayoutProvider } from './context/RootWelcomeLayoutContext';
-import { NavStateProvider } from './components/NavState';
 import { Toaster } from './components/Toaster';
 import { AISettingsContextProvider } from '@components/AI/AISettingsContext';
 import { LocaleProvider } from '@components/LocaleContext';
@@ -82,68 +81,66 @@ export const Providers: React.FC<React.PropsWithChildren> = ({ children }) => {
   useKeyboardInset();
 
   return (
-    <NavStateProvider>
-      <LocaleProvider>
-        <AppSettingsContextProvider>
-          <RootWelcomeLayoutProvider>
-            <AtomicResourceUIHost>
-              <AISettingsContextProvider>
-                <LazyMCPProvider>
-                  <ControlLockProvider>
-                    <HotKeysWrapper>
-                      <StyleSheetManager
-                        shouldForwardProp={shouldForwardProp}
-                        disableCSSOMInjection={isRunningInTauri()}
-                      >
-                        <ThemeWrapper>
-                          <GlobalStyle />
-                          <ErrBoundary FallbackComponent={CrashPage}>
-                            {/* Default form validation provider. Does not do anything on its own but will make sure useValidation works without context*/}
-                            <FormValidationContextProvider
-                              onValidationChange={() => undefined}
-                            >
-                              <DatabaseUpgradeNotice />
-                              <CustomViewProvider>
-                                <MetaSetter />
-                                <DropdownContainer>
-                                  <DialogGlobalContextProvider>
-                                    {/* Inside the dialog context: error toasts open the report dialog. */}
-                                    <Toaster />
-                                    <LazyAIChangesProvider>
-                                      <PopoverContainer>
-                                        <DropdownContainer>
-                                          <CustomContextItemsProvider>
-                                            <ResourceContextMenuProvider>
-                                              <NewResourceUIProvider>
-                                                <FollowProvider>
-                                                  <TaskTimerProvider>
-                                                    <NavWrapper>
-                                                      {children}
-                                                    </NavWrapper>
-                                                  </TaskTimerProvider>
-                                                </FollowProvider>
-                                              </NewResourceUIProvider>
-                                            </ResourceContextMenuProvider>
-                                          </CustomContextItemsProvider>
-                                        </DropdownContainer>
-                                      </PopoverContainer>
-                                      <NetworkIndicator />
-                                    </LazyAIChangesProvider>
-                                  </DialogGlobalContextProvider>
-                                </DropdownContainer>
-                              </CustomViewProvider>
-                            </FormValidationContextProvider>
-                          </ErrBoundary>
-                        </ThemeWrapper>
-                      </StyleSheetManager>
-                    </HotKeysWrapper>
-                  </ControlLockProvider>
-                </LazyMCPProvider>
-              </AISettingsContextProvider>
-            </AtomicResourceUIHost>
-          </RootWelcomeLayoutProvider>
-        </AppSettingsContextProvider>
-      </LocaleProvider>
-    </NavStateProvider>
+    <LocaleProvider>
+      <AppSettingsContextProvider>
+        <RootWelcomeLayoutProvider>
+          <AtomicResourceUIHost>
+            <AISettingsContextProvider>
+              <LazyMCPProvider>
+                <ControlLockProvider>
+                  <HotKeysWrapper>
+                    <StyleSheetManager
+                      shouldForwardProp={shouldForwardProp}
+                      disableCSSOMInjection={isRunningInTauri()}
+                    >
+                      <ThemeWrapper>
+                        <GlobalStyle />
+                        <ErrBoundary FallbackComponent={CrashPage}>
+                          {/* Default form validation provider. Does not do anything on its own but will make sure useValidation works without context*/}
+                          <FormValidationContextProvider
+                            onValidationChange={() => undefined}
+                          >
+                            <DatabaseUpgradeNotice />
+                            <CustomViewProvider>
+                              <MetaSetter />
+                              <DropdownContainer>
+                                <DialogGlobalContextProvider>
+                                  {/* Inside the dialog context: error toasts open the report dialog. */}
+                                  <Toaster />
+                                  <LazyAIChangesProvider>
+                                    <PopoverContainer>
+                                      <DropdownContainer>
+                                        <CustomContextItemsProvider>
+                                          <ResourceContextMenuProvider>
+                                            <NewResourceUIProvider>
+                                              <FollowProvider>
+                                                <TaskTimerProvider>
+                                                  <NavWrapper>
+                                                    {children}
+                                                  </NavWrapper>
+                                                </TaskTimerProvider>
+                                              </FollowProvider>
+                                            </NewResourceUIProvider>
+                                          </ResourceContextMenuProvider>
+                                        </CustomContextItemsProvider>
+                                      </DropdownContainer>
+                                    </PopoverContainer>
+                                    <NetworkIndicator />
+                                  </LazyAIChangesProvider>
+                                </DialogGlobalContextProvider>
+                              </DropdownContainer>
+                            </CustomViewProvider>
+                          </FormValidationContextProvider>
+                        </ErrBoundary>
+                      </ThemeWrapper>
+                    </StyleSheetManager>
+                  </HotKeysWrapper>
+                </ControlLockProvider>
+              </LazyMCPProvider>
+            </AISettingsContextProvider>
+          </AtomicResourceUIHost>
+        </RootWelcomeLayoutProvider>
+      </AppSettingsContextProvider>
+    </LocaleProvider>
   );
 };

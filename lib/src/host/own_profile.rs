@@ -9,7 +9,9 @@
 //! stored state, so the Loro history the resource has here is kept.
 
 use super::{profiles::AgentProfiles, LocalWritePusher};
-use crate::{errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Value};
+use crate::{
+    conversation, errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Value,
+};
 use serde_json::{json, Map, Value as Json};
 
 /// The agent's picture: a File resource (what the web app's profile editor
@@ -30,11 +32,7 @@ pub async fn file_bytes(store: &Db, file: &str) -> AtomicResult<Option<Vec<u8>>>
     let Ok(resource) = store.get_resource_shallow(&file.into()) else {
         return Ok(None);
     };
-    let Some(hash) = resource.blob_hash() else {
-        return Ok(None);
-    };
-    let bytes = store.get_blob(&hash).await?;
-    Ok(bytes.filter(|b| !b.is_empty() && b.len() <= MAX_FILE_BYTES))
+    super::files::stored_bytes(store, &resource, MAX_FILE_BYTES).await
 }
 
 /// Whether `bytes` look like a picture: the type the server gave or the
@@ -269,6 +267,10 @@ pub async fn own_profile(store: &Db, profiles: &AgentProfiles) -> AtomicResult<J
 /// as a commit by the agent, queued in the outbox; the server asks for the
 /// blob on the next sync and gets it then. Returns the File's subject.
 ///
+/// The File is `about` the agent, which keeps it out of the drive's child
+/// lists (`lists::is_about_an_agent`). It stays in the drive: a File under the
+/// agent itself has no drive, so servers refuse it and Cloud Vault skips it.
+///
 /// The picture must be an image (`image/*`) of at most [`MAX_FILE_BYTES`].
 pub async fn upload_own_picture(
     node: &AtomicNode,
@@ -296,12 +298,52 @@ pub async fn upload_own_picture(
         "" => "profile-picture",
         f => f,
     };
-    super::files::upload_file(node, pusher, drive, origin, filename, &mimetype, bytes).await
+    let store = node.db();
+    let agent = store.get_default_agent()?;
+    let mut builder =
+        super::files::file_builder(store, drive, origin, filename, &mimetype, bytes).await?;
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(agent.subject.to_string().into()),
+    );
+    super::create::create_and_push(node, pusher, &agent, builder).await
+}
+
+/// Set `about` the agent on `file`, a profile picture from before
+/// [`upload_own_picture`] did that, so it leaves the drive's child lists too.
+/// Only a File right under its drive, where the app put them: one in a folder
+/// was filed there by somebody. Not one the agent may not edit, because its
+/// server would refuse the commit.
+async fn mark_own_picture(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    agent: &crate::agents::Agent,
+    file: &str,
+) -> AtomicResult<()> {
+    let store = node.db();
+    if !store.has_stored_resource(&file.into()) {
+        return Ok(());
+    }
+    let mut file = store.get_resource(&file.into()).await?;
+    let place = |subject: String| crate::identifiers::canonicalize_scheme(&subject);
+    let parent = file.get(urls::PARENT).ok().map(|p| place(p.to_string()));
+    let at_root = parent.is_some() && parent == file.get_drive().map(|d| place(d.to_string()));
+    if !file.has_class(urls::FILE) || file.get(urls::ABOUT).is_ok() || !at_root {
+        return Ok(());
+    }
+    // The store's own agent passes every rights check, so ask as a store without one.
+    crate::hierarchy::check_write(&store.with_own_agent(None), &file, &agent.into()).await?;
+    file.set_unsafe(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(agent.subject.to_string().into()),
+    )?;
+    super::save_and_push(node, pusher, &mut file).await
 }
 
 /// Save the agent's own profile: `name` (required), `description` (empty
 /// removes it) and, when given, `icon`, the subject of a File (empty removes
 /// the picture; `None` leaves it). Signed by the agent, synced like any edit.
+/// The picture the agent had until now is marked as one ([`mark_own_picture`]).
 pub async fn set_own_profile(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -318,6 +360,7 @@ pub async fn set_own_profile(
     // The stored resource (with its Loro state) when there is one; else the
     // one the store derives from the key, which this commit then makes real.
     let mut resource: Resource = store.get_resource(&agent.subject).await?;
+    let had_icon = resource.get(ICON).ok().map(|icon| icon.to_string());
     resource.set_string(urls::NAME.into(), name, store).await?;
     match description.trim() {
         "" => {
@@ -343,10 +386,77 @@ pub async fn set_own_profile(
         }
     }
     super::save_and_push(node, pusher, &mut resource).await?;
+    if let Some(file) = had_icon {
+        // The profile is saved; an unmarked old picture is only untidy.
+        if let Err(e) = mark_own_picture(node, pusher, &agent, &file).await {
+            tracing::warn!("Could not mark {file} as a profile picture: {e}");
+        }
+    }
     // The agent in memory carries the name too (what the app shows for "you").
     agent.name = Some(name.to_string());
     store.set_default_agent(agent);
     Ok(())
+}
+
+/// Publishes the agent's `encryptionKey` and `hybridEncryptionKey` at the
+/// server `origin`, unless it has them: without them nobody there can send
+/// this person a direct message. They follow from the agent's key, so every
+/// device and the web app publish the same ones. Returns whether it did.
+///
+/// Sent straight to that server, without the name or anything else the person
+/// filled in. A profile edit goes through the outbox, to the server of the
+/// private drive, and most private drives have none.
+pub async fn publish_encryption_keys(store: &Db, origin: &str) -> AtomicResult<bool> {
+    let agent = store.get_default_agent()?;
+    let proof = super::conversations::vault_proof(&agent)?;
+    let keys = [
+        (
+            urls::ENCRYPTION_KEY,
+            conversation::encryption_public_key(&proof),
+        ),
+        (
+            urls::HYBRID_ENCRYPTION_KEY,
+            conversation::hybrid_public_key(&proof),
+        ),
+    ];
+    let origin = origin.trim_end_matches('/');
+    let url = format!("{origin}/{}", agent.subject);
+    let body = crate::client::fetch_body(&url, crate::parse::JSON_AD_MIME, Some(&agent)).await?;
+    let on_server: Map<String, Json> = serde_json::from_str(&body)
+        .map_err(|e| format!("The profile at {origin} is not JSON-AD: {e}"))?;
+    // What makes it an Agent that others can read. A server answers this for
+    // every agent, but once it stores something, only what it stores.
+    let bare = [urls::IS_A, urls::PUBLIC_KEY, urls::READ];
+    if bare.iter().all(|p| on_server.contains_key(*p))
+        && keys
+            .iter()
+            .all(|(p, key)| on_server.get(*p).and_then(Json::as_str) == Some(key))
+    {
+        return Ok(false);
+    }
+    // Only these properties: they merge into what the server has.
+    let mut builder = crate::commit::CommitBuilder::new(agent.subject.clone());
+    let own = agent.to_resource()?;
+    for property in bare {
+        let stored = on_server.get(property).and_then(Json::as_array);
+        let value = match stored {
+            Some(list) => Value::ResourceArray(
+                list.iter()
+                    .filter_map(Json::as_str)
+                    .map(Into::into)
+                    .collect(),
+            ),
+            None => own.get(property)?.clone(),
+        };
+        builder.set(property.into(), value);
+    }
+    for (property, key) in keys {
+        builder.set(property.into(), Value::String(key));
+    }
+    let blank = Resource::new(agent.subject.to_string());
+    let commit = builder.sign(&agent, store, &blank).await?;
+    crate::client::post_commit_to(origin, &commit, store).await?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -737,6 +847,10 @@ mod tests {
             bytes.len().to_string()
         );
         assert!(d.node.outbox().has_pending(&file), "queued for sync");
+        // In the drive, but not in its lists.
+        assert_eq!(f.get(urls::PARENT).unwrap().to_string(), d.drive);
+        assert_eq!(about(&d, &file).await, Some(own(&d)));
+        assert!(!listed(&d, &d.drive, &file).await);
 
         // Not an image, empty, too large: refused.
         for (mime, data) in [
@@ -751,6 +865,117 @@ mod tests {
                 "{mime} {}",
                 data.len()
             );
+        }
+    }
+
+    fn own(d: &Device) -> String {
+        d.store.get_default_agent().unwrap().subject.to_string()
+    }
+
+    async fn upload(d: &Device, parent: &str, name: &str) -> String {
+        let bytes = name.as_bytes();
+        crate::host::files::upload_file(&d.node, &NoPush, parent, None, name, "image/png", bytes)
+            .await
+            .unwrap()
+    }
+
+    async fn about(d: &Device, file: &str) -> Option<String> {
+        let file = d.store.get_resource(&file.into()).await.unwrap();
+        file.get(urls::ABOUT).ok().map(|v| v.to_string())
+    }
+
+    async fn listed(d: &Device, parent: &str, subject: &str) -> bool {
+        let out = crate::host::lists::list_children(&d.store, parent, 50)
+            .await
+            .unwrap();
+        let rows = out["children"].as_array().unwrap();
+        rows.iter().any(|r| r["subject"] == subject)
+    }
+
+    /// Pictures from before the marker: saving the profile marks the one the
+    /// agent has, whether it stays, is replaced or is removed.
+    #[tokio::test]
+    async fn saving_the_profile_marks_the_picture_it_had() {
+        for new_icon in [None, Some("other"), Some("")] {
+            let d = Device::new().await;
+            // As the app made them: a File without a marker.
+            let old = upload(&d, &d.drive, "me.png").await;
+            let other = upload(&d, &d.drive, "holiday.png").await;
+            set_own_profile(&d.node, &NoPush, "Pelican", "", Some(&old))
+                .await
+                .unwrap();
+            assert_eq!(about(&d, &old).await, None, "not its picture before");
+            assert!(listed(&d, &d.drive, &old).await);
+
+            let icon = new_icon.map(|i| if i == "other" { other.as_str() } else { i });
+            set_own_profile(&d.node, &NoPush, "Pelican", "", icon)
+                .await
+                .unwrap();
+            assert_eq!(about(&d, &old).await, Some(own(&d)));
+            assert!(d.node.outbox().has_pending(&old), "queued for sync");
+            assert!(!listed(&d, &d.drive, &old).await);
+            assert!(listed(&d, &d.drive, &other).await);
+        }
+    }
+
+    /// A picture that is not the app's to hide stays as it is, and one that
+    /// cannot be marked does not stop the profile from being saved.
+    #[tokio::test]
+    async fn an_old_picture_is_left_alone_when_it_is_not_ours_to_mark() {
+        let d = Device::new().await;
+        let folder = d
+            .store
+            .create_resource(urls::FOLDER, &d.drive, "Photos", None)
+            .await
+            .unwrap();
+        let filed = upload(&d, &folder, "filed.png").await;
+        let other = || Value::AtomicUrl("atomic:agent:other".into());
+        let marked = upload(&d, &d.drive, "marked.png").await;
+        let mut r = d.store.get_resource(&marked.as_str().into()).await.unwrap();
+        r.set_unsafe(urls::ABOUT.into(), other()).unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        // A drive where this agent may no longer write.
+        let theirs = d.store.create_drive("Theirs").await.unwrap();
+        let read_only = upload(&d, &theirs, "theirs.png").await;
+        let mut drive = d.store.get_resource(&theirs.as_str().into()).await.unwrap();
+        let writers = Value::ResourceArray(vec!["atomic:agent:other".into()]);
+        drive.set_unsafe(urls::WRITE.into(), writers).unwrap();
+        d.node.save_locally(&mut drive).await.unwrap();
+        let file = d
+            .store
+            .get_resource(&read_only.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(file.get_drive().unwrap().to_string(), theirs);
+        let agent = d.store.get_default_agent().unwrap();
+        assert!(
+            mark_own_picture(&d.node, &NoPush, &agent, &read_only)
+                .await
+                .is_err(),
+            "refused for its rights"
+        );
+
+        for (file, expected) in [
+            (filed.as_str(), None),
+            (marked.as_str(), Some("atomic:agent:other".to_string())),
+            (read_only.as_str(), None),
+        ] {
+            set_own_profile(&d.node, &NoPush, "Pelican", "", Some(file))
+                .await
+                .unwrap();
+            set_own_profile(&d.node, &NoPush, "Heron", "", None)
+                .await
+                .unwrap();
+            let p = own_profile(&d.store, &AgentProfiles::none()).await.unwrap();
+            assert_eq!(p["name"], "Heron");
+            assert_eq!(about(&d, file).await, expected);
+        }
+
+        // Known by name only: nothing to mark here.
+        for _ in 0..2 {
+            set_own_profile(&d.node, &NoPush, "Pelican", "", Some("atomic:notHere"))
+                .await
+                .unwrap();
         }
     }
 }

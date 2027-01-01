@@ -52,8 +52,11 @@ It has no default provider and makes no request until called. The host owns
 credential storage and must verify the recovered subject against the key before
 installing it. Secrets are never part of an approval URL.
 
-`AtomicAccountLinkDialog` handles approval and cancellation. Supply a URL launcher
-and an installation callback. `AtomicSettingsBackend.signInWithAccount`,
+`AtomicAccountLinkDialog` signs in with a code from an email, in the system
+browser or on another device, one step at a time, and requests nothing before the
+person picks one. Supply a URL launcher that throws when nothing opened, and an
+installation callback. `SignInOptions` and `SignInEmailSent` are the same steps for
+a sign-in screen of your own. `AtomicSettingsBackend.signInWithAccount`,
 `accountStatus`, `syncAccount`, and `useLocalProjects` expose this in the shared
 user dialog. Existing manual-secret and peer-only hosts remain supported.
 

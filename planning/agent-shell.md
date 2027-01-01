@@ -413,10 +413,14 @@ a drive no server hosts. `browser/e2e/tests/ai.spec.ts` shows it in the page,
 Undo included.
 
 What a script may not do in the browser, refused in the Gate with a line that
-names the tool to use: `destroy` (the assistant's `delete_resource` asks the
-person first) and any change of a grant (`read`, `write`, `append`) or of
+names the tool to use: any change of a grant (`read`, `write`, `append`) or of
 where a drive hangs (`open_share_settings`). `call` is not offered. With
-`write: false` every write is refused.
+`write: false` every write is refused. `destroy` deletes nothing in the Gate
+(`deletes_later`): the subjects come back as `deletes`, and the tab asks the
+person once about all of them, with their names and what is in them, before it
+moves them to the Trash (`deleteForAssistant.ts`). What the same chat made
+needs no question. (`delete_resource` was gone after this: it said it asked and
+did not, and refused everything that was not in the Trash or a drive.)
 
 Moving a resource to another folder is allowed, although the folder it
 lands in then decides who can read it. The agent may move things in the app,
@@ -506,13 +510,42 @@ well; its "N changes by AI" bar keeps Keep and Undo (`embed/aiReview.ts`
 forwards to the same runtime) and the question on leaving the chat now says
 the changes are saved and the undo goes with the page.
 
-The tool is always offered. On a page without a local database (the
-Developer setting "Local database" off, which is the default of a self-built
-desktop app; `isClientDbEnabled`) it waits for the database and then answers
-with the reason and where the setting is, instead of a second set of tools
-for that case. On such a page the assistant can still search
-(`semantic_search`) and use the table, form and document tools, but not read
-or change single resources.
+The tool is always offered. The desktop app's page has no local database by
+default (`isClientDbEnabled`): there the script runs on the embedded node, see
+below. On any other page without one (the Developer setting "Local database"
+off) the tool waits for the database and then answers with the reason and where
+the setting is, instead of a second set of tools for that case. On such a page
+the assistant can still search (`semantic_search`) and use the table, form and
+document tools, but not read or change single resources.
+
+**The desktop app** (`helpers/nodeShell.ts`, the Tauri command `run_script`,
+`host::shell::run_for_page`). The embedded node runs in the app's own process
+and acts as the signed-in person since sign-in (`adopt_agent`), so it can sign
+what a script writes. `runShell` calls a runner that the app registers
+(`setShellRunner`) when there is no local database. It is the Flutter shell with
+these differences:
+
+- Only for the main window, and only when the node's agent is the one signed in
+  on the page. The two sign in separately, and adopting can have failed.
+- The node is the page's *server* here. A commit is stored and announced to the
+  clients like one the page sends, and goes in no queue. The commits come back
+  as in the WASM route; the page shows them, builds the review with its Undo,
+  and sends nothing.
+- Only in drives the page shows from this node. The node can hold an older
+  copy of a drive that is on another server, and the page then reads that
+  server. `isDriveOnThisComputer` (`managed/desktopDrive.ts`) answers for the
+  open drive with the server the page reads it from, and for the others only
+  when it is sure (the account was read, no other server is known). An open
+  drive on another server is refused with a text that says why. The node itself
+  refuses every read and write outside the drives it was given
+  (`DbBackend::with_only_drives`): a script can name any subject.
+
+Known limits: a drive on another server has no scripts in the desktop app unless
+the local database is on. When the host of a drive is down, the app works on
+the copy here until it is back, and so do scripts; the copy is merged when the
+host answers (`mergeCopy`). Names of classes and properties in the output come
+from the node, also for a class of a drive it was not given. A resource whose
+`drive` stamp still names a drive it was moved out of is refused.
 
 Running the script on the server there, through its MCP tool `sh`, was
 looked at and not built. `/mcp` takes only a bearer token from its own OAuth
@@ -525,8 +558,8 @@ it would take: a route that takes the app's own signed request headers and runs
 read-only (about 60 lines and a test in the server), a `runShell` path over
 HTTP in `@tomic/lib` (about 40), and for writes either the key-holder
 exchange over HTTP (the server sends what to sign, the tab signs) or
-unsigned changes returned for the store to apply. The cheaper fix for the
-desktop app is to turn the local database on there.
+unsigned changes returned for the store to apply. The desktop app needs none of
+it (above). It would still help a browser page with the local database off.
 
 A script may use the short refs the assistant is given for resources
 (`#` and the first eight or more characters of the subject). In bash that is
@@ -577,8 +610,8 @@ The four reasons the tools were kept before, checked one by one:
    it still gives the app the table, form, dashboard, document and web search
    tools and the system prompt. `tool_step.dart` keeps the labels of the
    removed tools for chats from before.
-2. *Pages without a local database.* The case is real (see above). Decided:
-   no fallback tools; `sh` says why it cannot run.
+2. *Pages without a local database.* The desktop app runs `sh` on its own node
+   (see above). Elsewhere: no fallback tools; `sh` says why it cannot run.
 3. *What the typed tools took that the verbs did not.*
    - Tag names: taught to the verbs. `set`, `create --json` and
      `query --where` take a tag's name where the property allows only
@@ -593,14 +626,14 @@ The four reasons the tools were kept before, checked one by one:
    - Semantic search: not covered. It is the server's vector index;
      `search` is full text. `semantic_search` stays.
    - Short refs: taught (`expand_refs`).
-4. *Delete and sharing are refused in scripts.* `delete_resource` and
-   `open_share_settings` stay; both ask the person.
+4. *Sharing is refused in scripts*; `open_share_settings` stays. `destroy` asks
+   the person first, see above.
 
 Kept, and why: `semantic_search` (vector index); `find_schema` and
 `ensure_ontology` (the first searches atomicdata.dev and the drive for
 classes, the second makes classes and properties from a JSON Schema); `read_file_resource` (file contents, which the verbs do not read);
 `edit_document_resource` (the rich-text editor's Loro document);
-`delete_resource`, `open_share_settings`, `favorite_resource`,
+`open_share_settings`, `favorite_resource`,
 `show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
 tools (`create_table`, `add_table_columns`,
 `configure_view`, the templates, `import_csv_to_table`), the form,
@@ -709,7 +742,8 @@ and takes tools from two places:
   were saved, so the gate checks the write against the grants in the data
   (`check_write` on a `LocalStore`, which has no agent of its own) before the
   commit is applied. Reads are the store's, as for the app itself.
-- `destroy` and any change to who has access are refused, as in the browser.
+- `destroy` and any change to who has access are refused. (In a desktop app's
+  page `destroy` works as in the browser.)
 - The bridge: `run_shell(script, drive, drives, write)` and
   `shell_tool_description(write)` in `api/assistant.rs`; Dart:
   `AssistantApi.runShell` / `shellToolDescription`, and `assistantTools` is

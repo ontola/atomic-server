@@ -2,7 +2,7 @@
 // @wc-ignore-file
 import { createElement, useEffect } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
 import { StoreContext, type NativeChannel } from '@tomic/react';
@@ -16,6 +16,12 @@ vi.mock('@tomic/lib', async importOriginal => ({
   readSchema: async () => ({ properties: { entrypoint: 'urn:entrypoint' } }),
   appSourceOf: async () => 'export const view = () => {};',
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // Which apps were opened here.
+  localStorage.clear();
+});
 
 const APP_AGENT = 'did:ad:agent:app';
 const AGENT = 'atomic:agent:pZyZYvKoOcwczHXJoYvYctgrHXn2pZ7qfeWMyoUfQ_8';
@@ -97,11 +103,16 @@ it('runs an app in a srcdoc frame without signing when the store has no server',
 
   // jsdom runs no iframe, so the verdict stays open; what is testable is the
   // frame that was made for the run.
-  const frame = container.ownerDocument.querySelector('iframe');
+  const frame = await vi.waitFor(() => {
+    const made = container.ownerDocument.querySelector('iframe');
+    expect(made).not.toBeNull();
+
+    return made;
+  });
 
   expect(frame?.getAttribute('srcdoc')).toContain("connect-src 'none'");
-  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-modals');
-  expect(frame?.getAttribute('allow')).toBe('fullscreen');
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(frame?.hasAttribute('allow')).toBe(false);
   expect(frame?.hasAttribute('src')).toBe(false);
   expect(pending).toBeDefined();
   expect(refused).toEqual([]);
@@ -135,6 +146,24 @@ it('says an app has no identity when the host holds no key for it', async () => 
   await expect(appAgentOf(store, { drive: 'd', app: 'a' })).rejects.toThrow(
     /no identity/i,
   );
+});
+
+// Nothing in the desktop app says that a window is filled by an app, which could
+// then pass for a sign-in screen.
+it.each([
+  ['web', 'fullscreen'],
+  ['desktop', null],
+])('lets an app go full screen on the web only (%s)', async (place, allow) => {
+  if (place === 'desktop') vi.stubGlobal('__TAURI_INTERNALS__', {});
+  const { container } = await noServerPage(
+    createElement(AppFrame, { app: 'urn:app', drive: 'urn:drive' }),
+  );
+  const open = await screen.findByRole('button', { name: 'Open app' });
+  await act(async () => {
+    fireEvent.click(open);
+  });
+
+  expect(container.querySelector('iframe')!.getAttribute('allow')).toBe(allow);
 });
 
 it('renders a sandboxed srcdoc frame for an app, with no allow-same-origin', async () => {

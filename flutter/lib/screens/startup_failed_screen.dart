@@ -1,3 +1,4 @@
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -27,6 +28,8 @@ class StartupFailedScreen extends StatefulWidget {
 }
 
 class _StartupFailedScreenState extends State<StartupFailedScreen> {
+  Translate get t => tOf(context);
+
   late String _error = widget.error;
   bool _retrying = false;
   bool _copied = false;
@@ -56,13 +59,12 @@ class _StartupFailedScreenState extends State<StartupFailedScreen> {
           children: [
             Icon(Icons.error_outline, size: 48, color: theme.colorScheme.error),
             const SizedBox(height: 16),
-            Text('The app could not start',
+            Text(t('The app could not start'),
                 style: theme.textTheme.headlineSmall),
             const SizedBox(height: 12),
             Text(
-              '${widget.removingData ? "Removing this device's data is not finished: some of it is still here." : 'Nothing was changed or deleted.'} '
-              'Try again, or restart the app. '
-              'If this keeps happening, copy the details and send them to us.',
+              '${widget.removingData ? t("Removing this device's data is not finished: some of it is still here.") : t('Nothing was changed or deleted.')} '
+              '${t('Try again, or restart the app. If this keeps happening, copy the details and send them to us.')}',
               style: theme.textTheme.bodyLarge,
             ),
             const SizedBox(height: 24),
@@ -73,12 +75,12 @@ class _StartupFailedScreenState extends State<StartupFailedScreen> {
                 FilledButton(
                   key: const Key('startup-retry'),
                   onPressed: _retrying ? null : _retry,
-                  child: const Text('Try again'),
+                  child: Text(t('Try again')),
                 ),
                 OutlinedButton(
                   key: const Key('startup-copy'),
                   onPressed: _copy,
-                  child: Text(_copied ? 'Copied' : 'Copy details'),
+                  child: Text(_copied ? t('Copied') : t('Copy details')),
                 ),
               ],
             ),

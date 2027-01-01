@@ -18,10 +18,14 @@ class TestBackend extends AtomicSettingsBackend {
   bool failInvite = false;
   bool opening = false;
   String? openedInvite;
+
+  /// Set: opening the invite waits for it.
+  Completer<void>? inviteOpens;
   @override
   Future<String> Function(String linkOrToken)? get openInvite => opening
       ? (link) async {
           openedInvite = link;
+          await inviteOpens?.future;
           return 'You can now read "Music", and it is open.';
         }
       : null;
@@ -90,6 +94,18 @@ class TestBackend extends AtomicSettingsBackend {
   Future<void> pair(BuildContext context) async {
     paired++;
   }
+}
+
+class _LinkedBackend extends TestBackend {
+  _LinkedBackend(this.linked);
+  Future<String?> linked;
+  @override
+  String? get accountProviderName => 'Acme';
+  @override
+  Future<String?> linkedAccount() => linked;
+  @override
+  Future<String?> Function(BuildContext context)? get signInWithAccount =>
+      (_) async => 'You are signed in.';
 }
 
 Future<void> showSettings(WidgetTester tester, TestBackend backend) async {
@@ -295,9 +311,15 @@ void main() {
     await showSettings(tester, backend);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('test-secret'), findsNothing);
+    // Closed, and opened: the key is only read when it is asked for.
+    await tester.tap(find.text('Secret key'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy secret key'), findsOneWidget);
+    expect(backend.exports, 0);
     await tester.tap(find.text('Show secret key'));
     await tester.pumpAndSettle();
     expect(find.text('test-secret'), findsOneWidget);
+    expect(backend.exports, 1);
     await tester.tap(find.text('Sign in with a secret key'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'other');
@@ -306,6 +328,26 @@ void main() {
     expect(backend.signedInWith, 'other');
     expect(find.text('You are signed in.'), findsOneWidget);
     expect(find.text('test-secret'), findsNothing);
+  });
+
+  testWidgets('the account card is there until an account is linked',
+      (tester) async {
+    final linked = Completer<String?>();
+    final backend = _LinkedBackend(linked.future);
+    await showSettings(tester, backend);
+    // Not known yet: nothing asks someone who is linked to sign in.
+    expect(find.text('Sign in to Acme'), findsNothing);
+    expect(find.text('Linked to Acme'), findsNothing);
+    linked.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Acme'), findsOneWidget);
+
+    backend.linked = Future.value('me@example.test');
+    await tester.tap(find.byKey(const ValueKey('user-signin-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Acme'), findsNothing);
+    expect(find.text('Linked to Acme'), findsOneWidget);
+    expect(find.text('me@example.test'), findsOneWidget);
   });
 
   testWidgets('the invite row copies a link for the chosen access',
@@ -332,7 +374,10 @@ void main() {
 
   testWidgets('Open an invite asks for a link and says what it did',
       (tester) async {
-    final backend = TestBackend()..opening = true;
+    final found = Completer<void>();
+    final backend = TestBackend()
+      ..opening = true
+      ..inviteOpens = found;
     await showSettings(tester, backend);
     await tester.tap(find.text('Open an invite'));
     await tester.pumpAndSettle();
@@ -340,9 +385,54 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(backend.openedInvite, 'atomic:invite?token=abc');
+    expect(find.text('Opening the invite…'), findsOneWidget);
+    found.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Opening the invite…'), findsNothing);
     expect(
         find.text('You can now read "Music", and it is open.'), findsOneWidget);
   });
+
+  for (final works in [true, false]) {
+    testWidgets(
+        'an invite goes on when the person leaves the page, works: $works',
+        (tester) async {
+      final found = Completer<void>();
+      final backend = TestBackend()
+        ..opening = true
+        ..inviteOpens = found;
+      var opened = 0;
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator, home: const Scaffold(body: Text('Home'))));
+      unawaited(navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+              body: AtomicUserPanel(
+                  backend: backend, onInviteOpened: () => opened++)))));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Open an invite'));
+      await tester.tap(find.text('Open an invite'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'atomic:invite?token=abc');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(AtomicUserPanel), findsNothing);
+      expect(opened, 0);
+
+      works ? found.complete() : found.completeError(Exception('No route'));
+      await tester.pumpAndSettle();
+      expect(opened, works ? 1 : 0);
+      expect(find.text('Opening the invite…'), findsNothing);
+      expect(
+          find.text(works
+              ? 'You can now read "Music", and it is open.'
+              : 'Could not open the invite: No route'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   Future<void> openDialog(WidgetTester tester, TestBackend backend) async {
     await tester.pumpWidget(MaterialApp(

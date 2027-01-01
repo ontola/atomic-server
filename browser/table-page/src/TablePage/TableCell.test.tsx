@@ -23,8 +23,8 @@ import {
 
 import {
   Datatype,
-  commits,
   core,
+  taskSchema,
   type JSONObject,
   type JSONValue,
   LoroLoader,
@@ -113,31 +113,23 @@ async function renderCell(
     contentLanguage?: string;
     /** What the row's class says about the column. */
     constraint?: JSONObject;
+    /** Other values of the row. */
+    values?: Record<string, JSONValue>;
   } = {},
 ): Promise<Resource> {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(fetchResource);
 
-  // `connect: false` disables WebSockets, not HTTP metadata reads. Supply both
-  // the edited column and the creation timestamp property before the first edit.
-  for (const definition of [
-    property,
-    {
-      subject: commits.properties.createdAt,
-      datatype: Datatype.TIMESTAMP,
-      shortname: 'createdAt',
-      description: 'Creation timestamp',
-    },
-  ]) {
-    const metadata = new Resource(definition.subject);
-    metadata.applyHydratedValues([
-      [core.properties.isA, [core.classes.property]],
-      [core.properties.datatype, definition.datatype],
-      [core.properties.shortname, definition.shortname],
-      [core.properties.description, definition.description],
-    ]);
-    store.addResource(metadata);
-  }
+  // `connect: false` disables WebSockets, not HTTP metadata reads. Supply the
+  // edited column before the first edit.
+  const metadata = new Resource(property.subject);
+  metadata.applyHydratedValues([
+    [core.properties.isA, [core.classes.property]],
+    [core.properties.datatype, property.datatype],
+    [core.properties.shortname, property.shortname],
+    [core.properties.description, property.description],
+  ]);
+  store.addResource(metadata);
 
   // A `_new:` row stays local; these tests never persist to a server.
   const row = await store.newResource({
@@ -145,6 +137,10 @@ async function renderCell(
     noParent: true,
   });
   await row.set(property.subject, stored, false);
+
+  for (const [prop, value] of Object.entries(options.values ?? {})) {
+    await row.set(prop, value, false);
+  }
 
   if (options.constraint) {
     const rowClass = new Resource(ROW_CLASS);
@@ -243,9 +239,6 @@ describe('localized cells preserve languages changed since their last render', (
     ['split column', { languageTag: 'nl' }],
   ])('edits only Dutch in a %s cell', async (_label, options) => {
     const row = await renderCell(localizedProperty, { en: 'Hello' }, options);
-    await act(async () => {
-      await row.set(commits.properties.createdAt, 1, false);
-    });
     const input = openCellEditor();
     expect(input.value).toBe('');
 
@@ -278,9 +271,6 @@ describe('localized cells preserve languages changed since their last render', (
       { en: 'Hello', nl: 'Hallo' },
       { languageTag: 'nl' },
     );
-    await act(async () => {
-      await row.set(commits.properties.createdAt, 1, false);
-    });
     const input = openCellEditor();
 
     await act(async () => {
@@ -301,69 +291,12 @@ describe('localized cells preserve languages changed since their last render', (
     );
   });
 
-  it('merges at the write boundary after the creation timestamp resolves', async () => {
-    const row = await renderCell(
-      localizedProperty,
-      { en: 'Hello', nl: 'Old Dutch' },
-      { languageTag: 'nl' },
-    );
-    const input = openCellEditor();
-    let releaseTimestamp!: () => void;
-    let timestampStarted!: () => void;
-    const timestampGate = new Promise<void>(resolve => {
-      releaseTimestamp = resolve;
-    });
-    const timestampWritten = new Promise<void>(resolve => {
-      timestampStarted = resolve;
-    });
-    const originalSet = row.set.bind(row);
-    const set = vi.spyOn(row, 'set').mockImplementation(async (...args) => {
-      await originalSet(...args);
-
-      if (args[0] === commits.properties.createdAt) {
-        timestampStarted();
-        await timestampGate;
-      }
-    });
-
-    try {
-      fireEvent.change(input, { target: { value: 'Hallo' } });
-      await act(async () => timestampWritten);
-      expect(row.get(commits.properties.createdAt)).toEqual(expect.any(Number));
-      // The local edit has entered onChange, but has not written its map yet.
-      expect(row.get(TAGLINE)).toEqual({ en: 'Hello', nl: 'Old Dutch' });
-      await act(async () => {
-        await row.set(
-          TAGLINE,
-          { en: 'New English', nl: 'Old Dutch', de: 'Guten Tag' },
-          false,
-        );
-        releaseTimestamp();
-      });
-
-      await waitFor(() =>
-        expect(row.get(TAGLINE)).toEqual({
-          en: 'New English',
-          nl: 'Hallo',
-          de: 'Guten Tag',
-        }),
-      );
-      expect(input.value).toBe('Hallo');
-    } finally {
-      releaseTimestamp();
-      set.mockRestore();
-    }
-  });
-
   it('keeps new translations when the first type-over character opens the editor', async () => {
     const row = await renderCell(
       localizedProperty,
       { en: 'Hello', nl: 'Old Dutch' },
       { languageTag: 'nl' },
     );
-    await act(async () => {
-      await row.set(commits.properties.createdAt, 1, false);
-    });
     fireEvent.mouseDown(editedCell());
     fireEvent.click(editedCell());
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -414,7 +347,6 @@ it('keeps a member draft on refresh but never carries it into a replacement memb
     [b, 'Beta'],
   ] as const) {
     await row.set(core.properties.name, name, false);
-    await row.set(commits.properties.createdAt, Date.now(), false);
     vi.spyOn(row, 'save').mockResolvedValue('offline');
   }
 
@@ -520,7 +452,6 @@ describe('typing on a selected date cell (#1822)', () => {
     });
 
     await waitFor(() => expect(row.get(DAY)).toBe('2026-10-02'));
-    expect(row.get(commits.properties.createdAt)).toEqual(expect.any(Number));
   });
 });
 
@@ -718,5 +649,77 @@ describe('closing the cell editor', () => {
 
     expect(row.get(COUNT)).toBe(7);
     expect(save).toHaveBeenCalledWith({ background: true, localFirst: true });
+  });
+});
+
+describe('the due date of a repeating task', () => {
+  const { dueDate, repeat, repeatOn, routineLog } = taskSchema.properties;
+  const due: Property = {
+    subject: dueDate,
+    datatype: Datatype.DATE,
+    shortname: 'due-date',
+    description: '',
+  };
+  const shown = (y: number, m: number, d: number) =>
+    new Date(y, m - 1, d).toLocaleDateString();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 12), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the deadline of this week and changes its day', async () => {
+    const row = await renderCell(due, '2026-12-28', {
+      values: {
+        [repeat]: [taskSchema.intervals.weekly],
+        [repeatOn]: '2026-12-27',
+      },
+    });
+    expect(editedCell().textContent).toBe(shown(2027, 1, 3));
+
+    fireEvent.mouseDown(editedCell());
+    fireEvent.click(editedCell());
+    fireEvent.keyDown(editedCell(), { key: 'Enter' });
+    const input = editedCell().querySelector('input')!;
+    expect(input.value).toContain('2027');
+    fireEvent.change(input, { target: { value: '2027-01-01' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+    expect(row.get(repeatOn)).toBe('2027-01-01');
+    expect(row.get(dueDate)).toBe('2026-12-28');
+    expect(editedCell().textContent).toBe(shown(2027, 1, 1));
+  });
+
+  it.each([
+    ['daily', { [repeat]: [taskSchema.intervals.daily] }],
+    [
+      'an interval after the last time',
+      {
+        [repeat]: [taskSchema.intervals.weekly],
+        [routineLog]: [
+          {
+            kind: 'plan',
+            id: 'plan',
+            at: new Date(2026, 11, 28).getTime(),
+            rule: 'weekly',
+            from: 'last',
+            target: 1,
+            unit: '',
+            personal: false,
+          },
+        ],
+      },
+    ],
+  ])('cannot be edited when it repeats %s', async (_name, values) => {
+    const row = await renderCell(due, '2026-12-01', { values });
+    expect(editedCell().textContent).toBe(shown(2026, 12, 28));
+    fireEvent.mouseDown(editedCell());
+    fireEvent.click(editedCell());
+    fireEvent.keyDown(editedCell(), { key: 'Enter' });
+    expect(editedCell().querySelector('input')).toBeNull();
+    expect(row.get(dueDate)).toBe('2026-12-01');
+    expect(row.get(repeatOn)).toBeUndefined();
   });
 });

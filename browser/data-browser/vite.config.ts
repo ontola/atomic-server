@@ -17,8 +17,11 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
-import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
-import { appFramePlugin, collectionFramePlugin } from './collectionFramePlugin';
+import {
+  appFramePlugin,
+  collectionFramePlugin,
+  pluginFramePlugin,
+} from './collectionFramePlugin';
 import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
@@ -132,7 +135,7 @@ export default defineConfig(({ mode }) => {
   // apart from released builds.
   if (isTauri && !process.env.VITE_SENTRY_DSN && !env.VITE_SENTRY_DSN) {
     process.env.VITE_SENTRY_DSN =
-      'https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136';
+      'https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432';
 
     if (!process.env.VITE_SENTRY_ENVIRONMENT && !env.VITE_SENTRY_ENVIRONMENT) {
       process.env.VITE_SENTRY_ENVIRONMENT =
@@ -293,20 +296,7 @@ export default defineConfig(({ mode }) => {
       wasm(),
       collectionFramePlugin(collectionFrameShell),
       appFramePlugin(),
-      {
-        // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
-        // are gitignored bundles of the runtime's `.ts` sources. `config` runs
-        // for dev, build and vitest alike, so every consumer finds them fresh.
-        name: 'website-runtime',
-        async config() {
-          await buildWebsiteRuntime();
-        },
-        async handleHotUpdate({ file }) {
-          if (/Website\/runtime\/[^/]+\.ts$/.test(file)) {
-            await buildWebsiteRuntime();
-          }
-        },
-      },
+      pluginFramePlugin(),
       {
         // mdast-util-gfm-autolink-literal finds emails with a lookbehind,
         // which Safari before 16.4 rejects (see the check below). Its
@@ -464,9 +454,14 @@ export default defineConfig(({ mode }) => {
       // the oxc styled-components options still apply so displayName works.
       // The app compiles `@tomic/react` too: it is linked from outside
       // `node_modules`, so the compiler sees its hooks. Tests compile just
-      // that package, so a hook the compiler would cache wrongly fails here.
+      // that package and the document editor, so a hook the compiler would
+      // cache wrongly, or an editor it would read too early, fails here.
       ...oxcReactCompiler(
-        isVitest ? { only: /\/browser\/react\/src\// } : { compile: true },
+        isVitest
+          ? {
+              only: /\/browser\/react\/src\/|\/data-browser\/src\/chunks\/RTE\/[^/]+$/,
+            }
+          : { compile: true },
       ),
       react(),
       !isVitest &&
@@ -632,9 +627,9 @@ export default defineConfig(({ mode }) => {
       !isVitest && prismjs(prismjsOptions),
       uploadSourcemaps &&
         sentryVitePlugin({
-          org: 'ontola',
+          org: 'ontola-eu',
           project: 'atomic-browser',
-          url: 'https://us.sentry.io',
+          url: 'https://de.sentry.io',
           authToken: process.env.SENTRY_AUTH_TOKEN,
           telemetry: false,
           // Must equal the `release` that `initSentry` passes to the SDK.

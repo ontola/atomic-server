@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, AppScrollPhysics;
+    show AppColorsExt, AppScrollPhysics, Translate, tEn, tOf;
 import 'package:flutter/material.dart';
 
 import 'chat_text_styles.dart';
@@ -599,20 +599,34 @@ class _RowEntranceState extends State<RowEntrance>
       );
 }
 
+/// 'Jan' for 1, up to 'Dec' for 12.
+String shortMonth(int month, [Translate t = tEn]) => switch (month) {
+      1 => t('Jan'),
+      2 => t('Feb'),
+      3 => t('Mar'),
+      4 => t('Apr'),
+      5 => t('May'),
+      6 => t('Jun'),
+      7 => t('Jul'),
+      8 => t('Aug'),
+      9 => t('Sep'),
+      10 => t('Oct'),
+      11 => t('Nov'),
+      _ => t('Dec'),
+    };
+
 /// 'Today', 'Yesterday' or the date, for a separator above the first
 /// message of a day.
-String dayLabel(int ms, {DateTime? now}) {
+///
+/// In English, unless [t] is given: [DaySeparator] translates it, word by word.
+String dayLabel(int ms, {DateTime? now, Translate t = tEn}) {
   final at = DateTime.fromMillisecondsSinceEpoch(ms);
   final today = now ?? DateTime.now();
   final day = DateTime(at.year, at.month, at.day);
   final diff = DateTime(today.year, today.month, today.day).difference(day);
-  if (diff.inDays == 0) return 'Today';
-  if (diff.inDays == 1) return 'Yesterday';
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', //
-    'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  final date = '${at.day} ${months[at.month - 1]}';
+  if (diff.inDays == 0) return t('Today');
+  if (diff.inDays == 1) return t('Yesterday');
+  final date = '${at.day} ${shortMonth(at.month, t)}';
   return at.year == today.year ? date : '$date ${at.year}';
 }
 
@@ -632,6 +646,7 @@ class DaySeparator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     return Padding(
       padding: const EdgeInsets.only(top: 14, bottom: 4),
       child: Center(
@@ -642,7 +657,7 @@ class DaySeparator extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: ChatTextStyles.hairline(c)),
           ),
-          child: Text(label,
+          child: Text(label.split(' ').map((word) => t(word)).join(' '),
               key: const Key('day-separator'),
               style: ChatTextStyles.of(context)
                   .daySeparator

@@ -13,7 +13,6 @@ import { useNavigateWithTransition } from './useNavigateWithTransition';
  *  directly — production, dagger CI, or any non-Vite host — we use the
  *  page's own origin so dev-drive talks to the server it came from. */
 export const DEV_SERVER = 'http://localhost:9883';
-export const DEV_DRIVE_TESTID = 'dev-drive-button';
 
 /** In drive description; server `/prunetests` deletes drives containing this. Keep in sync with `prunetests.rs`. */
 export const DEV_DRIVE_PRUNE_MARKER = '[atomic-data:dev-drive]';

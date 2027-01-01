@@ -1,0 +1,51 @@
+[
+  {
+    "@id": "https://atomicdata.dev/properties/feedRecord",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "The current record of a feed entry, as a JSON object: `op` (`upsert`, `delete` or `redact`), the key and type of the published item and, for an upsert, its `data`. The server numbers every change in the feed's log.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-record"
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/feedDescription",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "A JSON object the server adds to the feed's service document, such as who publishes it and under which licence.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-description"
+  },
+  {
+    "@id": "https://atomicdata.dev/classes/Feed",
+    "https://atomicdata.dev/properties/description": "A publication feed. Its FeedEntry children are the published items; the server keeps a numbered log of their records and serves it to anyone who may read the feed at `/sync-feed/{id}` (service document), `/sync-feed/{id}/snapshot` and `/sync-feed/{id}/feed?cursor=`. The log is permanent and keeps every version of every entry from its first write, also while the feed is not yet public: once the feed is public, anyone can read that history. Add only entries that may be published.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Class"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/classes",
+    "https://atomicdata.dev/properties/recommends": [
+      "https://atomicdata.dev/properties/description",
+      "https://atomicdata.dev/properties/feedDescription"
+    ],
+    "https://atomicdata.dev/properties/requires": [
+      "https://atomicdata.dev/properties/name"
+    ],
+    "https://atomicdata.dev/properties/shortname": "feed"
+  },
+  {
+    "@id": "https://atomicdata.dev/classes/FeedEntry",
+    "https://atomicdata.dev/properties/description": "One published item of a Feed (its parent), holding the item's current record. Writing a new record adds a row to the feed's log; moving the entry out of the feed or destroying it adds a delete. To remove content from the log, write a `redact` record first and only then destroy the entry.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Class"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/classes",
+    "https://atomicdata.dev/properties/requires": [
+      "https://atomicdata.dev/properties/parent",
+      "https://atomicdata.dev/properties/feedRecord"
+    ],
+    "https://atomicdata.dev/properties/shortname": "feed-entry"
+  }
+]

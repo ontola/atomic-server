@@ -100,14 +100,16 @@ export * from './forks.js';
 export * from './copy.js';
 export * from './store.js';
 export * from './property-identity.js';
-export {
-  getOrCreateDriveLocation,
-  DEFAULT_ONTOLOGY_DESCRIPTION,
-} from './drive-location.js';
+export { aiChatsParent, getOrCreateDriveLocation } from './drive-location.js';
 export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
+export * from './slot.js';
+export * from './slot-ensure.js';
+export * from './standard-slots.js';
+export * from './task-table.js';
 export * from './subject.js';
+export { chunkHashes, localFileBytes } from './file-bytes.js';
 export * from './value.js';
 export * from './urls.js';
 export * from './local-network.js';
@@ -122,6 +124,11 @@ export {
 export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
+export {
+  isHiddenFromHistory,
+  isSeedChange,
+  isSeedRepairChange,
+} from './loro-seed.js';
 export { getLoroFailure, loroCall, type LoroFailure } from './loro-context.js';
 export {
   getLoroPoisoning,
@@ -144,6 +151,7 @@ export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,
+  DATABASE_HELD_ERROR_NAME,
   STORAGE_BLOCKED_ERROR_NAME,
   hasOpfs,
 } from './client-db.js';
@@ -151,9 +159,12 @@ export {
   NativeClientDb,
   NativeCryptoProvider,
   nativeHostOf,
+  pageDatabaseOf,
   type NativeAppAgent,
   type NativeAppWrite,
   type NativeChannel,
+  type NativeLookup,
+  type StoreDatabase,
 } from './client-db.native.js';
 export {
   getIndexMigration,
@@ -296,6 +307,11 @@ export {
 export * from './agent-grants.js';
 export * from './issue-access-agent.js';
 export {
+  addAppTable,
+  appTableKey,
+  appBuildingSince,
+  appIdentityOf,
+  setAppBuilding,
   appSourceOf,
   readSchema,
   schemaValue,
@@ -307,12 +323,14 @@ export {
   setAppTables,
   updateApp,
   type AppDescription,
+  type BeforeAppGrant,
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,
   type LocalFirstApp,
   type ReissuedAppKey,
 } from './plugin-app.js';
+export type { AppManifest, AppManifestTable } from './app-manifest.js';
 export {
   catalogAppProperties,
   catalogAppSchema,

@@ -1,7 +1,15 @@
-import React, { useCallback, useContext, useState, createContext } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+  createContext,
+} from 'react';
 
 import type { AIMessageContext } from '../../chunks/AI/types';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
+import { useSettings } from '../../helpers/AppSettings';
 import { askAssistant, hasActionsHost } from '../../embed/hostActions';
 
 /**
@@ -27,6 +35,16 @@ function askOnHost(ask: AIAsk): boolean {
   return true;
 }
 
+interface PendingChat {
+  subject?: string;
+  withoutContext?: boolean;
+  /** It was open before the page reloaded. Nobody asked for it just now. */
+  reopened?: boolean;
+}
+
+/** The chat this tab has open, so that a reload brings it back. */
+const openChatKey = (agent: string) => `atomic.ai.openChat:${agent}`;
+
 export const AISidebarContext = createContext<{
   isOpen: boolean;
   setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -36,8 +54,10 @@ export const AISidebarContext = createContext<{
   askAI: (ask: AIAsk) => void;
   /** `withoutContext` starts the chat without attaching the current resource. */
   openChat: (subject?: string, options?: { withoutContext?: boolean }) => void;
-  pendingChat: { subject?: string; withoutContext?: boolean } | undefined;
+  pendingChat: PendingChat | undefined;
   clearPendingChat: () => void;
+  /** Which chat to reopen after a reload. None for a new chat. */
+  rememberOpenChat: (subject?: string) => void;
   pendingAsk: AIAsk | undefined;
   clearPendingAsk: () => void;
 }>({
@@ -50,6 +70,7 @@ export const AISidebarContext = createContext<{
   openChat: () => {},
   pendingChat: undefined,
   clearPendingChat: () => {},
+  rememberOpenChat: () => {},
   pendingAsk: undefined,
   clearPendingAsk: () => {},
 });
@@ -78,17 +99,51 @@ export const AISidebarContextProvider: React.FC<React.PropsWithChildren> = ({
   // Held here rather than delivered directly, because the sidebar may not be
   // mounted yet when the ask is made — the caller opens it in the same breath.
   const [pendingAsk, setPendingAsk] = useState<AIAsk>();
-  const [pendingChat, setPendingChat] = useState<{
-    subject?: string;
-    withoutContext?: boolean;
-  }>();
+  const [pendingChat, setPendingChat] = useState<PendingChat>();
+  const agent = useSettings().agent?.subject;
+
+  const rememberOpenChat = useCallback(
+    (subject?: string) => {
+      if (!agent) return;
+
+      try {
+        if (subject) sessionStorage.setItem(openChatKey(agent), subject);
+        else sessionStorage.removeItem(openChatKey(agent));
+      } catch {
+        // Without storage a reload starts with the panel closed.
+      }
+    },
+    [agent],
+  );
+
+  const reopenChat = useEffectEvent(() => {
+    if (!agent) return;
+
+    try {
+      const subject = sessionStorage.getItem(openChatKey(agent));
+      if (!subject) return;
+      setPendingChat({ subject, reopened: true });
+      setPanelOpen('ai', true);
+    } catch {
+      // See `rememberOpenChat`.
+    }
+  });
+
+  useEffect(() => reopenChat(), [agent]);
+
+  // Closing the panel is the end of it. A reload does not run this.
+  useEffect(() => {
+    if (isOpen) return () => rememberOpenChat();
+  }, [isOpen, rememberOpenChat]);
+
   const openChat = useCallback(
     (subject?: string, options?: { withoutContext?: boolean }) => {
       setPendingAsk(undefined);
       setPendingChat({ subject, withoutContext: options?.withoutContext });
+      rememberOpenChat(subject);
       setPanelOpen('ai', true);
     },
-    [setPanelOpen],
+    [setPanelOpen, rememberOpenChat],
   );
   const clearPendingChat = useCallback(() => setPendingChat(undefined), []);
 
@@ -98,9 +153,10 @@ export const AISidebarContextProvider: React.FC<React.PropsWithChildren> = ({
 
       setPendingChat(undefined);
       setPendingAsk(ask);
+      rememberOpenChat();
       setPanelOpen('ai', true);
     },
-    [setPanelOpen],
+    [setPanelOpen, rememberOpenChat],
   );
 
   const clearPendingAsk = useCallback(() => setPendingAsk(undefined), []);
@@ -116,6 +172,7 @@ export const AISidebarContextProvider: React.FC<React.PropsWithChildren> = ({
         openChat,
         pendingChat,
         clearPendingChat,
+        rememberOpenChat,
         pendingAsk,
         clearPendingAsk,
       }}

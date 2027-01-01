@@ -41,7 +41,7 @@ import { Logo } from '../components/Logo';
 import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { fetchPrivateDriveSubject } from '@helpers/privateDrive';
-import { inviteHostDrive } from '@helpers/inviteHostDrive';
+import { inviteHostDrive, listShared } from '@helpers/inviteHostDrive';
 import { saveAgentToIDB } from '@helpers/agentStorage';
 
 /** A View that opens an invite */
@@ -189,31 +189,19 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
 
       // --- 2. Home-index lists, stored on the PRIVATE DRIVE ---
       if (destination) {
-        // sharedWithMe is what the sidebar's "Shared with me" panel reads.
-        // Set it first so a failure in the drive-bookmark code below doesn't
-        // bubble to the outer catch and skip the drive `save()`.
-        driveResource.push(core.properties.sharedWithMe, [destination], true);
+        // The drive the invited resource is stamped with, even when its root
+        // is unreadable: an invite to a folder must lead back to that folder's
+        // drive. Listing it shares nothing; the sidebar lists only what the
+        // invitee can read (#2992).
+        const hostDrive = await inviteHostDrive(store, destination).catch(e => {
+          console.warn('[invite] could not find the host drive:', e);
 
-        // Bookmark the drive the invited resource is stamped with, even when
-        // its root is unreadable: an invite to a folder must lead back to
-        // that folder's drive. This shares nothing; the sidebar lists only
-        // what the invitee can read (#2992).
-        try {
-          const hostDrive = await inviteHostDrive(store, destination);
+          return undefined;
+        });
 
-          if (hostDrive && hostDrive !== privateDriveSubject) {
-            hostDriveSubject = hostDrive;
-            driveResource.push(server.properties.drives, [hostDrive], true);
-          }
-        } catch (e) {
-          console.warn(
-            '[invite] could not bookmark host drive (sharedWithMe still set):',
-            e,
-          );
-        }
+        if (hostDrive !== privateDriveSubject) hostDriveSubject = hostDrive;
+        await listShared(store, driveResource, destination, hostDrive);
       }
-
-      await driveResource.save();
     } catch (e) {
       store.notifyError(
         e instanceof Error

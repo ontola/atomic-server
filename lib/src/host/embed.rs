@@ -23,11 +23,15 @@
 //! [`AgentProfiles`] instead: the profile the connected server has, in memory
 //! only, never written to the store (this device did not sign or verify it).
 //!
+//! A page that is not here: when the page shows that it cannot open a resource
+//! it asks for it (`fetchMissing`), and only then a server is asked. The other
+//! reads never wait on the network.
+//!
 //! Recents: the page says which resource it settled on (`opened`, with the
 //! drive the app shows it in), so one reached inside the page (a folder's
 //! child, a link, one just created) is in the app's Recents too.
 
-use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher};
+use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher, Lookup};
 use crate::{
     agents::ForAgent,
     db::app_agent::{AppAgent, AppAgentKey},
@@ -80,13 +84,13 @@ fn subject_of(store: &Db, raw: &str) -> Subject {
 /// A resource from the local store as JSON-AD under the subject it was asked
 /// by, plus its Loro snapshot. Reads the stored row first, like the browser's
 /// database does: decoding the whole CRDT history only to serialise it again
-/// is the slow way.
+/// is the slow way. A miss never contacts another server.
 async fn read_local(store: &Db, raw: &str) -> Json {
     let subject = subject_of(store, raw);
     let origin = origin(store);
     let resource: Option<Resource> = match store.get_resource_shallow(&subject) {
         Ok(r) => Some(r),
-        Err(_) => store.get_resource(&subject).await.ok(),
+        Err(_) => store.get_held_resource(&subject).await.ok(),
     };
     let json_ad = resource.and_then(|r| r.to_json_ad(Some(&origin)).ok());
     let snapshot = json_ad
@@ -126,6 +130,60 @@ async fn read_many(store: &Db, profiles: &AgentProfiles, raws: &[String]) -> Vec
         }
     }
     rows
+}
+
+/// Looks for `raw` on the server of `drive`, the drive it is in as far as the
+/// page knows. Without a drive, or for one whose server this device does not
+/// know, on the server it is connected to. A web address is asked of its own
+/// server, through the address guard. `None` for what is not looked up this
+/// way: an agent (see [`read_many`]), and a drive the page knows to be one,
+/// which comes with its content through sync.
+async fn fetch_missing(
+    store: &Db,
+    profiles: &AgentProfiles,
+    raw: &str,
+    drive: Option<&str>,
+) -> Result<Option<Lookup>, String> {
+    let subject = subject_of(store, raw);
+    let drive = drive.map(|d| subject_of(store, d));
+    let is_drive = drive
+        .as_ref()
+        .is_some_and(|d| d.pure_id() == subject.pure_id());
+    if is_drive || subject.is_agent_did() || matches!(subject, Subject::Internal { .. }) {
+        return Ok(None);
+    }
+    if store.has_stored_resource(&subject) {
+        return Ok(Some(Lookup::Found));
+    }
+    if !subject.is_did() {
+        return Ok(Some(match store.get_resource(&subject).await {
+            Ok(_) => Lookup::Found,
+            Err(e) => match e.error_type {
+                crate::errors::AtomicErrorType::UpstreamUnreachable => Lookup::Unreachable,
+                crate::errors::AtomicErrorType::UnauthorizedError => Lookup::Refused,
+                _ => Lookup::NotFound,
+            },
+        }));
+    }
+    // Deleted here: it must not come back by itself.
+    if crate::sync::tombstones::is_tombstoned(store, raw) {
+        return Ok(Some(Lookup::Deleted));
+    }
+    let mut server = None;
+    let mut no_server = false;
+    if let Some(drive) = drive {
+        server = crate::sync::outbox::Outbox::drive_server(store, drive.as_str()).map_err(err)?;
+        no_server = server.is_none() && store.has_stored_resource(&drive);
+    }
+    let answer = profiles
+        .fetch_missing(subject.as_str(), server.as_deref())
+        .await;
+    // A drive that came from another device can be on a server without this
+    // device having noted which, so the connected one is asked first.
+    Ok(Some(match answer {
+        Lookup::NotFound | Lookup::Unreachable if no_server => Lookup::NoServer,
+        answer => answer,
+    }))
 }
 
 async fn query(store: &Db, opts: &Json) -> Result<Json, String> {
@@ -503,6 +561,18 @@ fn note_shown(store: &Db, recents: &RecentsIndex, raw: &str, drive: &str) -> boo
     true
 }
 
+/// Sends writes on without holding up the page, which only waits until they are
+/// applied and queued.
+struct InBackground(Arc<dyn LocalWritePusher>);
+
+#[async_trait::async_trait]
+impl LocalWritePusher for InBackground {
+    async fn push(&self, response: &crate::commit::CommitResponse) {
+        let (pusher, response) = (self.0.clone(), response.clone());
+        tokio::spawn(async move { pusher.push(&response).await });
+    }
+}
+
 impl EmbedHost {
     pub fn new(
         node: AtomicNode,
@@ -541,6 +611,11 @@ impl EmbedHost {
             }
             "getResourcesWithSnapshots" => {
                 json!(read_many(store, &self.profiles, &strings(&args, 0)).await)
+            }
+            // `fetchMissing(subject, drive?)`: a [`Lookup`], or null.
+            "fetchMissing" => {
+                let drive = args.get(1).and_then(Json::as_str).filter(|d| !d.is_empty());
+                json!(fetch_missing(store, &self.profiles, str_arg(&args, 0)?, drive).await?)
             }
             "getLoroSnapshot" => json!(store
                 .get_loro_snapshot(&subject_of(store, str_arg(&args, 0)?))
@@ -655,12 +730,52 @@ impl EmbedHost {
                 // save, and leaving the page, wait on this answer). Sending it
                 // on to the server and peers can take a network round trip, so
                 // it goes on without the page.
-                let pusher = self.pusher.clone();
-                tokio::spawn(async move {
-                    pusher.push(&response).await;
-                });
+                InBackground(self.pusher.clone()).push(&response).await;
                 Json::Null
             }
+            // `addTask(drive, title, id, schedule, new table)`: a new task for
+            // this agent, with a task table when the drive has none. One call, because the
+            // page needs many seconds on a phone to make a table step by step,
+            // and what is not saved is lost when the app closes. Answers the
+            // new row, or null when the page has to add it: a table of the
+            // drive has a class that this device does not hold, and the page
+            // can ask the server for it.
+            "addTask" => {
+                let now = crate::utils::now();
+                let task = super::tasks::NewTask {
+                    said: str_arg(&args, 1)?,
+                    id: str_arg(&args, 2)?,
+                    at: now,
+                    drive: str_arg(&args, 0)?,
+                    schedule: super::tasks::schedule_values(args.get(3).unwrap_or(&Json::Null))
+                        .map_err(err)?,
+                    new_table: match args.get(4) {
+                        Some(table) => {
+                            serde_json::from_value(table.clone()).map_err(|e| e.to_string())?
+                        }
+                        None => Default::default(),
+                    },
+                };
+                let pusher = InBackground(self.pusher.clone());
+                match super::tasks::add_to_drive(&self.node, &pusher, task, now)
+                    .await
+                    .map_err(err)?
+                {
+                    super::tasks::Added::Row(row) => json!(row),
+                    _ => Json::Null,
+                }
+            }
+            // `ensureDefaultOntology(drive)`: asked by the app before it opens
+            // the page with the AI tools, which put the classes of an app or a
+            // table there. Answers its subject, or null.
+            "ensureDefaultOntology" => json!(super::create::ensure_default_ontology(
+                &self.node,
+                &InBackground(self.pusher.clone()),
+                &self.profiles,
+                str_arg(&args, 0)?,
+            )
+            .await
+            .map_err(err)?),
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
             "setAppAgent" => {
@@ -688,11 +803,9 @@ impl EmbedHost {
                 .await?;
                 // Nothing changed: nothing was signed, so nothing to deliver.
                 if outcome.commit.commit.signature.is_some() {
-                    let pusher = self.pusher.clone();
-                    let response = outcome.commit;
-                    tokio::spawn(async move {
-                        pusher.push(&response).await;
-                    });
+                    InBackground(self.pusher.clone())
+                        .push(&outcome.commit)
+                        .await;
                 }
                 json!({ "subject": outcome.subject })
             }
@@ -763,6 +876,192 @@ mod tests {
             ask(&host(&d), "opened", json!(["x", d.drive])).await,
             json!(false)
         );
+    }
+
+    /// A server with one page, and which servers were asked for what.
+    struct OneServer {
+        store: Db,
+        answer: Lookup,
+        asked: std::sync::Mutex<Vec<(String, Option<String>)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::host::AgentProfileFetcher for OneServer {
+        async fn fetch_agent_resource(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> Lookup {
+            let asked = (subject.to_string(), server.map(str::to_string));
+            self.asked.lock().unwrap().push(asked);
+            if self.answer == Lookup::Found {
+                let mut page = Resource::new(subject.to_string());
+                page.set_unsafe(urls::NAME.into(), crate::Value::String("Far".into()))
+                    .unwrap();
+                let state = page.build_state_doc().unwrap().export_snapshot();
+                crate::sync::ws_apply::apply_state_update(&self.store, subject, &state)
+                    .await
+                    .unwrap();
+            }
+            self.answer
+        }
+    }
+
+    fn with_server(d: &Device, answer: Lookup) -> (Arc<OneServer>, EmbedHost) {
+        let server = Arc::new(OneServer {
+            store: d.store.clone(),
+            answer,
+            asked: Default::default(),
+        });
+        let profiles = AgentProfiles::new(server.clone());
+        let host = EmbedHost::new(d.node.clone(), Arc::new(NoPush), profiles);
+        (server, host)
+    }
+
+    #[tokio::test]
+    async fn a_missing_page_is_asked_of_its_drives_server_and_then_opens() {
+        use crate::sync::outbox::Outbox;
+        let d = Device::new().await;
+        let (page, far) = ("atomic:far-page", "atomic:far-drive");
+        let theirs = "https://team.example";
+        Outbox::confirm_server(&d.store, far, theirs, true)
+            .await
+            .unwrap();
+        let (server, h) = with_server(&d, Lookup::Found);
+
+        // A read alone asks no server.
+        let read = json!([[page]]);
+        let rows = ask(&h, "getResourcesWithSnapshots", read.clone()).await;
+        assert!(rows[0]["jsonAd"].is_null());
+        assert!(server.asked.lock().unwrap().is_empty());
+
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        let rows = ask(&h, "getResourcesWithSnapshots", read).await;
+        assert!(rows[0]["jsonAd"].as_str().unwrap().contains("Far"));
+        // Here now, so not asked again.
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        assert_eq!(
+            *server.asked.lock().unwrap(),
+            [(page.to_string(), Some(theirs.to_string()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_page_hears_why_a_missing_resource_stays_away() {
+        let d = Device::new().await;
+        let page = "atomic:far-page";
+        for (answer, said) in [
+            (Lookup::NotFound, "notFound"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Unreachable, "unreachable"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            // No drive, or one this device knows nothing of: the server it is
+            // connected to.
+            for args in [json!([page]), json!([page, "atomic:unknown-drive"])] {
+                assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            }
+            let asked = server.asked.lock().unwrap().clone();
+            assert_eq!(asked, vec![(page.to_string(), None); 2]);
+        }
+    }
+
+    /// This device holds the drive and has not noted a server for it.
+    #[tokio::test]
+    async fn a_drive_without_a_known_server_is_asked_of_the_connected_one() {
+        let d = Device::new().await;
+        for (answer, said) in [
+            (Lookup::NotFound, "noServer"),
+            (Lookup::Unreachable, "noServer"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Found, "found"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            let args = json!(["atomic:far-page", d.drive]);
+            assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            assert_eq!(server.asked.lock().unwrap()[0].1, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn no_server_is_asked_for_what_is_deleted_here() {
+        let d = Device::new().await;
+        let (server, h) = with_server(&d, Lookup::Found);
+        let gone = d
+            .store
+            .create_resource(urls::FOLDER, &d.drive, "Gone", None)
+            .await
+            .unwrap();
+        d.store
+            .remove_resource(&gone.as_str().into())
+            .await
+            .unwrap();
+        crate::sync::tombstones::record_tombstone(&d.store, &gone);
+        assert_eq!(
+            ask(&h, "fetchMissing", json!([gone, d.drive])).await,
+            "deleted"
+        );
+        assert!(!d.store.has_stored_resource(&gone.as_str().into()));
+
+        let agent = crate::agents::Agent::new(None).unwrap().subject.to_string();
+        for (other, drive) in [
+            (agent.as_str(), None),
+            ("atomic:a-drive", Some("atomic:a-drive")),
+        ] {
+            let answer = ask(&h, "fetchMissing", json!([other, drive])).await;
+            assert_eq!(answer, Json::Null, "{other}");
+        }
+        assert!(server.asked.lock().unwrap().is_empty());
+    }
+
+    /// Like a class of an ontology that is not in this build.
+    #[tokio::test]
+    async fn a_web_address_is_asked_of_its_server_only_when_the_page_says_so() {
+        use std::io::{Read, Write};
+        crate::client::helpers::allow_private_fetch_on_this_thread();
+        let d = Device::new().await;
+        let (other, h) = with_server(&d, Lookup::NotFound);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let class = format!("http://{}/class/skill", listener.local_addr().unwrap());
+        let body = json!({
+            "@id": class,
+            urls::IS_A: [urls::CLASS],
+            urls::SHORTNAME: "skill",
+            urls::DESCRIPTION: "Something to learn",
+        })
+        .to_string();
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/ad+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        let count = || requests.load(std::sync::atomic::Ordering::SeqCst);
+
+        let read = json!([[class]]);
+        let rows = ask(&h, "getResourcesWithSnapshots", read.clone()).await;
+        assert!(rows[0]["jsonAd"].is_null());
+        assert!(ask(&h, "getResource", json!([class])).await.is_null());
+        assert_eq!(count(), 0, "a read stays on the device");
+
+        assert_eq!(ask(&h, "fetchMissing", json!([class])).await, "found");
+        assert_eq!(count(), 1);
+        let rows = ask(&h, "getResourcesWithSnapshots", read).await;
+        assert!(rows[0]["jsonAd"].as_str().unwrap().contains("skill"));
+        // Kept, so not asked again.
+        assert_eq!(ask(&h, "fetchMissing", json!([class])).await, "found");
+        assert_eq!(count(), 1);
+        assert!(other.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1338,6 +1637,65 @@ mod tests {
         panic!("the applied commit was not handed to the pusher");
     }
 
+    #[tokio::test]
+    async fn a_first_task_from_the_page_is_saved_in_one_call() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let due = "https://atomicdata.dev/task/v1/due-date";
+        let (kind, group_by) = (
+            "https://atomicdata.dev/properties/view-kind",
+            "https://atomicdata.dev/properties/view-group-by",
+        );
+        let filters = "https://atomicdata.dev/properties/view-filters";
+        let mine = json!([{ "property": due, "operator": "eq", "value": "x" }]);
+        let new_table = json!({ "name": "Projecttaken", "row": "Taak", "views": [
+            { urls::NAME: "Bord", kind: "kanban", group_by: due },
+            { urls::NAME: "Mijn", kind: "table", filters: mine },
+        ]});
+        let args = json!([d.drive, "Call Jan", "one", { due: "2027-01-21" }, new_table]);
+        let row = ask(&h, "addTask", args.clone()).await;
+        let row = d
+            .store
+            .get_resource(&row.as_str().unwrap().into())
+            .await
+            .unwrap();
+        assert_eq!(row.get(urls::NAME).unwrap().to_string(), "Call Jan");
+        assert_eq!(row.get(due).unwrap().to_string(), "2027-01-21");
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
+
+        let read = |subject: String| {
+            let store = d.store.clone();
+            async move { store.get_resource(&subject.as_str().into()).await.unwrap() }
+        };
+        let text = |r: &Resource, p: &str| r.get(p).unwrap().to_string();
+        let table = read(text(&row, urls::PARENT)).await;
+        assert_eq!(text(&table, urls::NAME), "Projecttaken");
+        let class = read(text(&table, urls::CLASSTYPE_PROP)).await;
+        assert_eq!(text(&class, urls::SHORTNAME), "taak");
+        let views = table.get_subjects(urls::TABLE_VIEWS);
+        assert_eq!(views.len(), 2);
+        assert_eq!(text(&table, urls::TABLE_DEFAULT_VIEW), views[0]);
+        let board = read(views[0].clone()).await;
+        assert_eq!(text(&board, kind), "kanban");
+        assert_eq!(text(&board, group_by), due);
+        assert!(read(views[1].clone()).await.get(filters).is_ok());
+    }
+
+    /// A class that never comes must not keep the person from adding tasks.
+    #[tokio::test]
+    async fn a_task_is_left_to_the_page_while_a_tables_class_is_missing() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let class = crate::Value::AtomicUrl("did:ad:notherenotherenothere".into());
+        let props = vec![(urls::CLASSTYPE_PROP, class)];
+        d.store
+            .create_resource(urls::TABLE, &d.drive, "Tasks", Some(props))
+            .await
+            .unwrap();
+        let args = json!([d.drive, "Call Jan", "one", {}]);
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
+    }
+
     /// A table's rows, listed the way the page's `useTableData` does: children
     /// of the table, narrowed to its classtype, sorted, one page at a time.
     #[tokio::test]
@@ -1426,6 +1784,95 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Made in the page"));
+    }
+
+    /// The page makes the private drive when it has not read the one this device
+    /// holds. The real one keeps its name and rights.
+    #[tokio::test]
+    async fn a_private_drive_made_in_the_page_gives_way() {
+        // One database each for every run: making one takes seconds on a busy
+        // machine. Each run is a new person, with a private drive of its own.
+        let store = Db::init_redb(None).await.unwrap();
+        let page = Db::init_redb(None).await.unwrap();
+        for _ in 0..20 {
+            let bob = store.create_agent(Some("Bob")).await.unwrap();
+            store.set_default_agent(bob.clone());
+            let node = AtomicNode::from_db(store.clone());
+            let h = EmbedHost::new(node, Arc::new(NoPush), AgentProfiles::none());
+            let commit = crate::home_seed::tests::real_home(&store, &bob).await;
+            let home = commit.subject.clone();
+            let opts = crate::commit::CommitOpts::no_validations_no_index();
+            store.apply_commit(commit, &opts).await.unwrap();
+            let real = store.get_resource(&home).await.unwrap();
+
+            let seed = crate::home_seed::home_seed(bob.subject.as_str()).unwrap();
+            let remade = crate::home_seed::tests::home_from(&page, &bob, seed).await;
+            let body = crate::client::commit_to_wire_json(&remade, &page)
+                .await
+                .unwrap();
+            ask(&h, "applyCommit", json!([body])).await;
+
+            let now = store.get_resource(&home).await.unwrap();
+            for prop in [urls::NAME, urls::DESCRIPTION, urls::READ, urls::WRITE] {
+                assert_eq!(
+                    now.get(prop).unwrap().to_string(),
+                    real.get(prop).unwrap().to_string(),
+                    "{prop}"
+                );
+            }
+        }
+    }
+
+    /// An upload in the page (`Store.uploadFiles`): the bytes, then the File
+    /// as a genesis commit. The page knows no server, so `downloadURL` is a
+    /// path; the File has every property a peer asks for, is queued for sync,
+    /// and its bytes are here for the server that then asks for them.
+    #[tokio::test]
+    async fn a_file_uploaded_in_the_page_is_kept_with_its_bytes() {
+        use crate::host::files;
+        let d = Device::new().await;
+        let h = host(&d);
+        let bytes = b"a picture";
+        let hash = blake3::hash(bytes);
+        // Prepared outside the device's store, which only hears of it through
+        // the page's calls.
+        let page = Db::init_redb(None).await.unwrap();
+        let builder = files::file_builder(&page, &d.drive, None, "cover.png", "image/png", bytes)
+            .await
+            .unwrap();
+        let agent = d.store.get_default_agent().unwrap();
+        let commit = crate::Commit::create_did(builder, &agent, &d.store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        let body = crate::client::commit_to_wire_json(&commit, &d.store)
+            .await
+            .unwrap();
+        let hash_b64 = b64(hash.as_bytes());
+        assert_eq!(ask(&h, "getBlob", json!([hash_b64])).await, Json::Null);
+
+        ask(&h, "putBlob", json!([hash_b64, b64(bytes)])).await;
+        ask(&h, "applyCommit", json!([body])).await;
+
+        let file = d
+            .store
+            .get_resource(&subject.as_str().into())
+            .await
+            .unwrap();
+        file.check_required_props(&d.store).await.unwrap();
+        assert_eq!(
+            file.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+            format!("/download/files/{}", hash.to_hex())
+        );
+        assert_eq!(file.get(urls::PARENT).unwrap().to_string(), d.drive);
+        assert_eq!(
+            files::file_blob(&d.store, &subject).await.unwrap(),
+            Some(bytes.to_vec())
+        );
+        assert!(d
+            .node
+            .outbox()
+            .has_pending(&subject_of(&d.store, &subject).pure_id()));
     }
 
     // ---- Apps: setAppAgent, appAgent, appWrite ----
@@ -1645,9 +2092,180 @@ mod tests {
             .is_empty());
     }
 
+    #[tokio::test]
+    async fn an_apps_own_rights_and_place_are_the_persons() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+
+        for (property, value) in [
+            (urls::WRITE, json!([person])),
+            (urls::READ, json!([person])),
+            (urls::APPEND, json!([person])),
+        ] {
+            let save = json!({"op": "save", "subject": app.subject, "propVals": {property: value}});
+            let err = write(save).await.unwrap_err();
+            assert!(err.contains("only the person does"), "{err}");
+        }
+        let remove = json!({"op": "remove", "subject": app.subject, "properties": [urls::WRITE]});
+        let err = write(remove).await.unwrap_err();
+        assert!(err.contains("only the person does"), "{err}");
+        write(json!({"op": "remove", "subject": app.subject, "properties": [urls::PARENT]}))
+            .await
+            .unwrap_err();
+        write(json!({"op": "save", "subject": app.subject, "propVals": {urls::NAME: "Renamed"}}))
+            .await
+            .unwrap();
+
+        let now = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
+        assert!(now
+            .get(urls::WRITE)
+            .unwrap()
+            .to_string()
+            .contains(&app.agent.subject.to_string()));
+        assert!(now.get(urls::READ).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_installation_on_this_device_does_not_change_what_it_may_do() {
+        use crate::{app_rights::INSTALLATION_PROPERTIES, Value};
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let mut resource = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        let text = |s: &str| Value::String(s.into());
+        for (property, value) in [
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (urls::RELEASE_PROP, Value::AtomicUrl("atomic:one".into())),
+            (urls::RELEASE_ID, text("blake3:one")),
+            (urls::INSTALLATION_STATUS, text("active")),
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let value = |property: &str| match property {
+            urls::GRANTS | urls::CALL_SCOPE => json!(["other"]),
+            urls::READ_SCOPE | urls::WRITE_SCOPE => json!([d.drive]),
+            urls::IS_A => json!([urls::FOLDER]),
+            urls::INSTALLATION_STATUS => json!("draft"),
+            _ => json!("atomic:another"),
+        };
+
+        let mut let_through = Vec::new();
+        for property in INSTALLATION_PROPERTIES.into_iter().chain([urls::IS_A]) {
+            let set = write(json!({
+                "op": "save", "subject": app.subject,
+                "propVals": { property: value(property) },
+            }))
+            .await;
+            let removed = write(json!({
+                "op": "remove", "subject": app.subject, "properties": [property],
+            }))
+            .await;
+            if set.is_ok() {
+                let_through.push(format!("set {property}"));
+            }
+            if removed.is_ok() {
+                let_through.push(format!("remove {property}"));
+            }
+        }
+        if write(json!({"op": "destroy", "subject": app.subject}))
+            .await
+            .is_ok()
+        {
+            let_through.push("destroy".into());
+        }
+        assert!(let_through.is_empty(), "let through: {let_through:#?}");
+    }
+
+    /// A view may send back everything it read. What stayed the same is not
+    /// written, so it does not undo what changes somewhere else meanwhile.
+    #[tokio::test]
+    async fn a_value_an_app_sends_back_is_not_written() {
+        use crate::Value;
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let subject: crate::Subject = app.subject.as_str().into();
+        let mut resource = d.store.get_resource(&subject).await.unwrap();
+        for (property, value) in [
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+            (urls::DESCRIPTION, Value::Markdown("[1]".into())),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let writers = d.store.get_resource(&subject).await.unwrap();
+        let writers = json!(writers.get_subjects(urls::WRITE));
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+
+        let snapshot = d.store.get_loro_snapshot(&subject).unwrap();
+        let elsewhere = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        elsewhere.use_fresh_peer().unwrap();
+        let only = Value::ResourceArray(vec![person.as_str().into()]);
+        let none = Value::Json(json!([]));
+        elsewhere.set_property(urls::WRITE, &only).unwrap();
+        elsewhere.set_property(urls::GRANTS, &none).unwrap();
+        elsewhere.commit_with_message("elsewhere");
+
+        let same = json!({
+            urls::WRITE: writers, urls::GRANTS: ["storage"], urls::NAME: "An app",
+            // This node knows its agent; it is not stored for being sent back.
+            urls::PLUGIN_AGENT: app.agent.subject.to_string(),
+        });
+        let mut and_more = same.clone();
+        and_more[urls::NAME] = json!("Renamed");
+        // Another text, also where it is the same as JSON.
+        and_more[urls::DESCRIPTION] = json!("[ 1 ]");
+        for (values, changes) in [(same.clone(), 0), (and_more, 2), (same, 1)] {
+            let request = json!({"op": "save", "subject": app.subject, "propVals": values});
+            let written =
+                super::super::app_write::app_write(&d.store, &d.drive, &app.subject, &request)
+                    .await
+                    .unwrap()
+                    .commit;
+            assert_eq!(
+                written.changed_props.len(),
+                changes,
+                "{:?}",
+                written.changed_props
+            );
+            assert_eq!(written.commit.signature.is_some(), changes > 0);
+        }
+
+        let update = elsewhere.export_snapshot();
+        crate::sync::ws_apply::apply_state_update(&d.store, &app.subject, &update)
+            .await
+            .unwrap();
+        let now = d.store.get_resource(&subject).await.unwrap();
+        assert_eq!(now.get_subjects(urls::WRITE), [person]);
+        assert_eq!(now.get(urls::GRANTS).unwrap().to_string(), "[]");
+        assert_eq!(now.get(urls::DESCRIPTION).unwrap().to_string(), "[ 1 ]");
+        assert!(now.get(urls::PLUGIN_AGENT).is_err());
+    }
+
     /// The same rule as the server's `StoreApplyHost`: a table outside the
     /// app that a person granted the app's agent takes the app's data, never
-    /// changes to its `write`, `read` or `parent`, and no rows moved into it.
+    /// changes to its `write`, `read`, `append` or `parent`, and no rows moved into it.
     #[tokio::test]
     async fn an_app_granted_a_table_writes_data_there_but_not_its_rights() {
         let d = Device::new().await;
@@ -1687,7 +2305,22 @@ mod tests {
         );
         // The app's own data stays its own to move and share.
         let own = subject(write(create_request(&app.subject, "Own")).await.unwrap());
-        write(json!({ "op": "save", "subject": own, "propVals": { urls::READ: [outsider] } }))
+        for right in [urls::READ, urls::APPEND] {
+            write(json!({ "op": "save", "subject": own, "propVals": { right: [outsider] } }))
+                .await
+                .unwrap();
+        }
+        // Who may add rows is a person's to say. Sent back, it is no change.
+        let mut stored = d.store.get_resource(&table.as_str().into()).await.unwrap();
+        let person = json!([d.store.get_default_agent().unwrap().subject.to_string()]);
+        stored
+            .set_unsafe(
+                urls::APPEND.into(),
+                crate::Value::ResourceArray(vec![person[0].as_str().unwrap().into()]),
+            )
+            .unwrap();
+        stored.save(&d.store).await.unwrap();
+        write(json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: person } }))
             .await
             .unwrap();
 
@@ -1697,6 +2330,17 @@ mod tests {
             )
             .await,
             write(json!({ "op": "remove", "subject": table, "properties": [urls::READ] })).await,
+            write(
+                json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: [outsider] } }),
+            )
+            .await,
+            write(json!({ "op": "remove", "subject": table, "properties": [urls::APPEND] })).await,
+            write(json!({
+                "op": "create",
+                "parent": table,
+                "propVals": { urls::APPEND: [outsider] },
+            }))
+            .await,
             write(json!({
                 "op": "create",
                 "parent": table,
@@ -1715,11 +2359,69 @@ mod tests {
             assert!(err.contains("outside its own data"), "{err}");
         }
         let now = d.store.get_resource(&table.as_str().into()).await.unwrap();
-        assert!(!now
-            .get(urls::WRITE)
-            .map(|w| w.to_string())
-            .unwrap_or_default()
-            .contains(&outsider));
+        for right in [urls::WRITE, urls::APPEND] {
+            assert!(!now.get_subjects(right).contains(&outsider), "{right}");
+        }
+    }
+
+    /// A grant on a table is for its rows: the app may not rename, retype or
+    /// delete the table, nor touch a view of it other than its own tab.
+    #[tokio::test]
+    async fn an_app_granted_a_table_changes_its_rows_not_the_table_or_its_views() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let kind = "https://atomicdata.dev/properties/view-kind";
+        let view = "https://atomicdata.dev/classes/View";
+        let make = |class: &'static str, parent: String, name, extra: Vec<_>| {
+            let store = d.store.clone();
+            async move {
+                store
+                    .create_resource(class, &parent, name, Some(extra))
+                    .await
+                    .unwrap()
+            }
+        };
+        let row_class = crate::Value::AtomicUrl(urls::FOLDER.into());
+        let table = make(
+            urls::TABLE,
+            d.drive.clone(),
+            "A table",
+            vec![(urls::CLASSTYPE_PROP, row_class)],
+        )
+        .await;
+        let theirs = make(view, table.clone(), "Board", vec![]).await;
+        let own_tab = make(
+            view,
+            table.clone(),
+            "The app",
+            vec![(kind, crate::Value::String(app.subject.clone()))],
+        )
+        .await;
+        let row = make(urls::FOLDER, table.clone(), "Row", vec![]).await;
+        crate::invite_token::grant_rights(&app.agent.subject.to_string(), &table, true, &d.store)
+            .await
+            .unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let rename =
+            |s: &str| json!({ "op": "save", "subject": s, "propVals": { urls::NAME: "Renamed" } });
+
+        write(rename(&row)).await.unwrap();
+        write(rename(&own_tab)).await.unwrap();
+        for request in [
+            rename(&table),
+            json!({ "op": "remove", "subject": table, "properties": [urls::NAME] }),
+            json!({ "op": "destroy", "subject": table }),
+            rename(&theirs),
+            json!({ "op": "destroy", "subject": theirs }),
+        ] {
+            let err = write(request).await.unwrap_err();
+            assert!(err.contains("not the table itself"), "{err}");
+        }
+        write(json!({ "op": "destroy", "subject": row }))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

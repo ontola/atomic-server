@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   archive: vi.fn(),
   vault: vi.fn(),
   guest: true,
+  kept: [] as { subject: string }[],
+  switchTo: vi.fn(),
 }));
 const store = {
   getAgent: () => ({ ...state.agent, privateDrive: state.home }),
@@ -48,14 +50,23 @@ vi.mock('@tomic/react', () => ({
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: state.agent, setServer: state.setServer }),
 }));
+vi.mock('./DriveServerQuestion/DriveServerQuestionHost', () => ({
+  DriveServerQuestionHost: () => null,
+}));
 vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: state.pathname }),
   useNavigate: () => state.navigate,
 }));
-vi.mock('../helpers/managed', () => ({
+vi.mock('../helpers/managed', async () => ({
+  needsIdentityChoice: (
+    await vi.importActual<typeof import('../helpers/managed/reconcile')>(
+      '../helpers/managed/reconcile',
+    )
+  ).needsIdentityChoice,
   evaluateIdentityReconciliation: state.evaluate,
   localAgentWorkspace: state.workspace,
   evaluateServerReconciliation: state.server,
+  findRefusedDrive: vi.fn(),
   syncDeviceDirectory: state.sync,
   linkAgentToAccount: state.link,
   writeManagedAccountBinding: state.binding,
@@ -79,6 +90,9 @@ vi.mock('../helpers/managed/driveHandover', () => ({
 vi.mock('../helpers/managed/driveCarryOver', () => ({
   stageDriveCarryOver: state.stage,
   importDriveCarryOver: state.importCarried,
+}));
+vi.mock('../hooks/useKeptAccounts', () => ({
+  useKeptAccounts: () => ({ accounts: state.kept, switchTo: state.switchTo }),
 }));
 vi.mock('../helpers/clientDbMode', () => ({ isClientDbEnabled: () => true }));
 vi.mock('../helpers/agentStorage', () => ({
@@ -120,6 +134,7 @@ beforeEach(() => {
   state.agent = { subject: 'did:ad:agent:old' };
   state.pathname = '/app/show';
   state.guest = true;
+  state.kept = [];
   state.archive.mockResolvedValue(undefined);
   state.link.mockResolvedValue('linked');
   state.backup.mockResolvedValue('saved');
@@ -147,6 +162,64 @@ it('ignores a mismatch that finishes after a newer secret sign-in', async () => 
   await act(async () => old.resolve(mismatch));
   expect(state.navigate).not.toHaveBeenCalled();
   expect(state.workspace).not.toHaveBeenCalled();
+});
+
+it('shows the app while the account does not answer, and still acts on a late answer', async () => {
+  vi.useFakeTimers();
+
+  try {
+    let answer: (result: IdentityReconcileResult) => void = () => undefined;
+    state.evaluate.mockReturnValue(
+      new Promise<IdentityReconcileResult>(resolve => {
+        answer = resolve;
+      }),
+    );
+    state.workspace.mockResolvedValue('none');
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(mounted.container.textContent).toBe('');
+
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(mounted.container.textContent).toBe('app');
+
+    await act(async () => {
+      answer({
+        ok: false,
+        issue: {
+          managedAccountEmail: 'me@example.com',
+          localAgentSubject: 'did:ad:agent:old',
+          expectedAgentSubject: 'did:ad:agent:new',
+          reason: 'recovery_agent',
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(state.navigate).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the app hidden while a known mismatch is being resolved', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: {
+        managedAccountEmail: 'me@example.com',
+        localAgentSubject: 'did:ad:agent:old',
+        expectedAgentSubject: 'did:ad:agent:new',
+        reason: 'recovery_agent',
+      },
+    });
+    state.workspace.mockReturnValue(new Promise(() => undefined));
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mounted.container.textContent).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('ignores a pending workspace check after entering the unlock flow', async () => {
@@ -218,6 +291,83 @@ it('still routes a current disposable mismatch to unlock', async () => {
   expect(state.link).not.toHaveBeenCalled();
 });
 
+it('changes nothing about the account when its identity could not be read', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: {
+      ...mismatch.issue,
+      expectedAgentSubject: null,
+      reason: 'unknown',
+    },
+  });
+  const { getByText } = render(view());
+  await act(async () => {});
+  expect(getByText('Workspace')).toBeTruthy();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.link).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  'asks before replacing an identity the account has no backup of (guest: %s)',
+  async guest => {
+    state.guest = guest;
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: { ...mismatch.issue, reason: 'linked_agent' },
+    });
+    const { getByTestId } = render(view());
+    await act(async () => {});
+    expect(getByTestId('identity-conflict-keep')).toBeTruthy();
+    expect(state.binding).not.toHaveBeenCalled();
+    expect(state.link).not.toHaveBeenCalled();
+  },
+);
+
+it('replaces the identity of the account only when someone chooses that', async () => {
+  state.evaluate.mockResolvedValueOnce({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { getByTestId, getByText } = render(view());
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(state.link).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    true,
+  );
+  expect(getByText('Workspace')).toBeTruthy();
+});
+
+it('says so when the account could not be changed', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  state.link.mockResolvedValue('failed');
+  const { getByTestId, getByRole } = render(view());
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(getByRole('alert').textContent).toContain('could not be changed');
+});
+
+it('leaves no binding behind when the account refuses the link', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'stale_local_agent' },
+  });
+  state.link.mockResolvedValue('failed');
+  render(view());
+  await act(async () => {});
+  expect(state.link).toHaveBeenCalled();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
+});
+
 it('links the identity the account adopted', async () => {
   state.evaluate.mockResolvedValue({
     ok: false,
@@ -231,6 +381,7 @@ it('links the identity the account adopted', async () => {
   );
   expect(state.link).toHaveBeenCalledWith(
     expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    false,
   );
 });
 
@@ -464,4 +615,21 @@ it('offers no bring-along for an identity that has hosted drives', async () => {
   expect(await findByTestId('identity-conflict')).toBeTruthy();
   expect(queryByTestId('identity-conflict-bring')).toBeNull();
   expect(queryByTestId('identity-conflict-switch')).toBeTruthy();
+});
+
+it.each([
+  ['opens the account identity at once when this device keeps it', true, 0],
+  ['asks to sign in when a kept account does not open', false, 1],
+])('%s', async (_, opened, signIns) => {
+  state.kept = [{ subject: 'atomic:agent:account' }];
+  state.switchTo.mockResolvedValue(opened);
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { findByTestId } = render(view());
+  const open = await findByTestId('identity-conflict-switch');
+  await act(async () => fireEvent.click(open));
+  expect(state.switchTo).toHaveBeenCalledWith('did:ad:agent:account');
+  expect(state.navigate).toHaveBeenCalledTimes(signIns);
 });

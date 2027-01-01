@@ -35,6 +35,29 @@ void main() {
     });
   }
 
+  testWidgets('the bars are readable on the scrim of a dialog in a light app',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => AtomicSystemBars(child: child!),
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () => showAtomicDialog<void>(
+                    context: context,
+                    builder: (_) => const Dialog(child: Text('hello'))),
+                child: const Text('open')))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final open = SystemChrome.latestStyle!;
+    Navigator.pop(tester.element(find.text('hello')));
+    await tester.pumpAndSettle();
+    final closed = SystemChrome.latestStyle!;
+    debugDefaultTargetPlatformOverride = null;
+    expect(open.systemNavigationBarIconBrightness, Brightness.light);
+    expect(open.statusBarIconBrightness, Brightness.light);
+    expect(closed.systemNavigationBarIconBrightness, Brightness.dark);
+  });
+
   testWidgets('the end of the user panel stays clear of the navigation bar',
       (tester) async {
     tester.view.devicePixelRatio = 1;

@@ -60,7 +60,8 @@ Each step ships on its own and has a test that fails without it.
   bottom bar, home, AI chat, conversations, search, `ResourceView` /
   `EmbedServer` / `ResourceWebView`, the native view registry
   (`registerNativeView`), voice and `HostedAi`. `AssistantApi` is now an
-  interface; the app implements it over the bridge
+  interface; `packages/atomic_chat_store` implements it over an `AtomicStore`
+  and the app adds its own part
   (`flutter/lib/assistant/atomic_assistant_api.dart`), and the JSON of
   `atomic_lib::host` is read by `AssistantJson` in the package. App-owned
   pages are parameters (`AppShell.profile`, `ChatsScreen.onOpenGallery`). The
@@ -88,14 +89,14 @@ Each step ships on its own and has a test that fails without it.
   `DocumentV2` needs only class, name and parent, as the web's basic "New"
   handler makes it; the editor writes the Loro content on first edit), then
   the web renderer. Other opens the embed's `/app/new?parentSubject=<drive>`.
-  AI voice is `ChatScreen(voiceMode: true)`, a turn-by-turn loop (listen →
-  send → speak → listen) on the existing speech engines; `/ai/live` stays out.
+  AI voice is `ChatScreen(voiceMode: true)`, now a live call (see
+  `live-conversations.md`).
   The bar shows the current page and never opens one twice (`ShellPage`
   route names, `ShellController.open`). Tests: `hold_fan_test.dart`,
   `bottom_bar_test.dart`, `host::create`, the bridge's
   `a_document_created_here_…`. Since changed: a tap on New lists the
   choices (`tapOpensMenu`), a hold drags to one, and there is no fan layout
-  any more. Not yet seen on a phone (haptics, the list under a real thumb, TTS completion before listening again).
+  any more. Not yet seen on a phone (haptics, the list under a real thumb).
 - [x] **1. Commit transport and flush.** Store option `commitTransport`,
   `canCommit` for write-side checks, `atomicEmbed.flush()` and the Dart handshake
   before leaving a page. A keystroke now travels: loro-prosemirror commits the

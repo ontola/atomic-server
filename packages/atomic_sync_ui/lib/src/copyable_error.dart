@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'click_cursor.dart';
-import 'error_snack.dart';
+import 'error_texts.dart';
 import 'package:flutter/services.dart';
 import 'strings.dart';
 
@@ -44,7 +44,7 @@ class _ErrorTextState extends State<ErrorText> {
   bool _copied = false;
   Timer? _timer;
 
-  String get _text => cleanError(widget.text);
+  String get _text => shownError(tOf(context), widget.text);
 
   bool get _long =>
       _text.length > 280 ||

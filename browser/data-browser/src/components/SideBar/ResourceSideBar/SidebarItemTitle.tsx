@@ -7,6 +7,7 @@ import { SIDEBAR_ROW_HEIGHT } from '../SidebarCSSVars';
 import { FloatingActions, floatingHoverStyles } from './FloatingActions';
 import { useResource, useTitle } from '@tomic/react';
 import { ResourceGlyph } from '../../ResourceGlyph';
+import { AppBuildingSign } from '../../AppBuildingSign';
 import { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
 import { DraggableAttributes } from '@dnd-kit/core';
 import { StyledLink, TextWrapper } from './shared';
@@ -91,6 +92,7 @@ export const SidebarItemTitle = memo(
         <TextWrapper>
           {!onToggleExpand && glyph}
           <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
+          {!dragPreview && <AppBuildingSign resource={resource} />}
           {!dragPreview && <SidebarPresence subject={subject} />}
         </TextWrapper>
       );

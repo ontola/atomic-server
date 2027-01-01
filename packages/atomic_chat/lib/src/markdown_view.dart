@@ -1,5 +1,5 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt;
+    show AppColors, AppColorsExt, tOf;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -506,7 +506,7 @@ class _CopyButtonState extends State<_CopyButton> {
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: _copied ? 'Copied' : 'Copy code',
+        tooltip: _copied ? tOf(context)('Copied') : tOf(context)('Copy code'),
         visualDensity: VisualDensity.compact,
         iconSize: 16,
         color: _copied ? widget.colors.success : widget.colors.textSecondary,

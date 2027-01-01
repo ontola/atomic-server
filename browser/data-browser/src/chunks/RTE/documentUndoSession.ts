@@ -1,6 +1,9 @@
 import { StoreEvents } from '@tomic/lib';
 import { UndoManager, type LoroDoc } from 'loro-crdt';
 
+/** Edits this close together are one undo step. */
+export const UNDO_MERGE_MS = 1000;
+
 type UndoCallbacks = {
   push?: Parameters<UndoManager['setOnPush']>[0];
   pop?: Parameters<UndoManager['setOnPop']>[0];
@@ -85,7 +88,7 @@ export function getDocumentUndoManager(
   if (existing) return existing;
   const manager = new UndoManager(doc, {
     maxUndoSteps: 100,
-    mergeInterval: 1000,
+    mergeInterval: UNDO_MERGE_MS,
     excludeOriginPrefixes: ['origin:system', 'atomic:system', 'sys:init'],
   });
   session.documents.set(doc, manager);

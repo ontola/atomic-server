@@ -360,7 +360,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
             await node.peers.start();
           } on StoreException catch (e) {
             throw StateError(t('This device cannot be reached by others right now. {why}',
-                {'why': e.message}));
+                {'why': ui.shownError(t, e.message)}));
           }
         }
         return node.sharing.createInviteLink(origin, drive,
@@ -371,33 +371,50 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
   Future<String> Function(String linkOrToken)? get openInvite =>
       !node.sharing.canAccept
           ? null
-          : (linkOrToken) async {
-              final joined = await node.sharing.acceptInvite(linkOrToken);
-              // The native acceptor selects drives. An invitation may also
-              // point to a document or to a drive that is still loading.
-              if (node.drives.current != joined.drive) {
-                return [
-                  t('Invitation accepted.'),
-                  if (joined.syncPending)
-                    t('It is still loading from the other device.'),
-                ].join(' ');
-              }
-              final name = (await node.drives.list())
-                  .where((d) => d.subject == joined.drive)
-                  .map((d) => d.name)
-                  .firstOrNull;
-              final what = name == null || name.isEmpty
-                  ? t('the drive')
-                  : '"${ui.shownDriveName(t, name)}"';
-              return [
-                joined.write
-                    ? t('You can now edit {what}, and it is open.',
-                        {'what': what})
-                    : t('You can now read {what}, and it is open.',
-                        {'what': what}),
-                if (joined.syncPending) t('It is still loading from the other device.'),
-              ].join(' ');
-            };
+          : (linkOrToken) => openInviteLink(
+                t,
+                () => node.sharing.acceptInvite(linkOrToken),
+                openDrive: () => node.drives.current,
+                nameOf: (drive) async => (await node.drives.list())
+                    .where((d) => d.subject == drive)
+                    .map((d) => d.name)
+                    .firstOrNull,
+              );
+}
+
+/// Opens an invite with [accept] and says what happened, for
+/// [ui.AtomicSettingsBackend.openInvite]. What goes wrong is thrown as a
+/// sentence for the person.
+Future<String> openInviteLink(
+  ui.Translate t,
+  Future<AcceptedInvite> Function() accept, {
+  required String? Function() openDrive,
+  required Future<String?> Function(String drive) nameOf,
+}) async {
+  final AcceptedInvite joined;
+  try {
+    joined = await accept();
+  } on StoreException catch (e) {
+    throw StateError(e.message);
+  }
+  final loading = [
+    if (joined.syncPending) t('It is still loading from the other device.'),
+  ];
+  // The native acceptor selects drives. An invitation may also point to a
+  // document or to a drive that is still loading.
+  if (openDrive() != joined.drive) {
+    return [t('Invitation accepted.'), ...loading].join(' ');
+  }
+  final name = await nameOf(joined.drive);
+  final what = name == null || name.isEmpty
+      ? t('the drive')
+      : '"${ui.shownDriveName(t, name)}"';
+  return [
+    joined.write
+        ? t('You can now edit {what}, and it is open.', {'what': what})
+        : t('You can now read {what}, and it is open.', {'what': what}),
+    ...loading,
+  ].join(' ');
 }
 
 String _synced(ui.Translate t, PeerSyncResult r) => r.inSync
@@ -427,7 +444,7 @@ class _PairDialogState extends State<_PairDialog> {
     widget.peers.start().then((_) {
       if (mounted) setState(() {});
     }, onError: (Object e) {
-      if (mounted) setState(() => _note = '$e');
+      if (mounted) setState(() => _note = ui.shownError(t, e));
     });
   }
 
@@ -438,6 +455,7 @@ class _PairDialogState extends State<_PairDialog> {
   }
 
   Future<void> _add() async {
+    final t = this.t;
     String note;
     try {
       if (PairingCode.parse(_field.text) == null) {
@@ -447,9 +465,9 @@ class _PairDialogState extends State<_PairDialog> {
           {'detail': _synced(t, await widget.peers.pair(_field.text))});
       _field.clear();
     } on FormatException catch (e) {
-      note = e.message;
+      note = ui.shownError(t, e.message);
     } on StoreException catch (e) {
-      note = e.message;
+      note = ui.shownError(t, e.message);
     }
     if (mounted) setState(() => _note = note);
   }

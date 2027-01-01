@@ -1,5 +1,8 @@
 //! Persisted polling grants reuse the same sandbox session and effect journals.
-use super::{js_runtime::StoreHost, manifest::Manifest, store_host::StoreApplyHost, sync_session};
+use super::{
+    js_runtime::StoreHost, manifest::Manifest, other_servers::Servers, store_host::StoreApplyHost,
+    sync_session,
+};
 use atomic_lib::{agents::ForAgent, db::trees::Tree, Db};
 use futures::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,7 @@ pub struct Schedule {
     pub next_at: i64,
     pub error: Option<String>,
 }
+pub(crate) const PREFIX: &[u8] = b"plugin-sync-schedule/v1/";
 fn key(drive: &str, plugin: &str) -> String {
     format!("plugin-sync-schedule/v1/{}", json!([drive, plugin]))
 }
@@ -96,6 +100,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
         .await;
     let mut schedule = read(db, drive, plugin)?;
     let mut session = sync_session::read(db, drive, plugin)?;
+    let found = json!([schedule, session]);
     // Only running work is resumed automatically. An uncertain or failed
     // effect requires an operator, regardless of whether a schedule is due.
     if session.as_ref().is_some_and(|s| s.status == "error") {
@@ -143,7 +148,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
         (s.actor.clone(), s.release.clone())
     };
     let host = StoreHost {
-        db: std::sync::Arc::new(db.clone()),
+        db: std::sync::Arc::new(db.fetching_only_vocabulary()),
         drive: drive.into(),
         plugin: plugin.into(),
         for_agent: ForAgent::AgentSubject(actor.as_str().into()),
@@ -152,8 +157,24 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
                 .map_err(|e| e.to_string())?
                 .manifest,
         )?,
+        contacts: None,
     };
     host.validate_binding().await?;
+    // Before anything is saved, and before `plugin-sync/*` is locked.
+    let Some(_place) = super::run_places::take(drive).await else {
+        // Stays due for the next tick.
+        return Ok(());
+    };
+    // That can take a while. Changed or turned off meanwhile: the next tick
+    // looks again.
+    if found
+        != json!([
+            read(db, drive, plugin)?,
+            sync_session::read(db, drive, plugin)?
+        ])
+    {
+        return Ok(());
+    }
     if !continuing {
         let s = schedule.as_mut().unwrap();
         // Persist backoff before reads; a failing provider must not be hammered.
@@ -170,8 +191,9 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
             }
         }
     }
+    let servers = Servers::of_manifest(host.manifest.as_ref(), drive);
     let mut atomic =
-        StoreApplyHost::for_installation(db, drive, plugin, host.for_agent.clone()).await?;
+        StoreApplyHost::unattended(db, drive, plugin, host.for_agent.clone(), servers).await?;
     let current = session.unwrap();
     let result =
         sync_session::advance(db, drive, plugin, &current.run, &actor, host, &mut atomic).await;
@@ -187,10 +209,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
 
 pub async fn tick(db: &Db) -> Result<(), String> {
     let mut targets = std::collections::BTreeSet::new();
-    for entry in db
-        .kv
-        .scan_prefix(Tree::PluginMeta, b"plugin-sync-schedule/v1/")
-    {
+    for entry in db.kv.scan_prefix(Tree::PluginMeta, PREFIX) {
         let (_, value) = entry.map_err(|e| e.to_string())?;
         let s: Schedule = serde_json::from_slice(&value).map_err(|e| e.to_string())?;
         targets.insert((s.drive, s.plugin));
@@ -271,6 +290,7 @@ export async function run(ctx) {{
             plugin: f.plugin.clone(),
             for_agent: ForAgent::AgentSubject(actor.as_str().into()),
             manifest: Manifest::parse(declaration).unwrap(),
+            contacts: None,
         };
         let preview =
             sync_session::preview(db, &f.drive, &f.plugin, &release, json!({}), host.clone())
@@ -280,6 +300,8 @@ export async function run(ctx) {{
             store: db.clone(),
             for_agent: host.for_agent.clone(),
             signing_as: None,
+            installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         let running = sync_session::advance(
@@ -389,6 +411,7 @@ export async function run(ctx) {{
             for_agent: ForAgent::AgentSubject(actor.as_str().into()),
             manifest: Manifest::parse(json!({"schemaVersion":1,"secrets":[],"operations":[]}))
                 .unwrap(),
+            contacts: None,
         };
         let preview =
             sync_session::preview(db, &f.drive, &f.plugin, &release, json!({}), host.clone())
@@ -401,6 +424,8 @@ export async function run(ctx) {{
             store: db.clone(),
             for_agent: host.for_agent.clone(),
             signing_as: None,
+            installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         let done = sync_session::advance(

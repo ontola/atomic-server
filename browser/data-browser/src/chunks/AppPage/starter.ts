@@ -10,7 +10,6 @@ export const STARTER_APP_SOURCE = `// An app renders into \`root\` and keeps its
 // \`store\` is the same API as @tomic/lib. No build step, no npm: plain JS.
 
 const NAME = 'https://atomicdata.dev/properties/name';
-const PARENT = 'https://atomicdata.dev/properties/parent';
 
 export async function view({ root, store }) {
   // The app's table, and the class its rows are. Rows created here show up in
@@ -29,10 +28,9 @@ export async function view({ root, store }) {
   async function refresh() {
     list.textContent = '';
 
-    for (const subject of await store.query({ property: PARENT, value: table })) {
-      const row = await store.getResource(subject);
+    for (const row of await store.getRows({ table, rowClass })) {
       const item = document.createElement('li');
-      item.textContent = row.get(NAME) ?? subject;
+      item.textContent = row.title;
       list.appendChild(item);
     }
   }

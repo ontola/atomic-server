@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod exchange;
+mod outbox;
 
 use super::conversations::vault_proof;
 use crate::agents::{agent_key, decode_base64, same_agent, sign_as, Agent};
@@ -21,9 +22,12 @@ use crate::vault::sync::{
     commit_lane_state, drive_prefix, export_scoped, import_scoped, parse_checkpoint_key,
     parse_segment_key, plan_pull, read_lane_state, BackupSummary, CheckpointPolicy, VaultUse,
 };
-use crate::{urls, Subject, Value};
+use crate::{urls, Resource, Subject, Value};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
+use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::collections::BTreeMap;
 
 fn verify(agent: &str, message: &[u8], signature: &str) -> AtomicResult<()> {
@@ -45,6 +49,13 @@ fn member(agent: &Agent) -> AtomicResult<Member> {
         encryption_key: conversation::encryption_public_key(&proof),
         hybrid_key: Some(conversation::hybrid_public_key(&proof)),
     })
+}
+
+/// Whether `agent` is in the drive's own list of writers. The one rule for who
+/// can take part: a right through a parent or for everyone does not count.
+fn is_writer(root: &Resource, agent: &str) -> bool {
+    matches!(root.get(urls::WRITE), Ok(Value::ResourceArray(writers))
+        if writers.iter().any(|id| same_agent(&id.to_string(), agent)))
 }
 
 /// A writer's consent and public keys for a particular drive and owner.
@@ -133,19 +144,14 @@ impl Pairing {
         {
             return Err("Expected a non-private drive and a new epoch".into());
         }
-        let Value::ResourceArray(acl) = root.get(urls::WRITE)? else {
-            return Err("Missing writers".into());
-        };
         let me = owner.subject.to_string();
-        if !root.genesis_signer().is_some_and(|id| same_agent(&id, &me))
-            || !acl.iter().any(|id| same_agent(&id.to_string(), &me))
-        {
+        if !root.genesis_signer().is_some_and(|id| same_agent(&id, &me)) || !is_writer(&root, &me) {
             return Err("Only the drive creator with current write access may issue grants".into());
         }
         let mut members = vec![member(&owner)?];
         for writer in writers {
             let id = writer.writer();
-            if !acl.iter().any(|a| same_agent(&a.to_string(), id))
+            if !is_writer(&root, id)
                 || members.iter().any(|m| same_agent(&m.agent, id))
                 || writer.member.hybrid_key.is_none()
             {
@@ -186,8 +192,8 @@ impl Pairing {
     }
 
     /// Return just this writer's route to the DEK. The agent's proof
-    /// stays on their own device. The device lane and account handle are
-    /// signed together with the owner's one-time offer.
+    /// stays on their own device. The account handle is signed together with
+    /// the owner's one-time offer.
     pub async fn accept(
         &self,
         agent: &Agent,
@@ -195,7 +201,6 @@ impl Pairing {
         owner: &str,
         epoch: u32,
         writer_id: String,
-        device: [u8; 32],
     ) -> AtomicResult<Acceptance> {
         let context = binding(drive, owner, epoch)?;
         verify(owner, &self.message(&context)?, &self.signature)?;
@@ -209,10 +214,7 @@ impl Pairing {
         let wrapper = self.temporary.paired_agent_wrapper(&unlock, &proof)?;
         let mut reply = Acceptance {
             agent: agent.subject.to_string(),
-            writer: Writer {
-                writer_id,
-                lane_device_pubkey: hex::encode(device),
-            },
+            writer_id,
             wrapper,
             signature: String::new(),
         };
@@ -231,11 +233,9 @@ impl Pairing {
         // A writer may have been removed while the pairing dialog was open.
         let owner = store.get_default_agent()?;
         let root = store.get_resource_shallow(drive)?;
-        let Value::ResourceArray(acl) = root.get(urls::WRITE)? else {
-            return Err("Missing writers".into());
-        };
-        let allowed = |id: &str| acl.iter().any(|entry| same_agent(&entry.to_string(), id));
-        if !allowed(owner.subject.as_str()) || replies.iter().any(|reply| !allowed(&reply.agent)) {
+        if !is_writer(&root, owner.subject.as_str())
+            || replies.iter().any(|reply| !is_writer(&root, &reply.agent))
+        {
             return Err("Drive membership changed during pairing".into());
         }
         verify(
@@ -269,7 +269,7 @@ impl Pairing {
                 &reply.signature,
             )?;
             envelope.wrappers.push(reply.wrapper);
-            writers.push(reply.writer);
+            writers.push(reply.writer_id);
         }
         if !members.is_empty() {
             return Err("Missing pairing response".into());
@@ -290,15 +290,9 @@ fn valid_id(id: &str) -> bool {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct Writer {
-    pub writer_id: String,
-    pub lane_device_pubkey: String,
-}
-
-#[derive(Serialize, Deserialize)]
 pub struct Acceptance {
     agent: String,
-    writer: Writer,
+    writer_id: String,
     wrapper: Wrapper,
     signature: String,
 }
@@ -309,7 +303,7 @@ impl Acceptance {
             "atomic.shared-vault.accept.v1",
             offer,
             &self.agent,
-            &self.writer,
+            &self.writer_id,
             &self.wrapper,
         ))?)
     }
@@ -319,7 +313,8 @@ impl Acceptance {
 pub struct Rekey {
     pub previous_epoch: u32,
     pub envelope: String,
-    pub writers: Vec<Writer>,
+    /// The account handles of everyone who takes part besides the owner.
+    pub writers: Vec<String>,
 }
 
 /// Fields consumed from GET /key. Compare with the paired vault and current
@@ -340,7 +335,8 @@ pub struct Heads {
     pub last_checkpoint: u64,
 }
 
-/// A single native device. One stable, exclusive lane per installation.
+/// A single native device. Its lane is exclusive to this store: the host asks
+/// [`crate::vault::lane::begin_lane`] for it, with the same heads as the pass.
 /// Hosts signal on a local change, a content-free notification, reconnect or
 /// resume. No polling timer. Startup also reconciles missed notifications.
 pub struct Session<'a> {
@@ -352,6 +348,8 @@ pub struct Session<'a> {
     lane: String,
     key: DriveVaultKey,
     pending: bool,
+    /// Older checkpoints nothing contains yet, from GET /state.
+    unsuperseded: Vec<u64>,
 }
 
 impl<'a> Session<'a> {
@@ -395,6 +393,7 @@ impl<'a> Session<'a> {
             lane: hex::encode(device),
             key,
             pending: true,
+            unsuperseded: Vec::new(),
         })
     }
 
@@ -446,7 +445,14 @@ impl<'a> Session<'a> {
             return Err("Waiting for owner's first checkpoint".into());
         }
         let state = read_lane_state(self.db, &self.namespace, &self.lane);
-        let plan = plan_pull(&state, &self.lane, &heads, &keys, checkpoint, &[]);
+        let plan = plan_pull(
+            &state,
+            &self.lane,
+            &heads,
+            &keys,
+            checkpoint,
+            &self.unsuperseded,
+        );
         if !plan.objects.is_empty() {
             let got = import_scoped(
                 self.db,
@@ -479,16 +485,11 @@ impl<'a> Session<'a> {
         }
         let (heads, checkpoint) = self.pull(vault, remote).await?;
         let root = self.db.get_resource_shallow(&self.drive)?;
-        let Value::ResourceArray(writers) = root.get(urls::WRITE)? else {
-            return Err("Missing writers".into());
-        };
         if !root.has_class(urls::DRIVE)
             || !root
                 .genesis_signer()
                 .is_some_and(|id| same_agent(&id, &self.owner))
-            || !writers
-                .iter()
-                .any(|id| same_agent(&id.to_string(), &self.agent))
+            || !is_writer(&root, &self.agent)
         {
             return Err("Drive creator or writer mismatch".into());
         }
@@ -525,6 +526,7 @@ impl<'a> Session<'a> {
             return Err("Vault object too large".into());
         }
         Ok(Some(Prepared {
+            sealed: vault.get(&summary.object_key)?,
             session: self,
             summary,
             segment,
@@ -556,28 +558,36 @@ pub struct Prepared<'s, 'a> {
     session: &'s mut Session<'a>,
     pub summary: BackupSummary,
     segment: u32,
+    sealed: Vec<u8>,
+}
+
+/// Body of POST /upload-urls for one whole sealed object. `shared` keeps a
+/// personal backup from publishing agent profiles into a shared vault. The
+/// hashes say which bytes the number stands for: the service gives a number to
+/// one object only.
+pub fn upload_request(object_key: &str, epoch: u32, sealed: &[u8]) -> serde_json::Value {
+    let mut object = serde_json::json!({
+        "key_epoch": epoch,
+        "size_bytes": sealed.len(),
+        "content_hash": content_hash(sealed),
+        "content_md5": STANDARD.encode(Md5::digest(sealed)),
+    });
+    if let Some(n) = parse_checkpoint_key(object_key) {
+        object["kind"] = "checkpoint".into();
+        object["checkpoint_n"] = n.into();
+    } else if let Some((lane, segment)) = parse_segment_key(object_key) {
+        object["kind"] = "pack".into();
+        object["lane_device_pubkey"] = lane.into();
+        object["segment"] = segment.into();
+    }
+    serde_json::json!({"shared":true,"objects":[object]})
+}
+
+fn content_hash(sealed: &[u8]) -> String {
+    hex::encode(Sha256::digest(sealed))
 }
 
 impl Prepared<'_, '_> {
-    /// Body of POST /upload-urls for a whole encrypted update. The marker
-    /// keeps older personal backup clients from publishing agent profiles
-    /// into a shared vault accidentally.
-    pub fn upload_request(&self) -> serde_json::Value {
-        let mut object = serde_json::json!({
-            "key_epoch":self.session.key.epoch(),
-            "size_bytes":self.summary.sealed_bytes,
-        });
-        if let Some(n) = parse_checkpoint_key(&self.summary.object_key) {
-            object["kind"] = "checkpoint".into();
-            object["checkpoint_n"] = n.into();
-        } else {
-            object["kind"] = "pack".into();
-            object["lane_device_pubkey"] = self.session.lane.clone().into();
-            object["segment"] = self.segment.into();
-        }
-        serde_json::json!({"shared":true,"objects":[object]})
-    }
-
     /// Call only after successful confirm-upload and, for a checkpoint,
     /// publication of its coverage. Queue any intervening signals afterwards.
     pub fn confirm(self) -> AtomicResult<BackupSummary> {

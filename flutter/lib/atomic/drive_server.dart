@@ -23,6 +23,11 @@ Future<T> oneSessionAtATime<T>(Future<T> Function() action) {
   return run;
 }
 
+/// A new queue, for a widget test: the last one can wait in the zone of the
+/// test before it, which does not run anymore.
+@visibleForTesting
+void resetSessionQueue() => _last = Future.value();
+
 /// Fires when [connectDriveServer] is done.
 final driveServerChanges = ValueNotifier(0);
 
@@ -46,7 +51,7 @@ Future<void> connectDriveServer({
   final serverOf = driveServer ?? AtomicClient.driveServer;
   final signedInAs =
       account ?? () async => (await AtomicClient.getActiveAgent())?.subject;
-  final isUp = answers ?? _answers;
+  final isUp = answers ?? serverAnswers;
   final connect = open ?? AtomicClient.openWsSync;
   try {
     await oneSessionAtATime(() async {
@@ -80,7 +85,7 @@ Future<void> connectDriveServer({
 }
 
 /// Any answer will do: an old server has no `/server`.
-Future<bool> _answers(String url) async {
+Future<bool> serverAnswers(String url) async {
   try {
     await http
         .get(Uri.parse('$url/server'))

@@ -10,15 +10,11 @@ import type { Resource, Store } from '@tomic/lib';
  * not compile.
  */
 export interface WebsiteConfig {
-  version: 1;
+  version: 2;
   title: string;
-  pages: Array<{
-    documents?: string[];
-    media?: unknown[];
-    tables?: unknown[];
-    [key: string]: unknown;
-  }>;
-  [key: string]: unknown;
+  /** HTML and CSS by path, like `about/index.html`. */
+  files: Record<string, string>;
+  buildingSince?: number;
 }
 
 /** The website's hosting state, as the `/website-hosting` endpoint reports it. */
@@ -38,10 +34,8 @@ export interface HostingStatus {
 
 /** A built, publishable copy of a website. Opaque to the specs. */
 export interface WebsiteArtifact {
-  version: 1;
   renderer: string;
   project: string;
-  config: WebsiteConfig;
   createdAt?: string;
   [key: string]: unknown;
 }
@@ -100,6 +94,11 @@ export interface E2EModules {
   };
   tomicLib: {
     CollectionBuilder: typeof import('@tomic/lib').CollectionBuilder;
+    ai: typeof import('@tomic/lib').ai;
+    decodeB64: typeof import('@tomic/lib').decodeB64;
+    encodeB64: typeof import('@tomic/lib').encodeB64;
+    setSlotMinting: typeof import('@tomic/lib').setSlotMinting;
+    slotId: typeof import('@tomic/lib').slotId;
     forks: typeof import('@tomic/lib').forks;
     updateApp: typeof import('@tomic/lib').updateApp;
     core: {
@@ -170,8 +169,8 @@ export interface E2EModules {
       store: Store,
       drive: string,
       resource: Resource,
-      config: WebsiteConfig,
-    ): Promise<void>;
+      change: (config: WebsiteConfig) => WebsiteConfig,
+    ): Promise<WebsiteConfig>;
   };
   wsV2: {
     encodeSyncPush(

@@ -47,10 +47,16 @@ import { panelIcons } from './panelIcons';
 import { NotificationCount } from './NotificationsPanel';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
-import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
-import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { useAccountState } from '../../hooks/useAccountState';
+import { useKeptAccounts } from '../../hooks/useKeptAccounts';
+import {
+  KeptAccountAvatar,
+  keptAccountDetail,
+  keptAccountName,
+} from '../KeptAccounts';
+import { PRODUCT_NAME } from '../../helpers/managed/product';
 import { fallbackAccountName } from './accountRowName';
-import { useAccountAddress } from './useAccountAddress';
+import { SyncStatusLink } from './SyncStatusLink';
 import {
   DIVIDER,
   DropdownMenu,
@@ -64,12 +70,6 @@ import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
 import { isErrorReportingEnabled } from '../../helpers/sentry';
 import { OPEN_FEEDBACK_EVENT } from '../../actions/appMenuItems';
-import {
-  getSyncIcon,
-  getSyncLabel,
-  hasSyncWarning,
-  useSyncStatus,
-} from './syncStatus';
 
 // Non standard event type so we have to type it ourselfs for now.
 type BeforeInstallPromptEvent = {
@@ -97,7 +97,6 @@ export function AccountMenu({
 }: AccountMenuProps): JSX.Element {
   const [agent] = useCurrentAgent();
   const navigate = useNavigateWithTransition();
-  const syncStatus = useSyncStatus();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const feedback = useFeedbackDialog({ triggerRef });
   const [install, showInstallButton] = useInstallPrompt();
@@ -110,6 +109,7 @@ export function AccountMenu({
   );
   const agentCanWrite = useCanWrite(driveResource);
   const { privateDrive } = usePrivateDrive();
+  const { accounts, busy, switchTo } = useKeptAccounts();
 
   // "Give feedback" in the More menu opens this menu's feedback dialog.
   // Error pages and dialogs have their own FeedbackButton and don't listen.
@@ -157,16 +157,6 @@ export function AccountMenu({
       await moveLooseContacts(store, home, table);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not open Contacts');
-    }
-  };
-
-  // A warning icon leads to the banner that explains it.
-  const goToSync = () => {
-    if (hasSyncWarning(syncStatus)) {
-      void navigate({ to: `${paths.sync}#sync-problem` });
-      onItemClick();
-    } else {
-      goTo(paths.sync)();
     }
   };
 
@@ -238,6 +228,19 @@ export function AccountMenu({
           },
         ]
       : []),
+    ...(accounts.length ? [DIVIDER] : []),
+    ...accounts.map(account => ({
+      id: `account-${account.subject}`,
+      label: `Switch to ${keptAccountName(account)}`,
+      icon: <KeptAccountAvatar account={account} size='1rem' />,
+      helper: keptAccountDetail(account),
+      disabled: busy,
+      // The list in the settings explains what went wrong.
+      onClick: () =>
+        void switchTo(account.subject).then(
+          switched => switched || goTo(paths.profileSettings)(),
+        ),
+    })),
   ];
 
   return (
@@ -247,15 +250,7 @@ export function AccountMenu({
           onClick={goTo(agent ? paths.profileSettings : paths.accountSettings)}
         />
         <DropdownMenu Trigger={MoreTrigger} items={items} searchable={false} />
-        <AccountIconButton
-          color='textLight'
-          title={`Sync: ${getSyncLabel(syncStatus)}`}
-          aria-label='Sync'
-          data-testid='sidebar-sync-button'
-          onClick={goToSync}
-        >
-          {getSyncIcon(syncStatus)}
-        </AccountIconButton>
+        <SyncStatusLink place='icon' onNavigate={onItemClick} />
         <AccountIconButton
           color='textLight'
           title='Settings'
@@ -313,18 +308,14 @@ function AccountButton({ onClick }: { onClick: () => void }) {
   // the 'User' it first rendered, before the profile had loaded or after a
   // rename.
   const [agentName] = useString(agentResource, core.properties.name);
-  // A local key without a profile name is a guest unless an account session
-  // exists. Only say so once the account check settled with "none".
-  const hasAccount = useHasManagedAccount();
-  const linked = useIsLinkedToAccount();
-  const accountAddress = useAccountAddress();
+  const account = useAccountState();
+  const signInAgain = !!agent && account.status === 'needs-sign-in';
   const name = agent
     ? (agentName ??
       fallbackAccountName({
         loading,
-        hasAccount,
-        linked,
-        email: accountAddress,
+        linked: account.linked,
+        email: account.address,
       }))
     : 'Sign in';
 
@@ -332,8 +323,17 @@ function AccountButton({ onClick }: { onClick: () => void }) {
     <SideBarButton
       type='button'
       onClick={onClick}
-      title={agent ? 'Profile' : 'Sign in'}
+      title={
+        !agent
+          ? 'Sign in'
+          : signInAgain
+            ? `You are not signed in to ${PRODUCT_NAME}. Sign in again.`
+            : account.status === 'unreachable'
+              ? `${PRODUCT_NAME} could not be reached`
+              : 'Profile'
+      }
       data-testid='account-menu-trigger'
+      data-account={account.status}
       data-signed-in={agent ? 'true' : undefined}
     >
       <SideBarMenuRowIcon>
@@ -348,6 +348,7 @@ function AccountButton({ onClick }: { onClick: () => void }) {
       </SideBarMenuRowIcon>
       <SideBarMenuRowLabel title={name || undefined}>
         {name}
+        {signInAgain && <SignInAgain>Sign in again</SignInAgain>}
       </SideBarMenuRowLabel>
     </SideBarButton>
   );
@@ -390,6 +391,15 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
 
 const AccountIconButton = styled(SideBarIconButton)`
   --button-padding: 0.3em;
+`;
+
+const SignInAgain = styled.span`
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: ${p => p.theme.colors.warning};
+  /* Some languages need two lines next to the buttons. */
+  white-space: normal;
 `;
 
 const MoreButton = styled(AccountIconButton)`

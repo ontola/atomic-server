@@ -14,6 +14,7 @@ import { createElement, type ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
 import { useCollection } from './useCollection.js';
+import { useAllMembers } from './useCollectionPage.js';
 import { useChildren } from './useChildren.js';
 
 // jsdom has no web server from which to fetch the browser's WASM.
@@ -145,6 +146,77 @@ describe('useCollection', () => {
     ).toBe(true);
   });
 
+  // The rows of another server come along with the page. They are no new
+  // members: counted as such they showed twice, and with a computed filter
+  // every answer started the next request.
+  it.each([false, true])(
+    'reads each page of another server once (computed filter: %s)',
+    async computed => {
+      const drive = 'atomic:home';
+      const home = 'https://home.example.com';
+      const store = new Store({
+        serverUrl: 'https://team.example.com',
+        connect: false,
+        requireOnlineWrites: true,
+      });
+      store.setServerConnected(true);
+      store.setDriveServerResolver(asked =>
+        asked === drive ? home : undefined,
+      );
+      const rows = ['atomic:a', 'atomic:b', 'atomic:c'];
+      const requests: string[] = [];
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const page = Number(url.searchParams.get('current_page'));
+        requests.push(`${url.origin}${url.pathname} ${page}`);
+        const child = rows[page];
+
+        return Response.json([
+          {
+            '@id': child,
+            [core.properties.name]: child,
+            [core.properties.parent]: drive,
+            [commits.properties.loroUpdate]: childHistory(child, drive),
+          },
+          {
+            '@id': url.href,
+            [collections.properties.members]: [child],
+            [collections.properties.totalMembers]: rows.length,
+          },
+        ]);
+      });
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: store }, children);
+      const { result } = renderHook(
+        () => {
+          const { collection, ready } = useCollection(
+            {
+              property: core.properties.parent,
+              value: drive,
+              drive,
+              expression_filters: computed
+                ? [
+                    {
+                      expression: { kind: 'formula', formula: '1', vars: {} },
+                      value: 1,
+                    },
+                  ]
+                : undefined,
+            },
+            { pageSize: 1 },
+          );
+
+          return useAllMembers(ready ? collection : undefined);
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toEqual(rows));
+      await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+      expect(result.current).toEqual(rows);
+      expect(requests).toEqual([0, 1, 2].map(page => `${home}/query ${page}`));
+    },
+  );
+
   it('shares equivalent filters and rebuilds when trash visibility changes', async () => {
     const store = new Store({
       serverUrl: 'https://example.com',
@@ -251,5 +323,133 @@ describe('useCollection', () => {
     await waitFor(() =>
       expect(result.current.collection.drive).toBe(PRIVATE_DRIVE),
     );
+  });
+});
+
+/** A folder in a drive without a server, on a local database whose answers the
+ *  test decides and can hold back. */
+function openFolders() {
+  const folder = 'atomic:folder';
+  const store = new Store({ connect: false, serverUrl: 'https://example.com' });
+  store.registerUnhostedDrive(PRIVATE_DRIVE);
+  store.setDrive(PRIVATE_DRIVE);
+  const db = { answer: ['atomic:a'], pending: Promise.resolve() };
+  const localQuery = vi.fn(async () => {
+    const subjects = [...db.answer];
+    await db.pending;
+
+    return { subjects, count: subjects.length };
+  });
+  store.setClientDb({
+    isReady: true,
+    waitForReady: async () => true,
+    query: localQuery,
+    putResourceWithSnapshot: vi.fn().mockResolvedValue(undefined),
+    putLoroSnapshot: vi.fn().mockResolvedValue(undefined),
+    removeResource: vi.fn().mockResolvedValue(undefined),
+  } as unknown as ClientDbWorker);
+
+  const move = (subject: string, parent: string) => {
+    const child = store.resources.get(subject) ?? new Resource(subject);
+    child.new = false;
+    child.applyHydratedValues([[core.properties.parent, parent]]);
+    if (store.resources.has(subject)) store.notifyResourceUpdated(child);
+    else store.addResource(child);
+  };
+
+  move('atomic:a', folder);
+  move('atomic:b', PRIVATE_DRIVE);
+
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(StoreContext.Provider, { value: store }, children);
+
+  return {
+    folder,
+    store,
+    db,
+    localQuery,
+    move,
+    open: () => renderHook(() => useChildren(folder), { wrapper }),
+    /** Holds back answers until the returned function is called. */
+    holdAnswers: () => {
+      let release!: () => void;
+      db.pending = new Promise(resolve => {
+        release = resolve;
+      });
+
+      return release;
+    },
+  };
+}
+
+describe('an open folder whose items are moved', () => {
+  beforeAll(enableLoro);
+
+  it('lists items that a bulk sync stored without announcing them', async () => {
+    const { store, db, localQuery, open } = openFolders();
+    const { result } = open();
+    await waitFor(() => expect(result.current.subjects).toEqual(['atomic:a']));
+
+    db.answer = ['atomic:a', 'atomic:b'];
+    act(() => store.notifyBulkApplied());
+
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(['atomic:a', 'atomic:b']),
+    );
+    expect(localQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows a move while a refresh waits for the database', async () => {
+    const { folder, store, localQuery, move, open, holdAnswers } =
+      openFolders();
+    const { result } = open();
+    await waitFor(() => expect(result.current.subjects).toEqual(['atomic:a']));
+
+    const release = holdAnswers();
+    act(() => store.notifyBulkApplied());
+    act(() => move('atomic:b', folder));
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(['atomic:a', 'atomic:b']),
+    );
+    act(() => move('atomic:a', PRIVATE_DRIVE));
+    await waitFor(() => expect(result.current.subjects).toEqual(['atomic:b']));
+
+    // The answer was read before both moves: it still says only `a`.
+    await act(async () => release());
+    expect(result.current.subjects).toEqual(['atomic:b']);
+    expect(localQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows a move after it is reopened, before it has loaded again', async () => {
+    const { folder, localQuery, move, open, holdAnswers } = openFolders();
+    const first = open();
+    await waitFor(() =>
+      expect(first.result.current.subjects).toEqual(['atomic:a']),
+    );
+    first.unmount();
+
+    const release = holdAnswers();
+    const { result } = open();
+    await waitFor(() => expect(result.current.subjects).toEqual(['atomic:a']));
+    act(() => move('atomic:b', folder));
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(['atomic:a', 'atomic:b']),
+    );
+
+    await act(async () => release());
+    expect(result.current.subjects).toEqual(['atomic:a', 'atomic:b']);
+    expect(localQuery).toHaveBeenCalledTimes(2);
+  });
+
+  // Each re-read hands out a new collection, which starts the read again.
+  it('stops asking about a folder that stays empty', async () => {
+    const { store, db, localQuery, open } = openFolders();
+    db.answer = [];
+    vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(false);
+    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+    open();
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+    // The first read and three re-reads.
+    expect(localQuery).toHaveBeenCalledTimes(4);
   });
 });

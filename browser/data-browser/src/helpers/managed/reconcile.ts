@@ -1,11 +1,24 @@
-import { core, isNotFound } from '@tomic/react';
+import {
+  core,
+  isAtomicIdentifier,
+  isNotFound,
+  isUnauthorized,
+  type Store,
+} from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
-import type { DriveConnectionStore } from '../discoverHomeServer';
+import {
+  serverServesGenesis,
+  verifiedDriveOrigin,
+  type DriveConnectionStore,
+} from '../discoverHomeServer';
+import { isOriginWithoutNode } from '../originNode';
+import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
+import { agreeToDriveServer } from '../agreeToDriveServer';
+import { serverLabel } from '../serverUrl';
 import { isRunningInTauri } from '../tauri';
-import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { connectDesktopHome, rootErrorAt, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
-import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
   readManagedAccountBinding,
@@ -14,11 +27,16 @@ import {
   getManagedEnrollments,
   type ManagedEnrollmentSummary,
 } from './enrollmentApi';
+import { readAgentLink } from './agentLink';
 import { getRecoverySecret, sameAgent } from './recovery';
 import { getManagedAccount, type ManagedAccount } from './session';
 
 export type IdentityMismatchReason =
   | 'recovery_agent'
+  /** The account is linked to another agent, and holds no backup of it. */
+  | 'linked_agent'
+  /** The account service could not say which identity the account has. */
+  | 'unknown'
   | 'enrollment_agent'
   | 'binding_agent'
   | 'stale_local_agent';
@@ -31,7 +49,12 @@ export type IdentityReconcileIssue = {
 };
 
 export type IdentityReconcileResult =
-  | { ok: true; managedAccount: ManagedAccount | null }
+  | {
+      ok: true;
+      managedAccount: ManagedAccount | null;
+      /** Set when the account itself names this identity, and how. */
+      identity?: 'backup' | 'linked';
+    }
   | { ok: false; issue: IdentityReconcileIssue };
 
 function activeEnrollmentAgents(
@@ -53,6 +76,35 @@ function activeEnrollmentAgents(
 }
 
 /**
+ * Whether the account already has an identity: one it holds a backup of, or
+ * one it is only linked to. `unknown` when the service could not say, which
+ * must never be read as `none`: that puts a new identity next to the
+ * account's own.
+ */
+export async function accountIdentity(): Promise<
+  | { status: 'none' | 'unknown' }
+  | { status: 'backup' | 'linked'; agent: string }
+> {
+  try {
+    const recovery = await getRecoverySecret();
+
+    if (recovery) {
+      return recovery.agent_subject
+        ? { status: 'backup', agent: recovery.agent_subject }
+        : { status: 'unknown' };
+    }
+
+    const link = await readAgentLink();
+
+    return link
+      ? { status: 'linked', agent: link.agent_subject }
+      : { status: 'none' };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+/**
  * Returns whether the local Atomic agent aligns with the signed-in Managed Sync
  * account. When there is no Managed session, always ok (self-hosted / unhosted).
  */
@@ -65,9 +117,9 @@ export async function evaluateIdentityReconciliation(
     return { ok: true, managedAccount: null };
   }
 
-  const [recovery, enrollments] = await Promise.all([
-    getRecoverySecret().catch(() => null),
-    getManagedEnrollments().catch(() => [] as ManagedEnrollmentSummary[]),
+  const [identity, enrollments] = await Promise.all([
+    accountIdentity(),
+    getManagedEnrollments(true).catch(() => undefined),
   ]);
 
   const binding = readManagedAccountBinding();
@@ -80,70 +132,107 @@ export async function evaluateIdentityReconciliation(
     clearManagedAccountBinding();
   }
 
-  const enrollmentAgents = activeEnrollmentAgents(enrollments);
-  const recoveryAgent = recovery?.agent_subject ?? null;
+  const enrollmentAgents = activeEnrollmentAgents(enrollments ?? []);
 
   if (!localAgentSubject) {
     return { ok: true, managedAccount };
   }
 
-  if (recoveryAgent && !sameAgent(recoveryAgent, localAgentSubject)) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: recoveryAgent,
-        reason: 'recovery_agent',
-      },
-    };
+  const mismatch = (
+    reason: IdentityMismatchReason,
+    expectedAgentSubject: string | null,
+  ): IdentityReconcileResult => ({
+    ok: false,
+    issue: {
+      managedAccountEmail: managedAccount.email,
+      localAgentSubject,
+      expectedAgentSubject,
+      reason,
+    },
+  });
+
+  // The account's own word goes first. An older identity can still be on an
+  // enrollment or in this browser's binding, and that changes nothing.
+  if ('agent' in identity) {
+    if (sameAgent(identity.agent, localAgentSubject)) {
+      return { ok: true, managedAccount, identity: identity.status };
+    }
+
+    return mismatch(
+      identity.status === 'backup' ? 'recovery_agent' : 'linked_agent',
+      identity.agent,
+    );
   }
 
-  if (
-    enrollmentAgents.length > 0 &&
-    !enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: enrollmentAgents[0] ?? null,
-        reason: 'enrollment_agent',
-      },
-    };
+  // A binding only says what this browser saw last. It is enough to carry on
+  // with, never to replace what the account says.
+  if (bindingAgent && sameAgent(bindingAgent, localAgentSubject)) {
+    return { ok: true, managedAccount };
   }
 
-  if (bindingAgent && !sameAgent(bindingAgent, localAgentSubject)) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: bindingAgent,
-        reason: 'binding_agent',
-      },
-    };
+  if (enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))) {
+    return { ok: true, managedAccount };
   }
 
-  if (
-    !recoveryAgent &&
-    enrollmentAgents.length === 0 &&
-    !bindingAgent &&
-    localAgentSubject
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: null,
-        reason: 'stale_local_agent',
-      },
-    };
+  if (identity.status === 'unknown' || !enrollments) {
+    return mismatch('unknown', null);
   }
 
-  return { ok: true, managedAccount };
+  if (enrollmentAgents.length > 0) {
+    return mismatch('enrollment_agent', enrollmentAgents[0]);
+  }
+
+  if (bindingAgent) return mismatch('binding_agent', bindingAgent);
+
+  return mismatch('stale_local_agent', null);
+}
+
+/**
+ * Whether the account may keep backups of `agentSubject`: it names this
+ * identity, or none at all. A refused or failed link leaves an account without
+ * one, and that is no reason to stop backing up.
+ */
+export async function accountMayBackUp(agentSubject: string): Promise<boolean> {
+  const result = await evaluateIdentityReconciliation(agentSubject);
+
+  return result.ok || result.issue.reason === 'stale_local_agent';
+}
+
+/**
+ * Whether the signed-in account has an identity of its own, or may have one.
+ * Accounts from before links and backups only show it in an enrollment.
+ */
+export async function accountHasIdentity(): Promise<boolean> {
+  if ((await accountIdentity()).status !== 'none') return true;
+
+  return getManagedEnrollments(true).then(
+    enrollments => activeEnrollmentAgents(enrollments).length > 0,
+    () => true,
+  );
+}
+
+/**
+ * Whether the account has another identity than the one here, without a
+ * backup to unlock it with. Then only the person can say which one to use. An
+ * older enrollment alone is that question for a guest; anyone else signed in
+ * here with an identity of their own.
+ */
+export function needsIdentityChoice(
+  result: IdentityReconcileResult,
+  isGuest: (agent: string) => boolean,
+): result is Extract<IdentityReconcileResult, { ok: false }> & {
+  issue: { localAgentSubject: string; expectedAgentSubject: string };
+} {
+  if (result.ok) return false;
+
+  const { reason, localAgentSubject, expectedAgentSubject } = result.issue;
+
+  return (
+    !!localAgentSubject &&
+    !!expectedAgentSubject &&
+    (reason === 'linked_agent' ||
+      (reason === 'enrollment_agent' && isGuest(localAgentSubject)))
+  );
 }
 
 export type ServerReconcileResult =
@@ -201,6 +290,14 @@ async function accountHostedDriveOrigin(
     () => [] as ManagedEnrollmentSummary[],
   );
 
+  return enrolledDriveOrigin(enrollments, currentDriveSubject);
+}
+
+/** The node that `enrollments` say serves the drive. */
+export function enrolledDriveOrigin(
+  enrollments: ManagedEnrollmentSummary[],
+  currentDriveSubject: string | undefined,
+): string | undefined {
   const withOrigin = enrollments.filter(
     // A placement is not a hosted copy. Keep the source until the node
     // reports data, including after an interrupted setup. Only statuses the
@@ -293,16 +390,141 @@ export async function evaluateServerReconciliation(
   return { ok: expectedOrigin === actualOrigin, expectedOrigin };
 }
 
-export async function assertAgentMatchesManagedAccount(
-  agentSubject: string,
-): Promise<void> {
-  const result = await evaluateIdentityReconciliation(agentSubject);
+/** Whether the account service is sure that it hosts `drive` nowhere. Not being
+ * able to say throws; a placement that is off or not ready yet is a no. */
+async function hostedByNobody(drive: string): Promise<boolean> {
+  // The directory is only asked for someone who is signed in to the service.
+  if (!(await getManagedAccount())) return true;
 
-  if (result.ok) return;
+  const key = canonicalizeScheme(drive);
+  const enrollments = await getManagedEnrollments(true);
 
-  throw new Error(
-    `This device is signed in to a different Atomic agent than your ${PRODUCT_NAME} account. Resolve the identity mismatch before continuing.`,
-  );
+  if (
+    enrollments.some(
+      e =>
+        e.status !== 'Disabled' && canonicalizeScheme(e.drive_subject) === key,
+    )
+  )
+    return false;
+
+  return !(await sharedHost(getManagedApiBase(), drive));
+}
+
+/**
+ * Route a drive to the server its public record names, when the server it is
+ * asked from says no: it can hold a leftover under the same id, or the person
+ * came to it for another drive. Resolves whether the drive moved.
+ *
+ * A server that shows the drive's own genesis certificate is a host of it. When
+ * it refuses the root, this person has a part of the drive or nothing: they are
+ * in the right place. A leftover has no certificate that verifies.
+ *
+ * A refusal has to come from that server itself, now. The copy on this device
+ * proves nothing about it, and silence is no refusal. A server this device does
+ * not know is only used after the person says so: until then it gets no signed
+ * request. Then it has to give this person the drive.
+ */
+export async function findRefusedDrive(
+  store: Pick<
+    Store,
+    | 'getAgent'
+    | 'getDrive'
+    | 'getServerUrl'
+    | 'getKnownDriveServer'
+    | 'isUnhostedDrive'
+    | 'fetchResourceFromServer'
+    | 'setDriveServer'
+    | 'setServerUrl'
+    | 'resources'
+    | 'normalizeSubject'
+    | 'notifyError'
+    | 'getClientDb'
+  >,
+  drive: string,
+): Promise<boolean> {
+  const agent = store.getAgent()?.subject;
+  const current = store.getServerUrl();
+  const known = store.getKnownDriveServer(drive);
+
+  // Asked again before the switch: a late answer must not undo what the person
+  // or a finished sync decided meanwhile.
+  const mayMove = () =>
+    !!agent &&
+    agent === store.getAgent()?.subject &&
+    drive === store.getDrive() &&
+    !store.isUnhostedDrive(drive) &&
+    current === store.getServerUrl() &&
+    known === store.getKnownDriveServer(drive) &&
+    !(
+      known &&
+      known === serverURLStorage.get() &&
+      serverURLStorage.wasExplicitlyChosen()
+    );
+
+  // A static host that serves the app has no say in it: nobody refused.
+  if (
+    isRunningInTauri() ||
+    isOriginWithoutNode(known ?? current) ||
+    !isAtomicIdentifier(drive) ||
+    !mayMove()
+  )
+    return false;
+
+  try {
+    if (await serverServesGenesis(known ?? current, drive)) return false;
+
+    let refusal = await rootErrorAt(store, known ?? current, drive);
+    // The read went out unsigned if an answer without a version, such as that
+    // of a gateway, made the server look too old for a signature. Its own
+    // answer has corrected that.
+    if (isUnauthorized(refusal))
+      refusal = await rootErrorAt(store, known ?? current, drive);
+    if (!isUnauthorized(refusal) && !isNotFound(refusal)) return false;
+    if (!(await hostedByNobody(drive)) || !mayMove()) return false;
+    const origin = await verifiedDriveOrigin(drive, known ?? current);
+    if (!origin || !agent || !mayMove()) return false;
+
+    const agreed = await agreeToDriveServer(store, {
+      drive,
+      agent,
+      current,
+      refusedBy: known ?? current,
+      found: origin,
+    });
+    if (agreed === 'no' || !mayMove()) return false;
+
+    const refused = await rootErrorAt(store, origin, drive);
+    if (!mayMove()) return false;
+
+    if (refused) {
+      if (agreed === 'yes')
+        store.notifyError(
+          new Error(
+            `This drive could not be opened on ${serverLabel(origin)}.`,
+          ),
+        );
+
+      return false;
+    }
+
+    // First the drive, so that its queued edits go along.
+    store.setDriveServer(drive, origin);
+    store.setServerUrl(origin);
+    serverURLStorage.setBefore(origin, current);
+    if (!serverURLStorage.wasExplicitlyChosen()) serverURLStorage.set(origin);
+    serverURLStorage.addKnownServer(origin);
+
+    // A reconnect only repeats reads that got no answer, not refused ones.
+    if (store.resources.get(store.normalizeSubject(drive))?.error)
+      await store.fetchResourceFromServer(drive, {
+        noWebSocket: true,
+        setLoading: true,
+      });
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

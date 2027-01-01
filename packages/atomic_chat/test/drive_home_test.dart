@@ -60,6 +60,7 @@ class _ManagedDrives extends FakeApi {
         ]);
 
   final removed = <String>[];
+  final gone = <DriveInfo>[];
   bool fail = false;
 
   @override
@@ -69,7 +70,18 @@ class _ManagedDrives extends FakeApi {
   Future<void> forgetDrive(String subject) async {
     if (fail) throw StateError('write failed');
     removed.add(subject);
+    gone.addAll(driveList.where((d) => d.subject == subject));
     driveList.removeWhere((d) => d.subject == subject);
+  }
+
+  @override
+  Future<List<DriveInfo>> removedDrives() async => [...gone];
+
+  @override
+  Future<void> putBackDrive(String subject) async {
+    if (fail) throw StateError('write failed');
+    driveList.addAll(gone.where((d) => d.subject == subject));
+    gone.removeWhere((d) => d.subject == subject);
   }
 }
 
@@ -509,6 +521,39 @@ void main() {
           find.byKey(const Key('drive-switcher-row-did:ad:c')), findsOneWidget);
       expect(find.byKey(const Key('drive-switcher-row-did:ad:other')),
           findsNothing);
+    });
+
+    testWidgets('a removed drive can be put back', (tester) async {
+      final api = _ManagedDrives();
+      await _home(tester, api);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed from your list'), findsNothing);
+
+      await tester.tap(find.byTooltip('Actions for Gamma, did:ad:other'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove from list…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove from list'));
+      await tester.pumpAndSettle();
+
+      // Folded until asked for.
+      expect(find.text('Put back'), findsNothing);
+      await tester.tap(find.text('Removed from your list'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsNWidgets(2));
+
+      api.fail = true;
+      await tester.tap(find.text('Put back'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Couldn’t put “Gamma” back'), findsOneWidget);
+      api.fail = false;
+      await tester.tap(find.text('Put back'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drive-switcher-row-did:ad:other')),
+          findsOneWidget);
+      expect(find.text('Removed from your list'), findsNothing);
+      expect(api.activeSet, isEmpty);
     });
 
     testWidgets('the row and its actions have separate accessible targets',

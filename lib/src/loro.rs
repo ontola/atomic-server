@@ -113,6 +113,47 @@ impl From<&loro::ChangeMeta> for GenesisChange {
     }
 }
 
+/// Whether `change` is a *seed*: operations every device writes the same way,
+/// so that two that start the same content share it. The private drive's start
+/// content ([`crate::home_seed`]) and the web app's first, empty document body
+/// are written so. A seed is the only change of a 32-bit peer ID made from its
+/// content, at Lamport time 0 and timestamp 0, without a message and without
+/// anything before it. Nobody made a resource with it, at no moment. Mirrors
+/// `isSeedChange` in `browser/lib/src/loro-seed.ts`.
+pub fn is_seed_change(change: &loro::ChangeMeta) -> bool {
+    change.id.counter == 0
+        && change.lamport == 0
+        && change.timestamp == 0
+        && change.message.as_deref().is_none_or(str::is_empty)
+        && change.deps.is_empty()
+        && change.id.peer <= u64::from(u32::MAX)
+}
+
+/// Whether `change` is a *seed repair*: what the web app writes when it puts
+/// entries of a hidden seeded list of the private drive back on the visible
+/// one (`putBack` in `browser/lib/src/home-seed.ts`, #3408). Devices that
+/// repair at the same time write the same operations, so such a change is the
+/// only change of a peer ID with `0xfffffffe` in its top 32 bits, at timestamp
+/// 0, without a message, and with one dependency: the operation that made the
+/// list. Not a [seed](is_seed_change): it comes after the resource was made,
+/// so the genesis lookups do not skip it. Mirrors `isSeedRepairChange`.
+pub fn is_seed_repair_change(change: &loro::ChangeMeta) -> bool {
+    change.id.counter == 0
+        && change.timestamp == 0
+        && change.message.as_deref().is_none_or(str::is_empty)
+        && change.deps.len() == 1
+        && change.id.peer >> 32 == 0xffff_fffe
+}
+
+/// Whether a history leaves `change` out of its versions: a
+/// [seed](is_seed_change) or a [seed repair](is_seed_repair_change). The state
+/// right after either lacks most of the resource, so restoring it would
+/// remove that; what they hold shows in the first version made after them.
+/// Mirrors `isHiddenFromHistory` in `browser/lib/src/loro-seed.ts`.
+pub fn is_hidden_from_history(change: &loro::ChangeMeta) -> bool {
+    is_seed_change(change) || is_seed_repair_change(change)
+}
+
 /// When the newest change in a snapshot or update was made (ms), read from
 /// its header. `None` when it does not say.
 pub fn last_change_ms(blob: &[u8]) -> Option<i64> {
@@ -395,7 +436,8 @@ impl AtomicLoroDoc {
     /// second-resolution timestamp that can sort *before* the client's
     /// millisecond-precise genesis within the same second, which would
     /// mis-pick a later, message-less change as the genesis. Lamport is the
-    /// causal order — the founding change is always the minimum.
+    /// causal order — the founding change is always the minimum. A seed
+    /// ([`is_seed_change`]) is at Lamport 0 too, and is skipped.
     pub fn genesis_change(&self) -> Option<GenesisChange> {
         let frontier_ids: Vec<loro::ID> = self.doc.oplog_frontiers().iter().collect();
 
@@ -413,8 +455,9 @@ impl AtomicLoroDoc {
                 .oplog_vv()
                 .keys()
                 .map(|peer| self.doc.get_change(loro::ID::new(*peer, 0)))
-                .collect::<Option<_>>()
+                .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
+            firsts.retain(|change| !is_seed_change(change));
             firsts.sort_unstable_by_key(|change| change.lamport);
             let sole = match firsts.as_slice() {
                 [first] => Some(first),
@@ -433,9 +476,10 @@ impl AtomicLoroDoc {
             .travel_change_ancestors(&frontier_ids, &mut |change| {
                 // Select by Lamport (causal order); the founding change is the
                 // minimum.
-                if genesis
-                    .as_ref()
-                    .is_none_or(|g| u64::from(change.lamport) < g.lamport)
+                if !is_seed_change(&change)
+                    && genesis
+                        .as_ref()
+                        .is_none_or(|g| u64::from(change.lamport) < g.lamport)
                 {
                     genesis = Some(GenesisChange::from(&change));
                 }
@@ -606,6 +650,28 @@ impl AtomicLoroDoc {
         Some(UpdateSpan { snapshot, peers })
     }
 
+    /// Whether a change in `span` builds on changes of several peers at once.
+    /// Loro keeps those in a hash map and writes them in its order, which
+    /// depends on how they got into the doc and on the platform. Another doc
+    /// with the same history can export such a change to other bytes.
+    pub fn span_has_merge(&self, span: &UpdateSpan) -> bool {
+        span.peers.iter().any(|(peer, start, end)| {
+            let mut at = *start;
+            while at < *end {
+                let Some(change) = self.doc.get_change(loro::ID::new(*peer, at)) else {
+                    return true;
+                };
+                // A span that starts inside a change does not name what that
+                // change builds on.
+                if change.id.counter >= *start && change.deps.len() > 1 {
+                    return true;
+                }
+                at = change.id.counter + change.len as i32;
+            }
+            false
+        })
+    }
+
     /// Export the update `span` describes from this doc's history. The bytes
     /// are the signed update only when this doc encodes those changes the
     /// way the signer's did; the caller compares or verifies the signature.
@@ -707,13 +773,26 @@ impl AtomicLoroDoc {
                     .map_err(|e| format!("Loro set error: {e}"))?;
             }
             Value::ResourceArray(arr) => {
+                let items: Vec<String> = arr.iter().map(|item| item.to_string()).collect();
+                // A new container would win from, or lose to, the one that
+                // another device made the same slot with, and take or drop its
+                // items. The browser edits every list of strings in place.
+                if root.get(crate::urls::SLOT_KEY).is_some() {
+                    if let Some(loro::ValueOrContainer::Container(loro::Container::List(list))) =
+                        root.get(property)
+                    {
+                        if patch_string_list(&list, &items)? {
+                            return Ok(());
+                        }
+                    }
+                }
                 // Use native LoroList for arrays — enables per-element CRDT merge.
                 let list = root
                     .insert_container(property, loro::LoroList::new())
                     .map_err(|e| format!("Loro insert_container error: {e}"))?;
 
-                for item in arr {
-                    list.push(item.to_string())
+                for item in items {
+                    list.push(item)
                         .map_err(|e| format!("Loro list push error: {e}"))?;
                 }
             }
@@ -1170,6 +1249,42 @@ pub fn loro_value_to_atomic_value_tagged(lv: &loro::LoroValue, tag: Option<&str>
         // through to the heuristic rather than dropping the value.
     }
     loro_value_to_atomic_value(lv)
+}
+
+/// Turn `list` into `items` by changing only the part that differs. False, and
+/// nothing changed, when it holds anything but strings.
+fn patch_string_list(list: &loro::LoroList, items: &[String]) -> AtomicResult<bool> {
+    let loro::LoroValue::List(current) = list.get_value() else {
+        return Ok(false);
+    };
+    let current: Option<Vec<&str>> = current
+        .iter()
+        .map(|item| match item {
+            loro::LoroValue::String(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    let same = |(a, b): &(&&str, &String)| **a == b.as_str();
+    let start = current.iter().zip(items).take_while(same).count();
+    let end = current[start..]
+        .iter()
+        .rev()
+        .zip(items[start..].iter().rev())
+        .take_while(same)
+        .count();
+    let gone = current.len() - end - start;
+    if gone > 0 {
+        list.delete(start, gone)
+            .map_err(|e| format!("Loro list delete error: {e}"))?;
+    }
+    for (i, item) in items[start..items.len() - end].iter().enumerate() {
+        list.insert(start + i, item.as_str())
+            .map_err(|e| format!("Loro list insert error: {e}"))?;
+    }
+    Ok(true)
 }
 
 /// Reconstruct the exact `Value` variant from a primitive plus its tag.
@@ -1855,6 +1970,49 @@ mod test {
         let shallow = AtomicLoroDoc::from_snapshot(&doc.export_shallow_snapshot()).unwrap();
         let oldest = shallow.genesis_change().unwrap();
         assert_eq!(oldest.message.as_deref(), Some("c-1"));
+    }
+
+    /// The private drive's seed sits at Lamport 0 next to the genesis. Without
+    /// the skip, the walk took whichever of them it met first.
+    #[cfg(feature = "db")]
+    #[test]
+    fn genesis_change_is_not_a_seed() {
+        let seed = crate::home_seed::home_seed("did:ad:agent:alice").unwrap();
+        let from_seed = AtomicLoroDoc::new();
+        from_seed.import_update(&seed).unwrap();
+        let mut seen = 0;
+        let _ = from_seed.doc().travel_change_ancestors(
+            &from_seed.doc().oplog_frontiers().iter().collect::<Vec<_>>(),
+            &mut |change| {
+                assert!(is_seed_change(&change), "{change:?}");
+                seen += 1;
+                ControlFlow::Continue(())
+            },
+        );
+        assert_eq!(seen, 5);
+        assert!(from_seed.genesis_change().is_none());
+
+        for _ in 0..50 {
+            let doc = AtomicLoroDoc::new();
+            doc.use_fresh_peer().unwrap();
+            doc.set_property(crate::urls::NAME, &Value::String("Alice".into()))
+                .unwrap();
+            doc.doc().commit_with(
+                loro::CommitOptions::new()
+                    .timestamp(1_700_000_000_000)
+                    .commit_msg("did:ad:agent:alice"),
+            );
+            assert!(!is_seed_change(
+                &doc.doc()
+                    .get_change(loro::ID::new(doc.doc().peer_id(), 0))
+                    .unwrap()
+            ));
+            doc.import_update(&seed).unwrap();
+
+            let genesis = doc.genesis_change().unwrap();
+            assert_eq!(genesis.message.as_deref(), Some("did:ad:agent:alice"));
+            assert_eq!(genesis.timestamp, 1_700_000_000_000);
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { Agent, JSCryptoProvider, decodeB64 } from '@tomic/lib';
 
 const managedFetch = vi.fn();
@@ -274,11 +274,12 @@ describe('linkAgentToAccount', () => {
   });
 
   /**
-   * The reconcile gate calls this on every navigation. One attempt per
-   * account and agent keeps that from becoming a request per click, and
-   * concurrent calls share it.
+   * The reconcile gate calls this on every navigation. Keeping the answer
+   * stops that from becoming a request per click, and concurrent calls share it.
    */
-  it('tries once per session, and shares an attempt in flight', async () => {
+  it('shares an attempt, and tries a failed one again after a minute', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
     controlPlane({ get: () => respond(500, null) });
     const agent = await testAgent();
 
@@ -290,6 +291,23 @@ describe('linkAgentToAccount', () => {
 
     expect([first, second]).toEqual(['failed', 'failed']);
     expect(calls()).toEqual(['GET /agent-link']);
+
+    vi.advanceTimersByTime(60_000);
+    controlPlane({
+      get: () => respond(200, { agent_subject: agent.subject, linked_at: 1 }),
+    });
+    expect(await linkAgentToAccount(agent)).toBe('already_linked');
+  });
+
+  it('tries an explicit choice again at once', async () => {
+    controlPlane({ get: () => respond(500, null) });
+    const agent = await testAgent();
+    expect(await linkAgentToAccount(agent, true)).toBe('failed');
+
+    controlPlane({
+      get: () => respond(200, { agent_subject: agent.subject, linked_at: 1 }),
+    });
+    expect(await linkAgentToAccount(agent, true)).toBe('already_linked');
   });
 
   it('tries again once a lapsed session is signed in again', async () => {

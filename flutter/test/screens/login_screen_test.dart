@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/peer_sync_host.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
@@ -14,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../accounts_fakes.dart';
+import '../fake_browser_sync.dart';
 
 typedef AccountSignIn = Future<shared.AtomicRecoveredIdentity?> Function(
     BuildContext);
@@ -28,8 +32,10 @@ class _EmailClient extends shared.AtomicAccountClient {
   String? requested;
 
   @override
-  Future<void> requestEmailSignIn(String email) async {
+  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email,
+      {shared.AtomicAgentSigner? agent}) async {
     requested = email;
+    return null;
   }
 
   @override
@@ -75,7 +81,7 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'a@example.test');
-    await tester.tap(find.text('Sign in with email'));
+    await tester.tap(find.text('Continue with email'));
     await tester.pumpAndSettle();
     expect(sender.requested, 'a@example.test');
     expect(loggedIn, isFalse);
@@ -84,6 +90,173 @@ void main() {
     await key.currentState!.finishEmailSignIn();
     await tester.pumpAndSettle();
     expect(loggedIn, isTrue);
+  });
+
+  group('the code in the email', () {
+    final codeField = find.byKey(const ValueKey('email-code'));
+
+    /// The sign-in screen after the mail to me@example.test was sent. Each
+    /// code gets the next of [answers]; `signups` are the emails asked for.
+    Future<
+        ({
+          List<Map> signups,
+          List<Map> codes,
+          List<bool> loggedIn,
+          GlobalKey<LoginScreenState> key,
+        })> sent(WidgetTester tester,
+        {required List<Future<http.Response> Function()> answers,
+        bool offersCode = true}) async {
+      final old = AccountStore.sessionStore;
+      addTearDown(() => AccountStore.store = old);
+      AccountStore.store = shared.MemoryAccountSessionStore();
+      final key = GlobalKey<LoginScreenState>();
+      final signups = <Map>[];
+      final codes = <Map>[];
+      final loggedIn = <bool>[];
+      Future<http.Response> portal(http.Request request) async {
+        switch (request.url.path) {
+          case '/api/signup':
+            signups.add(jsonDecode(request.body) as Map);
+            return http.Response(
+                jsonEncode({
+                  'status': 'sent',
+                  if (offersCode) 'code_request': 'CR${signups.length}',
+                }),
+                200);
+          case '/api/login/code':
+            codes.add(jsonDecode(request.body) as Map);
+            return answers.removeAt(0)();
+          case '/api/me':
+            return http.Response('{"email":"me@example.test"}', 200);
+          case _:
+            return http.Response('', 204);
+        }
+      }
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          key: key,
+          onLoggedIn: () => loggedIn.add(true),
+          activate: (_, __, ___) async => true,
+          accountClient: () => shared.AtomicAccountClient(
+              'https://atomic.place',
+              client: MockClient(portal)),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'me@example.test');
+      await tester.tap(find.text('Continue with email'));
+      await tester.pumpAndSettle();
+      return (signups: signups, codes: codes, loggedIn: loggedIn, key: key);
+    }
+
+    Future<http.Response> ok() async => http.Response('{}', 200,
+        headers: {'set-cookie': 'session_token=by-code; Path=/; HttpOnly'});
+    Future<http.Response> Function() refuse(int status, String error) =>
+        () async => http.Response(jsonEncode({'error': error}), status);
+
+    testWidgets('signs in as the opened link does', (tester) async {
+      final app = await sent(tester,
+          answers: [refuse(401, 'That code is wrong.'), ok]);
+      expect(app.signups.single, {'email': 'me@example.test', 'code': true});
+      expect(find.textContaining('Type the code we sent to me@example.test'),
+          findsOneWidget);
+      // In place of the ways to sign in, not below them.
+      expect(find.text('Check your email'), findsOneWidget);
+      expect(find.text('Continue in your browser'), findsNothing);
+
+      await tester.enterText(codeField, '111111');
+      await tester.pumpAndSettle();
+      expect(find.text('That code is not right. Check the email and try again.'),
+          findsOneWidget);
+      expect(await AccountStore.read(), isNull);
+
+      await tester.enterText(codeField, '123 456');
+      await tester.pumpAndSettle();
+      expect(app.codes.last, {'code_request': 'CR1', 'code': '123456'});
+      expect(await AccountStore.read(), contains('by-code'));
+      // On to the identity in the account's backup; this one has none.
+      expect(find.byKey(const ValueKey('signin-secret')), findsOneWidget);
+      expect(codeField, findsNothing);
+    });
+
+    testWidgets('a spent code leaves the link and asks for a new email',
+        (tester) async {
+      final app = await sent(tester, answers: [refuse(410, 'Expired.'), ok]);
+      await tester.enterText(codeField, '111111');
+      await tester.pumpAndSettle();
+      expect(find.text('This code no longer works. Ask for a new email.'),
+          findsOneWidget);
+      expect(codeField, findsNothing);
+      expect(find.textContaining('Open the link sent to'), findsOneWidget);
+
+      await tester.tap(find.text('Resend email'));
+      await tester.pumpAndSettle();
+      expect(find.text('This code no longer works. Ask for a new email.'),
+          findsNothing);
+      await tester.enterText(codeField, '222222');
+      await tester.pumpAndSettle();
+      expect(app.codes.last, {'code_request': 'CR2', 'code': '222222'});
+    });
+
+    testWidgets('another address drops the request', (tester) async {
+      final app = await sent(tester, answers: []);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(codeField, findsNothing);
+      expect(find.text('me@example.test'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'you@example.test');
+      await tester.tap(find.text('Continue with email'));
+      await tester.pumpAndSettle();
+      expect(app.signups.last['email'], 'you@example.test');
+      expect(find.textContaining('you@example.test'), findsOneWidget);
+      expect(codeField, findsOneWidget);
+      expect(app.codes, isEmpty);
+    });
+
+    testWidgets('the link opening meanwhile wins, once', (tester) async {
+      final answer = Completer<http.Response>();
+      final app = await sent(tester, answers: [() => answer.future]);
+      await tester.enterText(codeField, '123456');
+      await tester.pump();
+      await AccountStore.save(
+          '{"origin":"https://atomic.place","cookie":"by-link"}');
+      await app.key.currentState!.finishEmailSignIn();
+      answer.complete(await refuse(410, 'Already used.')());
+      await tester.pumpAndSettle();
+      expect(find.text('Already used.'), findsNothing);
+      expect(await AccountStore.read(), contains('by-link'));
+    });
+
+    testWidgets('a portal without codes shows only the link', (tester) async {
+      await sent(tester, answers: [], offersCode: false);
+      expect(codeField, findsNothing);
+      expect(find.textContaining('Open the link sent to'), findsOneWidget);
+    });
+
+    testWidgets('the field and its button stay above the keyboard',
+        (tester) async {
+      await sent(tester, answers: []);
+      // The field has the focus, so the keyboard comes up.
+      addTearDown(tester.view.reset);
+      tester.view
+        ..physicalSize = const Size(360, 640)
+        ..devicePixelRatio = 1
+        ..viewPadding = const FakeViewPadding(top: 24, bottom: 48)
+        ..viewInsets = const FakeViewPadding(bottom: 300)
+        ..padding = const FakeViewPadding(top: 24);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.getRect(codeField).top, greaterThan(24));
+      expect(
+          tester
+              .getRect(find.byKey(const ValueKey('email-code-submit')))
+              .bottom,
+          lessThanOrEqualTo(640 - 300));
+    });
   });
 
   group('an email the portal only mails after a bot check', () {
@@ -142,7 +315,7 @@ void main() {
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), ' new@example.test ');
-      await tester.tap(find.text('Sign in with email'));
+      await tester.tap(find.text('Continue with email'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       return (
@@ -163,7 +336,7 @@ void main() {
       expect(find.text('Not from here.'), findsNothing);
 
       // The browser did not open: the button opens the same page.
-      await tester.tap(find.text('Open in your browser'));
+      await tester.tap(find.text('Open the browser again'));
       expect(app.opened.last, app.opened.first);
 
       app.approve();
@@ -221,7 +394,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign in with atomic.place'));
+      await tester.tap(find.text('Continue in your browser'));
       await tester.pumpAndSettle();
       return servers;
     }
@@ -284,14 +457,19 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
     // The old form, secret reveal and separate sign-in buttons are gone.
     expect(find.text('Create your identity'), findsNothing);
-    expect(find.text('Sign in with atomic.place'), findsNothing);
+    expect(find.text('Continue in your browser'), findsNothing);
     expect(find.text('I have a secret — Sign In'), findsNothing);
 
-    // Sign in groups the app's ways in: the account, and a secret.
+    // Sign in groups the app's ways in: the email and the browser first.
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
-    expect(find.text('Sign in with a secret'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
+    expect(find.text('Continue with email'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsNothing);
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use another device'), findsOneWidget);
+    expect(find.text('Use a secret key'), findsOneWidget);
     expect(find.text('Get started'), findsNothing);
   });
 
@@ -374,7 +552,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AutofillGroup), findsOneWidget);
@@ -406,19 +586,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with a secret'));
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use a secret key'));
     await tester.pumpAndSettle();
     expect(find.text('Get started'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
     expect(find.text('Get started'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Get started'), findsOneWidget);
   });
 
-  testWidgets('Sign in with atomic.place runs the account flow',
+  testWidgets('Continue in your browser runs the account flow',
       (tester) async {
     var calls = 0;
     await tester.pumpWidget(_app(accountSignIn: (_) async {
@@ -428,11 +610,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(calls, 1);
     // Cancelling leaves the ways to sign in as they were.
-    expect(find.text('Sign in with atomic.place'), findsOneWidget);
+    expect(find.text('Continue in your browser'), findsOneWidget);
   });
 
   testWidgets('an account failure is shown, not swallowed', (tester) async {
@@ -442,7 +624,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(find.text('Finish setting up your workspace in the browser first'),
         findsOneWidget);
@@ -462,7 +644,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Paste your Atomic secret'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
@@ -470,7 +652,7 @@ void main() {
   });
 
   testWidgets(
-      'Sign in with atomic.place opens the send-identity page and signs in '
+      'Continue in your browser opens the send-identity page and signs in '
       'with the identity the browser sealed to the app', (tester) async {
     final seed = Uint8List.fromList(List.filled(32, 5));
     final pub = ed.public(ed.newKeyFromSeed(seed)).bytes;
@@ -531,16 +713,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('ABCD-1234'), findsOneWidget);
-    expect(find.text('and enter this code:'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Open in your browser'));
-    await tester.tap(find.text('Open in your browser'));
+    expect(find.text('Your browser may ask for this code:'),
+        findsOneWidget);
+    // The choice was made on the screen: no second one, and no way back to it.
+    Finder inDialog(Finder it) => find.descendant(
+        of: find.byType(shared.AtomicAccountLinkDialog), matching: it);
+    expect(inDialog(find.text('More options')), findsNothing);
+    expect(inDialog(find.byTooltip('Back')), findsNothing);
+    expect(inDialog(find.byTooltip('Close')), findsOneWidget);
     expect(opened.single.toString(),
         'https://app.atomic.place/app/send-identity?code=ABCD-1234');
+
+    await tester.ensureVisible(find.text('Open the browser again'));
+    await tester.tap(find.text('Open the browser again'));
+    expect(opened, hasLength(2));
+    expect(opened.last, opened.first);
 
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 1));
@@ -588,7 +779,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign in with atomic.place'));
+    await tester.tap(find.text('Continue in your browser'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 3));
@@ -598,6 +789,67 @@ void main() {
     expect(recoveryAsked, isTrue);
     // No assisted wrapper: the paste field is the way on.
     expect(find.textContaining('Paste your Atomic secret'), findsOneWidget);
+  });
+
+  group('the drive is on another device only', () {
+    late FakeBrowserSync sync;
+    late int loggedIn;
+    String? drive;
+
+    Future<void> signIn(WidgetTester tester) async {
+      sync = FakeBrowserSync();
+      PeerSyncHost.instance.sync = sync;
+      loggedIn = 0;
+      drive = null;
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          onLoggedIn: () => loggedIn++,
+          activate: (_, __, ___) async => false,
+          driveHere: () async => drive,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a secret key'));
+      await tester.pumpAndSettle();
+      expect(sync.portal, isNull);
+      await tester.enterText(
+          find.byKey(const ValueKey('signin-secret')), testSecret(1));
+      await tester.tap(find.text('Sign in'));
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    testWidgets('browsers are asked during the sign-in, and it ends with them',
+        (tester) async {
+      await signIn(tester);
+      expect(find.byKey(const ValueKey('needsSync-hero')), findsOneWidget);
+      expect(sync.portal, 'https://atomic.place');
+      expect(loggedIn, 0);
+
+      drive = 'did:ad:from-a-browser';
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(loggedIn, 1);
+      expect((await SharedPreferences.getInstance())
+          .getString(AtomicSession.driveKey), drive);
+      expect(sync.portal, isNotNull, reason: 'the app goes on with it');
+    });
+
+    testWidgets('going back ends it', (tester) async {
+      await signIn(tester);
+      await tester.tap(find.byKey(const ValueKey('needsSync-back')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('get-started')), findsOneWidget);
+      expect(sync.portal, isNull);
+
+      drive = 'did:ad:too-late';
+      await tester.pump(const Duration(seconds: 5));
+      expect(loggedIn, 0);
+    });
   });
 
   group('signing in with a pasted secret', () {
@@ -636,7 +888,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign in with a secret'));
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a secret key'));
       await tester.pumpAndSettle();
       return (activated: activated, loggedIn: loggedIn);
     }

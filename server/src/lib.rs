@@ -34,11 +34,13 @@ pub mod node_key;
 pub mod notifier;
 mod path_guard;
 pub mod plugins;
+pub mod push_devices;
 pub mod push_gateway;
 pub mod rate_limit;
 pub mod routes;
 pub mod serve;
 pub mod vector_search;
+pub mod wake;
 pub mod write_load;
 // #[cfg(feature = "search")]
 #[cfg(test)]

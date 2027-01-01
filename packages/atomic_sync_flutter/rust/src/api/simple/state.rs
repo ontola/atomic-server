@@ -26,7 +26,15 @@ pub(crate) fn db() -> Result<&'static Arc<atomic_lib::Db>, String> {
 /// saves and self-signed commits go via the node so they land in the
 /// outbox. Cheap: a `Db` is a bundle of `Arc`s.
 pub(crate) fn node() -> Result<atomic_lib::runtime::AtomicNode, String> {
-    Ok(atomic_lib::runtime::AtomicNode::from_db((**db()?).clone()))
+    Ok(atomic_lib::runtime::AtomicNode::from_db((**db()?).clone()).for_person())
+}
+
+/// [`node`] for a call that can take long: it signs as who is signed in now,
+/// also when the app switches to another account before it is done.
+pub(crate) fn node_as_now(db: &atomic_lib::Db) -> atomic_lib::runtime::AtomicNode {
+    use atomic_lib::Storelike;
+    let agent = db.get_default_agent().ok();
+    atomic_lib::runtime::AtomicNode::from_db(db.with_own_agent(agent)).for_person()
 }
 
 /// Serialises `open_db`: two engines starting at once must not both open
@@ -88,6 +96,15 @@ pub(super) fn registered_store(key: &std::path::Path) -> Option<OpenStore> {
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .and_then(|m| m.get(key).cloned())
+}
+
+/// The directory `db` was opened from.
+pub(super) fn dir_of(db: &atomic_lib::Db) -> Option<std::path::PathBuf> {
+    let open = OPEN_STORES.lock().unwrap_or_else(|e| e.into_inner());
+    open.as_ref()?
+        .iter()
+        .find(|(_, s)| std::sync::Arc::ptr_eq(&s.db.kv, &db.kv))
+        .map(|(dir, _)| dir.clone())
 }
 
 pub(super) fn register_store(key: std::path::PathBuf, store: OpenStore) {

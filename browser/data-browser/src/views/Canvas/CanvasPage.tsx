@@ -1,15 +1,16 @@
 import { useDarkMode } from '@helpers/useDarkMode';
 import {
-  blobHashHex,
+  BLOB,
   canvas,
+  CHUNKS,
   DEFAULT_STROKE_WIDTH,
   ELEMENT_HAIRLINE_WIDTH,
   enableLoro,
-  hexToBytes,
-  isBlobSubject,
+  localFileBytes,
   newCanvasElementId,
   server,
   localNetworkSafeUrl,
+  resolveDownloadUrl,
   parseCanvasStrokes,
   ResourceEvents,
   strokeToJson,
@@ -147,7 +148,6 @@ const FAN_DRAG_THRESHOLD = 10;
 const HANDLE_HIT_RADIUS = HANDLE_RADIUS + 14;
 /** Font size of a new text element, in screen pixels at the current zoom. */
 const NEW_TEXT_SCREEN_SIZE = 28;
-const FILE_BLOB_PROPERTY = 'https://atomicdata.dev/properties/blob';
 const PEN_SEEN_KEY = 'atomic-canvas-pen-seen';
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 30;
@@ -159,20 +159,18 @@ async function resolveImageUrl(
   subject: string,
 ): Promise<string | undefined> {
   const file = await store.getResource(subject);
-  const blob = file.get(FILE_BLOB_PROPERTY);
-  const clientDb = store.getClientDb?.();
+  const bytes = await localFileBytes(
+    store.getClientDb?.(),
+    file.get(BLOB),
+    file.get(CHUNKS),
+  );
 
-  if (typeof blob === 'string' && isBlobSubject(blob) && clientDb) {
-    const hash = blobHashHex(blob);
-    const bytes = hash ? await clientDb.getBlob(hexToBytes(hash)) : null;
-
-    if (bytes) return URL.createObjectURL(new Blob([bytes as BlobPart]));
-  }
+  if (bytes) return URL.createObjectURL(new Blob([bytes as BlobPart]));
 
   const url = file.get(server.properties.downloadUrl);
 
   return typeof url === 'string'
-    ? localNetworkSafeUrl(url, store.getServerUrl())
+    ? localNetworkSafeUrl(resolveDownloadUrl(store, url), store.getServerUrl())
     : undefined;
 }
 

@@ -5,7 +5,7 @@ Flutter app can use: the home (drives, recents, activity, AI chats, favorites,
 messages), AI chat with the linked account's hosted AI and voice,
 conversations (DMs and group chats), search, and resources drawn by the web
 app's embedded renderer. It depends on `atomic_sync_ui` (account client,
-`AppColors` theme tokens) and on Flutter plugins (web view, speech, TTS,
+`AppColors` theme tokens) and on Flutter plugins (web view, speech,
 recording), never on a native bridge or on the app.
 
 ```dart
@@ -34,7 +34,7 @@ MaterialApp(
 | Shell | `AppShell`, `ShellController` (`ShellPage` kinds, `open`/`openPage`), `ShellScope`, `AppBottomBar`, `SlideBackRoute`, `CoveredInsetsFreeze` |
 | Screens | `ChatsScreen` (home sections, `timeAgo`, `groupChatsByAge`), `ChatScreen` (also `voiceMode`), `ConversationScreen`, `SearchScreen` (also `scopeDrive`), `NewDocumentSheet` |
 | Resources | `openResourceView` and the native view registry, `ResourceView`, `EmbedServer`, `ResourceWebView`, `ResourceRow`, `iconForClass` |
-| AI and voice | `HostedAi`, `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
+| AI and voice | `HostedAi`, `LiveVoice` / `LiveCall` / `LiveAudio` (live voice calls), `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
 | Small widgets | `HoldFan` (from `atomic_sync_ui`, re-exported) |
 
 ## An AI chat inside another app
@@ -76,9 +76,7 @@ New lists its kinds on a tap; Search has more choices on touch and hold:
 
 - **New**: tap = a list (hold = the same list, drag to a row): *AI chat* (always
   a fresh one; on an empty new chat its field gets the cursor), *AI voice* (`ChatScreen`
-  with `voiceMode`: listens at once with the chosen speech engine, sends
-  after a pause, reads the answer aloud and listens again until Stop, leaving,
-  the app going to the background or an error), *Document* (the native
+  with `voiceMode`: a live voice call, see below), *Document* (the native
   `NewDocumentSheet`: name, drive, Create through `AssistantApi.createResource`;
   the drive is remembered as `new_resource_drive`), *Other…* (the web app's
   `/app/new` page in that drive).
@@ -130,9 +128,50 @@ answers with the JSON of `atomic_lib::host` (lists, chats, conversations,
 search), `AssistantJson` reads it. `hostedAi()` returns the linked account's
 AI: read the saved session from your own storage and call
 `HostedAi.forSession(session)`; return null when no account is linked.
-`embedCall` answers the embedded page's calls (see `ResourceView`). The
-atomic.place app's implementation is `flutter/lib/assistant/atomic_assistant_api.dart`
-(over the flutter_rust_bridge bindings, which stay in the app).
+`embedCall` answers the embedded page's calls (see `ResourceView`). An app
+with a store of `atomic_sync_flutter` extends `StoreAssistantApi`
+(`packages/atomic_chat_store`), as the atomic.place app does in
+`flutter/lib/assistant/atomic_assistant_api.dart`.
+
+**Some of the web app's tools.** `ChatScreen` takes the host's own tools
+(`tools`) and the web app's (`toolBridge`). With both, the web app's tools win on
+a name clash and its system prompt is used. A host with its own rules for
+changing data wraps the bridge, and passes its rules as the prompt:
+
+```dart
+final page = WebViewToolBridge(api: api, drive: () async => driveSubject);
+final bridge = SelectedToolBridge(page,
+    names: {'create_app', 'update_app', 'try_app', 'create_table',
+        'add_table_columns'},
+    prompt: houseRules); // null: the web app's prompt; '': none of either
+```
+
+The app builder reads code and data with the `sh` tool: keep the web app's by
+adding `'sh'`, or have your own in `tools` (`assistantTools` has it when the host
+runs scripts). Make both once per chat screen, not in `build`, and call `page.close()` when the
+screen goes. Reviewing edits (Keep, Undo) works as without the wrapper.
+
+The classes of an app or a table go into the drive's default ontology. A drive
+made in the web app has one; for another drive `WebViewToolBridge` has the store
+make it before the page opens (`embedCall('ensureDefaultOntology')`), if the
+person may edit the drive. An answer has at most 8 rounds of tool calls:
+`HostedAi(maxToolRounds: …)`, also on `forSession`, sets another limit.
+
+**Undoing the AI's edits.** Edits are saved at once. The bar over the field
+counts those of the web app's tools (a `toolBridge` that is a `ReviewableBridge`)
+and of the host's tools (`changes`), and undoes each where it was made. For tools
+that write through a `Store` of `atomic_sync`, `RecordedChanges`
+(`packages/atomic_chat_store`) is such a source:
+
+```dart
+final changes = RecordedChanges(ChangeRecorder(store)); // once per screen
+ChatScreen(api: api, tools: changes.tools(houseTools), changes: changes,
+    toolBridge: bridge, undoOnly: true);
+```
+
+By default the person keeps or undoes each edit, and leaving with some undecided
+asks. With `undoOnly` the bar offers only Undo (of all of them), leaving asks
+nothing, and the next message keeps the edits so far.
 
 **Host pages.** The user's page (agent, sync, account) belongs to the host:
 pass it as `AppShell.profile` (or `ChatsScreen.profile`). It pops with `true`
@@ -157,6 +196,16 @@ removes it).
 
 **Theme.** The screens read `context.appColors`: register `AppColors.light` /
 `AppColors.dark` (from `atomic_sync_ui`, re-exported here) in the theme.
+
+**Live voice calls.** `HostedAi.live` says how to reach GPT-Live (through the
+account, or with the person's own OpenRouter key), and `LiveAudio` is the
+microphone and speaker. The phone's own, `NativeLiveAudio`, needs the host's
+native side on the channel `atomic_chat/live_audio` (`LiveAudio.kt`,
+`LiveCallService.kt` and `LiveAudio.swift` in `flutter/`). Where no call
+can be had (a host without it, an account without live voice, a service that
+does not answer) the chat says so and is typed or dictated. Another device can be the microphone and speaker with a
+`LiveAudio` of its own (`ChatScreen(liveAudio: …)`). The design is in
+`planning/live-conversations.md`.
 
 **Platform setup.** The host app grants what the plugins need: the
 microphone and speech permissions for voice (`RECORD_AUDIO`,

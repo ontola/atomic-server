@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,6 +80,7 @@ class _Bridge implements WebToolBridge {
   final List<ToolDef> tools;
   final String prompt = 'WEB PROMPT';
   Object? listError;
+  Future<void>? until;
   Object? promptError;
   final Future<String> Function(String name, Map<String, dynamic> args)? onRun;
   final ran = <(String, Map<String, dynamic>)>[];
@@ -86,6 +88,7 @@ class _Bridge implements WebToolBridge {
   @override
   Future<List<ToolDef>> listTools() async {
     if (listError != null) throw listError!;
+    await until;
     return tools;
   }
 
@@ -120,7 +123,105 @@ Future<List<AiEvent>> _run(_Fake fake,
         {WebToolBridge? bridge, List<AiTool> tools = const []}) =>
     fake.ai().run(_history, tools: tools, bridge: bridge).toList();
 
+class _Reviewed extends _Bridge implements ReviewableBridge {
+  final decided = <String>[];
+  static const _change = PendingChange(subject: 'did:ad:app', title: 'App');
+
+  @override
+  Future<List<PendingChange>> pendingChanges() async => const [_change];
+  @override
+  Future<List<PendingChange>> acceptChanges([String? subject]) async {
+    decided.add('keep $subject');
+    return const [];
+  }
+
+  @override
+  Future<List<PendingChange>> revertChanges([String? subject]) async {
+    decided.add('undo $subject');
+    return const [];
+  }
+}
+
 void main() {
+  group('SelectedToolBridge', () {
+    test('lists and runs only the named tools', () async {
+      final inner = _Bridge();
+      final some = SelectedToolBridge(inner, names: ['create_table', 'gone']);
+      expect([for (final t in await some.listTools()) t.name],
+          ['create_table']);
+      expect(await some.run('create_table', {'a': 1}), '{"ok":true}');
+      expect(jsonDecode(await some.run('semantic_search', {})),
+          {'error': 'The tool semantic_search is not available here.'});
+      expect([for (final r in inner.ran) r.$1], ['create_table']);
+    });
+
+    test('keeps, replaces or drops the web prompt, without a notice about '
+        'the search it leaves out', () async {
+      final own = SelectedToolBridge(_Bridge(), names: ['create_table']);
+      final mine = SelectedToolBridge(_Bridge()..promptError = 'not asked',
+          names: ['create_table'], prompt: 'HOUSE RULES');
+      final none =
+          SelectedToolBridge(_Bridge(), names: ['create_table'], prompt: '');
+      final systems = <String>[];
+      for (final bridge in [own, mine, none]) {
+        final fake = _Fake([
+          () => Stream.fromIterable([_text('Hi')])
+        ]);
+        final events = await _run(fake,
+            bridge: bridge, tools: [_local('house_state', [])]);
+        expect(events.whereType<AiNotice>(), isEmpty);
+        expect([
+          for (final t in fake.toolLists.single!)
+            (t['function'] as Map)['name'],
+        ], [
+          'create_table',
+          'house_state'
+        ]);
+        systems.add(fake.requests.single.first['content'] as String);
+      }
+      expect(systems.take(2), ['WEB PROMPT', 'HOUSE RULES']);
+      expect(systems.last, isNot(contains('WEB PROMPT')));
+      expect(systems.last, isNotEmpty);
+    });
+
+    test('says so when the page is unreachable, or search was asked for',
+        () async {
+      final previous = HostedAi.webRetryGrace;
+      HostedAi.webRetryGrace = Duration.zero;
+      addTearDown(() => HostedAi.webRetryGrace = previous);
+      Future<String> notice(WebToolBridge bridge) async {
+        final fake = _Fake([
+          () => Stream.fromIterable([_text('Hi')])
+        ]);
+        final events = await _run(fake, bridge: bridge);
+        return events.whereType<AiNotice>().single.text;
+      }
+
+      expect(
+          await notice(SelectedToolBridge(_Bridge()..listError = 'offline',
+              names: ['create_table'])),
+          HostedAi.webToolsUnavailableNotice);
+      expect(
+          await notice(SelectedToolBridge(_Bridge(),
+              names: ['create_table', HostedAi.webSearchTool])),
+          HostedAi.webUnavailableNotice);
+    });
+
+    test('passes the review of edits on, when there is one', () async {
+      final inner = _Reviewed();
+      final ReviewableBridge some = SelectedToolBridge(inner, names: const []);
+      expect((await some.pendingChanges()).single.subject, 'did:ad:app');
+      await some.acceptChanges('did:ad:app');
+      await some.revertChanges();
+      expect(inner.decided, ['keep did:ad:app', 'undo null']);
+      final ReviewableBridge plain =
+          SelectedToolBridge(_Bridge(), names: const []);
+      expect(await plain.pendingChanges(), isEmpty);
+      expect(await plain.acceptChanges(), isEmpty);
+      expect(await plain.revertChanges(), isEmpty);
+    });
+  });
+
   group('HostedAi.run with a web tool bridge', () {
     test('offers the web tools, sends {name, args} and feeds the text back',
         () async {
@@ -200,6 +301,40 @@ void main() {
           startsWith('You are the assistant in atomic.place'));
       expect([for (final t in fake.toolLists.first!) t['function']['name']],
           ['a']);
+    });
+
+    test('only the first answer waits for a page that does not come', () async {
+      final previous = HostedAi.webGrace;
+      HostedAi.webGrace = const Duration(milliseconds: 200);
+      addTearDown(() => HostedAi.webGrace = previous);
+      final page = Completer<List<ToolDef>>();
+      final bridge = _Bridge(tools: const [
+        ToolDef(name: 'create_table', description: '', parameters: {}),
+        ToolDef(name: 'web_search_exa', description: '', parameters: {}),
+      ])
+        ..until = page.future;
+      final ai = _Fake([
+        for (var i = 0; i < 3; i++) () => Stream.fromIterable([_text('ok')]),
+      ]);
+      final hosted = ai.ai();
+      Future<(int, List<AiEvent>)> answer() async {
+        final clock = Stopwatch()..start();
+        final events = await hosted.run(_history, bridge: bridge).toList();
+        return (clock.elapsedMilliseconds, events);
+      }
+
+      final (first, _) = await answer();
+      expect(first, greaterThanOrEqualTo(190));
+      final (second, events) = await answer();
+      expect(second, lessThan(150));
+      // It still says what is missing.
+      expect(events.whereType<AiNotice>(), hasLength(1));
+
+      page.complete(bridge.tools);
+      await pumpEventQueue();
+      final (_, later) = await answer();
+      expect(later.whereType<AiNotice>(), isEmpty);
+      expect(ai.toolLists.last, hasLength(2));
     });
 
     test('an empty tool list also falls back', () async {
@@ -330,6 +465,21 @@ void main() {
       await expectLater(waiting, throwsA(isA<StateError>()));
     });
 
+    test('on macOS a script keeps the page awake while a call runs', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final scripts = <String>[];
+      final channel = AiCallChannel(runScript: (js) async => scripts.add(js));
+      final answer = channel.call('run', const []);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(scripts.skip(1), ['void 0', 'void 0']);
+      channel.handleMessage(jsonEncode(
+          {'method': 'aiResult', 'callId': 1, 'ok': true, 'payload': 'P'}));
+      expect(await answer, 'P');
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(scripts, hasLength(3));
+    });
+
     test('calls wait for the page to be ready', () async {
       final ready = Completer<void>();
       final scripts = <String>[];
@@ -417,13 +567,19 @@ void main() {
       late _FakePage page;
       Uri? loaded;
       WebViewToolBridge.pageFactory = (url, onMessage) async {
+        expect(loaded, isNull, reason: 'one page');
+        // The drive has its ontology before the page reads it.
+        expect(api.calls, [('ensureDefaultOntology', '["did:ad:drive"]')]);
+        api.calls.clear();
         loaded = url;
         return page = _FakePage(onMessage);
       };
       addTearDown(() => WebViewToolBridge.pageFactory = null);
       final bridge =
           WebViewToolBridge(api: api, drive: () async => 'did:ad:drive');
-      final prompt = await bridge.systemPrompt();
+      // Together, as an answer asks for them.
+      final (prompt, _) =
+          await (bridge.systemPrompt(), bridge.listTools()).wait;
       expect(prompt, 'prompt of the page');
       expect(loaded!.queryParameters, {'ai': '1', 'drive': 'did:ad:drive'});
       // The page reads the store while it runs a tool: answered by the API.
@@ -480,6 +636,8 @@ class _FakePage implements WarmPage {
     void answer(String payload) => _send(jsonEncode(
         {'method': 'aiResult', 'callId': id, 'ok': true, 'payload': payload}));
     switch (m[2]) {
+      case 'tools':
+        answer('[]');
       case 'prompt':
         answer('prompt of the page');
       case 'run':

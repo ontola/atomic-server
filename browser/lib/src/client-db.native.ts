@@ -11,6 +11,7 @@
  * Pair it with `new Store({ connect: false })` and a {@link NativeCryptoProvider}
  * for the agent, so the page never holds the agent's secret either.
  */
+import { blake3 } from '@noble/hashes/blake3.js';
 import { decodeB64, encodeB64 } from './base64.js';
 import type { CryptoProvider } from './CryptoProvider.js';
 import {
@@ -21,6 +22,7 @@ import type {
   ClientDbOutboxWrite,
   ClientDbQueryOpts,
   ClientDbQueryResult,
+  ClientDbWorker,
 } from './client-db.js';
 import { serializeDeterministically, type Commit } from './commit.js';
 import { readLocalSearchAnswer, type LocalSearchAnswer } from './search.js';
@@ -46,6 +48,15 @@ export interface NativeAppWrite {
   properties?: string[];
 }
 
+/** What looking for a resource on a server gave: `Lookup` in Rust. */
+export type NativeLookup =
+  | 'found'
+  | 'deleted'
+  | 'notFound'
+  | 'refused'
+  | 'unreachable'
+  | 'noServer';
+
 /** The native host behind a store, or undefined for a store with another database. */
 export function nativeHostOf(store: {
   getClientDb(): unknown;
@@ -53,6 +64,28 @@ export function nativeHostOf(store: {
   const db = store.getClientDb();
 
   return db instanceof NativeClientDb ? db : undefined;
+}
+
+type InEveryDatabase = keyof ClientDbWorker & keyof NativeClientDb;
+
+/**
+ * The database of a {@link Store}: this page's own ({@link ClientDbWorker}) or
+ * the host app's ({@link NativeClientDb}). What only the first one has is
+ * optional here, so calling it without a check is a type error and not a
+ * "… is not a function" inside the app.
+ */
+export type StoreDatabase = Pick<ClientDbWorker, InEveryDatabase> &
+  Partial<Omit<ClientDbWorker, InEveryDatabase>>;
+
+/** The database this page runs itself, or undefined when a host app holds it. */
+export function pageDatabaseOf(store: {
+  getClientDb(): StoreDatabase | undefined;
+}): ClientDbWorker | undefined {
+  const db = store.getClientDb();
+
+  return db instanceof NativeClientDb
+    ? undefined
+    : (db as ClientDbWorker | undefined);
 }
 
 type VersionVectors = Record<string, Record<string, number>>;
@@ -65,6 +98,10 @@ export class NativeClientDb {
   initError: Error | undefined;
   private ready = false;
   private initPromise: Promise<boolean> | undefined;
+  private readonly lookups = new Map<
+    string,
+    Promise<NativeLookup | undefined>
+  >();
 
   constructor(private readonly channel: NativeChannel) {}
 
@@ -133,6 +170,34 @@ export class NativeClientDb {
       jsonAd: r.jsonAd ?? null,
       snapshot: bytes(r.snapshot),
     }));
+  }
+
+  /**
+   * Asks the host to look for a page that is not on this device: on the server
+   * of `drive` (the drive it is in, as far as known), or on the one the app is
+   * connected to. A web address is asked of its own server. After `found` it
+   * can be read. Slow: for a page someone opened or a web address, never for
+   * another read that missed. Undefined when the host has nothing to say about
+   * it, or is too old to know this call.
+   */
+  fetchMissing(
+    subject: string,
+    drive?: string,
+  ): Promise<NativeLookup | undefined> {
+    const key = JSON.stringify([subject, drive]);
+    const pending = this.lookups.get(key);
+    if (pending) return pending;
+
+    const lookup = this.channel
+      .call('fetchMissing', [subject, drive ?? null])
+      .then(
+        answer => (answer ?? undefined) as NativeLookup | undefined,
+        () => undefined,
+      )
+      .finally(() => this.lookups.delete(key));
+    this.lookups.set(key, lookup);
+
+    return lookup;
   }
 
   async getLoroSnapshot(subject: string): Promise<Uint8Array | null> {
@@ -272,8 +337,20 @@ export class NativeClientDb {
     await this.channel.call('applyPeerCommit', [commitJsonAd]);
   }
 
-  async removeResource(subject: string): Promise<void> {
-    await this.channel.call('removeResource', [subject]);
+  async removeResource(subject: string, destroyedAt?: number): Promise<void> {
+    await this.channel.call(
+      'removeResource',
+      destroyedAt === undefined ? [subject] : [subject, destroyedAt],
+    );
+  }
+
+  /**
+   * The BLAKE3 hash bytes are stored under ({@link putBlob}). Computed here
+   * and not asked of the host: a host older than this page would not know the
+   * call, and the host checks the hash itself when it gets the bytes.
+   */
+  async blake3Hash(data: Uint8Array): Promise<Uint8Array> {
+    return blake3(data);
   }
 
   async putBlob(hash: Uint8Array, data: Uint8Array): Promise<void> {
@@ -289,6 +366,32 @@ export class NativeClientDb {
     durable: boolean,
   ): Promise<void> {
     await this.channel.call('outboxWrite', [write, durable]);
+  }
+
+  /**
+   * Adds a task for this agent to `drive`, with a task table when it has none.
+   * One call, so that the task is safe when the app closes right after. Give a
+   * repeated call the same `id`: it adds nothing and answers null.
+   */
+  async addTask(
+    drive: string,
+    title: string,
+    id: string,
+    schedule: Record<string, unknown>,
+    newTable: {
+      name: string;
+      row: string;
+      /** The values of each view, by property; the first is the default. */
+      views: Record<string, unknown>[];
+    },
+  ): Promise<string | null> {
+    return (await this.channel.call('addTask', [
+      drive,
+      title,
+      id,
+      schedule,
+      newTable,
+    ])) as string | null;
   }
 
   /* ------------------------------ App agents ------------------------------- */

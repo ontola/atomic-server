@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   core,
+  dataBrowser,
   taskSchema,
   unknownSubject,
   useArray,
@@ -17,10 +18,14 @@ import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
+import {
+  followDocItem,
+  isRestoringDocTask,
+} from '../../../helpers/tasks/docTask';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
-import { unassignDocItem } from '../../../helpers/tasks/docTask';
 import { onboardingTaskId } from '../../../helpers/tasks/onboardingBoard';
 import { useTaskLink } from '../../../components/MyTasks/useTaskLink';
+import { unassignDocItem } from './assignment';
 import { docTaskHandlers, setDocTaskChecked } from './handlers';
 
 export interface DocTaskChipProps {
@@ -31,10 +36,10 @@ export interface DocTaskChipProps {
 
 /**
  * At the end of an assigned checklist item: who it is assigned to (pressing
- * it opens the Assign dialog to add someone), its due date (`DueDateChip`)
- * and a cross that removes the assignment.
+ * it opens the Assign dialog to add someone), its due date (`DueDateChip`),
+ * a cross that removes the assignment and a button to the task's own page.
  *
- * A practice task of the Welcome document has a button that opens it instead.
+ * A practice task of the Welcome document only has the button, to do it.
  *
  * Also keeps the item's checkbox in step with the task: when the task is
  * marked done or reopened somewhere else (My tasks, another device), the
@@ -68,22 +73,43 @@ export function DocTaskChip({
     setDocTaskChecked(editor, task, checked);
   }, [ready, checked, editor, task]);
 
+  const inTrash = !!resource.get(dataBrowser.properties.trashedFrom);
+
+  useEffect(() => {
+    // The page was left between undo and the task's way back. A task that is
+    // in the Trash for another reason stays there.
+    if (!ready || !canWrite || !inTrash || !isRestoringDocTask(task)) return;
+
+    followDocItem(store, task, true).catch(error =>
+      store.notifyError(error as Error),
+    );
+  }, [ready, canWrite, inTrash, store, task]);
+
   // Not "Nobody" while the task is still being read.
   if (!ready) return null;
 
+  // The editor shows the words of an item with `doc-task-open` as a link.
+  const openButton = (
+    testId: 'doc-task-open' | 'doc-task-page',
+    open: () => void,
+  ) => (
+    <OpenButton
+      type='button'
+      data-testid={testId}
+      data-open
+      title='Open'
+      aria-label={`Open ${title}`}
+      onMouseDown={e => e.preventDefault()}
+      onClick={open}
+    >
+      <FaChevronRight aria-hidden />
+    </OpenButton>
+  );
+
   // A practice task is your own: nothing to assign, only something to do.
   if (onboardingTaskId(localId))
-    return (
-      <OpenButton
-        type='button'
-        data-testid='doc-task-open'
-        title='Open'
-        aria-label={`Open ${title}`}
-        onMouseDown={e => e.preventDefault()}
-        onClick={() => docTaskHandlers(editor)?.open(task)}
-      >
-        <FaChevronRight aria-hidden />
-      </OpenButton>
+    return openButton('doc-task-open', () =>
+      docTaskHandlers(editor)?.open(task),
     );
 
   const run = (action: Promise<void>) =>
@@ -115,10 +141,17 @@ export function DocTaskChip({
           aria-label='Remove assignment'
           title='Remove assignment'
           onMouseDown={e => e.preventDefault()}
-          onClick={() => run(unassignDocItem(editor, resource))}
+          onClick={() => {
+            run(unassignDocItem(editor, store, task));
+            // This button is gone now. Cmd/Ctrl+Z must reach the document.
+            editor.commands.focus(null, { scrollIntoView: false });
+          }}
         >
           <FaUserXmark aria-hidden />
         </Remove>
+      )}
+      {openButton('doc-task-page', () =>
+        docTaskHandlers(editor)?.openTask(task),
       )}
     </Line>
   );
@@ -170,16 +203,20 @@ const Line = styled.span`
   margin-inline-start: 0.5ch;
   user-select: none;
 
-  /* "Add date" and the cross only while the item is pointed at. */
-  & [data-empty],
-  & [data-remove] {
+  /* The buttons only while the item is pointed at. */
+  & :is([data-empty], [data-remove], [data-open]) {
     opacity: 0;
   }
 
-  li:hover & [data-empty],
-  li:hover & [data-remove],
-  &:focus-within [data-empty],
-  &:focus-within [data-remove] {
+  li:hover & :is([data-empty], [data-remove], [data-open]),
+  &:focus-within :is([data-empty], [data-remove], [data-open]) {
     opacity: 1;
+  }
+
+  /* Nothing to point with: always shown, never an invisible tap target. */
+  @media (hover: none) {
+    & :is([data-empty], [data-remove], [data-open]) {
+      opacity: 1;
+    }
   }
 `;

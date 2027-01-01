@@ -89,6 +89,7 @@ The current list (`protocol::CAPABILITIES`):
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
 | `envelope-refs/loro-1.18` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update: every edit, and every creation since creations sign an update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
 | `envelope-refs-snapshot64/loro-1.18` | With `envelope-refs/loro-1.18`: also reads a reference for an older commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
+| `missing-blobs` | After the `SYNC_OK` that answers a `SYNC`, asks (`BLOB_REQUEST`) for bytes of files that it still lacks. See [Blobs](#blobs). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
 An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
@@ -163,6 +164,7 @@ the end of the frame.
 [0x15] [request_id: u16] [count: u16] ([subject_len: u16] [subject_utf8])*   // GET_MANY
 [0x16] [request_id: u16] [count: u16] ([frame_len: u32] [frame])*             // GET_MANY_RESULT
 [0x12] [request_id: u16] [subject_utf8]                  // DESTROY
+[0x12] [request_id: u16] [subject_utf8] [0x00] [deleted_at] // DESTROY of a slot
 [0x13] [request_id: u16] [signed_commit_json_ad_utf8]    // COMMIT
 [0x14] [request_id: u16] [created_commit_json_ad_utf8]   // COMMIT_OK, full form
 [0x14] [request_id: u16] [commit_id_utf8]                 // COMMIT_OK, slim form (client HELLO lists commit-ok-slim)
@@ -252,7 +254,11 @@ browser builds the byte-identical string and hashes it with
   that follow immediately in the same response batch.
 - `remove`: subjects the receiver should delete locally. The sender holds a
   tombstone for them and they are absent from its version vectors. Without
-  this, a bulk reconcile resurrects deleted resources.
+  this, a bulk reconcile resurrects deleted resources. Between peers only a
+  subject with a signed destroy in `removeCommits` is named, and only such an
+  entry is applied. When something else is gone and nothing differs otherwise, a
+  peer answers `SYNC_OK`. A server also names other subjects, so that a browser
+  drops its cached copies.
 - `pullFrom`: for each `pull` subject, the sender's own version vector, so
   the receiver exports updates *since* that vector rather than a full
   snapshot. A subject absent from `pullFrom`, or mapped to `{}`, means "send
@@ -325,16 +331,19 @@ reference whose spans the document does not hold, or whose expansion does not
 verify against the commit's signature, is dropped.
 
 A sender uses a reference only where expanding it from its own stored document
-gives back the stored envelope byte for byte. Any other envelope travels whole
-in the same section (a resource cut to a shallow snapshot, an update a
+gives back the stored envelope byte for byte, and only for changes that each
+build on at most one other change. A change made on top of concurrent edits
+names several, and Loro writes those in an order that differs between
+documents with the same history. Any other envelope travels whole in the same
+section (such a change, a resource cut to a shallow snapshot, an update a
 different Loro version encoded differently), so one frame may mix both forms.
 A peer that did not list the capability gets every envelope whole.
 
-**Updates and snapshots.** A Loro update is a list of change blocks and
-exports to the same bytes on every platform. Every commit signs one, the
+**Updates and snapshots.** Apart from changes on top of concurrent edits, a
+Loro update exports to the same bytes on every platform. Every commit signs one, the
 commit that creates a resource included (see
 [Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
-it and it travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
+it and it normally travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
 browser too.
 
 Commits that created a resource before December 2026 signed a Loro snapshot
@@ -530,6 +539,27 @@ differently (`engine::AuthBinding`):
 | Iroh accept side | the drive the initiator is about to sync | `AuthBinding::Unbound` at verification time. The accepted `requestedSubject` is recorded as `bound_drive`, and every subsequent handshake `SYNC` / `SYNC_PUSH` must name that same drive, or the stream is closed with `AUTH_REQUIRED` and the message `AUTH was for <x>, not <y>`. |
 | Iroh initiator, receiving the accept side's auth-back | the initiator's node key | The initiator accepts the auth-back only when its `requestedSubject` normalises to the initiator's own node id (`normalize_node_id`); a proof signed for anything else is logged and ignored, and the remote stays `Public` for that connection. |
 
+**Replication proof (WebSocket).** To have the server that holds a drive copy
+it to another server, the owner signs a proof that the first server passes on
+(`POST /replicate-drive`, field `auth`). It is an ordinary `AUTH` payload whose
+`requestedSubject` is not a URL:
+
+```text
+replicate {drive} to {origin of the receiving server}
+```
+
+It must name the receiving server by one of the two origins above, and has the
+same freshness window. It carries no nonce, since the signer is not on the
+connection. The session acts as the owner, but only for a push of that drive:
+`HELLO`, `KEEPALIVE`, `BLOB_RESPONSE`, and `SYNC` (without `subjects`) and
+`SYNC_PUSH` that name the drive, in either spelling. Any other frame, text
+message or `AUTH` is answered with `AUTH_FAILED`, also when the proof itself
+was refused. So is every frame from 30 minutes after the proof arrived. The
+proof must come before anything else than `HELLO` and `KEEPALIVE`, on a
+connection opened without auth headers. HTTP requests, Iroh streams and servers
+from before this proof refuse it. A `SYNC` answer can hold the receiving
+server's newer state of the drive, which the owner may read.
+
 **Failure.** A refused `AUTH` answers with `ERROR`, `request_id = 0`, code
 `AUTH_FAILED (8)`: bad signature, unknown agent, a timestamp outside the
 window, or a `requestedSubject` that does not name this responder. Resending
@@ -551,7 +581,12 @@ order: `AUTH_OK`, its own `HELLO`, then an `AUTH` of its own back to the
 initiator, signed for the remote node key. Best effort: a node with no
 default agent does not send it and stays unidentified, with `Public`
 semantics. The initiator's own order is `AUTH`, wait for `AUTH_OK`, `HELLO`,
-`SYNC`.
+`SYNC`. An initiator that picked the responder by itself (nobody asked for the
+sync, paired the two or invited the device) also waits for the responder's
+`AUTH`, for a few seconds at most. If the initiator holds the drive and the agent
+in that `AUTH` may read nothing of it, the initiator closes the stream. Otherwise
+it leaves the name in its `HELLO` empty unless that agent may read the drive, and
+its full `SYNC` lists only the resources that agent may read.
 
 ## What is refused before AUTH
 
@@ -607,7 +642,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `5` | `AUTH_REQUIRED` | The frame needs an authenticated session. `request_id = 0`. |
 | `6` | `SYNC_REJECTED` | A commit was refused by node enrollment/quota policy ("not enrolled" is told apart from quota by its message), or a `SYNC_PUSH` was refused as a whole. Keep local edits; stop unbounded retries. Commits carry their request ID; `SYNC_PUSH` uses `request_id = 0` and message `SYNC_PUSH rejected for drive <drive>: <reason>`. |
 | `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused, including a `SYNC` for a drive the node does not hold (reason `drive not held here`). `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
-| `8` | `AUTH_FAILED` | An `AUTH` frame was refused. `request_id = 0`. |
+| `8` | `AUTH_FAILED` | An `AUTH` frame was refused, or a frame or text message outside what a [replication proof](#authentication) allows. `request_id = 0`. |
 | `9` | `INVALID_SIGNATURE` | A `COMMIT` whose signature does not verify against its signer's key, or that has none. Terminal for that envelope: sign again. |
 | `10` | `IMMUTABLE_COMMIT` | The commit's subject is itself a Commit, which can never be edited. Terminal: drop the entry; nothing is lost. |
 | `11` | `CAUSALITY_CONFLICT` | A new Loro write lost against stored state. Keep the local edit; stop sending the same stale update until it is rebased. |
@@ -961,7 +996,7 @@ correct. On `SYNC_RESEND` the initiator sends the full `SYNC`, in the sparse
 encoding with hash version 2 when the responder advertises `sparse-sync` and
 otherwise the dense table with hash version 1 (one counter per resource per
 peer in the drive). A responder without `sync-probe` gets the full `SYNC`
-straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
+instead of the probe. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
 
@@ -1073,6 +1108,12 @@ The server validates and applies it, then fans a `DESTROY (0x12)` out to
 every subscriber of that subject and to every drive-wide subscriber of the
 drive it lived under, skipping the originating connection.
 
+A [slot](schema/slot-ids.md) can be made again under the same ID, and the frame
+can arrive after that. So for a slot it also says when the deletion was, in
+Unix milliseconds as decimal text after a zero byte. A client keeps a slot that
+was made later than that. A server sends no `DESTROY` for a cascade-deleted slot
+that already exists again.
+
 **Live, over an Iroh peer link.** A destroy crosses as the signed
 `COMMIT (0x13)` that caused it, so the peer validates signature, rights and
 timestamp exactly as for any other commit. A **naked `DESTROY (0x12)` from a
@@ -1090,13 +1131,12 @@ map of those envelopes; the receiver applies each as a peer `COMMIT`
 (signature + the signer's rights). The sender attaches envelopes only
 when the session may read the drive, and a receiver refuses a destroy
 it already holds, or one older than the resource's genesis, as a
-replay. Entries without an envelope stay on
-the unsigned path: the receiver applies them only if the sending identity
-is admitted for that subject's drive, the same drive-level write verdict,
-with the dial-side "trust owned" relaxation. A subject whose drive cannot
-be resolved locally is destroyed without that check. Full envelope-on-resource
-storage (`Tree::Envelopes`) is still the commit-retention floor; this is
-destroy-only evidence on the existing tombstone key.
+replay. An entry without an envelope deletes nothing between peers: a child of
+a destroyed resource goes when the receiver applies the parent's envelope, and
+any other entry only says that the sender no longer keeps the subject. A sender
+leaves out a subject it still stores. Full envelope-on-resource storage
+(`Tree::Envelopes`) is still the commit-retention floor; this is destroy-only
+evidence on the existing tombstone key.
 
 ## Blobs
 
@@ -1113,8 +1153,33 @@ lacks records the hash against the (already admitted) drive and emits the
 request. The response handler consumes that record and re-checks the drive
 against the sync policy, since enrollment or quota can change in between. A
 response with no matching record answers `ERROR` `UNKNOWN`
-`Unsolicited blob response`; one for a no-longer-admitted drive answers
-`Drive not admitted for sync`. A pending request expires after 5 minutes.
+`Unsolicited blob response`, unless the node has those bytes by now; one for a
+no-longer-admitted drive answers `Drive not admitted for sync`. A pending
+request expires 5 minutes after it was made, or after the last bytes for its
+drive arrived.
+
+**Files in chunks.** A `File` with `chunks` is stored as those blobs, in order,
+and not under the hash in `blob`, which is that of the whole. The receiver asks
+for each chunk by its own hash, so the sender needs to know nothing of chunks,
+and after an edit only the changed ones are asked for. A Rust receiver has a few
+requests per file under way (4) and sends the next when a `BLOB_RESPONSE`
+arrives, on the same connection. A device can hold such a file as one blob, for
+instance after a restore. `Blob not found` does not name the blob, so when the
+chunks were asked for and none came, the next sync asks for the whole as well.
+
+**Bytes that did not arrive.** Equal version vectors say nothing about the bytes
+of files. A responder with the `missing-blobs` capability therefore follows the
+`SYNC_OK` that answers a `SYNC` (probe or full) with a `BLOB_REQUEST` for files
+of that drive it still lacks, at most 32 files per sync, going on where the last
+one stopped. It asks only for files that the other side may read, and nothing
+of an unauthenticated one. An Iroh initiator does the same after it reads
+`SYNC_OK`. A client that wants to know whether everything landed sends a `SYNC`
+and then a `KEEPALIVE`: when the echo comes without a `BLOB_REQUEST` before it,
+the server found nothing missing.
+
+Over HTTP, `PUT /blob/<hash>` takes the bytes of a blob that a resource on the
+server names in `blob` or lists in `chunks`, when the drive of that resource is
+admitted for writes.
 
 Over WebSocket, `BLOB_RESPONSE` additionally requires `AUTH`.
 

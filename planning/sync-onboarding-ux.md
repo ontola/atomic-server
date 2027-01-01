@@ -126,7 +126,7 @@ Keep these in step. A change to one is usually a change to its twin.
 | pairing code, format | `browser/lib/src/pairing.ts` | `pair_screen.dart` (`_parsePairingUri`) |
 | URL rules (scheme, local address) | `data-browser/src/helpers/serverUrl.ts` | `flutter/lib/atomic/server_url.dart` |
 | what a machine says about itself | `data-browser/src/helpers/managedServer.ts` | `flutter/lib/atomic/server_info.dart` |
-| browser peer sync (WebRTC rooms, handshake, reconcile) | `browser/lib/src/browser-peer-sync.ts`, `webrtc-transport.ts`, `data-browser/src/helpers/browserPeerSync.ts` | `flutter/lib/atomic/webrtc/`, `lib/src/sync/webrtc_link.rs`; see [`flutter-webrtc-peer.md`](./flutter-webrtc-peer.md) |
+| browser peer sync (WebRTC rooms, handshake, reconcile) | `browser/lib/src/browser-peer-sync.ts`, `webrtc-transport.ts`, `data-browser/src/helpers/browserPeerSync.ts` | `lib/src/sync/webrtc/`, `lib/src/sync/webrtc_link.rs`, `desktop/src/peer_sync.rs`, `flutter/lib/atomic/peer_sync_host.dart`; see [`flutter-webrtc-peer.md`](./flutter-webrtc-peer.md) |
 
 A FOSS node on a public address must not present **Create account** as if it
 were an open host — that path calls `createDrive` and, under today's
@@ -313,8 +313,16 @@ is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
 agent link counts). The desktop and Android apps ask for the session as a token
 (`bearer=true`) and keep it like a device link's. No link: the account stays
 signed out, without an error. The Sync page's account row opens the same
-sign-in dialog (`openSaveWorkDialog('sign-in')`), secret included, rather than
-a form of its own.
+sign-in dialog (`openSaveWorkDialog('sign-in')`) rather than a form of its own.
+That dialog first tries the identity in use (`signInWithIdentity`) and only
+opens when that did not sign in. After a verified "no account" it offers no
+secret field for that same identity; another secret, the QR code and adding a
+server are under "Advanced". When the service gave no answer it says so.
+
+What the app says about the account comes from one hook, `useAccountState`:
+checking, signed in, a known account without a session ("Sign in again"), not
+reachable, or none. Do not read the session or the local binding for display
+anywhere else, or two places can contradict each other.
 
 ### Registering a Get started identity (2026-12-04)
 
@@ -377,7 +385,8 @@ Developer.
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
   The Flutter app keeps the backups the account has going, and starts one only
-  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  when its switch is turned on, or for a drive made in the app while the private
+  drive is backed up; files wait for wifi (`vault_backup_host.dart`,
   `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
@@ -440,8 +449,8 @@ Buildings) keeps the plain list.
 
 - **Whose server is it.** By address only (`belongsToProvider`: https, on the
   portal's host or a subdomain), or because the linked account names it. Never
-  by the server's own `/server` answer: servers join the list from public pkarr
-  records, and any of them can claim to be atomic.place.
+  by the server's own `/server` answer: the list also shows servers from public
+  pkarr records, and any of them can claim to be atomic.place.
 - **Hosted, not in use:** accent border, "Recommended", and the one primary
   button "Switch to atomic.place". An enrollment without data yet counts, and so
   does a node of it that proved to hold the drive (somebody else's drive, which
@@ -450,7 +459,7 @@ Buildings) keeps the plain list.
   which opens the portal. No price, no switch.
 - **Unknown** (no account linked, portal unreachable): the switch when a node of
   it is known, else no card.
-- **Switching** (`flutter/lib/atomic/provider_switch.dart`): nothing changes when
+- **Switching** (`flutter/lib/atomic/move_drive.dart`): nothing changes when
   the node does not answer. A node that lacks the drive gets all of it first
   (`syncDriveToServer`, verified) and is then connected to. On a failure the
   server that was in use is opened again with its previous `chosen` flag. Only
@@ -642,7 +651,7 @@ counts as unknown, so automatic sync still tries it.
 ### Drive list loading
 
 The picker and drive settings show “Loading drives…” while reading the list
-and “Syncing drives…” while a sync can add entries. Keep search and any
+and the shared sync status while a sync can add entries. Keep search and any
 available rows usable. Hold back empty results and starter content until the
 relevant work settles. An offline device can still show its local drives.
 
@@ -652,6 +661,16 @@ desktop wait for both the private drive and its saved list. They track
 WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
 restores. Background reconnects inside the native daemon have no webview
 event. Ordinary saves and avatar loads do not start a drive spinner.
+
+On the web and desktop one hook, `useSyncActivity`
+(`components/SideBar/syncStatus.tsx`), combines the store's status, the
+transfers in `helpers/driveTransfers.ts` and a local database that another tab
+holds. Every place shows it through `SyncStatusLink`
+(`components/SideBar/SyncStatusLink.tsx`): the same icon, words and colours, as
+a row in the sidebar, a line in the drive menu or on a page, or only the icon at
+the bottom of the sidebar. It links to the Sync settings, where the counts, the
+progress and the failures with “Try again” are. The Flutter app does not have this
+summary yet.
 
 ### Background sync on the phone (2026-12-03)
 
@@ -698,6 +717,28 @@ After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
 
+### The code in the sign-in email (2026-12-26)
+
+The sign-in email has a 6-digit code next to the link: 10 minutes, one use, and
+only usable where the email was asked for. A client asks for it with
+`code: true` in `POST /api/signup`; the answer then has a `code_request`. That
+is a secret: with the code it opens a session, so it stays in memory and is
+never logged or stored. `POST /api/login/code` takes both and answers like
+`POST /api/login`: 401 is a wrong code (try again), 410 a code that is no use
+anymore (ask for a new email). A service that knows no codes sends no
+`code_request`, and the screen shows only the link text.
+
+- **Web** (`AccountSignInPanel`): the field is `EmailCodeForm` from
+  `@tomic/service-ui`, which the portal uses too. The poll for the link keeps
+  running next to it; whichever finds the session first continues, once.
+  `AccountSignInViaBrowser` is unchanged: the portal page it opens has the field.
+- **Flutter login screen** (`EmailCodeField`): the code signs in through
+  `AccountStore.redeemEmailCode` and `finishEmailSignIn`, as an opened link
+  does. Another address drops the request. Asking for a code is opt-in:
+  `requestEmailCode`. `requestEmailSignIn`, for an app without a field, mails
+  only a link.
+- **Flutter AI sign-up** (`signUpWithAgent`) mails only a link.
+
 ### When only the portal may mail the link (2026-12-22)
 
 The account service checks for bots before it mails a sign-in link. Its own
@@ -731,7 +772,7 @@ was connected to `atomicdata.dev`. The handback names the drive the browser
 had open, not the personal drive; the session had no server, so the
 needs-sync screen asked pkarr, took the first server that verified that
 drive's genesis (`HomeServerDiscovery.discover`), and saved it as the active
-server. The personal drive, the list of all the others, was never fetched,
+server (since 2026-12-28 it asks first, see below). The personal drive, the list of all the others, was never fetched,
 so `list_drives` named only the open drive.
 
 - **The account first, then pkarr.** `hostedDriveOrigin`
@@ -757,3 +798,38 @@ so `list_drives` named only the open drive.
 - Same principle as the desktop fix (PR #2920): automatic repoints are
   stored as inferred, a hand-picked server wins.
 
+### Agree to a server before it is used (2026-12-28)
+
+A server that only a drive's public record names, and that this device does
+not know, is only connected to at its web address after the person agrees
+(`agreeToDriveServer.ts`).
+That goes for a refused drive, signing in with a key and opening a drive in the
+desktop app. Known is a server this device used, or one the account service
+named. "Not now" is remembered per person, drive and server. Signing in with
+the key again asks again, and so does the Sync page.
+
+At sign-in the desktop app asks last (`connectDesktopRecordedHome`): first the
+copy on the computer, the account's own list and Cloud Vault, since such a server
+can have an older copy than the backup. When the account service gives no
+answer, it asks before the screen with "Try again".
+
+After "Not now" no empty personal drive is made, on the web and in the desktop
+app, when nothing else has the drive. That would hide that the real one exists.
+Known limits: after a yes the person can see an older copy than the backup, and
+making a drive or accepting an invite still makes a personal drive.
+
+Flutter follows the same rule with the same words (`agree_to_drive_server.dart`,
+`drive_server_question.dart`), on the needs-sync screen:
+
+- Known is a server in `AtomicSession.knownServers`, or the one the account names.
+  Lists from earlier versions can also hold servers that were only found; they
+  cannot be told apart and stay known.
+- After "Not now" the device search goes on, among own and paired devices only
+  (`first_transfer::only_from_own`). That also goes for the other drives of the
+  account whose public record names that server (`set_declined_servers`). A cold start does not ask again;
+  signing in and "Try again" do, since that screen has no other way back.
+- The question ends when the screen is left or another account comes in.
+- The Sync page shows a server that the record names as "not in use", and
+  forgets it when it closes. "Switch to this" is the person's choice, so it asks
+  nothing more.
+- `ServerSync.discover(drive, agree:)` leaves the decision to the app.

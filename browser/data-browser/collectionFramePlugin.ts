@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
-import { appFrameFile, cspOf } from './src/chunks/AppPage/appFrameDocument';
+import {
+  appFrameFile,
+  cspOf,
+  pluginFrameFile,
+} from './src/chunks/AppPage/appFrameDocument';
 
 const sha256 = (script: string) =>
   createHash('sha256').update(script).digest('base64');
@@ -34,9 +38,14 @@ export function collectionFramePlugin(shellPath: string): Plugin {
   );
 }
 
-/** Ship the frame of an app in a drive no server hosts (`AppFrame.tsx`). */
+/** Ship the frame of an app whose code the page has (`AppFrame.tsx`). */
 export function appFramePlugin(): Plugin {
   return framePlugin('app-frame', () => appFrameFile(sha256));
+}
+
+/** Ship the frame of a server plugin's view (`PluginView.tsx`). */
+export function pluginFramePlugin(): Plugin {
+  return framePlugin('plugin-frame', () => pluginFrameFile(sha256));
 }
 
 /** Serves or emits `<name>.html`; `virtual:<name>-url` is its URL. */

@@ -8,7 +8,7 @@ import {
 } from '@tomic/lib';
 import { useLocale } from '../LocaleContext';
 import { frequencyLabel } from '../../helpers/tasks/routines';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   LuCalendarDays,
   LuCalendarPlus,
@@ -18,7 +18,9 @@ import {
 } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
+import { TaskDateInput } from '../TaskDateInput';
 import { DueLabel } from '../DueDateChip';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
@@ -38,6 +40,7 @@ type Props = {
   value?: string;
   /** `preset` is the id of the chosen `dateChoices` option. */
   onChange: (date?: string, preset?: string) => void;
+  triggerRef?: React.Ref<HTMLButtonElement>;
 };
 
 function dayAfter(base: Date, days: number) {
@@ -82,15 +85,16 @@ export function dateChoices(today: string, due?: string) {
   return [
     { id: 'today', label: 'Today', date: today },
     { id: 'tomorrow', label: 'Tomorrow', date: dayAfter(now, 1) },
-    {
-      id: 'next-week',
-      label: 'Next week',
-      date: dayAfter(now, 8 - (now.getDay() || 7)),
-    },
+    { id: 'next-week', label: 'Next week', date: dayAfter(now, 7) },
   ];
 }
 
-function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
+function dateTrigger(
+  label: string,
+  icon: React.ReactNode,
+  due: 'none' | 'overdue' | 'open',
+  triggerRef?: React.Ref<HTMLButtonElement>,
+) {
   const Trigger = ({
     id,
     menuId,
@@ -101,13 +105,13 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
     <TaskAction
       type='button'
       id={id}
-      ref={ref}
+      ref={useCombineRefs([ref, triggerRef])}
       title={label}
       aria-label={label}
       aria-controls={menuId}
       aria-expanded={isActive}
       aria-haspopup='menu'
-      data-overdue={overdue || undefined}
+      data-due={due}
       onClick={onClick}
     >
       {icon}
@@ -128,6 +132,7 @@ export function TaskSchedule({
   last,
   onRepeat,
   intervals,
+  triggerRef,
 }: Props) {
   const { locale } = useLocale();
   const isNew = title === undefined;
@@ -186,7 +191,8 @@ export function TaskSchedule({
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
-        !!deadline && deadline < today,
+        !deadline ? 'none' : deadline < today ? 'overdue' : 'open',
+        triggerRef,
       ),
     [
       triggerLabel,
@@ -196,6 +202,7 @@ export function TaskSchedule({
       dueLabel,
       last?.again,
       summary,
+      triggerRef,
     ],
   );
 
@@ -403,51 +410,6 @@ export function DraftSchedule({
   );
 }
 
-function TaskDateInput({
-  min,
-  value,
-  onChange,
-  onClose,
-}: {
-  min?: string;
-  value?: string;
-  onChange: (date: string) => void;
-  onClose: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    input.current?.focus();
-
-    try {
-      input.current?.showPicker?.();
-    } catch {
-      // The visible date input also works without a system picker.
-    }
-  }, []);
-
-  return (
-    <DateInput
-      ref={input}
-      type='date'
-      min={min}
-      aria-label={min ? 'First due date' : 'Due date'}
-      defaultValue={value}
-      onBlur={onClose}
-      onKeyDown={event => {
-        if (event.key === 'Escape' || event.key === 'Enter') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
-      onChange={event => {
-        if (!event.target.value || !event.target.validity.valid) return;
-        onChange(event.target.value);
-        onClose();
-      }}
-    />
-  );
-}
-
 const Summary = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
@@ -480,7 +442,7 @@ export const TaskAction = styled.button`
   svg {
     font-size: 1.05rem;
   }
-  &[data-overdue] {
+  &[data-due='overdue'] {
     color: ${p => p.theme.colors.alert};
   }
   &:hover,
@@ -493,14 +455,4 @@ export const TaskAction = styled.button`
     min-width: 2.5rem;
     min-height: 2.5rem;
   }
-`;
-
-const DateInput = styled.input`
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.35rem;
-  border-radius: ${p => p.theme.radius};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  background: ${p => p.theme.colors.bg};
-  color: ${p => p.theme.colors.text};
 `;

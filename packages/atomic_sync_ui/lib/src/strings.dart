@@ -61,7 +61,11 @@ String? chosenAgentName(String? stored) {
 String shownAgentName(Translate t, String name) =>
     name == placeholderAgentName ? t('Me') : name;
 
-/// A stored drive name as shown: the guest's default drive "Me's Drive" is
-/// translated. Display only.
-String shownDriveName(Translate t, String name) =>
-    name == "Me's Drive" ? t("Me's Drive") : name;
+/// A stored drive name as shown: the names a guest's own drive gets by itself
+/// ("My drive", "Me's Drive") are translated. Display only.
+String shownDriveName(Translate t, String name) => switch (name) {
+      "Me's Drive" => t("Me's Drive"),
+      'My drive' => t('My drive'),
+      'Untitled drive' => t('Untitled drive'),
+      _ => name,
+    };

@@ -18,7 +18,8 @@ use atomic_lib::{
 const AMOUNT: &str = urls::FILESIZE;
 /// Stands in for a "category" select column: an AtomicUrl the rows share.
 const CATEGORY: &str = urls::PARENT;
-const SPENT_AT: &str = urls::CREATED_AT;
+/// Not `createdAt`: that always is the date the resource was made.
+const SPENT_AT: &str = "https://atomicdata.dev/work/v1/start";
 /// Stands in for a relation column that allows several values.
 const WORDS: &str = urls::RECOMMENDS;
 

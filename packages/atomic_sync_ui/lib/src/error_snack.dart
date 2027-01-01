@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 
 /// Error text for a person: without Dart's exception prefixes ("Bad state: ",
@@ -15,7 +16,7 @@ String cleanError(String message) => message.replaceAllMapped(
 void showErrorSnack(BuildContext context, String message) {
   final messenger = ScaffoldMessenger.of(context);
   final scheme = Theme.of(context).colorScheme;
-  message = cleanError(message);
+  message = shownError(tOf(context), message);
 
   // Replace any earlier error rather than stacking them.
   messenger.clearSnackBars();

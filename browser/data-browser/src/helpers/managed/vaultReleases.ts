@@ -5,6 +5,7 @@ import {
   canonicalizeScheme,
   core,
   hexToBytes,
+  pageDatabaseOf,
   server,
   signRequest,
   type Store,
@@ -67,7 +68,7 @@ export async function fetchPinnedReleases(
   sealer: () => Promise<SealReleases | undefined> = async () =>
     (await loadVaultKeyOps()).vaultSealReleases,
 ): Promise<void> {
-  const db = store.getClientDb();
+  const db = pageDatabaseOf(store);
   const agent = store.getAgent();
   // The desktop and Android apps have no ClientDb: their node holds the
   // Releases itself. A drive no server hosts keeps them as resources.
@@ -124,7 +125,7 @@ export async function fetchPinnedReleases(
     signal?.throwIfAborted();
     await storeReleases(db, fetched, seal);
     // Names the package of every Release that passed the check.
-    const wanted = new Set(await db.vaultFileHashes(driveSubject));
+    const wanted = await db.vaultFileChunks(driveSubject);
 
     for (const [id, json] of fetched) {
       const hash: unknown = JSON.parse(json).package;

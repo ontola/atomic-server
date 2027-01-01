@@ -33,7 +33,8 @@ pub use async_trait::async_trait;
 pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
 pub use db::{
-    changes_sharing, classes_in, expand_refs, CommitGate, DbBackend, Exports, LocalStore,
+    change_of, changes_sharing, classes_in, expand_refs, CommitGate, DbBackend, Exports,
+    LocalStore, WEBSITE_REFUSED, WEB_SHARING_REFUSED,
 };
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
@@ -47,7 +48,7 @@ pub use read::{
 pub use tasks::{tasks, TaskFilter, TaskList, TasksOpts};
 pub use write::{
     create, destroy, expects, fetch, json_value, pairs, parse_value, property_value, remove,
-    row_defaults, set, share, subject_arg, CreateOpts, ShareOpts, ROW_DEFAULTS,
+    row_defaults, set, share, subject_arg, typed_values, CreateOpts, ShareOpts, ROW_DEFAULTS,
 };
 
 /// Where the verbs read and write.
@@ -107,6 +108,12 @@ pub trait Backend {
     /// `false` when it was so already.
     async fn mark_done(&self, _task: &mut Resource, _done: bool) -> AtomicResult<bool> {
         Err("Tasks cannot be marked done here. Set their status instead.".into())
+    }
+
+    /// Whether this host deletes `subject` itself, after the script: it asks
+    /// the person first. `false`: the verb deletes it now.
+    fn deletes_later(&self, _subject: &str) -> bool {
+        false
     }
 
     /// How many children of a resource the agent may read (`"500+"` when

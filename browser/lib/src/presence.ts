@@ -45,8 +45,27 @@ export type LocalPresenceListener = (
 /** Keys expire on all peers when not refreshed within this window. */
 const PRESENCE_TTL_MS = 30_000;
 /** Re-set the local entry well inside the TTL so it never expires while
- *  the tab is alive. */
+ *  somebody is using the tab. */
 const HEARTBEAT_MS = 10_000;
+
+/** A tab nobody can see is left out after this long. */
+export const PRESENCE_HIDDEN_MS = 60_000;
+/** A visible tab without any input is left out after this long. */
+export const PRESENCE_IDLE_MS = 5 * 60_000;
+/**
+ * Dispatched on `window` for input the page itself never sees: what someone
+ * does inside an app's frame. The host sends it when the frame says so.
+ */
+export const PRESENCE_ACTIVITY_EVENT = 'atomic:activity';
+
+const INPUT_EVENTS = [
+  'pointermove',
+  'pointerdown',
+  'keydown',
+  'wheel',
+  'touchstart',
+  PRESENCE_ACTIVITY_EVENT,
+];
 
 /**
  * Copy an announcement, refusing anything Loro cannot store.
@@ -112,6 +131,12 @@ const plainCopy = (value: unknown, path: string): unknown => {
  * TTL cleanup removes sessions that stop heartbeating (closed tab,
  * dropped connection) without any explicit leave message.
  *
+ * An open tab is not somebody looking at it. A session whose tab is hidden
+ * ({@link PRESENCE_HIDDEN_MS}) or gets no input ({@link PRESENCE_IDLE_MS})
+ * takes its entry off the channel, and puts it back at the first input or
+ * when the tab shows again. In a meeting it stays: people watch those without
+ * touching anything, and lead them from another window.
+ *
  * Loro WASM loads lazily ({@link LoroLoader}); until it's ready, local
  * state and remote bytes are buffered and applied on init.
  *
@@ -132,6 +157,11 @@ export class DrivePresenceManager {
   private unsubTransport?: () => void;
   private unsubLoroReady?: () => void;
   private heartbeat?: ReturnType<typeof setInterval>;
+  private unwatchActivity?: () => void;
+  private lastInput = 0;
+  private hiddenSince?: number;
+  /** Nobody is using this tab: `local` is kept up to date but not announced. */
+  private away = false;
 
   public constructor(
     private store: Store,
@@ -298,7 +328,7 @@ export class DrivePresenceManager {
    *  heartbeat and after websocket reconnects (the server's per-connection
    *  cache starts empty on a fresh connection). */
   public rebroadcast(): void {
-    if (!this.local) {
+    if (!this.local || this.away) {
       return;
     }
 
@@ -320,11 +350,93 @@ export class DrivePresenceManager {
     });
   }
 
-  /** Write the current local entry, if the store is up. */
+  /** Every {@link HEARTBEAT_MS}: leave, come back, or say we are still here. */
+  private beat(): void {
+    const away = this.isIdle() && !this.isInMeeting();
+
+    if (away === this.away) {
+      this.rebroadcast();
+    } else if (away) {
+      this.away = true;
+      this.onEphemeral('leaving an unused tab', e => e.delete(this.sessionId));
+    } else {
+      this.comeBack();
+    }
+  }
+
+  private isIdle(): boolean {
+    return this.hiddenSince === undefined
+      ? Date.now() - this.lastInput >= PRESENCE_IDLE_MS
+      : Date.now() - this.hiddenSince >= PRESENCE_HIDDEN_MS;
+  }
+
+  /** Leading a meeting, or following the one who does. */
+  private isInMeeting(): boolean {
+    const { session, following } = this.local ?? {};
+
+    return (
+      !!session ||
+      (!!following &&
+        this.snapshot.some(item => item.agent === following && item.session))
+    );
+  }
+
+  /** Announce again after {@link beat} left, as the agent's freshest session. */
+  private comeBack(): void {
+    this.away = false;
+
+    if (this.local) {
+      this.local = { ...this.local, updatedAt: Date.now() };
+      this.writeLocal();
+    }
+  }
+
+  /** Note when the tab was last used. Runs on every pointer move: keep cheap. */
+  private watchActivity(): void {
+    this.away = false;
+    this.lastInput = Date.now();
+    this.hiddenSince = undefined;
+
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    const onInput = () => {
+      this.lastInput = Date.now();
+      if (this.away) this.comeBack();
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        this.hiddenSince ??= Date.now();
+      } else {
+        this.hiddenSince = undefined;
+        onInput();
+      }
+    };
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    for (const type of INPUT_EVENTS) {
+      window.addEventListener(type, onInput, {
+        capture: true,
+        passive: true,
+        signal,
+      });
+    }
+
+    document.addEventListener('visibilitychange', onVisibility, { signal });
+    if (document.hidden) onVisibility();
+
+    this.unwatchActivity = () => controller.abort();
+  }
+
+  /** Write the current local entry, if the store is up and the tab in use. */
   private writeLocal(): void {
     const local = this.local;
 
-    if (!local) {
+    if (!local || this.away) {
       return;
     }
 
@@ -395,6 +507,7 @@ export class DrivePresenceManager {
   }
 
   private start(): void {
+    this.watchActivity();
     this.unsubTransport = this.store.subscribePresenceUpdates(
       this.drive,
       bytes => {
@@ -437,11 +550,13 @@ export class DrivePresenceManager {
 
     this.writeLocal();
 
-    this.heartbeat = setInterval(() => this.rebroadcast(), HEARTBEAT_MS);
+    this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS);
   }
 
   private stop(): void {
     this.stopHeartbeat();
+    this.unwatchActivity?.();
+    this.unwatchActivity = undefined;
     this.unsubLoroReady?.();
     // Announce the departure so peers don't wait out the TTL. Must happen
     // while still subscribed: the server only relays updates from current

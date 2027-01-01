@@ -246,15 +246,21 @@ pub async fn property_value<B: Backend>(
     Ok((property.subject, current))
 }
 
-/// `destroy SUBJECT...`: one commit each, one line per destroyed subject.
+/// `destroy SUBJECT...`: one commit each, one line per destroyed subject. A
+/// host that asks the person first gets the subjects instead
+/// ([`Backend::deletes_later`]).
 pub async fn destroy<B: Backend>(cx: Cx<'_, B>, subjects: &[String]) -> AtomicResult<()> {
     for given in subjects {
         halt(cx)?;
         let subject = subject_arg(cx, given)?;
         let mut resource = fetch(cx, &subject).await?;
-        let commit = resource
-            .sign_destroy_pending(cx.b.agent()?, cx.b.store())
-            .await?;
+        let agent = cx.b.agent()?;
+        if cx.b.deletes_later(&subject) {
+            cx.io
+                .line(&json!({"@id": subject, "toDelete": true}).to_string());
+            continue;
+        }
+        let commit = resource.sign_destroy_pending(agent, cx.b.store()).await?;
         cx.b.post_commit(&commit, &subject).await?;
         cx.io
             .line(&json!({"@id": subject, "destroyed": true}).to_string());
@@ -366,13 +372,6 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
                 resource.set_unsafe(property.clone(), value.clone())?;
             }
         }
-        // Rows carry their creation time, like the app writes them.
-        if table.is_some() && resource.get(urls::CREATED_AT).is_err() {
-            resource.set_unsafe(
-                urls::CREATED_AT.into(),
-                AtomicValue::Timestamp(crate::utils::now()),
-            )?;
-        }
         let mut missing = Vec::new();
         for required in &class_def.requires {
             if resource.get(required).is_err() {
@@ -436,8 +435,14 @@ pub async fn row_defaults(store: &impl Storelike, table: &Resource) -> Vec<(Stri
         Ok(other) => serde_json::from_str(&other.to_string()).unwrap_or_default(),
         Err(_) => return Vec::new(),
     };
+    typed_values(store, defaults).await
+}
+
+/// `{property: value}` as values of each property's datatype. What does not fit
+/// its property, or has an unknown one, is left out.
+pub async fn typed_values(store: &impl Storelike, values: Value) -> Vec<(String, AtomicValue)> {
     let mut out = Vec::new();
-    for (property, value) in defaults.as_object().cloned().unwrap_or_default() {
+    for (property, value) in values.as_object().cloned().unwrap_or_default() {
         let datatype = match store.get_property(&property).await {
             Ok(property) => property.data_type,
             // A list without its property here is a list of subjects, such
