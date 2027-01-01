@@ -1,0 +1,37 @@
+# Temporary, read-only look at the CI machines' Dagger cache. Removed before merge.
+name: tmp CI cache look
+on:
+  push:
+    branches: [claude/project-thread-ea99ob]
+permissions: {}
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: { group: mac-linux, labels: [self-hosted, Linux, X64] }
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          echo "runner=$RUNNER_NAME $(date -u)"; id; df -h / /var/lib/docker 2>/dev/null; df -B1 / | tail -1
+          docker ps -a --format '{{.Names}} {{.Status}} {{.CreatedAt}} {{.Image}}'
+          docker system df || true
+          e=$(docker ps --filter name=dagger-engine --format '{{.Names}}' | head -1); echo "engine=$e"
+          docker inspect "$e" --format '{{json .Mounts}} {{json .HostConfig.Binds}} {{json .HostConfig.LogConfig}} started={{.State.StartedAt}}'
+          docker exec "$e" cat /etc/dagger/engine.json 2>&1 | head -20
+          ls -la ~/.config/dagger 2>&1
+          docker exec "$e" du -xsh /var/lib/dagger 2>&1 | tail -1 || true
+          echo "== gc log lines"
+          docker logs --since 72h "$e" > /tmp/look-engine-$$.log 2>&1
+          wc -lc /tmp/look-engine-$$.log
+          grep -viE "engine metrics|cache_mounts" /tmp/look-engine-$$.log | grep -iE "prun|gc |garbage|evict|reclaim" | cut -c1-500 | tail -60
+          echo "== free disk over time"
+          grep "engine metrics" /tmp/look-engine-$$.log | grep -oE 'time="[^"]+"|disk-available-/=[0-9]+' | paste - - | awk 'NR%20==1' | tail -150
+          rm -f /tmp/look-engine-$$.log
+          echo "== cargo and work dirs"
+          du -xsh ~/actions-runner/_work/* ~/_work/* 2>/dev/null | sort -h | tail; du -xsh ~/.cache/* ~/.cargo 2>/dev/null | sort -h | tail -5
+          ps -eo args | grep -iE "prune|watchdog" | grep -v grep | head
+          cat /etc/cron.d/* /etc/cron.daily/* 2>/dev/null | grep -iE "docker|prune"; systemctl cat '*prune*' 2>/dev/null | head -40
+          sleep 30
