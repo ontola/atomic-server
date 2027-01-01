@@ -49,6 +49,9 @@ Playwright is the slow lane. Counts from this tree (2026-08-20):
 
 There is **no React Testing Library**. UI is only asserted through Playwright.
 
+Since January 2027 a full Mancave run spreads its browser tests over eight
+GitHub-hosted machines (`main-ci.yml`); what follows describes the time before.
+
 CI already shards E2E (Mancave: 4 shards × 2 workers, `retries=2`; hosted: 2
 shards × 1 worker). `ci()` runs those browsers **in parallel with** clippy,
 nextest, Flutter, and two vitest jobs. Dagger comments record the cost: at 3

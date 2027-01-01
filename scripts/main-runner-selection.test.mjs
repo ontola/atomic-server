@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -252,3 +252,56 @@ for (const [name, requested, ref, expected] of [
     }
   });
 }
+
+test('every workflow installs the same exact Dagger version', () => {
+  const dir = new URL('../.github/workflows/', import.meta.url);
+  const versions = readdirSync(dir).flatMap(file =>
+    readFileSync(new URL(file, dir), 'utf8')
+      .split(/uses: dagger\/dagger-for-github@.*\n/)
+      .slice(1)
+      .map(step => step.match(/^ +with:\n +version: "(.*)"/)?.[1]),
+  );
+  // The engine the self-hosted jobs start must be the version they talk to.
+  const engines = [...readFileSync(new URL('main-ci.yml', dir), 'utf8')
+    .matchAll(/scripts\/ci-dagger-engine\.sh (.*)/g)].map(match => match[1]);
+  assert.equal(engines.length, 3);
+  versions.push(...engines);
+  assert.ok(versions.length > 5);
+  assert.match(versions[0], /^\d+\.\d+\.\d+$/);
+  assert.deepEqual([...new Set(versions)], [versions[0]]);
+});
+
+const body = readFileSync(
+  new URL('../.github/workflows/main-ci.yml', import.meta.url),
+  'utf8',
+);
+const ciJob = name =>
+  body.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  \\S|(?![\\s\\S]))`, 'm'))[1];
+
+test('a full run that leaves browser tests out of `ci` always runs and gates them', () => {
+  const split = "inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full'";
+  assert.ok(ciJob('ci').includes(`\${{ ${split} && '--skip-end-to-end' || '' }}`));
+  const condition = name =>
+    ciJob(name).match(/^    if: >-\n((?:      .*\n)+)/m)[1].replace(/\s+/g, ' ').trim();
+  const fresh = `needs.reuse.outputs.run == '' && ${split}`;
+  assert.equal(condition('bundle'), `!cancelled() && ${fresh}`);
+  assert.equal(condition('browser-result'), `always() && ${fresh}`);
+  assert.match(ciJob('browser-result'), /needs: \[reuse, bundle, browser\]/);
+  assert.match(ciJob('browser-result'), /SHARDS_RESULT: \$\{\{ needs\.browser\.result \}\}/);
+  // The verdict itself may never be optional.
+  assert.doesNotMatch(
+    ciJob('browser-result').split('name: Every browser test ran once and passed')[1],
+    /continue-on-error|if:/,
+  );
+});
+
+test('the matrix holds every shard, on hosted machines without secrets', () => {
+  const browser = ciJob('browser');
+  const shards = JSON.parse(browser.match(/shard: (\[.*\])/)[1]);
+  const count = Number(browser.match(/--shard-count (\d+)/)[1]);
+  assert.deepEqual(shards, Array.from({ length: count }, (_, i) => i + 1));
+  for (const job of [browser, ciJob('browser-result')]) {
+    assert.match(job, /^    runs-on: ubuntu-latest$/m);
+    assert.doesNotMatch(job, /secrets\./);
+  }
+});
