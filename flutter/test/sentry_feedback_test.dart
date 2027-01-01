@@ -31,7 +31,7 @@ void main() {
     expect(newSentryEventId(Random(1)), matches(RegExp(r'^[0-9a-f]{32}$')));
   });
 
-  test('the envelope has the three lines of a feedback', () {
+  test('the envelope has the three lines of an ordinary event', () {
     final dsn = parseSentryDsn('https://abc@o1.ingest.sentry.io/456')!;
     final lines = sentryFeedbackEnvelope(
       dsn: dsn,
@@ -46,11 +46,16 @@ void main() {
     expect(header['event_id'], 'e' * 32);
     expect(header['sent_at'], '2026-01-02T03:04:05.000Z');
     expect(header['dsn'], dsn.dsn);
-    expect(jsonDecode(lines[1]), {'type': 'feedback'});
+    expect(jsonDecode(lines[1]), {'type': 'event'});
     final event = jsonDecode(lines[2]) as Map;
     expect(event['platform'], 'other');
     expect(event['level'], 'info');
     expect(event['timestamp'], 1767323045);
+    expect(event['message'], 'Feedback: it broke');
+    expect(event['user'], {'email': 'a@b.co'});
+    expect(event['fingerprint'], ['feedback', 'e' * 32]);
+    expect(
+        event['tags'], {'feedback': 'flutter-ai-chat', 'soort': 'feedback'});
     expect(event['contexts']['feedback'], {
       'message': 'it broke',
       'contact_email': 'a@b.co',
@@ -67,8 +72,9 @@ void main() {
       eventId: 'e' * 32,
       now: DateTime.utc(2026),
     ).split('\n');
-    expect(jsonDecode(lines[2])['contexts']['feedback'],
-        isNot(contains('contact_email')));
+    final event = jsonDecode(lines[2]) as Map;
+    expect(event['contexts']['feedback'], isNot(contains('contact_email')));
+    expect(event, isNot(contains('user')));
   });
 
   test('it is posted to the envelope endpoint with the auth header', () async {

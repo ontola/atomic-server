@@ -36,9 +36,9 @@ A phone or push service that one of your users registers does get
 ## Error reporting (opt-in)
 
 AtomicServer can report crashes and `error`-level log events to a
-[Sentry](https://sentry.io) project (or a self-hosted Sentry). This is off by
-default: without a DSN no Sentry client is created and nothing leaves the
-machine. To enable it, set:
+[Sentry](https://sentry.io) project (or a self-hosted Sentry, or
+[GlitchTip](https://glitchtip.com)). This is off by default: without a DSN no
+Sentry client is created and nothing leaves the machine. To enable it, set:
 
 ```sh
 # Server-side: panics and error logs, with the HTTP request that caused them.

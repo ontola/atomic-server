@@ -88,9 +88,12 @@ jobs:
           config.write_text(''.join(k + '=' + escape(v) + '\n' for k, v in values.items()))
           config.chmod(0o600)
           PY
+      # Reports and feedback go to our own GlitchTip (speaks the Sentry protocol),
+      # the project of the web and desktop apps (the DSN is public, as in
+      # tauri-release.yml).
       - name: Build signed Play bundle
         working-directory: flutter
-        run: flutter build appbundle --release -Patomic.storeRelease=true --dart-define=ATOMIC_WEAR=true --dart-define-from-file=push.json --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432
+        run: flutter build appbundle --release -Patomic.storeRelease=true --dart-define=ATOMIC_WEAR=true --dart-define-from-file=push.json --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://71f68882033f4f7b81f13f38e16c4962@monitor.ontola.io/5
       - name: Verify signature and native page alignment
         run: |
           jarsigner -verify flutter/build/app/outputs/bundle/release/app-release.aab

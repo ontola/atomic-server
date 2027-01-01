@@ -26,7 +26,13 @@ String newSentryEventId([Random? random]) {
 }
 
 /// The envelope that carries one user feedback: three JSON lines (envelope
-/// header, item header, the feedback event).
+/// header, item header, the event).
+///
+/// An ordinary event, not a `feedback` item: GlitchTip accepts those but makes
+/// no issue of them, so nobody would see it. The fingerprint is unique, so each
+/// feedback is its own issue. The server may cut `message`; the full text is in
+/// the feedback context. Same shape as `submitFeedback` in the web app
+/// (`browser/data-browser/src/helpers/feedback.ts`).
 String sentryFeedbackEnvelope({
   required SentryDsn dsn,
   required String message,
@@ -42,12 +48,16 @@ String sentryFeedbackEnvelope({
       'sent_at': utc.toIso8601String(),
       'dsn': dsn.dsn,
     }),
-    jsonEncode({'type': 'feedback'}),
+    jsonEncode({'type': 'event'}),
     jsonEncode({
       'event_id': eventId,
       'timestamp': utc.millisecondsSinceEpoch / 1000,
       'platform': 'other',
       'level': 'info',
+      'message': 'Feedback: $message',
+      if (email != null && email.isNotEmpty) 'user': {'email': email},
+      'fingerprint': ['feedback', eventId],
+      'tags': {'feedback': source, 'soort': 'feedback'},
       'contexts': {
         'feedback': {
           'message': message,

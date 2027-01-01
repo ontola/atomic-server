@@ -43,7 +43,8 @@ const isVitest = process.env.VITEST === 'true';
 // back into a production build when you need to read a minified stack trace.
 const wantSourcemaps = process.env.SOURCEMAP === '1';
 
-// Readable stack traces in Sentry without shipping the maps. With a token, the
+// Readable stack traces in GlitchTip (our own server, which speaks the Sentry
+// protocol) without shipping the maps. With an auth token of GlitchTip, the
 // build writes hidden source maps (no `sourceMappingURL` comment), uploads them
 // under the release the SDK reports, and deletes them, so the dist stays as
 // small as above. Without a token, nothing changes. Add `SENTRY_AUTH_TOKEN`
@@ -129,13 +130,14 @@ export default defineConfig(({ mode }) => {
     process.env.VITE_MANAGED_PORTAL_URL = 'https://atomic.place';
   }
 
-  // Feedback needs a Sentry DSN, and the desktop app is not served by a node
-  // that could inject one, so "Send feedback" would be greyed out. The DSN is
-  // public (it only allows sending). A dev app reports as its own environment,
+  // Feedback needs a DSN, and the desktop app is not served by a node that
+  // could inject one, so "Send feedback" would be hidden. This is the one of our
+  // own GlitchTip, which speaks the Sentry protocol. The DSN is public (it only
+  // allows sending). A dev app reports as its own environment,
   // apart from released builds.
   if (isTauri && !process.env.VITE_SENTRY_DSN && !env.VITE_SENTRY_DSN) {
     process.env.VITE_SENTRY_DSN =
-      'https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432';
+      'https://71f68882033f4f7b81f13f38e16c4962@monitor.ontola.io/5';
 
     if (!process.env.VITE_SENTRY_ENVIRONMENT && !env.VITE_SENTRY_ENVIRONMENT) {
       process.env.VITE_SENTRY_ENVIRONMENT =
@@ -627,9 +629,9 @@ export default defineConfig(({ mode }) => {
       !isVitest && prismjs(prismjsOptions),
       uploadSourcemaps &&
         sentryVitePlugin({
-          org: 'ontola-eu',
+          org: 'ontola',
           project: 'atomic-browser',
-          url: 'https://de.sentry.io',
+          url: 'https://monitor.ontola.io',
           authToken: process.env.SENTRY_AUTH_TOKEN,
           telemetry: false,
           // Must equal the `release` that `initSentry` passes to the SDK.
@@ -643,7 +645,7 @@ export default defineConfig(({ mode }) => {
               ? undefined
               : [`${isTauri ? 'dist-tauri' : 'dist'}/**/*.map`],
           },
-          // A Sentry outage must not fail a deploy.
+          // A GlitchTip outage must not fail a deploy.
           errorHandler: err => {
             console.warn(`[sentry] source map upload failed: ${err.message}`);
           },

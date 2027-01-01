@@ -12096,12 +12096,12 @@ msgid "HTTP {0} from {1}"
 msgstr "HTTP {0} von {1}"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Technical details about your setup (app version, server address and status) are attached. Remove private information before sending."
-msgstr "Mit „Bericht senden“ teilst du den geprüften Chattext, Fehlermeldungen und deine optionale Beschreibung und E-Mail über Sentry mit dem Atomic-Team. Anhänge, Werkzeugnutzdaten und Denkprozesse werden nicht mitgesendet. Technische Angaben zu deiner Einrichtung (App-Version, Serveradresse und -status) werden angehängt. Entferne private Informationen vor dem Senden."
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Technical details about your setup (app version, server address and status) are attached. Remove private information before sending."
+msgstr "Mit „Bericht senden“ teilst du den geprüften Chattext, Fehlermeldungen und deine optionale Beschreibung und E-Mail mit dem Atomic-Team. Anhänge, Werkzeugnutzdaten und Denkprozesse werden nicht mitgesendet. Technische Angaben zu deiner Einrichtung (App-Version, Serveradresse und -status) werden angehängt. Entferne private Informationen vor dem Senden."
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status). Please leave out private workspace content."
-msgstr "Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und optionale E-Mail werden über Sentry an das Atomic-Team gesendet, zusammen mit technischen Angaben zu deiner Einrichtung (App-Version, Serveradresse und -status). Bitte lasse private Inhalte aus deinem Arbeitsbereich weg."
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with technical details about your setup (app version, server address and status). Please leave out private workspace content."
+msgstr "Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und optionale E-Mail werden an das Atomic-Team gesendet, zusammen mit technischen Angaben zu deiner Einrichtung (App-Version, Serveradresse und -status). Bitte lasse private Inhalte aus deinem Arbeitsbereich weg."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "# backup object could not be read"
@@ -17566,8 +17566,8 @@ msgid "Report comment"
 msgstr "Kommentar melden"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status)."
-msgstr "Sag uns, was an diesem Kommentar nicht stimmt. Der Text unten und deine optionale E-Mail-Adresse gehen über Sentry an das Atomic-Team, mit technischen Angaben zu deiner Installation (App-Version, Serveradresse und Status)."
+msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team, with technical details about your setup (app version, server address and status)."
+msgstr "Sag uns, was an diesem Kommentar nicht stimmt. Der Text unten und deine optionale E-Mail-Adresse gehen an das Atomic-Team, mit technischen Angaben zu deiner Installation (App-Version, Serveradresse und Status)."
 
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Comment from a blocked person"

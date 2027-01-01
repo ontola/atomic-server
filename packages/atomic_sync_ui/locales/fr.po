@@ -2094,8 +2094,8 @@ msgid "Loading…"
 msgstr "Chargement…"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
-msgstr "Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l'équipe Atomic via Sentry. N'incluez pas de contenu privé."
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content."
+msgstr "Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l'équipe Atomic. N'incluez pas de contenu privé."
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Thank you. Your feedback has been received."
@@ -2455,8 +2455,8 @@ msgid "Block"
 msgstr "Bloquer"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send."
-msgstr "Le texte ci-dessous est envoyé à l'équipe Atomic via Sentry, même si la discussion est chiffrée. Rien n'est envoyé avant que vous n'appuyiez sur Envoyer."
+msgid "The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "Le texte ci-dessous est envoyé à l'équipe Atomic, même si la discussion est chiffrée. Rien n'est envoyé avant que vous n'appuyiez sur Envoyer."
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Thank you. Your report has been sent."
@@ -2520,8 +2520,8 @@ msgid "Report AI chat"
 msgstr "Signaler une discussion avec l’IA"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
-msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
-msgstr "Envoyer le signalement partage le texte relu de la discussion, les messages d'erreur, ainsi que votre description et votre e-mail facultatifs avec l'équipe Atomic via Sentry. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l'envoi."
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Envoyer le signalement partage le texte relu de la discussion, les messages d'erreur, ainsi que votre description et votre e-mail facultatifs avec l'équipe Atomic. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l'envoi."
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Thank you. Your AI chat report has been sent."

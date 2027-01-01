@@ -5,7 +5,7 @@ import 'assistant_api.dart';
 import 'send_to_team_dialog.dart';
 
 /// "Send feedback", as the web app's sidebar has it (`useFeedbackDialog`): a
-/// message and an optional email, sent to the team through Sentry with
+/// message and an optional email, sent to the team with
 /// [AssistantApi.sendFeedback]. [source] says where it was opened.
 Future<void> showFeedbackDialog(BuildContext context,
         {required AssistantApi api, String source = 'app'}) =>
@@ -45,7 +45,7 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
         source: widget.source,
         title: t('Send feedback'),
         intro: t(
-            'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.'),
+            'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.'),
         sent: t('Thank you. Your feedback has been received.'),
         unavailable: t(
             'Feedback reporting is unavailable on this installation. Email info@ontola.io.'),

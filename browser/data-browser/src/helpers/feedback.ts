@@ -1,23 +1,94 @@
 // @wc-ignore-file
 import * as Sentry from '@sentry/react';
 
+/** The tag that marks an event as feedback; its value says where it was written. */
+const FEEDBACK_TAG = 'feedback';
+
+/** As long as the SDK's own `sendFeedback` waits for an answer. */
+const SEND_TIMEOUT_MS = 30_000;
+
+/** Whether an event is something a person wrote, not something that broke. */
+export function isFeedbackEvent(event: Sentry.Event | undefined): boolean {
+  return event?.tags?.[FEEDBACK_TAG] !== undefined;
+}
+
+/**
+ * Sends feedback and resolves with its event id once the server accepted it.
+ * Rejects when it was refused, could not be sent, or was not answered in time,
+ * so the form can keep the text.
+ *
+ * Sent as an ordinary event, not with the SDK's `sendFeedback`: GlitchTip
+ * accepts a `feedback` item but makes no issue of it, so nobody would see it.
+ */
 export async function submitFeedback(
   message: string,
   email: string,
   source = 'sidebar',
 ): Promise<string> {
-  if (!message.trim()) throw new Error('Feedback is empty');
-  if (!Sentry.isEnabled()) throw new Error('Feedback reporting is unavailable');
+  const text = message.trim();
+  const contactEmail = email.trim();
+  const client = Sentry.getClient();
 
-  return Sentry.sendFeedback(
-    {
-      message: message.trim(),
-      email: email.trim() || undefined,
-      url: '',
-      source,
-    },
-    { includeReplay: false },
-  );
+  if (!text) throw new Error('Feedback is empty');
+
+  if (!client || !Sentry.isEnabled())
+    throw new Error('Feedback reporting is unavailable');
+
+  const eventId = Sentry.withScope(scope => {
+    // Scope processors run after the SDK's own. Filling the event in here keeps
+    // the InboundFilters and Dedupe integrations, which judge errors by their
+    // message, from silently dropping what a person wrote.
+    scope.addEventProcessor(event => {
+      // The prefix tells feedback from errors in a list of issues and in mails.
+      event.message = `Feedback: ${text}`;
+      // One issue per feedback, also for the same words twice.
+      event.fingerprint = [FEEDBACK_TAG, event.event_id ?? crypto.randomUUID()];
+      // Only what the person typed in the form; next to the anonymous id.
+      if (contactEmail) event.user = { ...event.user, email: contactEmail };
+
+      // HttpContext adds the page URL and the referrer. Of those, only the
+      // browser's name is a setup detail.
+      const userAgent = event.request?.headers?.['User-Agent'];
+      event.request = userAgent
+        ? { headers: { 'User-Agent': userAgent } }
+        : undefined;
+
+      return event;
+    });
+
+    return Sentry.captureEvent({
+      level: 'info',
+      // `soort` is the same on feedback from all Ontola apps.
+      tags: { [FEEDBACK_TAG]: source, soort: 'feedback' },
+      // The server cuts the title and the message; this is the full text.
+      contexts: {
+        feedback: {
+          message: text,
+          contact_email: contactEmail || undefined,
+          source,
+        },
+      },
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      stopListening();
+      reject(new Error('Feedback was not answered in time'));
+    }, SEND_TIMEOUT_MS);
+
+    const stopListening = client.on('afterSendEvent', (event, response) => {
+      if (event.event_id !== eventId) return;
+
+      clearTimeout(timeout);
+      stopListening();
+
+      const status = response?.statusCode ?? 0;
+
+      if (status >= 200 && status < 300) resolve(eventId);
+      else reject(new Error('Feedback could not be sent'));
+    });
+  });
 }
 
 /** Prefill a report without attaching a stack trace or the current resource URL. */
@@ -36,7 +107,7 @@ const MAX_MAILTO_BODY = 1800;
 
 /**
  * A mailto link with the unsent feedback filled in, for when sending through
- * Sentry fails (an ad blocker that blocks sentry.io, for instance).
+ * the app fails (an ad blocker that blocks error reporting, for instance).
  */
 export function feedbackMailto(subject: string, body: string): string {
   const text = body.trim();

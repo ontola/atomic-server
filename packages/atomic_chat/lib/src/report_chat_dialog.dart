@@ -120,7 +120,7 @@ class _ReportChatDialogState extends State<ReportChatDialog> {
         source: 'ai-chat',
         title: t('Report AI chat'),
         intro: t(
-            'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.'),
+            'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.'),
         sent: t('Thank you. Your AI chat report has been sent.'),
         unavailable: t(
             'Feedback reporting is unavailable on this installation. You can copy the report instead.'),

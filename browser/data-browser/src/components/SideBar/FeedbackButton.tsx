@@ -130,16 +130,15 @@ export function useFeedbackDialog({
             {reportComment ? (
               <p>
                 Tell us what is wrong with this comment. The text below and your
-                optional email go to the Atomic team through Sentry, with
-                technical details about your setup (app version, server address
-                and status).
+                optional email go to the Atomic team, with technical details
+                about your setup (app version, server address and status).
               </p>
             ) : (
               <p>
                 Report a bug or suggest an improvement. Your message and
-                optional email go to the Atomic team through Sentry, with
-                technical details about your setup (app version, server address
-                and status). Please leave out private workspace content.
+                optional email go to the Atomic team, with technical details
+                about your setup (app version, server address and status).
+                Please leave out private workspace content.
               </p>
             )}
             <label htmlFor={messageId}>
