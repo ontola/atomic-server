@@ -917,7 +917,7 @@ function pick(wanted, named) {
           ...found[n - 1],
           note:
             found.length > 1 && nth === '1'
-              ? `the first of ${found.length} with this label`
+              ? `the first of ${found.length} with this label; "${label} (2)" is the second`
               : undefined,
         };
 
@@ -1041,8 +1041,17 @@ function findField(into) {
     `${into === undefined ? 'say with `into` which field' : `there is no field "${into}"`}. ${listed(
       'The fields:',
       all.map(each => each.label),
-    )}`,
+    )}${into === undefined ? '' : `. ${notOpenYet()}`}`,
   );
+}
+
+/** A model types into a form before it opens it. */
+function notOpenYet() {
+  const buttons = [...within().querySelectorAll(BUTTONS)]
+    .filter(each => isShown(each) && isUsable(each))
+    .map(labelOf);
+
+  return `Does a button open the form it is in? Press that first. ${listed('The buttons:', buttons)}`;
 }
 
 function textWithoutFields(label) {

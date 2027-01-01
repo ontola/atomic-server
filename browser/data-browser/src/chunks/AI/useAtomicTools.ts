@@ -187,6 +187,18 @@ const PARENT_OF_TABLE =
   'Subject of the app, folder or drive to create it in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, else to the drive.';
 
 /** One column of a table, in the compact vocabulary `create_table` uses. */
+/** A list that a smaller model may send as the JSON of it. */
+const listOf = <T extends z.ZodType>(item: T) =>
+  z.preprocess(given => {
+    if (typeof given !== 'string') return given;
+
+    try {
+      return JSON.parse(given) as unknown;
+    } catch {
+      return given;
+    }
+  }, z.array(item));
+
 const columnSchema = z.object({
   name: z.string(),
   type: z
@@ -1359,8 +1371,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             .describe(
               'The complete module, exporting `view({root, store})`. Not together with `edits`.',
             ),
-          edits: z
-            .array(z.object({ old: z.string(), new: z.string() }))
+          edits: listOf(z.object({ old: z.string(), new: z.string() }))
             .optional()
             .describe(
               'Replacements in the current source, applied in order, all or none. `old` is copied exactly and occurs once.',
@@ -1416,40 +1427,38 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
           'Use an app as a person would, without the user\'s data or rows of an earlier try. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app.'),
-          steps: z
-            .array(
-              // Loose: `appTrySteps.js` knows what a model means with "click".
-              z.looseObject({
-                press: z
-                  .string()
-                  .optional()
-                  .describe('Label of a button; "Save (2)" is the second.'),
-                type: z.coerce.string().optional(),
-                // With `"type": "text"`: a model means the kind of field.
-                text: z.coerce.string().optional(),
-                into: z
-                  .string()
-                  .optional()
-                  .describe('With `type`: label of the field.'),
-                key: z.string().optional().describe('Like "Enter" or "a".'),
-                drag: z
-                  .string()
-                  .optional()
-                  .describe('What to drag; "canvas" for a stroke on it.'),
-                to: z.string().optional().describe('With `drag`: onto what.'),
-                wait: z.coerce
-                  .number()
-                  .min(0)
-                  .optional()
-                  .describe('Seconds to skip, for a timer.'),
-                see: z.coerce
-                  .string()
-                  .optional()
-                  .describe('Text that must be there.'),
-                reopen: z.boolean().optional().describe('Open it again.'),
-              }),
-            )
-            .describe('In order, one action each, at most 40.'),
+          steps: listOf(
+            // Loose: `appTrySteps.js` knows what a model means with "click".
+            z.looseObject({
+              press: z
+                .string()
+                .optional()
+                .describe('Label of a button; "Save (2)" is the second.'),
+              type: z.coerce.string().optional(),
+              // With `"type": "text"`: a model means the kind of field.
+              text: z.coerce.string().optional(),
+              into: z
+                .string()
+                .optional()
+                .describe('With `type`: label of the field.'),
+              key: z.string().optional().describe('Like "Enter" or "a".'),
+              drag: z
+                .string()
+                .optional()
+                .describe('What to drag; "canvas" for a stroke on it.'),
+              to: z.string().optional().describe('With `drag`: onto what.'),
+              wait: z.coerce
+                .number()
+                .min(0)
+                .optional()
+                .describe('Seconds to skip, for a timer.'),
+              see: z.coerce
+                .string()
+                .optional()
+                .describe('Text that must be there.'),
+              reopen: z.boolean().optional().describe('Open it again.'),
+            }),
+          ).describe('In order, one action each, at most 40.'),
         }),
         execute: async ({ app: reference, steps }, { abortSignal }) => {
           try {
@@ -1467,8 +1476,13 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             if (report.tried === 'ok') {
               failedTries.passed(app);
               const notSeen = lastPass.note(app);
+              const again = lastPass.again(app);
 
-              return { ...report, ...(notSeen ? { notSeen } : {}) };
+              return {
+                ...report,
+                ...(notSeen ? { notSeen } : {}),
+                ...(again ? { again } : {}),
+              };
             }
 
             if (report.tried !== 'failed') return { ...report };

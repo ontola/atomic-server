@@ -431,7 +431,7 @@ const OTHER_NAMES = {
 
 /** A step by the names used here, where only one thing can be meant. */
 function named(given) {
-  const step = chosen({ ...given });
+  const step = chosen(withoutKind({ ...given }));
 
   for (const [name, others] of Object.entries(OTHER_NAMES))
     for (const other of others) {
@@ -454,6 +454,22 @@ function named(given) {
       ? { ...rest, see: text }
       : rest;
 }
+
+/** `{ "type": "select", "into": "Kind", "value": "Soup" }`, where `type` is the
+ *  kind of field. */
+function withoutKind(step) {
+  if (!KINDS.test(step.type) || step.into === undefined) return step;
+  const text = ['option', 'value', 'select', 'choose', 'text'].find(
+    each => step[each] !== undefined,
+  );
+  if (!text) return step;
+  const { [text]: type, ...rest } = step;
+
+  return { ...rest, type: String(type) };
+}
+
+const KINDS =
+  /^(select|dropdown|option|text|number|date|time|checkbox|input)$/i;
 
 /** `{ "select": "Kind", "option": "Soup" }`, which names the field first. */
 function chosen(step) {

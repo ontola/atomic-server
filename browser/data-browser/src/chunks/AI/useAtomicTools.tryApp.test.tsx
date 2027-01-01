@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
+import { asSchema } from 'ai';
 import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Store, StoreContext } from '@tomic/react';
@@ -110,4 +111,12 @@ it('says that trying the same code again does not help, until it changes', async
   };
   const input = { app: 'atomic:app', steps: [{ click: 'Save' }, {}] };
   expect(inputSchema.parse(input)).toEqual(input);
+  // A list that came as the JSON of it is still a list, and is asked for as one.
+  const asText = { ...input, steps: JSON.stringify(input.steps) };
+  expect(inputSchema.parse(asText)).toEqual(input);
+  expect(() => inputSchema.parse({ ...input, steps: '[{' })).toThrow();
+  expect(await asSchema(inputSchema as never).jsonSchema).toMatchObject({
+    required: ['app', 'steps'],
+    properties: { steps: { type: 'array' } },
+  });
 });

@@ -500,6 +500,8 @@ describe('AppTry', () => {
       { click: 'New' },
       { select: 'Soup', into: 'Kind' },
       { type: 'text', text: 'Oma' },
+      { type: 'select', into: 'Kind', value: 'Fish' },
+      { type: 'select', into: 'Search' },
       { reopen: false },
       { reload: true },
       { text: 'Oma' },
@@ -516,12 +518,14 @@ describe('AppTry', () => {
         { press: 'New' },
         { type: 'Soup', into: 'Kind' },
         { type: 'Oma' },
+        { type: 'Fish', into: 'Kind' },
+        { type: 'select', into: 'Search' },
       ]),
     );
-    expect(report.steps.slice(3)).toEqual([
-      '4. nothing: it says nothing to do, so it was skipped',
-      '5. reopen: done',
-      '6. see "Oma": there',
+    expect(report.steps.slice(5)).toEqual([
+      '6. nothing: it says nothing to do, so it was skipped',
+      '7. reopen: done',
+      '8. see "Oma": there',
     ]);
   });
 });
