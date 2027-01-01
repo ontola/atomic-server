@@ -719,6 +719,8 @@ interface SendChatMessageOptions {
   /** Additional classes besides Message (e.g. FollowEvent for
    *  follow-session trail entries, which render as compact system lines). */
   extraClasses?: string[];
+  /** When it happened, ms. Defaults to now. */
+  at?: number;
 }
 
 /**
@@ -728,13 +730,14 @@ interface SendChatMessageOptions {
  */
 export async function sendChatMessage(
   store: Store,
-  { parent, text, about, replyTo, extraClasses }: SendChatMessageOptions,
+  { parent, text, about, replyTo, extraClasses, at }: SendChatMessageOptions,
 ) {
   await sendLogEntry(store, {
     parent,
     text,
     about,
     replyTo,
+    at,
     kind: extraClasses?.includes(dataBrowser.classes.followEvent)
       ? dataBrowser.classes.followEvent
       : undefined,

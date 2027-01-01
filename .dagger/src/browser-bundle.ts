@@ -11,7 +11,8 @@ export type BrowserBundleManifest = {
   files: {
     'atomic-server-binary': string;
     'client.oci.tar': string;
-    'checks.oci.tar': string;
+    /** `null`: deliberately built without, for workers that run only browser shards. */
+    'checks.oci.tar': string | null;
     'test-inventory.json': string;
   };
 };
@@ -63,6 +64,7 @@ export function validateBrowserManifest(
     pnpmVersion: string;
     playwrightVersion: string;
   },
+  requireChecks = true,
 ): BrowserBundleManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Invalid browser bundle manifest');
@@ -93,7 +95,15 @@ export function validateBrowserManifest(
   }
   validateBundleHash(manifest.files['atomic-server-binary']);
   validateBundleHash(manifest.files['client.oci.tar']);
-  validateBundleHash(manifest.files['checks.oci.tar']);
+  const checks = manifest.files['checks.oci.tar'];
+  // Only an explicit null means "not built"; a missing hash is a broken bundle.
+  if (checks === null) {
+    if (requireChecks) {
+      throw new Error('Browser bundle was built without checks.oci.tar');
+    }
+  } else {
+    validateBundleHash(checks);
+  }
   validateBundleHash(manifest.files['test-inventory.json']);
   return manifest;
 }

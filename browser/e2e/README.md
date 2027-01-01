@@ -57,7 +57,8 @@ Dagger owns isolated server shards and shared container builds. Its `ci` and
 `end-to-end` commands accept `--playwright-workers`, `--playwright-shards`,
 `--playwright-retries=0` and optional `--playwright-clone-sessions`. Mancave's CI
 budget remains 4 shards × 2 workers; hosted uses 2 × 1. Other CI jobs share the
-host. Check Pick runner: repository overrides may force hosted even when Mancave
+host. A full run there uses 8 GitHub-hosted machines × 2 workers instead
+(`main-ci.yml`). Check Pick runner: repository overrides may force hosted even when Mancave
 is online. High-worker reliability remains unvalidated. See
 [`planning/e2e-concurrency.md`](../../planning/e2e-concurrency.md).
 
