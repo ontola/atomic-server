@@ -75,7 +75,8 @@ Keep existing app data if Android reports a signing conflict.
 10. Uninstall the watch app and open the **My tasks** page on the phone. A line
     under the filters offers to install the app on the watch. The Play Store has
     no page for a debug build, so try **Install** itself with the phone app from
-    Google Play, on a watch whose account may install the app.
+    Google Play, on a watch whose account may install the app. Close the line:
+    the User page still has **Install on watch**.
 
 ## How it works
 
@@ -195,8 +196,10 @@ while a connected watch lacks it. The watch app names the capability
 `atomic_tasks_watch` in [`wear.xml`](app/src/main/res/values/wear.xml), which Play
 services only shows to a phone app with the same ID and signature. The button
 opens `market://details` on the watch with `RemoteActivityHelper`. The phone looks
-again each time its app resumes, and never after the line was hidden. A watch app
-from before this capability counts as missing until it is updated.
+again each time its app resumes, and never after the line was hidden. The User
+page keeps an **Install on watch** row under **This device** for as long as the
+watch lacks the app, also after that. A watch app from before this capability
+counts as missing until it is updated.
 
 The watch does not calculate when a routine repeats. A new day's routine
 appears once the phone has published that day's list.
@@ -213,7 +216,7 @@ this, see [PLAY.md](../android/PLAY.md#watch-app).
 ## Tests
 
 ```sh
-flutter test test/watch_tasks_test.dart test/new_task_ai_test.dart test/background_sync_test.dart test/watch_offer_test.dart
+flutter test test/watch_tasks_test.dart test/new_task_ai_test.dart test/background_sync_test.dart test/watch_offer_test.dart test/screens/sync_screen_test.dart
 ./android/gradlew -p wear :app:testDebugUnitTest :app:lintDebug
 ```
 

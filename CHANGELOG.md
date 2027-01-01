@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Wear OS tasks app: "Speak in", at the bottom of the list, sets the language in which you say a new task, for a watch that is set to another language than the one you speak.
+- Flutter app on Android: the User page has an **Install on watch** row under **This device** while your Wear OS watch doesn't have the tasks app, also after you closed the line about it on My tasks.
 - Rust library and Flutter package, shared vault (experiment): a writer whose right to write the drive is taken away is out at the owner's next sync, on any of the owner's devices, before there is a new key. A copied or restored database keeps every edit, and an interrupted upload is finished without a new pairing. Who takes part follows the drive's own list of writers, and what a failed sync left behind goes along with the next one.
 - The due date field of a task in Safari no longer saves a year you are still typing: "20" and Enter used to give the task the year 0020. Enter now keeps the field open, and leaving it keeps the old date. A day picked in a calendar you opened with the space bar is saved right away, and a due date in another year shows that year ("Due 31 Mar 2028") wherever a due date is shown, such as on an assigned comment and in My tasks.
 - Flutter app: a drive you make in the app is backed up to Cloud Vault by itself when your private drive is. Before, you had to turn that on for every new drive. You can still turn it off per drive.

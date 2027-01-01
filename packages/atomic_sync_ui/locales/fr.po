@@ -1021,6 +1021,22 @@ msgid "Remove this device's data"
 msgstr "Supprimer les données de cet appareil"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Install on watch"
+msgstr "Installer sur la montre"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Tick off tasks on your watch"
+msgstr "Cochez vos tâches sur votre montre"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Look at your watch to finish installing."
+msgstr "Regardez votre montre pour terminer l’installation."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "That did not work: is your watch on?"
+msgstr "Cela n’a pas fonctionné : votre montre est-elle allumée ?"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Provider, credits, model and usage"
 msgstr "Fournisseur, crédits, modèle et utilisation"
 

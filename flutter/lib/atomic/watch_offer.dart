@@ -4,8 +4,9 @@ import 'package:wear_sync/wear_sync.dart';
 
 import 'watch_tasks.dart';
 
-/// What the line on the My tasks page (`WatchOffer.tsx`) asks: whether a
-/// connected watch lacks the watch app, and to open the Play Store there.
+/// Whether a connected watch lacks the watch app, and opening the Play Store
+/// there: for the line on the My tasks page (`WatchOffer.tsx`) and the row on
+/// the User page, which stays when that line is hidden.
 class WatchOffer {
   WatchOffer({this.wear = const WearSync(), bool? enabled})
       : enabled = enabled ?? WatchTasks.supported;
@@ -19,8 +20,6 @@ class WatchOffer {
   Future<bool> needsApp() async {
     if (!enabled) return false;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(hiddenKey) ?? false) return false;
       return (await wear.watchesWithoutApp()).isNotEmpty;
     } catch (e) {
       // No Play services, or no app for a watch on this phone.
@@ -43,6 +42,14 @@ class WatchOffer {
     }
   }
 
+  /// Whether the line on the My tasks page shows.
+  Future<bool> showsLine() async {
+    if (!enabled) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return !(prefs.getBool(hiddenKey) ?? false) && await needsApp();
+  }
+
+  /// Hides that line for good.
   Future<void> hide() async =>
       (await SharedPreferences.getInstance()).setBool(hiddenKey, true);
 }
