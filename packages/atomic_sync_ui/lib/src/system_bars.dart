@@ -58,3 +58,24 @@ class AtomicSystemBars extends StatelessWidget {
     );
   }
 }
+
+/// [showDialog] with readable system bars: the dialog's dark scrim also lies
+/// behind them, where the dark buttons of a light theme cannot be seen.
+Future<T?> showAtomicDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) =>
+    showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      // The region must reach the edges of the screen; the content must not.
+      useSafeArea: false,
+      builder: (context) => AtomicSystemBars(
+        brightness: Brightness.dark,
+        // For Android before 15, which paints the bar in this colour itself.
+        navigationBarColor: Color.alphaBlend(
+            Colors.black54, Theme.of(context).colorScheme.surface),
+        child: SafeArea(child: Builder(builder: builder)),
+      ),
+    );

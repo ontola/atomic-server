@@ -13,6 +13,7 @@ import {
   CacheVolume,
 } from '@dagger.io/dagger';
 import { overrideE2eBudget } from './e2e-budget';
+import { condenseErrorContext } from './error-context';
 import {
   BROWSER_BUNDLE_PLATFORM,
   BROWSER_SOURCE_FINGERPRINT_VERSION,
@@ -322,6 +323,9 @@ const E2E_TIMING_SUMMARY = [
  */
 const E2E_SHARD_WEIGHTS: Record<number, string> = {
   4: '118:143:155:114',
+  // The full run on GitHub-hosted machines, from the test times of run
+  // 53130282213: equal seconds per machine.
+  8: '86:96:85:77:111:66:86:56',
 };
 
 /**
@@ -354,25 +358,10 @@ function e2eShardRunScript(
   );
 }
 
-/**
- * Trim a Playwright `error-context.md` to the part worth reading in a CI log.
- *
- * The file leads with ~2.5k characters of breadcrumbs, sidebar and app menu —
- * identical on every failure — and only then reaches the `main` region where
- * the grid, board or form under test lives. A flat head-truncation therefore
- * spends its whole budget on boilerplate and cuts off exactly the part that
- * explains the failure.
- */
-function condenseErrorContext(body: string): string {
-  const details = body.match(/# Error details\s*```\n([\s\S]{0,900}?)```/);
-  const main = body.indexOf('- main:');
-  const region =
-    main === -1 ? body.slice(-2500) : body.slice(main, main + 2500);
-
-  return `${details ? details[1].trim() : ''}\n\n${region}`;
-}
-
 const HOST_PROFILES: Record<HostProfile, HostKnobs> = {
+  // The browser widths are for light runs and direct calls: main-ci.yml runs the
+  // full suite elsewhere, through `browserShard`.
+  //
   // Four browser workers total, one per shard/server. At eight, full develop
   // runs repeatedly exhausted settings-save and app-creation waits while the
   // same journeys passed in focused runs. The full local suite also passed
@@ -843,6 +832,12 @@ export class AtomicServer {
     @argument() sequential: boolean = false,
     /** Return the tested image digests from this same Dagger session. */
     @argument() recordEnvironment = false,
+    /**
+     * Leave out `endToEnd`. Only for a workflow that runs every browser test
+     * itself and gates on them: main-ci.yml's `browser` and `browser-result`
+     * jobs. Off by default, so omitting the flag cannot shrink a gate.
+     */
+    @argument() skipEndToEnd = false,
   ): Promise<string> {
     this.hostProfile = resolveHostProfile(hostProfile);
     this.hostKnobs = HOST_PROFILES[this.hostProfile];
@@ -876,8 +871,9 @@ export class AtomicServer {
     const jobs = {
       docsPublish: () => this.docsPublish(netlifyAuthToken, publishDocs),
       typedocPublish: () => this.typedocPublish(netlifyAuthToken, publishDocs),
-      endToEnd: () =>
-        this.endToEnd(
+      endToEnd: async () => {
+        if (skipEndToEnd) return;
+        await this.endToEnd(
           netlifyAuthToken,
           playwrightMode,
           playwrightWorkers,
@@ -886,7 +882,8 @@ export class AtomicServer {
           '',
           playwrightCloneSessions,
           resultsKey,
-        ),
+        );
+      },
       jsTest: () => this.jsTest(),
       jsTestIntegration: () => this.jsTestIntegration(),
       flutterTest: () => this.flutterTest(),
@@ -2316,6 +2313,9 @@ export class AtomicServer {
       // scope only strips `atomic-server`'s own defaults — other members
       // don't define a `light` feature and are unaffected.
       //
+      // `atomic_lib/webrtc`: the direct sync with browsers. Only the desktop
+      // and Flutter apps turn it on, and neither is in this run.
+      //
       // `--build-jobs` / `--test-threads` / `--retries`: from
       // `--host-profile` (mancave hot / hosted quiet), with an optional
       // per-invocation test-thread override. The toml still caps `it` at 2
@@ -2340,7 +2340,7 @@ export class AtomicServer {
           'mv -f "$STAGE/cargo-nextest" "$BIN_DIR/cargo-nextest" && ' +
           'rm -rf "$STAGE"; fi && ' +
           'cargo nextest run --no-fail-fast --locked --workspace --exclude atomic-server-tauri ' +
-          '--no-default-features --features light,wasm-plugins ' +
+          '--no-default-features --features light,wasm-plugins,atomic_lib/webrtc ' +
           `--build-jobs ${this.cappedBuildJobs(this.hostKnobs.nextestBuildJobs)} ` +
           `--test-threads ${threads} ` +
           `--retries ${this.hostKnobs.nextestRetries}`,
@@ -2378,7 +2378,7 @@ export class AtomicServer {
         '--all-targets',
         '--no-default-features',
         '--features',
-        'light,wasm-plugins',
+        'light,wasm-plugins,atomic_lib/webrtc',
       ])
       // The minimal `light` server, without the plugin runtime: catches code
       // that uses `wasm-plugins`-gated modules or `AppState` fields without
@@ -2907,6 +2907,11 @@ export class AtomicServer {
   @func()
   async prepareBrowserBundle(
     @argument() sourceCommit: string,
+    /**
+     * `false` leaves out checks.oci.tar, which only `bundleCheck` reads. The
+     * manifest then says so, and only browser shards accept such a bundle.
+     */
+    @argument() includeChecks: boolean = true,
   ): Promise<Directory> {
     validateBundleCommit(sourceCommit);
     await this.requireBrowserBundlePlatform();
@@ -2915,11 +2920,13 @@ export class AtomicServer {
     // invocation. The check workspace keeps the normal production flags.
     const wasm = this.wasmBuild();
     this.bundleWasm = wasm;
-    const checks = this.jsBuild(false)
-      .withDirectory('/lib/defaults', this.source.directory('lib/defaults'))
-      .withDirectory('/atomic-ci/wasm/pkg', wasm)
-      .withoutMount('/app/.pnpm-store');
-    const checksArchive = checks.asTarball();
+    const checksArchive = includeChecks
+      ? this.jsBuild(false)
+          .withDirectory('/lib/defaults', this.source.directory('lib/defaults'))
+          .withDirectory('/atomic-ci/wasm/pkg', wasm)
+          .withoutMount('/app/.pnpm-store')
+          .asTarball()
+      : null;
 
     // No service or browser execution is captured in the portable client.
     const base = this.e2eBaseContainer();
@@ -2954,7 +2961,7 @@ export class AtomicServer {
       this.browserArtifactHash(binary),
       this.browserArtifactHash(archive),
       this.browserArtifactHash(inventory),
-      this.browserArtifactHash(checksArchive),
+      checksArchive ? this.browserArtifactHash(checksArchive) : null,
     ]).finally(() => {
       this.bundleWasm = undefined;
     });
@@ -2974,13 +2981,16 @@ export class AtomicServer {
         'test-inventory.json': inventoryHash,
       },
     };
-    return dag
+    const bundle = dag
       .directory()
       .withFile('atomic-server-binary', binary)
       .withFile('client.oci.tar', archive)
-      .withFile('checks.oci.tar', checksArchive)
       .withFile('test-inventory.json', inventory)
       .withNewFile('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+
+    return checksArchive
+      ? bundle.withFile('checks.oci.tar', checksArchive)
+      : bundle;
   }
 
   /** Shared validation constructs no build and imports no executable image. */
@@ -2988,6 +2998,8 @@ export class AtomicServer {
     bundle: Directory,
     expectedCommit: string,
     manifestSha256: string,
+    /** Browser shards never read checks.oci.tar, so they take a bundle without. */
+    requireChecks = true,
   ): Promise<BrowserBundleManifest> {
     validateBundleCommit(expectedCommit);
     validateBundleHash(manifestSha256);
@@ -3007,6 +3019,7 @@ export class AtomicServer {
         pnpmVersion: PNPM_VERSION,
         playwrightVersion: PLAYWRIGHT_PACKAGE_VERSION,
       },
+      requireChecks,
     );
     for (const name of [
       'atomic-server-binary',
@@ -3014,6 +3027,7 @@ export class AtomicServer {
       'checks.oci.tar',
       'test-inventory.json',
     ] as const) {
+      if (manifest.files[name] === null) continue;
       if (
         (await this.browserArtifactHash(bundle.file(name))) !==
         manifest.files[name]
@@ -3126,6 +3140,7 @@ export class AtomicServer {
       bundle,
       expectedCommit,
       manifestSha256,
+      false,
     );
     this.e2eRun = {
       shardCount,

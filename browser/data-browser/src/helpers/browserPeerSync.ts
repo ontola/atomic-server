@@ -22,6 +22,8 @@ export interface SavedPeerLink {
   signalingUrl: string;
   expectedPeer?: string;
   invitation?: string;
+  /** The drive was put on the person's list, see `listJoinedDrives`. */
+  listed?: boolean;
 }
 
 export interface PeerLinkStatus {
@@ -87,6 +89,28 @@ export function savePeerLink(store: Store, link: SavedPeerLink): void {
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
+/** Drives of which the person just opened an invite to edit. Not stored: a
+ * link that is resumed later must not bring back a right that was taken away. */
+const asking = new Set<string>();
+
+/**
+ * Asks who made the saved invite of `drive` for the right to edit it, also when
+ * the drive is here already. The link opens again for that, see
+ * {@link resumePeerLinks}.
+ */
+export function askToEdit(store: Store, drive: string): void {
+  asking.add(drive);
+  closeLink(store, drive);
+}
+
+/** Remembers that the drive of `link` is on the person's list. */
+export function markPeerLinkListed(store: Store, link: SavedPeerLink): void {
+  const links = savedPeerLinks(store).map(saved =>
+    saved.drive === link.drive ? { ...saved, listed: true } : saved,
+  );
+  localStorage.setItem(key(store), JSON.stringify(links));
+}
+
 function closeLink(store: Store, drive: string): void {
   for (const id of [drive, `automatic:${drive}`]) {
     active.get(store)?.get(id)?.close();
@@ -143,7 +167,10 @@ async function syncPeersOnNode(store: Store): Promise<void> {
           agent,
           signalingUrl: configuredPeerSignalingUrl(),
           hosted: drivesOnServers(store),
-          links: savedPeerLinks(store),
+          links: savedPeerLinks(store).map(link => ({
+            ...link,
+            asksToEdit: asking.has(link.drive),
+          })),
         }
       : null,
   });
@@ -200,6 +227,7 @@ export function resumePeerLinks(store: Store): void {
         link.drive,
         new BrowserPeerSync(store, {
           ...link,
+          asksToEdit: asking.delete(link.drive),
           iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
             ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
             : undefined,
@@ -216,6 +244,7 @@ export function resumePeerLinks(store: Store): void {
 export function stopPeerLinks(store: Store): void {
   for (const link of active.get(store)?.values() ?? []) link.close();
   active.delete(store);
+  asking.clear();
   statuses.clear();
 }
 
@@ -459,7 +488,7 @@ const foundHosted = new Map<string, number>();
  * drive resource, and this is asked every two seconds. */
 const present = new WeakMap<object, Set<string>>();
 
-async function isPresent(
+export async function isPresent(
   db: NonNullable<ReturnType<Store['getClientDb']>>,
   drive: string,
 ): Promise<boolean> {

@@ -11,11 +11,11 @@ import {
   verifiedDriveOrigin,
   type DriveConnectionStore,
 } from '../discoverHomeServer';
+import { isOriginWithoutNode } from '../originNode';
 import { serverURLStorage } from '../serverURLStorage';
 import { withDeadline } from '../withDeadline';
-import { isOriginWithoutNode } from '../originNode';
+import { agreeToDriveServer } from '../agreeToDriveServer';
 import { serverLabel } from '../serverUrl';
-import { askDriveServer } from '../../components/DriveServerQuestion/driveServerQuestionState';
 import { isRunningInTauri } from '../tauri';
 import { connectDesktopHome, rootErrorAt, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
@@ -410,32 +410,6 @@ async function hostedByNobody(drive: string): Promise<boolean> {
   return !(await sharedHost(getManagedApiBase(), drive));
 }
 
-/** What the copy on this device calls the drive. Read without loading it into
- * the store, where the server's refusal may stand. */
-async function driveNameHere(
-  store: Pick<Store, 'resources' | 'normalizeSubject' | 'getClientDb'>,
-  drive: string,
-): Promise<string | undefined> {
-  const shown = store.resources
-    .get(store.normalizeSubject(drive))
-    ?.get(core.properties.name);
-  if (shown) return shown;
-
-  try {
-    const copy = await store.getClientDb()?.getResource(drive);
-    const name = copy && JSON.parse(copy)[core.properties.name];
-
-    return typeof name === 'string' ? name : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A server this device has used, or the one that serves the app. */
-const isKnownServer = (origin: string): boolean =>
-  serverURLStorage.getKnownServers().includes(origin) ||
-  (origin === window.location.origin && !isOriginWithoutNode(origin));
-
 /**
  * Route a drive to the server its public record names, when the server it is
  * asked from says no: it can hold a leftover under the same id, or the person
@@ -487,7 +461,13 @@ export async function findRefusedDrive(
       serverURLStorage.wasExplicitlyChosen()
     );
 
-  if (isRunningInTauri() || !isAtomicIdentifier(drive) || !mayMove())
+  // A static host that serves the app has no say in it: nobody refused.
+  if (
+    isRunningInTauri() ||
+    isOriginWithoutNode(known ?? current) ||
+    !isAtomicIdentifier(drive) ||
+    !mayMove()
+  )
     return false;
 
   try {
@@ -504,29 +484,20 @@ export async function findRefusedDrive(
     const origin = await verifiedDriveOrigin(drive, known ?? current);
     if (!origin || !agent || !mayMove()) return false;
 
-    const ask = !isKnownServer(origin);
-
-    if (ask) {
-      if (serverURLStorage.getDeclined(agent, drive).includes(origin))
-        return false;
-
-      const answer = await askDriveServer({
-        drive,
-        name: await driveNameHere(store, drive),
-        agent,
-        current,
-        refusedBy: known ?? current,
-        found: origin,
-      });
-      if (answer === 'no') serverURLStorage.decline(agent, drive, origin);
-      if (answer !== 'yes' || !mayMove()) return false;
-    }
+    const agreed = await agreeToDriveServer(store, {
+      drive,
+      agent,
+      current,
+      refusedBy: known ?? current,
+      found: origin,
+    });
+    if (agreed === 'no' || !mayMove()) return false;
 
     const refused = await rootErrorAt(store, origin, drive);
     if (!mayMove()) return false;
 
     if (refused) {
-      if (ask)
+      if (agreed === 'yes')
         store.notifyError(
           new Error(
             `This drive could not be opened on ${serverLabel(origin)}.`,

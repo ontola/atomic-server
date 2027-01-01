@@ -758,6 +758,7 @@ msgstr "This drive is private, sign in to view it"
 msgid "Favorites"
 msgstr "Favorites"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Shared with me"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Set a title"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -2550,6 +2552,8 @@ msgid "Empty"
 msgstr "Empty"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: src/components/LoroDocValue.tsx
 msgid "Hide"
@@ -2699,6 +2703,7 @@ msgid "Enter valid JSON..."
 msgstr "Enter valid JSON..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Install"
@@ -8782,7 +8787,6 @@ msgstr "Forms"
 msgid "Tag name"
 msgstr "Tag name"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "No server connected"
@@ -13279,12 +13283,12 @@ msgstr "Cloud Vault, Cloud Server, your plan and connecting a device."
 msgid "Current drive"
 msgstr "Current drive"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Could not delete {0}: {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Delete drive"
@@ -13298,8 +13302,8 @@ msgstr "Remove from my list"
 msgid "The drive itself stays as it is."
 msgstr "The drive itself stays as it is."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "Delete {0}?"
 
@@ -13567,11 +13571,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Due {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -14615,6 +14618,7 @@ msgstr "Cloud Vault details"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "The connection finished, but your workspace is not available here yet."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Looking for your drive…"
@@ -16682,11 +16686,11 @@ msgstr "Local database not ready"
 msgid "Local copy not confirmed"
 msgstr "Local copy not confirmed"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 
@@ -16952,7 +16956,7 @@ msgid "Day of week"
 msgstr "Day of week"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "First due date"
 
@@ -19499,11 +19503,14 @@ msgid "Other devices"
 msgstr "Other devices"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to 1 device"
 msgstr "Connected to 1 device"
 
 #. 0: directPeers
+#. 0: directPeers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to {0} devices"
 msgstr "Connected to {0} devices"
 
@@ -19514,7 +19521,6 @@ msgstr "Helps the devices of members find each other, so that they can sync dire
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Direct sync server"
-
 
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
@@ -19599,6 +19605,23 @@ msgstr "It can contact {0}, to copy files and show what is there."
 msgid "It saves nothing that is loaded from other servers."
 msgstr "It saves nothing that is loaded from other servers."
 
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Removed from your list"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Put back {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Put back"
+
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Could not add this to Shared with me."
@@ -19636,6 +19659,7 @@ msgstr "Restore columns"
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
 msgstr "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
+
 #. 0: title; 1: serverLabel(refusedBy)
 #: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
 msgid "“{0}” can’t be opened on {1}. Its public record says it is on <0/>."
@@ -19659,3 +19683,51 @@ msgstr "Open on {0}"
 #: ../data-browser/src/helpers/managed/reconcile.ts
 msgid "This drive could not be opened on {0}."
 msgstr "This drive could not be opened on {0}."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "This drive was not found on this device. Its public record says it is on <0/>."
+
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "That server will receive the changes you make to this drive. Only continue if you know this server."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "No other device connected"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "This drive is on this device. This app knows no server for it."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "You can only read this, so nothing was changed."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "You can only read this, so you cannot add anything here."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Look at your watch to finish installing."
+msgstr "Look at your watch to finish installing."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "That did not work: is your watch on?"
+msgstr "That did not work: is your watch on?"
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Tick off tasks on your watch"
+msgstr "Tick off tasks on your watch"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Switching…"

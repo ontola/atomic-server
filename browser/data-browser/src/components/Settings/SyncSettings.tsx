@@ -157,9 +157,13 @@ import {
   isClientDbEnabled,
   setClientDbEnabled,
 } from '../../helpers/clientDbMode';
-import { rememberDesktopDriveServer } from '../../helpers/managed/desktopDrive';
+import {
+  lookAgainForDesktopDrive,
+  rememberDesktopDriveServer,
+} from '../../helpers/managed/desktopDrive';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
 import {
+  copyDriveToServer,
   enableCloudSyncForDrive,
   ensureManagedSession,
   driveHasCloudEnrollment,
@@ -716,6 +720,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const [hostedCopy, setHostedCopy] = useState<{
     drive: string;
     origin: string;
+    source: string;
   } | null>(null);
   const hostedCopyOrigin =
     hostedCopy && hostedCopy.drive === status.drive ? hostedCopy.origin : null;
@@ -1540,8 +1545,12 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         server: status.serverUrl,
         value: true,
       });
-      if (result.replicated)
-        setHostedCopy({ drive, origin: result.httpOrigin });
+      if (result.replicated && args.sourceServer)
+        setHostedCopy({
+          drive,
+          origin: result.httpOrigin,
+          source: args.sourceServer,
+        });
 
       // A manual run shows its result in the connection card. The automatic
       // run nobody clicked is announced.
@@ -1681,6 +1690,26 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     }
   }
 
+  /** The old server may have edits from after the copy that this browser does
+   * not hold, so it copies once more before this device switches. */
+  async function switchToHostedCopy() {
+    const agent = store.getAgent();
+
+    if (!hostedCopy || !agent || cloudBusy) return;
+
+    setCloudBusy(true);
+
+    try {
+      const { drive, origin, source } = hostedCopy;
+      await copyDriveToServer({ drive, agent, source, target: origin });
+      switchToServer(origin);
+    } catch (e) {
+      store.notifyError(e as Error);
+    } finally {
+      setCloudBusy(false);
+    }
+  }
+
   /**
    * Cloud Server's row, as one state. Each state fills the same slots of
    * `ServiceRow`, so the row only ever changes what it says, never its shape.
@@ -1753,8 +1782,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         },
         actions: (
           <>
-            <Button onClick={() => switchToServer(hostedCopyOrigin)}>
-              Use Cloud Server
+            <Button onClick={switchToHostedCopy} disabled={cloudBusy}>
+              {cloudBusy ? 'Switching…' : 'Use Cloud Server'}
             </Button>
             {managePlan}
           </>
@@ -2035,7 +2064,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   /** Ask once more, with what it means to open the drive there. */
   function askAgain(agent: string, drive: string) {
     serverURLStorage.forgetDeclined(agent, drive);
-    void findRefusedDrive(store, drive);
+    if (!lookAgainForDesktopDrive(store, drive))
+      void findRefusedDrive(store, drive);
   }
 
   const syncProblemKey = syncProblem?.key;

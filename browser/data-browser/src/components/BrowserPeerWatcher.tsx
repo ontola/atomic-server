@@ -8,6 +8,7 @@ import {
   savedPeerLinks,
   stopPeerLinks,
 } from '../helpers/browserPeerSync';
+import { listJoinedDrives } from '../helpers/joinedDrives';
 import { watchInvitedTasks } from '../helpers/tasks/inviteTask';
 
 /** A tab hidden this long leaves the room, so it stops taking up a slot. */
@@ -44,6 +45,7 @@ export function BrowserPeerWatcher() {
 
       resumePeerLinks(store);
       void discoverPeerDrives(store);
+      void listJoinedDrives(store);
     };
 
     // A closing or reloading tab never runs the cleanup below, and its peer

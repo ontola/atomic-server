@@ -7,8 +7,37 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Wear OS tasks app: "Speak in", at the bottom of the list, sets the language in which you say a new task, for a watch that is set to another language than the one you speak.
+- Flutter app on Android: the User page has an **Install on watch** row under **This device** while your Wear OS watch doesn't have the tasks app, also after you closed the line about it on My tasks.
+- Rust library and Flutter package, shared vault (experiment): a writer whose right to write the drive is taken away is out at the owner's next sync, on any of the owner's devices, before there is a new key. A copied or restored database keeps every edit, and an interrupted upload is finished without a new pairing. Who takes part follows the drive's own list of writers, and what a failed sync left behind goes along with the next one.
+- Lines that Atomic posts in a chat by itself, such as "Started the meeting." and "Started recording.", now always appear in the order they happened.
+- The due date field of a task in Safari no longer saves a year you are still typing: "20" and Enter used to give the task the year 0020. Enter now keeps the field open, and leaving it keeps the old date. A day picked in a calendar you opened with the space bar is saved right away, and a due date in another year shows that year ("Due 31 Mar 2028") wherever a due date is shown, such as on an assigned comment and in My tasks.
+- Flutter app: a drive you make in the app is backed up to Cloud Vault by itself when your private drive is. Before, you had to turn that on for every new drive. You can still turn it off per drive.
+- Flutter app: the User page says so when a drive that is not on your device yet will come from Cloud Vault, and when it waits for wifi. When Cloud Vault could not be reached, the app soon tries again by itself.
+- Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body, and what each types shows in it.
+- The history of your private drive no longer lists versions dated 1 January 1970, made from its start content or from putting back drives it had hidden, in the app and in the shell's `log` and `revert`, and restoring one of them can no longer take away the drive's name and class. The same holds for the empty body of a new document, which also no longer hides who made an older document without a genesis certificate.
+- The **New** row under a drive in the sidebar, and its New Table, New Document and other buttons, no longer jump up a line when "Syncing…" goes away right after you open a new or empty drive. A click that fell in that moment did nothing. The sync and loading lines now come below the row.
+- Opening a document that nobody opened yet, in a drive you may only read, no longer sends a change that the server refuses. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app on Android: when your Wear OS watch doesn't have the tasks app yet, the My tasks page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
+- Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. Your app now signs for the copy, so both servers need this version. The signature is good for that one drive, on that one server. `POST /replicate-drive` takes it as `auth`; see the [docs](docs/src/websockets.md#authentication).
+- Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away.
+- Android: a device announces itself for your drives again, so your own devices find each other and signing in with your key brings your data to a new or reinstalled app. The announcement crashed silently on Android.
+- When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. Commits that carry another date are still accepted. A row that already had another date shows the signed one at once, and moves to its place in such lists with its next edit. `atomic_lib`: `CommitBuilder::set_genesis_date`.
+- What the agent shell (`sh`) and the MCP tools make now has a signed genesis certificate too, as what you make in the app has. So its date of creation can't be changed later either.
+- An app in a marketplace can have several tables, such as tasks and lists. It declares them in a manifest that it publishes next to its code, with the URL of a published class for each, so its rows have the same types in every drive. This replaces `app-schema` in the catalog entry, which is no longer read. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`. [#3362](https://github.com/ontola/atomic-server/issues/3362)
+- Flutter app: signing in shows one step at a time. First your email address or your browser, with another device (QR code) and your secret key under "More options". The browser opens right away, and the app tells you when it could not. You can now also sign in with the code from an email where you link your account on the Sync page.
+- Flutter app: your account at the top of the Sync page is one list, with your secret key and signing out in it. Tap your name to edit your profile.
+- Flutter app: after signing in on a new device, your drives come back from Cloud Vault. Before, the app only looked for them on your other devices and on servers, and stopped at "Couldn't reach your devices" when none was on. Your other drives, and files, wait for wifi unless you turned that setting off.
+- Flutter app: Cloud Vault can be turned on right after you made an account in the app. It said "This account belongs to another identity".
+
+## [v0.42.7] - 2026-12-30
+
+- Your list of drives, and the name and sharing of your private drive, are no longer lost now and then when you make something on a device that does not have your private drive yet, such as a phone or browser you just signed in on.
+- Going back after making a new drive no longer makes another empty drive, in the Flutter app and in the browser. Back now goes to where you were before.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
 - Flutter app: pages of an account you just added open right away. When its drive was not on the phone yet and you left the waiting screen through the bottom bar, they said "This page could not be found" until you restarted the app. The waiting screen now covers the bottom bar and has "Connect by address" for a drive on your own server; the back arrow and Android's back button return to the account you came from, also while it is still searching.
+- Signing in with your key (also in the phone app), and opening a drive in the desktop app, also ask before they connect to the address of a server that this device does not know. In the phone app, the Sync page still shows such a server, and only uses it when you switch to it. After "Not now" the phone app gets the drive, and others on that server, from your own devices or ones you paired.
+- Flutter app: the field for your secret key is empty again after you signed in with it.
 - Syntax errors from the agent shell (`sh`) say the line and column where parsing failed, next to the construct they name.
 - Devices that sync directly with each other check each other's sign-in more strictly.
 - A device that finds another one for a shared drive by itself shares what the other one's account may read. Devices you connected yourself, your own devices and public drives sync as before.
@@ -45,8 +74,15 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - What an app or plugin may do is changed only by a person: its read and write lists, its place, its grants and scopes, whether it is active, and the release and catalog entry it came from. An app also does not delete itself or install another one, and does not delete, move or share the drive or a folder that it or another app is in. The same goes for changes that arrive through sync.
 - An app no longer changes who has access to a page or table outside its own data: who may read it, change it or add things to it, or who is invited. Only a person does. It also does not move a page of yours into its own data. The same goes for changes that arrive through sync.
 - `atomic_lib`: a node with the `webrtc` feature syncs drives directly with web browsers. On a device that was only just signed in it gets your private drive, and the drives in it, from your other devices that are open, and from nobody else.
+- Flutter app: you can open an invite link. Paste it under **User > Open an invite**, also for a drive that is on no server. The drive goes on your list and opens. When the device of the person who invited you is not online, the app says so within a minute.
+- Devices that sync directly with each other compare only when something changed, and otherwise about every half minute. They did that every two seconds, also while nobody used them.
 - Flutter app: a phone that signs in while your account is only in a browser gets your drives from that browser. It stopped at "Couldn't reach your devices". The User page shows that a browser is connected.
+- An invite to edit a drive on no server also works when you could already read that drive. It changed nothing.
+- Flutter app: in a drive that you may only read, the app says so when you add or change something, and saves nothing. The change stayed on your phone, where nobody else saw it.
+- Flutter app: the drive of an invite opens on the home also when you leave the User page while the app looks for the other device, and the app says sooner that it is open.
+- Devices that sync directly keep getting new pages within seconds when one of them has something the others refuse. That could take most of a minute.
 - Flutter app: direct sync with browsers is part of the Rust node now, so the app no longer carries a second WebRTC library. Other apps can use it too: `node.browserSync` in `atomic_sync_flutter`, off until you start it.
+- Desktop app: a drive that you open through an invite between devices goes on your list of drives, so your other devices get it too.
 - Desktop app: your drives sync directly with a browser on another computer or phone, with no server in between. Both must be open, but the window may be closed to the tray. Settings > Sync shows how many devices are connected. A drive that is only in the app can be shared with a link too. See the [docs](docs/src/browser-peer-sync.md).
 - `atomic_sync_flutter`: `openWebrtcLink`, `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput` are gone. Use `node.browserSync`, which finds the devices and opens the connections itself. In Rust that is `atomic_lib::sync::webrtc::WebRtcSync`. `DriveSyncState` of `atomic_sync_ui` has a new value `connected`, so a `switch` over all its values needs a case for it.
 - `atomic_lib`: someone who accepts your invite while only your app is open gets the drive. The app first sent a change to a drive the other did not have yet, and the browser ended the connection.
@@ -71,18 +107,49 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic_lib`: `Resource::chunk_hashes` gives the chunks that hold the bytes of a File. `ReplicateOutcome` has `files_missing`. A server with the new `missing-blobs` capability asks for bytes it still lacks after a `SYNC_OK`.
 - Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Another interval or other settings do not approve new code. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
 - Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.
+- Flutter app: "Remove from list" takes a drive off your list on all your devices, also in the web app, when you have an atomic.place account. It works offline too. Nothing in the drive, its hosting or its backup changes. Removed drives are at the bottom of the drive list, where you can put them back.
 - The website preview shows tables without search. Search works on the published site. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: search and the AI chat are now fully in your language. Some buttons, notices and errors there, and on the home screen, were still in English.
 - Connected AI agents (MCP): an agent such as Claude or ChatGPT can make a website in your drive, with `website create` and `website update`: pages in HTML and CSS that show your tables, documents and pictures. It is told about links that lead nowhere and columns that do not exist. Only you can put it online, with the Publish button.
+- An open tab no longer shows an error page for a moment when it reloads for a new version of the app. See the [browser changelog](browser/CHANGELOG.md).
 - You are asked before an app, or a plugin the assistant wrote, contacts another server. See the [browser changelog](browser/CHANGELOG.md).
 - Apps: a form that an app opens asks before it loads something from another server. Where an app lets you choose a file, one on another server shows no preview until you allowed that server. An app also asks before it saves a picture that is on another server, or a relation to something there. See the [browser changelog](browser/CHANGELOG.md).
 - Looking something up in the database on your device only looks there. The app itself decides when it asks another server. `atomic_lib`: `Db::get_held_resource`.
+- Drives and pages shared with you read only: the drive page no longer offers "Add description", and no longer says "Server not found yet" for a drive that opened from your server. In the phone app, the path above a page shared with you no longer puts it in the drive you have open, and names a drive you cannot read "Shared with me" (or its name, when the app knows it) instead of its id. Your own folder or page without a title is called "Untitled" there. See the [browser changelog](browser/CHANGELOG.md).
+- Calendar feeds show events whose start or end is a date and time with its offset, written as text (`2026-12-19T18:00:00+01:00`), as the shared `event-v1` class keeps them. Such events were left out, so a feed of them was empty.
+- Accepting an invite writes your agent the same way (`atomic:agent:…`) in the drive's read and write lists, in the Agent it creates and in the invite's record, however your app signed in. A link field filled from the Share dialog's list now holds the same value as the creator of what you made. Someone already in a list, in any spelling, is not added again. A list the invite changes is written again as a whole, so its older entries get the `atomic:` spelling too; other lists keep theirs. The Share dialog shows someone once when the read and write lists spell them differently, instead of twice.
 - `/plugin-run`, `/plugin-schedule`, `/plugin-trigger` and `/plugin-auto-apply` accept `contacts`, the origins you allowed for a plugin that is still being written. The server refuses one that names another origin. Without the field they work as before.
 - For plugin developers: a background run downloads files (`store.files.importFromUrl`) only from the hosts in `background.importHosts` of `plugin.json`, which the person sees when they turn it on. A plugin that was already on has none: add the hosts to a new release and let people turn it on again. An import follows a redirect to another host only when that host was allowed too. Servers 0.42.3 to 0.42.6 refuse a package with this field, so update your server before you install or update such a plugin.
 - Published websites (self-hosted): a website gets a readable address with its name in it, such as `my-bakery-3fa91c.sites.example.net`. It stays the same when you rename the website, and addresses you shared before keep working. You can also keep updating a website: after 20 versions the oldest one that is not live is removed, where publishing used to stop. A website that you delete or move to the Trash goes offline; restoring it from the Trash puts it back online.
 - Websites are ordinary HTML and CSS pages, which the Assistant writes and which show your tables and documents. See the [browser changelog](browser/CHANGELOG.md).
 - An attachment that the server does not have no longer shows a red error "Blob not found" in the web app, and no longer makes other pages and changes fail. See the [browser changelog](browser/CHANGELOG.md).
+- A new drive gets a name of its own again: "My drive 2", "My drive 3" and so on. Made on the **New drive** page, in the Flutter app and in the browser, they could all be called "My drive".
+- If the connection drops just as a new item reaches the server, deleting it offline after reopening the app now removes the server copy when you reconnect.
+- Folders added on another device through Cloud Vault now appear in the sidebar when you reconnect, without reloading the page.
+- Desktop app on Linux and Safari: the formatting toolbar shows again when you select text in a Markdown field whose text ends with a list, a table or a code block. Opening such a field no longer adds an empty line to it.
 - Plugins: work that runs without you, in the background, on a schedule or by a trigger, saves only what is on your server or on a server you were shown when you turned it on. Something shown from another server is refused with an error that says how to allow it, and a picture in a document becomes a link. Such work also no longer reads a resource from another server.
+
+Merged pull requests:
+
+- Batch 36: keep your drive list, offline deletes, the local database between tabs, Markdown fields in Safari #3409
+- Batch 34 and 35: edit invites, shared pages, calendar dates, names of new drives #3407
+- Batch 33: new drive and going back, two web app errors #3400
+- Batch 32: invites and calmer direct sync #3396
+- Batch 31: removing a drive works the same everywhere, drives from another device, unknown servers #3393
+- Batch 30: the rest of direct sync between browsers and native apps #3390
+- Batch 29: due date input, dropping in the sidebar, question before using an unknown server #3389
+- Drives on another server, direct sync, share notifications, tasks, folders and tables #3383
+- Host names and dependency updates #3368
+- Batch 21: Notifications list in the phone app, positions in shell errors #3358
+- Batch 19: connect Notion again, app permissions, plugins in the background #3352
+- Batch 18: devices that sync directly check each other more strictly #3348
+- Batch 17: right-click menu in documents, search order, avatars, phone notifications #3344
+- Batch 16: apps on drives that move to a server, missing attachments #3339
+- Batch 15: clearer Share dialog, pictures in apps #3332
+- Batch 14: large files sync with their contents, the assistant asks before deleting, file previews in apps #3328
+- Batch 13: large files in Cloud Vault, clearer apps, standard folders cannot exist twice (reading only) #3322
+- Batch 12: ready-made parts for apps, backup folder, shared Flutter chat #3321
+- Batch 11: websites, app and plugin permissions, voice calls, Flutter translations #3315
 
 ## [v0.42.6] - 2026-12-26
 

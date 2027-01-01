@@ -19,8 +19,8 @@ android {
         applicationId 'io.ontola.atomic'
         minSdk 30
         targetSdk 36
-        versionCode((project.findProperty('atomic.wearVersionCode') ?: '7').toInteger())
-        versionName project.findProperty('atomic.wearVersionName') ?: '0.7'
+        versionCode((project.findProperty('atomic.wearVersionCode') ?: '8').toInteger())
+        versionName project.findProperty('atomic.wearVersionName') ?: '0.8'
         resValue 'string', 'phone_app_name', 'atomic.place'
     }
     signingConfigs {

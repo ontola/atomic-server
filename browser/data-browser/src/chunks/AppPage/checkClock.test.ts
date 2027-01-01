@@ -79,6 +79,25 @@ it('runs an interval timer to its end at once, by any clock', async () => {
   expect(REAL.Date.now() - began).toBeLessThan(4000);
 });
 
+it('never says that a timer came too early', async () => {
+  // `Date` leaves out the part of a millisecond that `performance.now` has.
+  let time = 1000;
+  performance.now = () => time;
+  const realNow = vi
+    .spyOn(REAL.Date, 'now')
+    .mockImplementation(() => Math.floor(time));
+  const clock = checkClock(1);
+  const began = Date.now();
+  let passed = 0;
+
+  setTimeout(() => (passed = Date.now() - began), 9000);
+  time += 0.6;
+  await clock.skip(10_000, async () => undefined);
+  realNow.mockRestore();
+
+  expect(passed).toBe(9000);
+});
+
 it('runs timers in real time as long as nothing is skipped', async () => {
   checkClock(1);
   const heard: number[] = [];

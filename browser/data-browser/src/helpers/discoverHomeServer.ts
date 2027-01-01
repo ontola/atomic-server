@@ -6,6 +6,7 @@ import {
   type Store,
   verifyGenesisCert,
 } from '@tomic/lib';
+import { agreeToDriveServer, type DriveNameStore } from './agreeToDriveServer';
 import { serverURLStorage } from './serverURLStorage';
 import { isRunningInTauri } from './tauri';
 
@@ -84,7 +85,7 @@ export type DriveConnectionStore = Pick<
 >;
 
 type DiscoveryStore = DriveConnectionStore &
-  Pick<Store, 'getKnownDriveServer'> & {
+  Pick<Store, 'getKnownDriveServer' | 'getAgent'> & {
     getServerUrl(): string | undefined;
   };
 
@@ -99,16 +100,33 @@ export type DiscoveryDeps = {
   resolveOrigins: (drive: string) => Promise<string[]>;
   /** The origin serves the drive's genesis and it verifies against the DID. */
   verifyGenesis: (origin: string, drive: string) => Promise<boolean>;
+  /** This device knows the origin, or the person agrees to use it. */
+  agree: (origin: string, drive: string) => Promise<boolean>;
 };
 
+type AgreeOptions = NonNullable<Parameters<typeof agreeToDriveServer>[2]>;
+
 const defaultDeps = (
+  store: DiscoveryStore & DriveNameStore,
   hasDriveData: DiscoveryDeps['hasDriveData'],
+  options: AgreeOptions,
 ): DiscoveryDeps => ({
   wasExplicitlyChosen: () => serverURLStorage.wasExplicitlyChosen(),
   hasEmbeddedNode: () => isRunningInTauri(),
   hasDriveData,
   resolveOrigins: drive => resolveDriveOrigins(drive),
   verifyGenesis: (origin, drive) => serverServesGenesis(origin, drive),
+  agree: async (found, drive) => {
+    const agent = store.getAgent()?.subject;
+    const current = store.getServerUrl();
+    if (!agent || !current) return false;
+    const question = { drive, agent, current, found, signingIn: true };
+
+    const answer = await agreeToDriveServer(store, question, options);
+
+    // A known server needs no answer, but the person may have left meanwhile.
+    return answer !== 'no' && !options.signal?.aborted;
+  },
 });
 
 function sameOrigin(a: string | undefined, b: string): boolean {
@@ -171,10 +189,13 @@ export async function verifiedDriveOrigin(
  *    must not be switched),
  *  - pkarr names no origin that serves a genesis that verifies
  *    against the DID (the record is public; naming a server proves nothing),
+ *  - this device does not know that server and the person does not agree to it,
+ *  - someone else signed in meanwhile,
  *  - or anything fails or takes longer than the deadline.
  *
  * It never throws and never connects after the deadline has passed, so a slow
- * lookup cannot move a session that carried on without it.
+ * lookup cannot move a session that carried on without it. The deadline limits
+ * the lookup, not the time the person takes to answer.
  */
 export async function discoverHomeServer(
   store: DiscoveryStore,
@@ -183,7 +204,10 @@ export async function discoverHomeServer(
   deps: DiscoveryDeps,
   deadlineMs = DISCOVERY_DEADLINE_MS,
 ): Promise<boolean> {
+  const agent = store.getAgent()?.subject;
+
   const keepCurrent = () =>
+    store.getAgent()?.subject !== agent ||
     store.isUnhostedDrive(drive) ||
     !!store.getKnownDriveServer(drive) ||
     deps.wasExplicitlyChosen();
@@ -211,6 +235,8 @@ export async function discoverHomeServer(
 
     // Re-check: the person may have chosen a server while we were asking.
     if (!origin || expired || keepCurrent()) return false;
+    clearTimeout(timer);
+    if (!(await deps.agree(origin, drive)) || keepCurrent()) return false;
 
     store.setDriveServer(drive, origin);
     store.setServerUrl(origin);
@@ -230,13 +256,15 @@ export async function discoverHomeServer(
  * {@link discoverHomeServer} with the real network and device behind it.
  * The server found is remembered as an inferred choice, not an explicit one:
  * it is not sticky, and a device's own embedded node still outranks it later.
- * `setBaseURL` moves the app's state to it.
+ * `setBaseURL` moves the app's state to it. `options` are about the question
+ * for a server that this device does not know.
  */
 export function discoverHomeServerForApp(
-  store: DiscoveryStore,
+  store: DiscoveryStore & DriveNameStore,
   drive: string,
   setBaseURL: (url: string) => void,
   hasDriveData: DiscoveryDeps['hasDriveData'],
+  options: AgreeOptions = {},
   deps: Partial<DiscoveryDeps> = {},
 ): Promise<boolean> {
   return discoverHomeServer(
@@ -246,6 +274,6 @@ export function discoverHomeServerForApp(
       setBaseURL(origin);
       serverURLStorage.set(origin, false);
     },
-    { ...defaultDeps(hasDriveData), ...deps },
+    { ...defaultDeps(store, hasDriveData, options), ...deps },
   );
 }

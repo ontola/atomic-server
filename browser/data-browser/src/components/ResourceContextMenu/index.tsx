@@ -32,7 +32,7 @@ import {
 } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { ResourceCodeUsageDialog } from '../../views/CodeUsage/ResourceCodeUsageDialog';
 import { addIf } from '@tomic/resource-ui/helpers/addIf';
-import { resourceActions } from '../../actions/resourceActions';
+import { isDeletable, resourceActions } from '../../actions/resourceActions';
 import { useAppMenuItems } from '../../actions/appMenuItems';
 import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
@@ -229,7 +229,9 @@ export function ResourceContextMenu({
   const [dataClassSubject] = useString(ctx.resource, core.properties.classtype);
   const [resourceClasses] = useArray(ctx.resource, core.properties.isA);
   const { items: customItems } = useCustomContextItemsContext();
-  const CustomDeleteDialog = getDeleteDialog(ctx.resource.getClasses()[0]);
+  // From the subscribed classes: the compiler keeps what is read off the
+  // resource itself, also what it read before the resource was loaded.
+  const CustomDeleteDialog = getDeleteDialog(resourceClasses[0]);
   const afterDelete = useAfterResourceDelete(subject, onAfterDelete);
   const appMenu = useAppMenuItems();
   const externalApps = useExternalApps(menuOpen ? currentDrive : undefined);
@@ -286,7 +288,7 @@ export function ResourceContextMenu({
     }
 
     if (permanentDeleteOnly && action.id === ContextMenuOptions.Delete) {
-      return ctx.canWrite;
+      return isDeletable(ctx);
     }
 
     return action.available?.(ctx) ?? true;

@@ -16,13 +16,16 @@ import {
   subjectForSignature,
 } from '@tomic/lib';
 import { serverURLStorage } from '../serverURLStorage';
+import { currentDriveServerQuestion } from '../../components/DriveServerQuestion/driveServerQuestionState';
 import { setManagedDeviceToken } from './api';
 import { connectHostedDrive } from './reconcile';
 import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
+  connectDesktopRecordedHome,
   desktopDriveRoute,
   drivesOnServers,
   installDesktopDriveRouting,
+  lookAgainForDesktopDrive,
   isDriveOnThisComputer,
   prepareDesktopDrive,
   rememberDesktopDriveServer,
@@ -386,6 +389,7 @@ describe('desktop drive routing', () => {
   });
 
   it('tries pkarr after local and directory misses and only opens the node with the right genesis', async () => {
+    serverURLStorage.addKnownServer(HOST);
     const drive = await signedDrive();
     const other = await signedDrive();
     const probes: string[] = [];
@@ -447,6 +451,7 @@ describe('desktop drive routing', () => {
   });
 
   it('prefers the copy on this device over a server that only the public record names', async () => {
+    serverURLStorage.addKnownServer(HOST);
     const drive = await signedDrive();
     let localAnswer: 'down' | 'missing' | 'found' = 'missing';
     const app = () =>
@@ -512,6 +517,261 @@ describe('desktop drive routing', () => {
     expect(origins).toEqual([]);
     expect(store.getServerUrl(drive.subject)).toBe(LOCAL);
     expect(localStorage.getItem('desktopDriveHosts')).not.toContain(HOST);
+  });
+
+  describe('a host that this device does not know', () => {
+    let drive: { subject: string; genesis: string };
+    /** Reads of the drive at the host, which are signed. */
+    let hostReads: number;
+    let accountDown: boolean;
+
+    const app = () =>
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const subject = url.searchParams.get('subject')!;
+        if (url.origin === LOCAL)
+          return new Response('DID Resource not found locally', {
+            status: 404,
+          });
+        hostReads++;
+
+        return Response.json(root(subject));
+      });
+
+    const open = () => {
+      app();
+      store.setDrive(drive.subject);
+    };
+
+    const question = () =>
+      vi.waitFor(() => {
+        const asked = currentDriveServerQuestion();
+        expect(asked).toBeDefined();
+
+        return asked!;
+      });
+
+    const settled = () =>
+      vi.waitFor(() => {
+        const route = desktopDriveRoute(store, drive.subject);
+        expect(route?.pending || route?.looking).toBeFalsy();
+      });
+
+    const untouched = () => {
+      expect(hostReads).toBe(0);
+      expect(origins).toEqual([]);
+      expect(store.getKnownDriveServer(drive.subject)).toBeUndefined();
+      expect(serverURLStorage.getKnownServers()).toEqual([]);
+    };
+
+    const hostKey = () =>
+      JSON.stringify([
+        store.getAgent()!.subject!.replace('did:ad:', 'atomic:'),
+        'https://portal.example.com/api',
+      ]);
+
+    beforeEach(async () => {
+      drive = await signedDrive();
+      hostReads = 0;
+      accountDown = false;
+      vi.mocked(resolveDriveOrigins).mockResolvedValue([HOST]);
+      requests.mockImplementation(async input => {
+        const url = new URL(String(input));
+        if (accountDown && url.pathname.startsWith('/api/'))
+          return new Response(null, { status: 503 });
+        if (url.pathname === '/api/me')
+          return Response.json({ email: 'test@example.com' });
+        if (url.pathname === '/api/sync-enrollments') return Response.json([]);
+        if (url.pathname === '/genesis')
+          return Response.json({ [GENESIS]: drive.genesis });
+
+        return new Response(null, { status: 204 });
+      });
+    });
+
+    afterEach(() => currentDriveServerQuestion()?.answer('gone'));
+
+    it('is used after a yes, and asked about once', async () => {
+      open();
+      const asked = await question();
+      expect(asked.question).toMatchObject({
+        drive: drive.subject,
+        current: LOCAL,
+        found: HOST,
+      });
+      untouched();
+      expect(localStorage.getItem('desktopDriveHosts')).not.toContain(HOST);
+
+      asked.answer('yes');
+      await settled();
+      expect(store.getServerUrl()).toBe(HOST);
+
+      reload();
+      open();
+      await settled();
+      expect(currentDriveServerQuestion()).toBeUndefined();
+      expect(store.getServerUrl()).toBe(HOST);
+      // It still gets no copy from this computer.
+      expect(
+        requests.mock.calls.filter(([input]) =>
+          String(input).endsWith('/replicate-drive'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('is left alone after a no, until the person looks again', async () => {
+      open();
+      (await question()).answer('no');
+      await settled();
+      untouched();
+
+      reload();
+      open();
+      await settled();
+      expect(currentDriveServerQuestion()).toBeUndefined();
+      untouched();
+
+      const agent = store.getAgent()!.subject!;
+      serverURLStorage.forgetDeclined(agent, drive.subject);
+      expect(lookAgainForDesktopDrive(store, drive.subject)).toBe(true);
+      (await question()).answer('yes');
+      await settled();
+      expect(store.getServerUrl()).toBe(HOST);
+    });
+
+    it.each<['yes' | 'no', string]>([
+      ['yes', HOST],
+      ['no', LOCAL],
+    ])(
+      'does not hold up the page, and takes a late %s once while it keeps asking the account',
+      async (answer, opened) => {
+        accountDown = true;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        try {
+          open();
+          await vi.waitFor(() =>
+            expect(currentDriveServerQuestion()).toBeDefined(),
+          );
+          const asked = currentDriveServerQuestion()!;
+          await vi.advanceTimersByTimeAsync(6_500);
+          expect(
+            desktopDriveRoute(store, drive.subject)?.pending,
+          ).toBeUndefined();
+          await vi.advanceTimersByTimeAsync(120_000);
+          expect(currentDriveServerQuestion()).toBe(asked);
+          untouched();
+
+          asked.answer(answer);
+          await vi.waitFor(() => expect(store.getServerUrl()).toBe(opened));
+          await vi.advanceTimersByTimeAsync(120_000);
+          expect(currentDriveServerQuestion()).toBeUndefined();
+          expect(store.getServerUrl()).toBe(opened);
+          // It did ask the account again meanwhile.
+          expect(desktopDriveRoute(store, drive.subject)?.looking).toBe(true);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it.each<[string, () => void]>([
+      ['another drive is opened', () => store.setDrive(HOME)],
+      ['another person signs in', () => store.setAgent(undefined)],
+    ])('is not used on a yes after %s', async (_, change) => {
+      open();
+      const asked = await question();
+      change();
+      asked.answer('yes');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      untouched();
+    });
+
+    it.each([true, false])(
+      'is asked about once when it was saved earlier (record answers: %s)',
+      async answers => {
+        if (!answers)
+          vi.mocked(resolveDriveOrigins).mockRejectedValue(new Error('down'));
+        const key = drive.subject.replace('did:ad:', 'atomic:');
+        localStorage.setItem(
+          'desktopDriveHosts',
+          JSON.stringify({
+            [hostKey()]: { [key]: { origin: HOST, by: 'genesis' } },
+          }),
+        );
+        open();
+        const asked = await question();
+        untouched();
+        asked.answer('yes');
+        await settled();
+        expect(store.getServerUrl()).toBe(HOST);
+
+        reload();
+        open();
+        await settled();
+        expect(currentDriveServerQuestion()).toBeUndefined();
+        expect(store.getServerUrl()).toBe(HOST);
+      },
+    );
+
+    it.each<['yes' | 'no', boolean]>([
+      ['yes', true],
+      ['no', false],
+    ])(
+      'is asked about while signing in, and a %s counts',
+      async (say, opens) => {
+        app();
+        const signIn = (askAgain: boolean) =>
+          connectDesktopRecordedHome(store, drive.subject, { askAgain });
+        const opened = signIn(true);
+        const asked = await question();
+        expect(asked.question).toMatchObject({ found: HOST, signingIn: true });
+        untouched();
+
+        asked.answer(say);
+        expect(await opened).toBe(opens);
+        expect(store.getServerUrl()).toBe(opens ? HOST : LOCAL);
+        if (!opens) untouched();
+
+        // "Try again" on the same screen does not ask a second time.
+        expect(await signIn(false)).toBe(opens);
+        expect(currentDriveServerQuestion()).toBeUndefined();
+
+        // The app opens the drive once signed in, and stays there.
+        store.setDrive(drive.subject);
+        await settled();
+        expect(store.getServerUrl()).toBe(opens ? HOST : LOCAL);
+      },
+    );
+
+    it.each<[string, (left: AbortController) => void]>([
+      ['leaving the screen', left => left.abort()],
+      ['another person signs in', () => store.setAgent(undefined)],
+    ])('is not used after %s while signing in', async (_, change) => {
+      app();
+      const left = new AbortController();
+      const opened = connectDesktopRecordedHome(store, drive.subject, {
+        signal: left.signal,
+      });
+      const asked = await question();
+      change(left);
+      asked.answer('yes');
+      expect(await opened).toBe(false);
+      untouched();
+    });
+
+    it('needs no question when the account service named it for another drive', async () => {
+      localStorage.setItem(
+        'desktopDriveHosts',
+        JSON.stringify({
+          [hostKey()]: { 'atomic:shared': { origin: HOST, by: 'directory' } },
+        }),
+      );
+      open();
+      await settled();
+      expect(currentDriveServerQuestion()).toBeUndefined();
+      expect(store.getServerUrl()).toBe(HOST);
+    });
   });
 
   it('resolves a classless placeholder and stays local if no node can prove the drive', async () => {

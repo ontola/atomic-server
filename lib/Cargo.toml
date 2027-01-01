@@ -8,7 +8,7 @@ license = "MIT"
 name = "atomic_lib"
 readme = "README.md"
 repository = "https://github.com/ontola/atomic-server"
-version = "0.42.6"
+version = "0.42.7"
 
 
 [dependencies]
@@ -37,7 +37,6 @@ iroh-mdns-address-lookup = { version = "0.6.1", optional = true }
 # nothing else in the crate needs the OS hostname.
 hostname = { version = "0.4", optional = true }
 pkarr = { version = "5.0.3", default-features = false, features = [
-  "relays",
   "keys",
   "signed_packet",
 ], optional = true }
@@ -82,6 +81,7 @@ ulid = "1.2.1"
 loro = "~1.18.0"
 blake3 = "1.8.5"
 sha2 = "0.10"
+md-5 = "0.10"
 tokio = { version = "1.52.3", features = ["rt", "macros", "sync"] }
 async-trait = "0.1.89"
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"], optional = true }
@@ -108,10 +108,8 @@ web-sys = { version = "0.3.99", optional = true, features = ["DomException", "Fi
 [dev-dependencies]
 tempfile = "3"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
-iai = "0.1"
 lazy_static = "1"
 ntest = "0.9.5"
-tracing-chrome = "0.7.2"
 tracing-subscriber = { version = "0.3.23", features = ["registry", "fmt"] }
 # Native durability tests and benchmarks construct Runtime::new() directly.
 # Keep the multithread runtime test-only so normal/WASM builds stay unchanged.
@@ -139,9 +137,6 @@ bytes = { version = "1", optional = true }
 # Reads the machine id (`sync::machine`).
 [target.'cfg(windows)'.dependencies]
 windows-registry = { version = "0.6.1", optional = true }
-
-[target.'cfg(target_os = "android")'.dependencies]
-rustls-native-certs = "0.8"
 
 [features]
 config = ["directories", "toml"]
@@ -193,6 +188,10 @@ tokio-tungstenite = ["dep:tokio-tungstenite"]
 [[test]]
 name = "shell_property"
 required-features = ["shell"]
+
+[[example]]
+name = "bulk_local"
+required-features = ["db-redb"]
 
 # Read-only diagnostic: what a redb store holds about one subject.
 [[example]]

@@ -1,6 +1,6 @@
 {
   "name": "@tomic/e2e",
-  "version": "0.42.6",
+  "version": "0.42.7",
   "private": true,
   "homepage": "https://atomicdata.dev/",
   "license": "MIT",
@@ -37,8 +37,6 @@
   "devDependencies": {
     "@tomic/lib": "workspace:*",
     "@axe-core/playwright": "^4.11.3",
-    "@playwright/test": "1.63.0",
-    "@types/kill-port": "^2.0.3",
-    "kill-port": "^2.0.1"
+    "@playwright/test": "1.63.0"
   }
 }

@@ -70,7 +70,8 @@ foreshadow the certificate design:
   round-trip to clients in JSON-AD, so a later edit (e.g. saving an agent's
   name) re-sends them and was rejected, stalling the outbox. Forge-resistance is
   the certificate's job (identity signed into the DID, not a settable propval),
-  not a server-side reject.
+  not a server-side reject. A `createdAt` in a commit is accepted and then
+  overruled: see [Materialized facts](#materialized-facts-vs-the-proof).
 
 This proposal supersedes the *source* of that metadata: instead of reading the
 genesis Loro change, both come from the genesis certificate.
@@ -220,9 +221,7 @@ separately by the existing machinery. `createdBy` / `createdAt` / original
 ## Immutability
 
 `genesis` is **reserved and server-managed**: written once when the resource is
-created, never by a later commit. Any commit that sets it is rejected — the same
-mechanism already guarding `createdAt` / `createdBy` in
-`validate_and_build_response`.
+created, never by a later commit. This is not enforced yet (see the status below).
 
 ## Materialized facts vs. the proof
 
@@ -230,7 +229,12 @@ The binary cert is the *proof*. The human-readable, queryable facts are
 materialized as ordinary propvals from it at apply time:
 
 - `createdBy`  ← cert `signerPubKey` → agent DID
-- `createdAt`  ← cert `createdAt`
+- `createdAt`  ← cert `createdAt`, always: it wins over a `createdAt` that an app
+  wrote into the Loro doc, in the value and in the indexes. Two exceptions keep a
+  stored value: a resource without a cert, and the private drive, whose cert says 0
+  (no date). Code that has to say when something was made (a task spoken into a
+  watch that was offline) gives that date to the cert when it makes the resource
+  (`CommitBuilder::set_genesis_date`, `createdAt` of `store.newResource`).
 - `parent`     ← cert `parent` at genesis (equals the original at birth); the
   *current* parent is this same mutable propval, updated by later moves
 - `drive`      ← cert `drive` (immutable)
@@ -315,7 +319,8 @@ nested-grant checks.
    registered as a Property (`default_base_models.json`).
 4. ✅ **Materialize** — `createdBy` / `createdAt` / `parent` / `drive` derive
    from the cert at apply (`resources.rs::materialize_genesis_metadata`), legacy
-   oplog fallback for cert-less resources.
+   oplog fallback for cert-less resources. Only `createdAt` overrules a value that
+   is already there; the others fill a gap.
    - **Validation is dual-accept** (`validate_signature`): verify the cert when a
      `genesis` propval is present, else the legacy DID==commit-sig rule — so
      pre-cert resources keep working. Verified: 185 lib tests, `drive_rights`,

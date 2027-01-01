@@ -113,6 +113,21 @@ class AccountStore {
   static DateTime? _attemptedAt;
   static const _refusalLasts = Duration(minutes: 2);
 
+  /// The active agent, for an account that is made with it (as
+  /// [signUpWithAgent] does); null without one. It is no guest once it signs.
+  static Future<shared.AtomicAgentSigner?> agentSigner() async {
+    final info = await AtomicClient.activeIdentity();
+    if (info == null) return null;
+    final agent = AtomicAgent.fromSecret(info.secret);
+    return (
+      subject: agent.subject,
+      sign: (String message) async {
+        await AtomicSession.forgetGuest();
+        return signMessage(message, agent.privateKeyB64);
+      },
+    );
+  }
+
   /// Asks the portal to mail [email] a link that creates the account with the
   /// active agent as its identity (no new identity, nothing is switched).
   /// Throws a [StateError] with the portal's words when refused.

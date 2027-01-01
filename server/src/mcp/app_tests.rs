@@ -279,8 +279,9 @@ async fn is_made_as_in_the_browser(
         }
     }
     // What the server adds to anything it stores, and the key itself.
-    const EVERY: [&str; 7] = [
+    const EVERY: [&str; 8] = [
         urls::CREATED_AT,
+        urls::CREATED_BY,
         urls::DRIVE_PROP,
         urls::GENESIS,
         urls::LAST_COMMIT,

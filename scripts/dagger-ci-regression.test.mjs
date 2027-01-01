@@ -363,6 +363,21 @@ test('only a successful full suite can return its environment', async () => {
   assert.equal(recorded, 1);
 });
 
+test('only an explicit flag leaves the browser tests out of ci', async () => {
+  for (const [sequential, skip] of [[false, true], [true, true], [false, false]]) {
+    const pipeline = new AtomicServer(source());
+    const ran = [];
+    for (const name of [...staticChecks, ...heavyChecks]) {
+      pipeline[name] = async () => ran.push(name);
+    }
+    await pipeline.ci('token', false, 'mancave', 'full', 0, 0, -1, false, '', sequential, false, skip);
+    assert.deepEqual(
+      ran.sort(),
+      [...staticChecks, ...heavyChecks].filter(name => !skip || name !== 'endToEnd').sort(),
+    );
+  }
+});
+
 test('build-job limits reject invalid counts before any work', () => {
   for (const limit of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(

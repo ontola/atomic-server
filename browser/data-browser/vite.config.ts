@@ -454,9 +454,14 @@ export default defineConfig(({ mode }) => {
       // the oxc styled-components options still apply so displayName works.
       // The app compiles `@tomic/react` too: it is linked from outside
       // `node_modules`, so the compiler sees its hooks. Tests compile just
-      // that package, so a hook the compiler would cache wrongly fails here.
+      // that package and the document editor, so a hook the compiler would
+      // cache wrongly, or an editor it would read too early, fails here.
       ...oxcReactCompiler(
-        isVitest ? { only: /\/browser\/react\/src\// } : { compile: true },
+        isVitest
+          ? {
+              only: /\/browser\/react\/src\/|\/data-browser\/src\/chunks\/RTE\/[^/]+$/,
+            }
+          : { compile: true },
       ),
       react(),
       !isVitest &&

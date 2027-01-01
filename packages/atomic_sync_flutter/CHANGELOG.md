@@ -1,5 +1,25 @@
 ## Unreleased
 
+* `VaultBackup(madeHere: ...)` and `setMadeHere(drive, true)`, next to
+  `startOnlyWhenAsked`: a drive that was just made in the app is backed up without
+  asking when the private drive is.
+* `VaultBackupException.unreachable` tells that trying again later may work.
+* `VaultBackup.restore` takes `mayGetFiles`, and `VaultBackup(restoring: ...)`
+  remembers which restores did not finish (`isUnfinished`). Such a drive is not
+  backed up until the rest of it was read. `VaultRestorable.hosted` tells that a
+  Cloud Server has the drive too.
+* `node.sharedVault`: when someone may no longer write the drive, the next
+  `sync` of one of the owner's devices closes the vault to them, before a new
+  pairing. `formerWriters` is also filled on the owner's other devices that took
+  part in the pairing. A copied or restored database goes on in a lane of its
+  own, and an interrupted upload is finished by the next `sync`, also with
+  `changed: false`. Only agents in the drive's own list of writers take part: a
+  right through a parent or for everyone does not count.
+* `listRemovedDrives` and `putBackDrive`: the drives that were taken off the list,
+  and the way back. `syncRemovedDrives(session)` keeps them the same as in the
+  atomic.place account. `listDrivesWithNames` leaves them out; `listDrives`, the
+  drives to sync, does not. They are still backed up (`VaultBackup`), and a drive
+  that the account does not back up by itself is `off`, no longer `failed`.
 * `AtomicStore.openNotification` marks a notification read and, when it tells that
   something was shared, adds that to the person's lists. The look for conversations
   also asks the server for new shares (`GET /shared-with-me`).
@@ -11,6 +31,16 @@
   A drive whose server is known is left out. **Removed:** `openWebrtcLink`,
   `WebRtcLink`, `WebRtcLinkStart` and `WebRtcLinkOutput`. `node.browserSync`
   opens the connections itself.
+* `node.sharing.acceptInvite` and "Open an invite" also open the invite link of a
+  drive on no server that a browser or the atomic.place app made
+  (`https://…/app/invite?token=…`), with `node.browserSync` on. The drive goes on
+  the person's list and opens; without the inviter's device it fails after about
+  half a minute, with a sentence that says so. `openInviteLink`,
+  `acceptInviteOn` and `Sharing.acceptInviteWith` are the parts, for an app with
+  its own `AtomicSettingsBackend`.
+* **Changed:** `ServerSync.discover` and `HomeServerDiscovery.discover` need
+  `agree`, which says whether the server that was found may be used. It gets the
+  origin and may wait for the person; until it returns true nothing is connected.
 * `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
   as its agent. It was there for the default store only.
 * `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,

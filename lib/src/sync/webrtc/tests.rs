@@ -59,6 +59,7 @@ impl Signalling {
             signaling_url: format!("{}/webrtc-signal", self.portal),
             expected_peer: expected_peer.map(|agent| agent.subject.to_string()),
             invitation: None,
+            asks_to_edit: false,
         }
     }
 
@@ -311,6 +312,16 @@ async fn a_new_device_takes_its_first_copy_from_its_own_agent_only() {
         text(&new, &home, urls::NAME).await.as_deref(),
         Some("Eve's")
     );
+    // The name of the person comes along, and a later one goes back.
+    let me = crate::identifiers::canonicalize_scheme(&alice.subject.to_string());
+    has(&new, &me, urls::NAME, "Alice").await;
+    edit(&new, &me, urls::NAME, "Alice B").await;
+    has(&a, &me, urls::NAME, "Alice B").await;
+    assert_ne!(
+        text(&e, &me, urls::NAME).await.as_deref(),
+        Some("Alice B"),
+        "nobody else gets it"
+    );
     // The rooms stayed open through it, and carry on as ordinary ones.
     edit(&new, &note, urls::NAME, "From the new device").await;
     has(&a, &note, urls::NAME, "From the new device").await;
@@ -365,14 +376,97 @@ async fn a_stranger_gets_nothing_and_a_member_does() {
     }
 }
 
+/// How many `SYNC` frames went out for each drive, from every side.
+static SYNCS: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn note_sync(drive: &str) {
+    *SYNCS.lock().unwrap().entry(drive.into()).or_default() += 1;
+}
+
+fn syncs(drive: &str) -> usize {
+    SYNCS.lock().unwrap().get(drive).copied().unwrap_or(0)
+}
+
+/// Waits until neither side compared the drive for five seconds.
+async fn quiet(drive: &str) {
+    eventually("both sides are quiet", || async {
+        let before = syncs(drive);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        syncs(drive) == before
+    })
+    .await;
+}
+
+/// Devices that are level do not go on comparing the drive. What no live frame
+/// carries still crosses at once, and so does the loss of access.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn level_devices_are_quiet_until_something_changes() {
+    let signalling = Signalling::start().await;
+    let (a, alice, drive) = with_drive().await;
+    let bob = Agent::new(Some("Bob")).unwrap();
+    let share = |with: Vec<String>| {
+        let (a, drive) = (a.clone(), drive.clone());
+        async move {
+            let mut resource = a.get_resource(&drive.as_str().into()).await.unwrap();
+            for right in [urls::READ, urls::WRITE] {
+                resource
+                    .set_unsafe(right.into(), with.clone().into())
+                    .unwrap();
+            }
+            resource.save_locally(&a).await.unwrap();
+        }
+    };
+    let (alice_id, bob_id) = (alice.subject.to_string(), bob.subject.to_string());
+    share(vec![alice_id.clone(), bob_id]).await;
+    let b = empty(&bob).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    let sync_b = WebRtcSync::start(b.clone(), signalling.options());
+    sync_b.join(signalling.room(&drive, Some(&alice))).unwrap();
+    meet([&sync_a, &sync_b], &drive).await;
+    let note = folder(&a, &drive, "Note").await;
+    has(&b, &note, urls::NAME, "Note").await;
+
+    quiet(&drive).await;
+    let before = syncs(&drive);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    // One each at most, for what was missed after all.
+    let sent = syncs(&drive) - before;
+    assert!(sent <= 2, "{sent} rounds in ten quiet seconds");
+
+    // Another peer brought this to A: it is not sent on live.
+    let started = Instant::now();
+    let mut resource = a.get_resource(&note.as_str().into()).await.unwrap();
+    let name = Value::String("From a third".into());
+    resource.set_unsafe(urls::NAME.into(), name).unwrap();
+    let source = Some("webrtc:third".into());
+    crate::sync::ws_apply::import_scope(source, a.add_resource(&resource))
+        .await
+        .unwrap();
+    has(&b, &note, urls::NAME, "From a third").await;
+    assert!(started.elapsed() < Duration::from_secs(6));
+
+    quiet(&drive).await;
+    let started = Instant::now();
+    share(vec![alice_id]).await;
+    eventually("the link ends", || async {
+        connected(&sync_a, &drive) == 0
+    })
+    .await;
+    assert!(started.elapsed() < Duration::from_secs(6));
+    for sync in [&sync_a, &sync_b] {
+        sync.stop().await;
+    }
+}
+
 /// Someone with an invite, who has nothing yet, is let in by the device of the
-/// person who made it.
+/// person who made it. Once the drive is on their own list, their other device
+/// gets it too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_invited_device_gets_the_drive() {
     let signalling = Signalling::start().await;
     let (a, alice, drive) = with_drive().await;
-    let bob = Agent::new(Some("Bob")).unwrap();
-    let b = empty(&bob).await;
+    let b = new_db().await;
+    let (bob, _) = b.setup("Bob").await.unwrap();
     let sync_a = WebRtcSync::start(a.clone(), signalling.options());
     let sync_b = WebRtcSync::start(b.clone(), signalling.options());
     let expires = crate::utils::now() + 60_000;
@@ -387,6 +481,87 @@ async fn an_invited_device_gets_the_drive() {
     eventually("the drive arrives", || async { holds(&b, &drive) }).await;
     let note = folder(&b, &drive, "By Bob").await;
     has(&a, &note, urls::NAME, "By Bob").await;
+
+    b.list_drive_in_home(&drive).await.unwrap();
+    let legacy = drive.replace("atomic:", "did:ad:");
+    b.list_drive_in_home(&legacy).await.unwrap();
+    let home = b.private_drive_subject().unwrap();
+    let home = b.get_resource(&home.as_str().into()).await.unwrap();
+    assert_eq!(home.get_subjects(urls::DRIVES).len(), 1);
+    let other = empty(&bob).await;
+    let sync_other = WebRtcSync::start(other.clone(), signalling.options());
+    has(&other, &note, urls::NAME, "By Bob").await;
+    for sync in [&sync_a, &sync_b, &sync_other] {
+        sync.stop().await;
+    }
+}
+
+/// Someone who may read a drive and has it. What the owner refuses from them
+/// holds nothing up. An invite to edit gives them the right after all, once:
+/// not again when the owner took it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reader_becomes_a_writer_with_an_invite() {
+    let signalling = Signalling::start().await;
+    let (a, alice, drive) = with_drive().await;
+    let b = new_db().await;
+    let (bob, _) = b.setup("Bob").await.unwrap();
+    let grant = |right: &'static str, with: Vec<String>| {
+        let (a, drive) = (a.clone(), drive.clone());
+        async move {
+            let mut resource = a.get_resource(&drive.as_str().into()).await.unwrap();
+            resource.set_unsafe(right.into(), with.into()).unwrap();
+            resource.save_locally(&a).await.unwrap();
+        }
+    };
+    let (alice_id, bob_id) = (alice.subject.to_string(), bob.subject.to_string());
+    grant(urls::READ, vec![alice_id.clone(), bob_id]).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    let sync_b = WebRtcSync::start(b.clone(), signalling.options());
+    let room = signalling.room(&drive, Some(&alice));
+    sync_b.join(room.clone()).unwrap();
+    eventually("the drive arrives", || async { holds(&b, &drive) }).await;
+    assert!(!may_write(&b, &drive).await);
+
+    let refused = folder(&b, &drive, "By Bob").await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let started = Instant::now();
+    let note = folder(&a, &drive, "By Alice").await;
+    has(&b, &note, urls::NAME, "By Alice").await;
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(!a.has_resource_locally(&refused));
+    let status = &sync_a.statuses()[&drive];
+    assert_eq!((status.connected, &status.last_error), (1, &None));
+
+    let expires = crate::utils::now() + 60_000;
+    let invite = crate::invite_token::InviteToken::new_for_peers(&drive, true, expires, &alice)
+        .and_then(|token| token.encode())
+        .unwrap();
+    let mut asking = PeerRoom {
+        invitation: Some(invite),
+        ..room
+    };
+    // A link that is only joined again asks for nothing.
+    sync_b.join(asking.clone()).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    meet([&sync_a, &sync_b], &drive).await;
+    assert!(!may_write(&b, &drive).await);
+    asking.asks_to_edit = true;
+    sync_b.join(asking).unwrap();
+    eventually("Bob may edit", || may_write(&b, &drive)).await;
+    has(&a, &refused, urls::NAME, "By Bob").await;
+
+    grant(urls::WRITE, vec![alice_id]).await;
+    eventually("Bob may not edit", || async {
+        !may_write(&b, &drive).await
+    })
+    .await;
+    sync_a.stop().await;
+    eventually("they part", || async { connected(&sync_b, &drive) == 0 }).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    meet([&sync_a, &sync_b], &drive).await;
+    let note = folder(&a, &drive, "Later").await;
+    has(&b, &note, urls::NAME, "Later").await;
+    assert!(!may_write(&b, &drive).await);
     for sync in [&sync_a, &sync_b] {
         sync.stop().await;
     }

@@ -91,6 +91,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// inviter's devices, as an invite link can carry them (`&node=`). Such an
   /// invite also works when the inviter's device never announced the drive,
   /// or the directory cannot be reached.
+  ///
+  /// An invite that meets over WebRTC, as browsers and the app make for a
+  /// drive without a server, goes through browser sync, which must be on.
+  /// Such an invite fails after about half a minute without the inviter.
   Future<AcceptedInvite> acceptInviteVia(
       {required String token, required List<String> nodes});
 
@@ -361,7 +365,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> listConversations({required int limit});
 
   /// The agent's drives in the order a drive list shows them: the one in
-  /// use, the most recently used, the rest by name.
+  /// use, the most recently used, the rest by name. Without those taken off
+  /// the list.
   Future<List<DriveSummary>> listDrivesInfo();
 
   /// The person's favorites (all drives), newest added first, as JSON
@@ -745,7 +750,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Fetch what others wrote to the vault of `drive` and bring what this
   /// device wrote. `changed`: this device may hold changes the vault lacks.
-  /// Without it and without news this is one small request.
+  /// Without it and without news this is one small request. After an error
+  /// the next call brings what is still pending, whatever its `changed` says.
   Future<SharedVaultReport> sharedVaultSync(
       {required String session, required String drive, required bool changed});
 

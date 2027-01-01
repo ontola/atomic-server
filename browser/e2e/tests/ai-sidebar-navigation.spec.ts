@@ -100,7 +100,9 @@ test('AI chats panel starts empty and reopens a saved chat without page navigati
     .getByRole('textbox', { name: 'What went wrong?' })
     .fill('The answer ignored my question.');
   await report.getByRole('button', { name: 'Send report' }).click();
-  await expect(report.getByRole('status')).toContainText('has been sent');
+  await expect(
+    report.getByRole('status').filter({ hasText: 'has been sent' }),
+  ).toBeVisible();
   await expect.poll(() => reports.length).toBe(1);
   expect(reports[0]).toContain('Keep my main page open');
   expect(reports[0]).toContain('Saved sidebar answer.');

@@ -17,13 +17,6 @@ const CHECKPOINT_INTERVAL = 32;
 /** Maximum recoverable discarded branches kept per canvas. */
 export const BRANCH_LIMIT = 20;
 
-/**
- * How long the version overlay stays interactive after a scrub release, so
- * the user can still hover / click a branch thumbnail. Matches Flutter's
- * 3-second auto-dismiss.
- */
-export const BRANCH_GRACE_MS = 3000;
-
 export type StrokeSnapshot = CanvasStroke[];
 
 export type HistoryStacks = {

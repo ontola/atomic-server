@@ -5,13 +5,7 @@ import {
   localDateKey,
   subtaskIsDone,
 } from '@tomic/lib';
-import {
-  commits,
-  core,
-  taskSchema,
-  type Resource,
-  type Store,
-} from '@tomic/react';
+import { core, taskSchema, type Resource, type Store } from '@tomic/react';
 
 const loaded = (store: Store, subject: unknown) => {
   const found =
@@ -72,10 +66,7 @@ export async function addSubtask(
   const subtask = await store.newResource({
     parent: parent.subject,
     isA: parent.getClasses()[0],
-    propVals: {
-      [core.properties.name]: name,
-      [commits.properties.createdAt]: Date.now(),
-    },
+    propVals: { [core.properties.name]: name },
   });
   await subtask.save();
 

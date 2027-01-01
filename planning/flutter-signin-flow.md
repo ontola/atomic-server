@@ -32,7 +32,7 @@ welcome ─ Get started → startNewIdentity (atomic/get_started.dart): setup() 
               ─ Sign in with atomic.place → AccountLinkDialog → recoverIdentity → _signInWithSecret
 needsSync (_buildNeedsSync :751 → _retryPeerSync :149)
   1. discoverHomeServer(drive) (atomic_client.dart:465): pkarr origins (≤12 s, Rust) → take(3) →
-     parallel GET /genesis (4 s, 1 retry) → first verified → connect_home_server (Rust WS)
+     parallel GET /genesis (4 s, 1 retry) → first verified → known, or the person agrees (agreeToDriveServer) → connect_home_server (Rust WS)
   2. syncConnectivityNow (Rust sync_connectivity_inner): ensure Iroh (≤10 s) → known peers →
      pkarr peers (4 at once, 22 s each); whole call capped at 50 s
   3. failure → NeedsSyncView(failure: SyncFailure.parse(...)) with Try again / Pair with QR / Paste node ID

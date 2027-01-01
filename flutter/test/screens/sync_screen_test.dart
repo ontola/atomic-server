@@ -16,6 +16,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         ShellScope;
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/vault_backup_host.dart';
+import 'package:atomic_app/atomic/watch_offer.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:flutter/foundation.dart'
@@ -26,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wear_sync/wear_sync.dart';
 
 /// A 1x1 PNG.
 final _png = base64Decode(
@@ -75,6 +77,9 @@ class _Backend extends shared.AtomicSettingsBackend {
 
   /// Whether the profile can be edited natively (the app's backend can).
   final bool editable;
+
+  /// Whether it can open an invite, to `did:ad:b`.
+  final bool opening;
   String name = 'Joep';
   String description = '';
   String? emoji;
@@ -86,7 +91,10 @@ class _Backend extends shared.AtomicSettingsBackend {
   List<Map<String, String>> peers = [];
   List<Map<String, String>> unsaved = [];
 
-  _Backend({shared.AtomicServerBackend? servers, this.editable = false})
+  _Backend(
+      {shared.AtomicServerBackend? servers,
+      this.editable = false,
+      this.opening = false})
       : _servers = servers;
 
   @override
@@ -136,6 +144,13 @@ class _Backend extends shared.AtomicSettingsBackend {
   Future<String> exportSecret() async => 'secret';
   @override
   Future<List<String>> listDrives() async => ['did:ad:a', 'did:ad:b'];
+  @override
+  Future<String> Function(String linkOrToken)? get openInvite => opening
+      ? (_) async {
+          active = 'did:ad:b';
+          return 'It is open.';
+        }
+      : null;
   @override
   String? getActiveDrive() => active;
   @override
@@ -191,6 +206,20 @@ class _Backup extends Fake implements VaultBackup {
       asked.add((drive, enabled));
 }
 
+class _Wear extends WearSync {
+  /// Without the app; null when Play services is missing.
+  List<String>? watches = ['watch'];
+  bool answers = true;
+
+  @override
+  Future<List<String>> watchesWithoutApp() async =>
+      watches ?? (throw StateError('no Play services'));
+  @override
+  Future<void> openStore(List<String> watches) async {
+    if (!answers) throw StateError('timeout');
+  }
+}
+
 Widget _app(Widget home) => MaterialApp(
       theme: ThemeData(
           brightness: Brightness.dark, extensions: const [AppColors.dark]),
@@ -200,6 +229,61 @@ Widget _app(Widget home) => MaterialApp(
 void main() {
   // The account section reads the AI settings from the preferences.
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('the watch app', () {
+    final row = find.byKey(const Key('install-on-watch'));
+
+    Future<void> pumpScreen(WidgetTester tester, _Wear wear,
+        {bool enabled = true}) async {
+      tester.view.physicalSize = const Size(393, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(),
+        loadAccount: (_) async => null,
+        watchOffer: WatchOffer(wear: wear, enabled: enabled),
+      )));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('can be installed from here, until the watch has it',
+        (tester) async {
+      // Also when the line on My tasks was closed.
+      SharedPreferences.setMockInitialValues({WatchOffer.hiddenKey: true});
+      final wear = _Wear()..answers = false;
+      await pumpScreen(tester, wear);
+      expect(find.text('Tick off tasks on your watch'), findsOneWidget);
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('That did not work: is your watch on?'), findsOneWidget);
+
+      wear.answers = true;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Look at your watch to finish installing.'),
+          findsOneWidget);
+
+      wear.watches = [];
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+    });
+
+    testWidgets('is not mentioned without a watch that lacks it',
+        (tester) async {
+      await pumpScreen(tester, _Wear()..watches = []);
+      expect(row, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester, _Wear()..watches = null);
+      expect(row, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester, _Wear(), enabled: false);
+      expect(row, findsNothing);
+    });
+  });
 
   testWidgets('lists unpaired connected devices, display only', (tester) async {
     // The This device card has grown (storage, background activity): give the
@@ -400,7 +484,7 @@ void main() {
     expect(find.text('P'), findsOneWidget);
   });
 
-  testWidgets('Edit profile is a labelled button on the identity block',
+  testWidgets('the identity block opens the profile, and says so',
       (tester) async {
     final backend = _Backend(editable: true);
     await tester.pumpWidget(_app(SyncScreen(
@@ -408,9 +492,17 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(OutlinedButton).first).height,
-        greaterThanOrEqualTo(48));
-    await tester.tap(find.text('Edit profile'));
+    final semantics = tester.ensureSemantics();
+    final block = find
+        .ancestor(
+            of: find.byTooltip('Edit profile'), matching: find.byType(InkWell))
+        .first;
+    expect(tester.getSize(block).height, greaterThanOrEqualTo(48));
+    expect(
+        tester.getSemantics(block),
+        isSemantics(tooltip: 'Edit profile', hasTapAction: true));
+    semantics.dispose();
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     // The fields are prefilled.
     expect(find.widgetWithText(TextField, 'Joep'), findsOneWidget);
@@ -425,7 +517,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('profile-name')), 'Pelican');
     await tester.ensureVisible(find.byKey(const Key('profile-cancel')));
@@ -446,7 +538,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     expect(find.text('Add photo'), findsOneWidget);
     expect(find.byKey(const Key('profile-remove-photo')), findsNothing);
@@ -470,7 +562,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     final picture = find.byKey(const Key('profile-picture'));
     expect(
@@ -497,7 +589,7 @@ void main() {
       loadAccount: (_) async => null,
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.byTooltip('Edit profile'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('profile-remove-photo')));
     await tester.pumpAndSettle();
@@ -663,6 +755,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Link your account'), findsNothing);
     expect(find.text('Account'), findsNothing);
+  });
+
+  testWidgets('the home follows to the drive of an invite opened here',
+      (tester) async {
+    final backend = _Backend(opening: true);
+    final shell = ShellController(drive: backend.active)
+      ..layout = ShellLayout.split;
+    addTearDown(shell.dispose);
+    await tester.pumpWidget(_app(ShellScope(
+      controller: shell,
+      layout: shell.layout,
+      child: SyncScreen(backend: backend, loadAccount: (_) async => null),
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open an invite'));
+    await tester.tap(find.text('Open an invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'https://a.example/i');
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(shell.drive.value, 'did:ad:b');
+    expect(find.text('It is open.'), findsOneWidget);
   });
 
   testWidgets('the profile opens Drives and follows a switch in the sidebar',

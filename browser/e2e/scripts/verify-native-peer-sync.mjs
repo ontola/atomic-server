@@ -84,6 +84,13 @@ const vite = await createServer({
   appType: 'custom',
   root,
   cacheDir: join(root, 'browser/node_modules/.vite/peer-acceptance'),
+  // The helpers of the web app use the same copy of these as the harness.
+  resolve: {
+    alias: {
+      '@tomic/lib': join(root, 'browser/lib/src/index.ts'),
+      '@tomic/react': join(root, 'browser/react/src/index.ts'),
+    },
+  },
   optimizeDeps: { entries: ['browser/e2e/scripts/peer-sync-harness.ts'] },
   server: { host: 'localhost', port: 6772, strictPort: true, watch: null },
 });
@@ -170,7 +177,13 @@ try {
       secret: await page.evaluate(() => window.state.secret),
       // `unhosted: false` is how the app leaves a drive that just arrived: it
       // does not know yet whether a server has it.
-      connect: (drive, expectedPeer, invitation, unhosted = true) =>
+      connect: (
+        drive,
+        expectedPeer,
+        invitation,
+        unhosted = true,
+        asksToEdit = false,
+      ) =>
         page.evaluate(
           ({ unhosted, ...options }) => {
             const { store } = window.state;
@@ -192,6 +205,7 @@ try {
             drive,
             expectedPeer,
             invitation,
+            asksToEdit,
             room: roomOf(drive),
             signalingUrl,
           },
@@ -448,14 +462,22 @@ try {
 
   await stranger.disconnect();
 
-  // An invite made on the native node, with nobody else online.
+  // An invite made on the native node, with nobody else online. The guest has
+  // an account and a private drive of their own.
   const guest = await open('guest');
+  const guestHome = await guest.page.evaluate(async () => {
+    const home = await window.state.store.ensurePrivateDrive('Guest home', {
+      unhosted: true,
+    });
+
+    return home.subject.replace(/^did:ad:/, 'atomic:');
+  });
   const invited = await native.run('drive', 'Invited');
   const inside = await native.run('folder', invited, 'Inside');
+  const invitation = await native.run('invite', invited);
   await timed(
     'an invited browser gets the drive from the native node alone',
-    async () =>
-      guest.connect(invited, nativeAgent, await native.run('invite', invited)),
+    () => guest.connect(invited, nativeAgent, invitation),
     async () => {
       await guest.has(invited, NAME, 'Invited');
       await guest.has(inside, NAME, 'Inside');
@@ -469,12 +491,95 @@ try {
     () => native.run('wait', inside, NAME, 'Guest'),
     NO_RECONNECT_MS,
   );
+  // Its own list has the private drive too.
+  const guestLists = () =>
+    guest.page.evaluate(
+      ([home, drives]) =>
+        (window.state.store.resources.get(home).get(drives) ?? [])
+          .map(id => id.replace(/^did:ad:/, 'atomic:'))
+          .filter(id => id !== home),
+      [guestHome, DRIVES],
+    );
+  await guest.page.evaluate(
+    async link => {
+      const { harness, state } = window;
+      harness.savePeerLink(state.store, link);
+      await harness.listJoinedDrives(state.store);
+      await harness.listJoinedDrives(state.store, { atOnce: true });
+    },
+    {
+      drive: invited,
+      room: roomOf(invited),
+      signalingUrl,
+      expectedPeer: nativeAgent,
+      invitation,
+    },
+  );
+  if ((await guestLists()).join() !== invited)
+    throw new Error(`The guest lists ${await guestLists()}`);
+  log('PASS the invited drive is on the list of the guest, once');
+
+  // The guest signs in on a new device, which is told nothing but the key.
+  await guest.connect(guestHome, guest.agent);
+  const guestSecond = startNative();
+  await guestSecond.run('sign-in', guest.secret);
+
+  try {
+    await timed(
+      'a new device of the guest gets the shared drive by itself',
+      () => guestSecond.run('start'),
+      async () => {
+        await guestSecond.run('wait', guestHome, NAME, 'Guest home');
+        await guestSecond.run('wait', inside, NAME, 'Guest');
+      },
+    );
+  } finally {
+    await guestSecond.close();
+  }
+
+  await guest.disconnect();
+
+  // The guest may only read this one, until they open an invite to edit it.
+  const shown = await native.run('drive', 'Shown');
+  const shownItem = await native.run('folder', shown, 'Item');
+  await native.run('share-read', shown, guest.agent);
+  await guest.connect(shown, nativeAgent);
+  await guest.has(shownItem, NAME, 'Item');
+  const mayEdit = () =>
+    guest.page.evaluate(async drive => {
+      const { store, agent } = window.state;
+      const here = await store.getResource(drive);
+
+      return (await here.canWrite(agent.subject))[0];
+    }, shown);
+  if (await mayEdit()) throw new Error('A reader may edit the drive');
+  await guest.disconnect();
+  await timed(
+    'a reader who opens an invite to edit may edit the drive',
+    async () =>
+      guest.connect(
+        shown,
+        nativeAgent,
+        await native.run('invite', shown),
+        true,
+        true,
+      ),
+    async () => {
+      while (!(await mayEdit())) await new Promise(r => setTimeout(r, 50));
+    },
+  );
+  await timed(
+    'live: their edit reaches the native node',
+    () => guest.set(shownItem, NAME, 'Edited'),
+    () => native.run('wait', shownItem, NAME, 'Edited'),
+  );
   await guest.disconnect();
 
   // The person signs in on a new device: it knows the private drive's id from
   // the key, and has nothing.
   const home = await native.run('home');
   await native.run('list', drive);
+  await native.run('set', nativeAgent, NAME, 'Pelican');
   const own2 = await native.run('folder', drive, 'Before');
   await native.run('stop');
   const fresh = await open('new browser', await native.run('secret'));
@@ -489,6 +594,23 @@ try {
     () => native.run('start'),
     () => fresh.has(home, NAME, 'My drive'),
   );
+  await timed(
+    'the name of the person comes along with the first copy',
+    () => undefined,
+    () => fresh.has(nativeAgent, NAME, 'Pelican'),
+  );
+  await timed(
+    'a name changed on the new browser reaches the native node',
+    () => fresh.set(nativeAgent, NAME, 'Heron'),
+    () => native.run('wait', nativeAgent, NAME, 'Heron'),
+  );
+  if (
+    (await stranger.page.evaluate(
+      ([agent, name]) => window.state.store.resources.get(agent)?.get(name),
+      [nativeAgent, NAME],
+    )) !== undefined
+  )
+    throw new Error('A stranger got the name');
   const listed = await fresh.page.evaluate(
     ([home, drives]) => window.state.store.resources.get(home).get(drives),
     [home, DRIVES],
@@ -551,6 +673,7 @@ try {
     return [subject, listed].map(id => id.replace(/^did:ad:/, 'atomic:'));
   }, DRIVES);
   const [personHome, personDrive] = personal;
+  await person.set(person.agent, NAME, 'Kestrel');
   second = startNative();
   await second.run('sign-in', person.secret);
   await stranger.connect(personHome, person.agent);
@@ -571,6 +694,7 @@ try {
     async () => {
       await second.run('wait', personHome, NAME, 'Home');
       await second.run('wait', personDrive, NAME, 'Peer workspace');
+      await second.run('wait', person.agent, NAME, 'Kestrel');
     },
   );
   const first = await second.run('folder', personDrive, 'From-new-native');

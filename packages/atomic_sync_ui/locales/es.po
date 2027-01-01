@@ -217,14 +217,6 @@ msgid "That secret is damaged: its private key is the wrong length. Copy the who
 msgstr "Ese secreto está dañado: su clave privada no tiene la longitud correcta. Copia otra vez el secreto completo y pégalo aquí."
 
 #: ../../../flutter/lib/main.dart
-msgid "Link this account?"
-msgstr "¿Vincular esta cuenta?"
-
-#: ../../../flutter/lib/main.dart
-msgid "Use {address} as the linked account on this device?"
-msgstr "¿Usar {address} como cuenta vinculada en este dispositivo?"
-
-#: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../../flutter/lib/screens/login_screen.dart
@@ -236,7 +228,6 @@ msgstr "¿Usar {address} como cuenta vinculada en este dispositivo?"
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
@@ -244,8 +235,35 @@ msgid "Cancel"
 msgstr "Cancelar"
 
 #: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "¿Vincular esta cuenta?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "¿Usar {address} como cuenta vinculada en este dispositivo?"
+
+#: ../../../flutter/lib/main.dart
 msgid "Link account"
 msgstr "Vincular cuenta"
+
+#: ../../../flutter/lib/main.dart
+msgid "Open this invite?"
+msgstr "¿Abrir esta invitación?"
+
+#: ../../../flutter/lib/main.dart
+msgid "The drive goes on your list of drives and opens."
+msgstr "El drive se añade a tu lista de drives y se abre."
+
+#: ../../../flutter/lib/main.dart
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
+msgid "Open"
+msgstr "Abrir"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/user_panel.dart
+msgid "Opening the invite…"
+msgstr "Abriendo la invitación…"
 
 #: ../../../flutter/lib/main.dart
 msgid "Signed in"
@@ -471,6 +489,27 @@ msgstr "Cierra la aplicación en el selector de aplicaciones para terminar. Cuan
 msgid "Close the app"
 msgstr "Cerrar la aplicación"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "¿Abrir esta unidad en {server}?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "No se encontró esta unidad en este dispositivo. Su registro público indica que está en {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Ese servidor recibirá los cambios que hagas en esta unidad. Continúa solo si conoces este servidor."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Ahora no"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Abrir en {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Cambiar foto"
@@ -515,6 +554,15 @@ msgid "Synced, but your drive isn’t here yet. Try again."
 msgstr "Sincronizado, pero tu unidad aún no está aquí. Inténtalo de nuevo."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from Cloud Vault"
+msgstr "No se pudo recuperar tu drive de Cloud Vault"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Algo ha salido mal."
+
+#: ../../../flutter/lib/screens/login_screen.dart
 msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
 msgstr "No se pudo guardar tu inicio de sesión en este dispositivo. La próxima vez tendrás que volver a iniciar sesión."
 
@@ -523,14 +571,17 @@ msgid "Nothing to paste"
 msgstr "Nada que pegar"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Enter your email address."
 msgstr "Introduce tu correo electrónico."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Could not send the email. Try again."
 msgstr "No se pudo enviar el correo. Inténtalo de nuevo."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/error_texts.dart
 msgid "Could not sign in with the code"
 msgstr "No se pudo iniciar sesión con el código"
@@ -552,6 +603,7 @@ msgstr "Primeros pasos"
 #: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
@@ -564,40 +616,36 @@ msgid "Making your identity and a drive to look around in."
 msgstr "Creando tu identidad y una unidad para explorar."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Email address"
-msgstr "Correo electrónico"
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Check your email"
+msgstr "Revisa tu correo"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
-msgstr "Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos."
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Iniciando sesión"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Resend email"
-msgstr "Reenviar correo"
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Back"
+msgstr "Atrás"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Iniciar sesión con correo"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
-msgstr "Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android."
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with atomic.place"
-msgstr "Iniciar sesión con atomic.place"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with a secret"
-msgstr "Iniciar sesión con un secreto"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Your secret"
-msgstr "Tu secreto"
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use a secret key"
+msgstr "Usar un secreto"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste your secret to restore your identity."
 msgstr "Pega tu secreto para recuperar tu identidad."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your secret"
+msgstr "Tu secreto"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
@@ -611,6 +659,10 @@ msgstr "Ocultar"
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste"
 msgstr "Pegar"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Getting it from Cloud Vault…"
+msgstr "Recuperando desde Cloud Vault…"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Drive not synced yet. Try again."
@@ -652,18 +704,13 @@ msgid "Check the address, and whether the server is on."
 msgstr "Comprueba la dirección y que el servidor esté encendido."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
-msgstr "Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar secreto."
+msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it."
+msgstr "Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Secreto."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/server_settings_section.dart
 msgid "Connect"
 msgstr "Conectar"
-
-#: ../../../flutter/lib/screens/needs_sync_view.dart
-#: ../../atomic_chat/lib/src/search_screen.dart
-msgid "Back"
-msgstr "Atrás"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Syncing your drive…"
@@ -716,10 +763,6 @@ msgstr "¿Activar las notificaciones?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Entérate cuando alguien te envíe un mensaje o te asigne una tarea."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Ahora no"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -858,6 +901,7 @@ msgstr "Inténtalo de nuevo o reinicia la aplicación. Si sigue pasando, copia l
 #: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/remove_device_data.dart
 msgid "Copied"
@@ -977,6 +1021,22 @@ msgid "Remove this device's data"
 msgstr "Eliminar los datos de este dispositivo"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Install on watch"
+msgstr "Instalar en el reloj"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Tick off tasks on your watch"
+msgstr "Marca tareas como hechas en tu reloj"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Look at your watch to finish installing."
+msgstr "Mira tu reloj para terminar la instalación."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "That did not work: is your watch on?"
+msgstr "No ha funcionado: ¿está encendido tu reloj?"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Provider, credits, model and usage"
 msgstr "Proveedor, créditos, modelo y uso"
 
@@ -1053,11 +1113,6 @@ msgid "Added to your account: {names}."
 msgstr "Añadido a tu cuenta: {names}."
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Check your email"
-msgstr "Revisa tu correo"
-
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Check your email and open the link. Your drives and documents stay as they are."
 msgstr "Revisa tu correo y abre el enlace. Tus unidades y documentos se quedan como están."
 
@@ -1073,6 +1128,7 @@ msgstr "Reenviar"
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Close"
 msgstr "Cerrar"
@@ -1967,6 +2023,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "No se pudo quitar «{name}» de la lista."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "No se pudo volver a añadir «{name}» a la lista."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Quitadas de tu lista"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Volver a añadir"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "Volver a añadir {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Unidad actual, {name}"
 
@@ -2291,10 +2363,6 @@ msgid "Live meeting"
 msgstr "Reunión en directo"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
-msgid "Open"
-msgstr "Abrir"
-
-#: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Join"
 msgstr "Unirse"
 
@@ -2330,6 +2398,7 @@ msgstr "Salir de la llamada"
 
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Copy code"
 msgstr "Copiar código"
 
@@ -2966,12 +3035,12 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Ahora mismo otros no pueden acceder a este dispositivo. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Invitation accepted."
-msgstr "Invitación aceptada."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
 msgstr "Todavía se está cargando desde el otro dispositivo."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Invitación aceptada."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
@@ -3203,27 +3272,35 @@ msgstr "Enviar correo de confirmación"
 msgid "Code from the email"
 msgstr "Código del correo"
 
-#: ../lib/src/account/email_code_field.dart
-msgid "Signing in"
-msgstr "Iniciando sesión"
+#: ../lib/src/account/link_dialog.dart
+msgid "This app cannot open this account by itself. Your browser can."
+msgstr "Esta app no puede abrir esta cuenta por sí sola. Tu navegador sí puede."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Ese código ha caducado. Empieza de nuevo."
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Too many attempts. Wait a minute, then try again."
+msgstr "Demasiados intentos. Espera un minuto e inténtalo de nuevo."
+
+#: ../lib/src/account/link_dialog.dart
 msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr "Este secreto no está completo. Cópialo de nuevo y pégalo aquí."
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/account/secret_sign_in.dart
-#: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr "Secreto"
+msgid "Sign in to {host}"
+msgstr "Iniciar sesión en {host}"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Too many attempts. Wait a minute, then try again."
-msgstr "Demasiados intentos. Espera un minuto e inténtalo de nuevo."
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue in your browser"
+msgstr "Continuar en tu navegador"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use another device"
+msgstr "Usar otro dispositivo"
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
@@ -3231,41 +3308,89 @@ msgid "Sign in with a secret key"
 msgstr "Iniciar sesión con un secreto"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Connect to {host}"
-msgstr "Conectar con {host}"
+msgid "Go to your browser to finish signing in."
+msgstr "Termina de iniciar sesión en tu navegador."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
-msgstr "Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:"
+msgid "Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link."
+msgstr "Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después se envía un enlace a {email}."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "On any device, go to"
-msgstr "En cualquier dispositivo, ve a"
+msgid "Scan this with a phone that is signed in."
+msgstr "Escanea esto con un teléfono en el que hayas iniciado sesión."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "and enter this code:"
-msgstr "e introduce este código:"
+#: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
+msgid "Loading"
+msgstr "Cargando"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Or scan it with a phone that is signed in."
-msgstr "O escanéalo con un teléfono que tenga la sesión iniciada."
+msgid "Your browser may ask for this code:"
+msgstr "Tu navegador puede pedirte este código:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Check that your browser shows this code:"
+msgstr "Comprueba que tu navegador muestra este código:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Or open {address} there and enter this code:"
+msgstr "O abre allí {address} e introduce este código:"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Waiting for approval…"
 msgstr "Esperando la aprobación…"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Open in your browser"
-msgstr "Abrir en tu navegador"
+msgid "Could not open the browser. Open this address yourself:"
+msgstr "No se pudo abrir el navegador. Abre tú esta dirección:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Open the browser again"
+msgstr "Abrir el navegador de nuevo"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr "Secreto"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Email address"
+msgstr "Correo electrónico"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue with email"
+msgstr "Continuar con el correo"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "For a passkey or another way to sign in."
+msgstr "Para una llave de acceso u otra forma de iniciar sesión."
+
+#: ../lib/src/account/sign_in_steps.dart
+#: ../lib/src/hold_fan.dart
+msgid "More options"
+msgstr "Más opciones"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}, or open the link in that email on this device."
+msgstr "Escribe el código que enviamos a {address}, o abre el enlace de ese correo en este dispositivo."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}."
+msgstr "Escribe el código que enviamos a {address}."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
+msgstr "Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Resend email"
+msgstr "Reenviar correo"
 
 #: ../lib/src/account_row.dart
 msgid "Switch to this account"
 msgstr "Cambiar a esta cuenta"
-
-#: ../lib/src/atomic_spinner.dart
-#: ../lib/src/user_panel.dart
-msgid "Loading"
-msgstr "Cargando"
 
 #: ../lib/src/copyable_error.dart
 msgid "Show less"
@@ -3344,6 +3469,22 @@ msgid "Waiting for a device that has this drive"
 msgstr "Esperando un dispositivo que tenga este drive"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Still to come from Cloud Vault"
+msgstr "Aún tiene que llegar de Cloud Vault"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Comes from Cloud Vault when you're on wifi"
+msgstr "Llegará de Cloud Vault cuando tengas wifi"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Esperando un dispositivo que tenga estos drives"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Some come from Cloud Vault, the others from a device that has them"
+msgstr "Algunos llegan de Cloud Vault y los demás de un dispositivo que los tenga"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Other drives"
 msgstr "Otros drives"
 
@@ -3356,10 +3497,6 @@ msgstr "1 unidad más aún no está en este dispositivo"
 #: ../lib/src/user_panel.dart
 msgid "{n} more drives not on this device yet"
 msgstr "{n} unidades más aún no están en este dispositivo"
-
-#: ../lib/src/drive_sync_status.dart
-msgid "Waiting for a device that has these drives"
-msgstr "Esperando un dispositivo que tenga estos drives"
 
 #: ../lib/src/drive_sync_status.dart
 msgid "{n} more drives up to date"
@@ -3594,6 +3731,26 @@ msgid "That is not an invite link. Paste the whole link you were sent."
 msgstr "Eso no es un enlace de invitación. Pega el enlace completo que te enviaron."
 
 #: ../lib/src/error_texts.dart
+msgid "This is not a valid invite. Check the link and try again."
+msgstr "Esta invitación no es válida. Comprueba el enlace e inténtalo de nuevo."
+
+#: ../lib/src/error_texts.dart
+msgid "This invite has expired. Ask for a new one."
+msgstr "Esta invitación ha caducado. Pide una nueva."
+
+#: ../lib/src/error_texts.dart
+msgid "The device that made this invite is offline. Ask them to open the app, then try again."
+msgstr "El dispositivo que creó esta invitación está sin conexión. Pide a esa persona que abra la app y vuelve a intentarlo."
+
+#: ../lib/src/error_texts.dart
+msgid "The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "El drive no ha llegado. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación."
+
+#: ../lib/src/error_texts.dart
+msgid "This app cannot open this invite. Open the link in a browser."
+msgstr "Esta app no puede abrir esta invitación. Abre el enlace en un navegador."
+
+#: ../lib/src/error_texts.dart
 msgid "This account is not kept on this device."
 msgstr "Esta cuenta no está guardada en este dispositivo."
 
@@ -3718,6 +3875,14 @@ msgid "Couldn’t connect. Check your internet connection and try again."
 msgstr "No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo."
 
 #: ../lib/src/error_texts.dart
+msgid "You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Todavía solo puedes leer este drive. Comprueba que la persona que te invitó tenga la app abierta o pídele una nueva invitación."
+
+#: ../lib/src/error_texts.dart
+msgid "You can only read this, so nothing was changed."
+msgstr "Solo puedes leer esto, así que no se ha cambiado nada."
+
+#: ../lib/src/error_texts.dart
 msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
 msgstr "La sincronización se agotó tras 25 s. Mantén los dos dispositivos abiertos con wifi e inténtalo de nuevo."
 
@@ -3802,20 +3967,12 @@ msgid "Some tools are unavailable for this answer."
 msgstr "Algunas herramientas no están disponibles para esta respuesta."
 
 #: ../lib/src/error_texts.dart
-msgid "Something went wrong."
-msgstr "Algo ha salido mal."
-
-#: ../lib/src/error_texts.dart
 msgid "Stopped"
 msgstr "Detenido"
 
 #: ../lib/src/error_texts.dart
 msgid "The welcome drive came back without a document to open"
 msgstr "La unidad de bienvenida llegó sin un documento que abrir"
-
-#: ../lib/src/hold_fan.dart
-msgid "More options"
-msgstr "Más opciones"
 
 #: ../lib/src/paired_device.dart
 msgid "Your device"
@@ -4111,6 +4268,10 @@ msgid "Self-hosted"
 msgstr "Autoalojado"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Figura en el registro público de esta unidad, no está en uso"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Not connected"
 msgstr "Sin conexión"
 
@@ -4403,8 +4564,16 @@ msgid "Edit your name"
 msgstr "Editar tu nombre"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in to another account"
-msgstr "Iniciar sesión en otra cuenta"
+msgid "Sign in to {provider}"
+msgstr "Iniciar sesión en {provider}"
+
+#: ../lib/src/user_panel.dart
+msgid "Open the drives of your account on this device too."
+msgstr "Abre también los drives de tu cuenta en este dispositivo."
+
+#: ../lib/src/user_panel.dart
+msgid "Linked to {provider}"
+msgstr "Vinculado a {provider}"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"
@@ -4415,16 +4584,12 @@ msgid "Hide secret key"
 msgstr "Ocultar secreto"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with {provider}"
-msgstr "Iniciar sesión con {provider}"
-
-#: ../lib/src/user_panel.dart
-msgid "Linked to {provider}"
-msgstr "Vinculado a {provider}"
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr "Se le añade lo que hiciste en este dispositivo."
+
+#: ../lib/src/user_panel.dart
+msgid "Sign in to another account"
+msgstr "Iniciar sesión en otra cuenta"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"
@@ -4437,6 +4602,39 @@ msgstr "No se pudieron cargar las unidades"
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Invitar a alguien"
+
+#~ msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+#~ msgstr "Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos."
+
+#~ msgid "Sign in with email"
+#~ msgstr "Iniciar sesión con correo"
+
+#~ msgid "Sign in with atomic.place"
+#~ msgstr "Iniciar sesión con atomic.place"
+
+#~ msgid "Sign in with a secret"
+#~ msgstr "Iniciar sesión con un secreto"
+
+#~ msgid "Connect to {host}"
+#~ msgstr "Conectar con {host}"
+
+#~ msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+#~ msgstr "Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:"
+
+#~ msgid "On any device, go to"
+#~ msgstr "En cualquier dispositivo, ve a"
+
+#~ msgid "and enter this code:"
+#~ msgstr "e introduce este código:"
+
+#~ msgid "Or scan it with a phone that is signed in."
+#~ msgstr "O escanéalo con un teléfono que tenga la sesión iniciada."
+
+#~ msgid "Open in your browser"
+#~ msgstr "Abrir en tu navegador"
+
+#~ msgid "Sign in with {provider}"
+#~ msgstr "Iniciar sesión con {provider}"
 
 #~ msgid "Included AI"
 #~ msgstr "IA incluida"

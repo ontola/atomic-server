@@ -217,14 +217,6 @@ msgid "That secret is damaged: its private key is the wrong length. Copy the who
 msgstr "Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini."
 
 #: ../../../flutter/lib/main.dart
-msgid "Link this account?"
-msgstr "Tautkan akun ini?"
-
-#: ../../../flutter/lib/main.dart
-msgid "Use {address} as the linked account on this device?"
-msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
-
-#: ../../../flutter/lib/main.dart
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../../flutter/lib/screens/login_screen.dart
@@ -236,7 +228,6 @@ msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
@@ -244,8 +235,35 @@ msgid "Cancel"
 msgstr "Batal"
 
 #: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Tautkan akun ini?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
+
+#: ../../../flutter/lib/main.dart
 msgid "Link account"
 msgstr "Tautkan akun"
+
+#: ../../../flutter/lib/main.dart
+msgid "Open this invite?"
+msgstr "Buka undangan ini?"
+
+#: ../../../flutter/lib/main.dart
+msgid "The drive goes on your list of drives and opens."
+msgstr "Drive masuk ke daftar drive Anda dan dibuka."
+
+#: ../../../flutter/lib/main.dart
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../lib/src/user_panel.dart
+msgid "Open"
+msgstr "Buka"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/user_panel.dart
+msgid "Opening the invite…"
+msgstr "Membuka undangan…"
 
 #: ../../../flutter/lib/main.dart
 msgid "Signed in"
@@ -471,6 +489,27 @@ msgstr "Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lag
 msgid "Close the app"
 msgstr "Tutup aplikasi"
 
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open this drive on {server}?"
+msgstr "Buka drive ini di {server}?"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "This drive was not found on this device. Its public record says it is on {server}."
+msgstr "Drive ini tidak ditemukan di perangkat ini. Catatan publiknya menyebutkan bahwa drive ini ada di {server}."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Server itu akan menerima perubahan yang Anda buat di drive ini. Lanjutkan hanya jika Anda mengenal server ini."
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Jangan sekarang"
+
+#: ../../../flutter/lib/screens/drive_server_question.dart
+msgid "Open on {server}"
+msgstr "Buka di {server}"
+
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Ganti foto"
@@ -515,6 +554,15 @@ msgid "Synced, but your drive isn’t here yet. Try again."
 msgstr "Sudah disinkronkan, tetapi drive-mu belum ada di sini. Coba lagi."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t get your drive from Cloud Vault"
+msgstr "Tidak dapat mengambil drive Anda dari Cloud Vault"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Terjadi kesalahan."
+
+#: ../../../flutter/lib/screens/login_screen.dart
 msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
 msgstr "Info masukmu tidak dapat disimpan di perangkat ini. Lain kali kamu perlu masuk lagi."
 
@@ -523,14 +571,17 @@ msgid "Nothing to paste"
 msgstr "Tidak ada yang bisa ditempel"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Enter your email address."
 msgstr "Masukkan alamat emailmu."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Could not send the email. Try again."
 msgstr "Email tidak dapat dikirim. Coba lagi."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/error_texts.dart
 msgid "Could not sign in with the code"
 msgstr "Tidak dapat masuk dengan kode"
@@ -552,6 +603,7 @@ msgstr "Mulai"
 #: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
 msgid "Sign in"
 msgstr "Masuk"
 
@@ -564,40 +616,36 @@ msgid "Making your identity and a drive to look around in."
 msgstr "Membuat identitasmu dan sebuah drive untuk dijelajahi."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Email address"
-msgstr "Alamat email"
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Check your email"
+msgstr "Periksa emailmu"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
-msgstr "Kami telah mengirim email ke {address}. Ketik kode dari email itu di sini, atau buka tautannya di perangkat ini. Kode berlaku selama 10 menit."
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Sedang masuk"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Resend email"
-msgstr "Kirim ulang email"
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+#: ../lib/src/account/link_dialog.dart
+msgid "Back"
+msgstr "Kembali"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Masuk dengan email"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
-msgstr "Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka."
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with atomic.place"
-msgstr "Masuk dengan atomic.place"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with a secret"
-msgstr "Masuk dengan kunci rahasia"
-
-#: ../../../flutter/lib/screens/login_screen.dart
-msgid "Your secret"
-msgstr "Kunci rahasiamu"
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use a secret key"
+msgstr "Gunakan kunci rahasia"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste your secret to restore your identity."
 msgstr "Tempel kunci rahasiamu untuk memulihkan identitasmu."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your secret"
+msgstr "Kunci rahasiamu"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
@@ -611,6 +659,10 @@ msgstr "Sembunyikan"
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste"
 msgstr "Tempel"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Getting it from Cloud Vault…"
+msgstr "Mengambil dari Cloud Vault…"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Drive not synced yet. Try again."
@@ -652,18 +704,13 @@ msgid "Check the address, and whether the server is on."
 msgstr "Periksa alamatnya, dan apakah server menyala."
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
-msgstr "Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia."
+msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Secret key gives it."
+msgstr "Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Kunci rahasia."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/server_settings_section.dart
 msgid "Connect"
 msgstr "Hubungkan"
-
-#: ../../../flutter/lib/screens/needs_sync_view.dart
-#: ../../atomic_chat/lib/src/search_screen.dart
-msgid "Back"
-msgstr "Kembali"
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 msgid "Syncing your drive…"
@@ -716,10 +763,6 @@ msgstr "Aktifkan notifikasi?"
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Hear about it when someone sends you a message or gives you a task."
 msgstr "Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas."
-
-#: ../../../flutter/lib/screens/notifications_row.dart
-msgid "Not now"
-msgstr "Jangan sekarang"
 
 #: ../../../flutter/lib/screens/notifications_row.dart
 msgid "Turn on"
@@ -858,6 +901,7 @@ msgstr "Coba lagi atau mulai ulang aplikasi. Jika terus terjadi, salin detailnya
 #: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/remove_device_data.dart
 msgid "Copied"
@@ -977,6 +1021,22 @@ msgid "Remove this device's data"
 msgstr "Hapus data perangkat ini"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Install on watch"
+msgstr "Instal di jam tangan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Tick off tasks on your watch"
+msgstr "Centang tugas di jam tangan Anda"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Look at your watch to finish installing."
+msgstr "Lihat jam tangan Anda untuk menyelesaikan instalasi."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "That did not work: is your watch on?"
+msgstr "Itu tidak berhasil: apakah jam tangan Anda menyala?"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Provider, credits, model and usage"
 msgstr "Penyedia, kredit, model, dan penggunaan"
 
@@ -1053,11 +1113,6 @@ msgid "Added to your account: {names}."
 msgstr "Ditambahkan ke akunmu: {names}."
 
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Check your email"
-msgstr "Periksa emailmu"
-
-#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 msgid "Check your email and open the link. Your drives and documents stay as they are."
 msgstr "Periksa emailmu dan buka tautannya. Drive dan dokumenmu tetap seperti semula."
 
@@ -1073,6 +1128,7 @@ msgstr "Kirim ulang"
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Close"
 msgstr "Tutup"
@@ -1967,6 +2023,22 @@ msgid "Couldn’t remove “{name}” from the list."
 msgstr "Tidak dapat menghapus “{name}” dari daftar."
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t put “{name}” back on the list."
+msgstr "Tidak dapat mengembalikan “{name}” ke daftar."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removed from your list"
+msgstr "Dihapus dari daftar Anda"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back"
+msgstr "Kembalikan"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Put back {name}"
+msgstr "Kembalikan {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Current drive, {name}"
 msgstr "Drive saat ini, {name}"
 
@@ -2291,10 +2363,6 @@ msgid "Live meeting"
 msgstr "Rapat langsung"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
-msgid "Open"
-msgstr "Buka"
-
-#: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Join"
 msgstr "Gabung"
 
@@ -2330,6 +2398,7 @@ msgstr "Tinggalkan panggilan"
 
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/link_dialog.dart
 msgid "Copy code"
 msgstr "Salin kode"
 
@@ -2966,12 +3035,12 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Perangkat ini sedang tidak dapat dijangkau orang lain. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Invitation accepted."
-msgstr "Undangan diterima."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
 msgstr "Masih dimuat dari perangkat lain."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Undangan diterima."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
@@ -3203,27 +3272,35 @@ msgstr "Kirim email konfirmasi"
 msgid "Code from the email"
 msgstr "Kode dari email"
 
-#: ../lib/src/account/email_code_field.dart
-msgid "Signing in"
-msgstr "Sedang masuk"
+#: ../lib/src/account/link_dialog.dart
+msgid "This app cannot open this account by itself. Your browser can."
+msgstr "Aplikasi ini tidak dapat membuka akun ini sendiri. Browsermu bisa."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Kode itu sudah kedaluwarsa. Mulai lagi."
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Too many attempts. Wait a minute, then try again."
+msgstr "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi."
+
+#: ../lib/src/account/link_dialog.dart
 msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr "Kunci rahasia ini tidak lengkap. Salin lagi dan tempel di sini."
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/account/secret_sign_in.dart
-#: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr "Kunci rahasia"
+msgid "Sign in to {host}"
+msgstr "Masuk ke {host}"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Too many attempts. Wait a minute, then try again."
-msgstr "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi."
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue in your browser"
+msgstr "Lanjutkan di browser"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Use another device"
+msgstr "Gunakan perangkat lain"
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
@@ -3231,41 +3308,89 @@ msgid "Sign in with a secret key"
 msgstr "Masuk dengan kunci rahasia"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Connect to {host}"
-msgstr "Hubungkan ke {host}"
+msgid "Go to your browser to finish signing in."
+msgstr "Selesaikan proses masuk di browsermu."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
-msgstr "Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:"
+msgid "Go to your browser to finish signing in. It checks that you are not a bot, then emails {email} a link."
+msgstr "Selesaikan proses masuk di browsermu. Di sana diperiksa bahwa kamu bukan bot, lalu tautan dikirim ke {email}."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "On any device, go to"
-msgstr "Di perangkat apa pun, buka"
+msgid "Scan this with a phone that is signed in."
+msgstr "Pindai ini dengan ponsel yang sudah masuk."
 
 #: ../lib/src/account/link_dialog.dart
-msgid "and enter this code:"
-msgstr "dan masukkan kode ini:"
+#: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
+msgid "Loading"
+msgstr "Memuat"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Or scan it with a phone that is signed in."
-msgstr "Atau pindai dengan ponsel yang sudah masuk."
+msgid "Your browser may ask for this code:"
+msgstr "Browser Anda mungkin meminta kode ini:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Check that your browser shows this code:"
+msgstr "Pastikan browsermu menampilkan kode ini:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Or open {address} there and enter this code:"
+msgstr "Atau buka {address} di sana dan masukkan kode ini:"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Waiting for approval…"
 msgstr "Menunggu persetujuan…"
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Open in your browser"
-msgstr "Buka di browser"
+msgid "Could not open the browser. Open this address yourself:"
+msgstr "Tidak dapat membuka browser. Buka sendiri alamat ini:"
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Open the browser again"
+msgstr "Buka browser lagi"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr "Kunci rahasia"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Email address"
+msgstr "Alamat email"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Continue with email"
+msgstr "Lanjutkan dengan email"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "For a passkey or another way to sign in."
+msgstr "Untuk passkey atau cara lain untuk masuk."
+
+#: ../lib/src/account/sign_in_steps.dart
+#: ../lib/src/hold_fan.dart
+msgid "More options"
+msgstr "Opsi lainnya"
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}, or open the link in that email on this device."
+msgstr "Ketik kode yang kami kirim ke {address}, atau buka tautan di email itu di perangkat ini."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Type the code we sent to {address}."
+msgstr "Ketik kode yang kami kirim ke {address}."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
+msgstr "Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka."
+
+#: ../lib/src/account/sign_in_steps.dart
+msgid "Resend email"
+msgstr "Kirim ulang email"
 
 #: ../lib/src/account_row.dart
 msgid "Switch to this account"
 msgstr "Beralih ke akun ini"
-
-#: ../lib/src/atomic_spinner.dart
-#: ../lib/src/user_panel.dart
-msgid "Loading"
-msgstr "Memuat"
 
 #: ../lib/src/copyable_error.dart
 msgid "Show less"
@@ -3344,6 +3469,22 @@ msgid "Waiting for a device that has this drive"
 msgstr "Menunggu perangkat yang memiliki drive ini"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Still to come from Cloud Vault"
+msgstr "Masih akan datang dari Cloud Vault"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Comes from Cloud Vault when you're on wifi"
+msgstr "Datang dari Cloud Vault saat Anda terhubung ke Wi-Fi"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Menunggu perangkat yang memiliki drive-drive ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Some come from Cloud Vault, the others from a device that has them"
+msgstr "Sebagian datang dari Cloud Vault, sisanya dari perangkat yang memilikinya"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Other drives"
 msgstr "Drive lainnya"
 
@@ -3356,10 +3497,6 @@ msgstr "1 drive lain belum ada di perangkat ini"
 #: ../lib/src/user_panel.dart
 msgid "{n} more drives not on this device yet"
 msgstr "{n} drive lain belum ada di perangkat ini"
-
-#: ../lib/src/drive_sync_status.dart
-msgid "Waiting for a device that has these drives"
-msgstr "Menunggu perangkat yang memiliki drive-drive ini"
 
 #: ../lib/src/drive_sync_status.dart
 msgid "{n} more drives up to date"
@@ -3594,6 +3731,26 @@ msgid "That is not an invite link. Paste the whole link you were sent."
 msgstr "Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima."
 
 #: ../lib/src/error_texts.dart
+msgid "This is not a valid invite. Check the link and try again."
+msgstr "Undangan ini tidak valid. Periksa tautannya dan coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "This invite has expired. Ask for a new one."
+msgstr "Undangan ini sudah kedaluwarsa. Minta yang baru."
+
+#: ../lib/src/error_texts.dart
+msgid "The device that made this invite is offline. Ask them to open the app, then try again."
+msgstr "Perangkat yang membuat undangan ini sedang offline. Minta orangnya membuka aplikasi, lalu coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "The drive did not arrive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Drive tidak sampai. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru."
+
+#: ../lib/src/error_texts.dart
+msgid "This app cannot open this invite. Open the link in a browser."
+msgstr "Aplikasi ini tidak dapat membuka undangan ini. Buka tautannya di browser."
+
+#: ../lib/src/error_texts.dart
 msgid "This account is not kept on this device."
 msgstr "Akun ini tidak disimpan di perangkat ini."
 
@@ -3718,6 +3875,14 @@ msgid "Couldn’t connect. Check your internet connection and try again."
 msgstr "Tidak dapat terhubung. Periksa koneksi internetmu dan coba lagi."
 
 #: ../lib/src/error_texts.dart
+msgid "You can still only read this drive. Check that the person who invited you has the app open, or ask them for a new invite."
+msgstr "Anda masih hanya dapat membaca drive ini. Pastikan orang yang mengundang Anda membuka aplikasinya, atau minta undangan baru."
+
+#: ../lib/src/error_texts.dart
+msgid "You can only read this, so nothing was changed."
+msgstr "Anda hanya dapat membaca ini, jadi tidak ada yang diubah."
+
+#: ../lib/src/error_texts.dart
 msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
 msgstr "Waktu sinkronisasi habis setelah 25 detik. Biarkan kedua perangkat terbuka di Wi-Fi dan coba lagi."
 
@@ -3802,20 +3967,12 @@ msgid "Some tools are unavailable for this answer."
 msgstr "Beberapa alat tidak tersedia untuk jawaban ini."
 
 #: ../lib/src/error_texts.dart
-msgid "Something went wrong."
-msgstr "Terjadi kesalahan."
-
-#: ../lib/src/error_texts.dart
 msgid "Stopped"
 msgstr "Dihentikan"
 
 #: ../lib/src/error_texts.dart
 msgid "The welcome drive came back without a document to open"
 msgstr "Drive selamat datang kembali tanpa dokumen untuk dibuka"
-
-#: ../lib/src/hold_fan.dart
-msgid "More options"
-msgstr "Opsi lainnya"
 
 #: ../lib/src/paired_device.dart
 msgid "Your device"
@@ -4111,6 +4268,10 @@ msgid "Self-hosted"
 msgstr "Dihosting sendiri"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Named in the public record of this drive, not in use"
+msgstr "Tercantum di catatan publik drive ini, tidak sedang dipakai"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Not connected"
 msgstr "Tidak terhubung"
 
@@ -4403,8 +4564,16 @@ msgid "Edit your name"
 msgstr "Edit namamu"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in to another account"
-msgstr "Masuk ke akun lain"
+msgid "Sign in to {provider}"
+msgstr "Masuk ke {provider}"
+
+#: ../lib/src/user_panel.dart
+msgid "Open the drives of your account on this device too."
+msgstr "Buka drive akunmu di perangkat ini juga."
+
+#: ../lib/src/user_panel.dart
+msgid "Linked to {provider}"
+msgstr "Tertaut ke {provider}"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"
@@ -4415,16 +4584,12 @@ msgid "Hide secret key"
 msgstr "Sembunyikan kunci rahasia"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with {provider}"
-msgstr "Masuk dengan {provider}"
-
-#: ../lib/src/user_panel.dart
-msgid "Linked to {provider}"
-msgstr "Tertaut ke {provider}"
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr "Yang kamu buat di perangkat ini ditambahkan ke sana."
+
+#: ../lib/src/user_panel.dart
+msgid "Sign in to another account"
+msgstr "Masuk ke akun lain"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"
@@ -4437,6 +4602,39 @@ msgstr "Gagal memuat drive"
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Undang seseorang"
+
+#~ msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+#~ msgstr "Kami telah mengirim email ke {address}. Ketik kode dari email itu di sini, atau buka tautannya di perangkat ini. Kode berlaku selama 10 menit."
+
+#~ msgid "Sign in with email"
+#~ msgstr "Masuk dengan email"
+
+#~ msgid "Sign in with atomic.place"
+#~ msgstr "Masuk dengan atomic.place"
+
+#~ msgid "Sign in with a secret"
+#~ msgstr "Masuk dengan kunci rahasia"
+
+#~ msgid "Connect to {host}"
+#~ msgstr "Hubungkan ke {host}"
+
+#~ msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+#~ msgstr "Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:"
+
+#~ msgid "On any device, go to"
+#~ msgstr "Di perangkat apa pun, buka"
+
+#~ msgid "and enter this code:"
+#~ msgstr "dan masukkan kode ini:"
+
+#~ msgid "Or scan it with a phone that is signed in."
+#~ msgstr "Atau pindai dengan ponsel yang sudah masuk."
+
+#~ msgid "Open in your browser"
+#~ msgstr "Buka di browser"
+
+#~ msgid "Sign in with {provider}"
+#~ msgstr "Masuk dengan {provider}"
 
 #~ msgid "Included AI"
 #~ msgstr "AI bawaan"

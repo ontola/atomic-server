@@ -1,4 +1,5 @@
 import type {
+  Change,
   ImportStatus,
   LoroDoc,
   LoroEventBatch,
@@ -53,7 +54,11 @@ import {
   Datatype,
   datatypeFromUrl,
 } from './datatypes.js';
-import { isUnauthorized, RequestCancelledError } from './error.js';
+import {
+  isReadOnlyRefusal,
+  isUnauthorized,
+  RequestCancelledError,
+} from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
@@ -84,6 +89,13 @@ import {
 import { GENESIS, properties, instances } from './urls.js';
 import { withDeadline } from './withDeadline.js';
 import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
+import {
+  buildHomeSeed,
+  listHiddenHomeEntries,
+  putBackHomeEntries,
+  type HomeSeed,
+} from './home-seed.js';
+import { isHiddenFromHistory, isSeedChange } from './loro-seed.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -1020,7 +1032,7 @@ export class Resource<C extends OptionalClass = any> {
           ? localizeInternalSubjects(normalized, origin)
           : normalized;
 
-        nextCache[key] = dedupeRights(key, localized);
+        nextCache[key] = dedupeSets(key, localized);
       }
     }
 
@@ -1037,6 +1049,14 @@ export class Resource<C extends OptionalClass = any> {
       ) {
         nextCache[key] = this.#cache[key];
       }
+    }
+
+    // The date of the genesis certificate wins over one that an app wrote, as
+    // in `materialize_genesis_metadata` in `atomic_lib`.
+    const cert = this.decodeGenesis(nextCache[GENESIS]);
+
+    if (cert && cert.createdAt > 0) {
+      nextCache[commits.properties.createdAt] = cert.createdAt;
     }
 
     // Lenses derive values for the properties the doc does not really hold.
@@ -2618,11 +2638,11 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
-   * The founding (genesis) change in the Loro oplog: the earliest change by
-   * timestamp, then by op counter (offline edits record timestamp 0, so the
-   * counter tiebreak keeps genesis first). Creation metadata is derived from
-   * it — and because it lives inside the resource's own Loro doc, no separate
-   * commit fetch is needed and it survives a refresh.
+   * The founding (genesis) change in the Loro oplog: the change with the
+   * lowest Lamport time. Creation metadata is derived from it — and because it
+   * lives inside the resource's own Loro doc, no separate commit fetch is
+   * needed and it survives a refresh. A seed ({@link isSeedChange}) is at
+   * Lamport time 0 as well, but nobody made the resource with it.
    */
   private getGenesisChange():
     | { timestamp: number; message: string | undefined }
@@ -2637,11 +2657,9 @@ export class Resource<C extends OptionalClass = any> {
       | { timestamp: number; lamport: number; message: string | undefined }
       | undefined;
 
-    const consider = (change: {
-      timestamp: number;
-      lamport: number;
-      message?: string;
-    }) => {
+    const consider = (change: Change) => {
+      if (isSeedChange(change)) return;
+
       // Select by Lamport (causal order) — the founding change is the
       // minimum. NOT by timestamp: a server-authored follow-up (e.g.
       // `lastCommit` after apply) can carry a second-resolution timestamp
@@ -2779,8 +2797,12 @@ export class Resource<C extends OptionalClass = any> {
   private getGenesisCertificate():
     | ReturnType<typeof decodeGenesisCert>
     | undefined {
-    const encoded = this.get(GENESIS);
+    return this.decodeGenesis(this.get(GENESIS));
+  }
 
+  private decodeGenesis(
+    encoded: unknown,
+  ): ReturnType<typeof decodeGenesisCert> | undefined {
     if (typeof encoded !== 'string' || encoded.length === 0) {
       return undefined;
     }
@@ -2825,6 +2847,8 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const changes of doc.getAllChanges().values()) {
       for (const change of changes) {
+        if (isHiddenFromHistory(change)) continue;
+
         buckets.add(change.message ?? '');
 
         // The newest bucket is the current state, so two distinct buckets is
@@ -2895,6 +2919,14 @@ export class Resource<C extends OptionalClass = any> {
 
     for (const [peer, changes] of doc.getAllChanges().entries()) {
       for (const change of changes) {
+        // A seed was written at no moment, by nobody: it is no version, and
+        // its message-less operations, at the Lamport times of the genesis,
+        // would split that into versions that lack most of its properties.
+        // A seed repair (#3408) is likewise no version: the state right after
+        // it holds only the list it depends on. What either holds shows in
+        // the first version made after it.
+        if (isHiddenFromHistory(change)) continue;
+
         for (let i = 0; i < change.length; i++) {
           steps.push({
             peer,
@@ -4284,8 +4316,12 @@ export class Resource<C extends OptionalClass = any> {
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
-      this.commitError =
-        error instanceof Error ? error : new Error(String(error));
+      // Not after a read-only refusal: nothing of the edit is left to retry.
+      this.commitError = isReadOnlyRefusal(error)
+        ? undefined
+        : error instanceof Error
+          ? error
+          : new Error(String(error));
       this.applyToStore('local-pre-push');
       throw error;
     } finally {
@@ -5115,6 +5151,47 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
+   * Start a new private drive with `seed`, see {@link HomeSeed}. Unlike
+   * {@link importLoroUpdate} this is content that still has to be saved.
+   *
+   * @internal store-level only.
+   */
+  public seedHome(seed: HomeSeed): void {
+    // An earlier look for the home that failed leaves this behind.
+    this.error = undefined;
+    this.loading = false;
+    this.getLoroDoc()!.importBatch(buildHomeSeed(this.subject, seed));
+    this.tookOwnOperations();
+  }
+
+  /**
+   * Put what this device listed on a private drive it made itself on the list
+   * of the real one, now that the two are merged. Returns whether it changed
+   * something, which is then to be saved.
+   *
+   * @internal store-level only.
+   */
+  public listHiddenHomeEntries(): boolean {
+    const doc = this._loroDoc;
+    if (!doc || !listHiddenHomeEntries(this.subject, doc)) return false;
+    this.tookOwnOperations();
+
+    return true;
+  }
+
+  /** @internal See {@link Store.repairHome}. */
+  public putBackHomeEntries(lost: Record<string, string[]>): void {
+    putBackHomeEntries(this.getLoroDoc()!, lost);
+    this.tookOwnOperations();
+  }
+
+  /** After an import of operations that still have to be saved. */
+  private tookOwnOperations(): void {
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
+  }
+
+  /**
    * Take the local database's document in the place of this one, keeping
    * nothing of what was here: not its Loro ops, not its cached values, not an
    * edit that was not saved yet.
@@ -5454,14 +5531,20 @@ function parseJsonPropval(value: string): JSONValue {
 }
 
 /**
- * Rights are a set. Concurrent writers can merge a rights list into repeats of
- * every agent; collapse them (first occurrence wins) when reading.
+ * Lists that are sets: rights, and what a person keeps on their private drive.
+ * Concurrent writers can merge one into repeats of an entry; collapse them
+ * (first occurrence wins) when reading.
  */
-function dedupeRights(property: string, value: JSONValue): JSONValue {
-  if (
-    (property === core.properties.read || property === core.properties.write) &&
-    Array.isArray(value)
-  ) {
+const SETS = new Set<string>([
+  core.properties.read,
+  core.properties.write,
+  server.properties.drives,
+  core.properties.sharedWithMe,
+  'https://atomicdata.dev/properties/favorites',
+]);
+
+function dedupeSets(property: string, value: JSONValue): JSONValue {
+  if (SETS.has(property) && Array.isArray(value)) {
     return [...new Set(value as JSONValue[])];
   }
 

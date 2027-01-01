@@ -1,7 +1,8 @@
 //! `log` and `revert`: a resource's history, read from
 //! the Loro state the server sends with every resource, the way the History
 //! page reads it. Versions are bucketed by change message (the token every
-//! commit carries; a change without one is a version of its own); a
+//! commit carries; a change without one is a version of its own, unless it is
+//! a seed or seed repair, see [`crate::loro::is_hidden_from_history`]); a
 //! version's id is the last operation of its bucket, `<counter>@<peer>`.
 //! `log` says what each version changed and leaves out the ones that changed
 //! nothing. Signers come from the server's signed envelopes
@@ -44,6 +45,12 @@ pub fn versions(doc: &AtomicLoroDoc) -> Vec<Version> {
     let _ = doc
         .doc()
         .travel_change_ancestors(&frontiers, &mut |change| {
+            // A seed or seed repair (#3408, #3416) is no version: the state
+            // right after it lacks most of the resource, so `revert` to it
+            // would remove that. What it holds shows in the next version.
+            if crate::loro::is_hidden_from_history(&change) {
+                return std::ops::ControlFlow::Continue(());
+            }
             steps.push(Step {
                 peer: change.id.peer,
                 last: change.id.counter + change.len.saturating_sub(1) as i32,
@@ -393,6 +400,7 @@ pub fn iso_time(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::loro::{ContainerTrait, ToJson};
 
     #[test]
     fn formats_time() {
@@ -452,5 +460,144 @@ mod tests {
         let name =
             |doc: &AtomicLoroDoc| format!("{:?}", doc.doc().get_map("properties").get_deep_value());
         assert!(name(&doc.fork_at(&second).unwrap()).contains("second"));
+    }
+
+    /// The made resource, its name at version `id`.
+    fn name_at(doc: &AtomicLoroDoc, id: &str) -> Option<String> {
+        let old = doc.fork_at(&parse_version(id, "").unwrap()).unwrap();
+        old.doc()
+            .get_map("properties")
+            .get(crate::urls::NAME)
+            .and_then(|v| v.into_value().ok())
+            .and_then(|v| v.into_string().ok())
+            .map(|s| s.to_string())
+    }
+
+    /// A home made in one change at Lamport 0, and then the private drive's
+    /// seed (#3408) next to it, whose lists end at Lamport 1. The seed is no
+    /// version: `log` listed each of its changes as one from 1970 in which
+    /// the name went away, and `revert` to it removed the name.
+    #[cfg(feature = "db")]
+    #[test]
+    fn a_seed_is_no_version() {
+        let doc = AtomicLoroDoc::new();
+        doc.use_fresh_peer().unwrap();
+        doc.doc()
+            .get_map("properties")
+            .insert(crate::urls::NAME, "Alice")
+            .unwrap();
+        doc.commit_with_message("c-1");
+        doc.import_update(&crate::home_seed::home_seed("did:ad:agent:alice").unwrap())
+            .unwrap();
+
+        let list = versions(&doc);
+        assert_eq!(
+            list.iter()
+                .map(|v| v.message.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("c-1")]
+        );
+
+        doc.doc()
+            .get_map("properties")
+            .insert(crate::urls::NAME, "Alice B.")
+            .unwrap();
+        doc.commit_with_message("c-2");
+        let list = versions(&doc);
+        assert_eq!(
+            list.iter()
+                .map(|v| name_at(&doc, &v.id))
+                .collect::<Vec<_>>(),
+            [Some("Alice B.".into()), Some("Alice".into())]
+        );
+    }
+
+    /// The web app puts an entry of a hidden seeded list back on the visible
+    /// one with a change of its own (`putBack` in `browser/lib/src/home-seed.ts`),
+    /// written here as it writes it. That change is no version either: the
+    /// state right after it holds only the list it depends on. What it put
+    /// back shows in the next version.
+    #[test]
+    fn a_seed_repair_is_no_version() {
+        let doc = AtomicLoroDoc::new();
+        doc.use_fresh_peer().unwrap();
+        let props = doc.doc().get_map("properties");
+        let drives = props
+            .insert_container(crate::urls::DRIVES, ::loro::LoroList::new())
+            .unwrap();
+        drives.push("atomic:home").unwrap();
+        props.insert(crate::urls::NAME, "Alice").unwrap();
+        doc.commit_with_message("c-1");
+
+        let made = drives.id();
+        let ::loro::ContainerID::Normal { peer, counter, .. } = made.clone() else {
+            panic!("{made:?}");
+        };
+        let change = doc
+            .doc()
+            .get_change(::loro::ID::new(peer, counter))
+            .unwrap();
+        let repair = json!({
+            "schema_version": 1,
+            "start_version": {},
+            "peers": null,
+            "changes": [{
+                "id": format!("0@{}", (0xffff_fffe_u64 << 32) + 12_345),
+                "timestamp": 0,
+                "deps": [format!("{counter}@{peer}")],
+                "lamport": change.lamport + (counter - change.id.counter) as u32 + 1,
+                "msg": null,
+                "ops": [
+                    {
+                        "container": made.to_string(),
+                        "counter": 0,
+                        "content": {"type": "insert", "pos": 0, "value": ["atomic:work"]},
+                    },
+                    {
+                        "container": "cid:root-homeSeedMoved:Map",
+                        "counter": 1,
+                        "content": {
+                            "type": "insert",
+                            "key": format!("{} atomic:work", crate::urls::DRIVES),
+                            "value": true,
+                        },
+                    },
+                ],
+            }],
+        });
+        doc.doc()
+            .import_json_updates(repair.to_string().as_str())
+            .unwrap();
+        let repaired = doc
+            .doc()
+            .get_change(::loro::ID::new((0xffff_fffe_u64 << 32) + 12_345, 0))
+            .unwrap();
+        assert!(crate::loro::is_seed_repair_change(&repaired));
+        assert!(!crate::loro::is_seed_change(&repaired));
+        assert!(!crate::loro::is_seed_repair_change(&change));
+
+        props.insert(crate::urls::NAME, "Alice B.").unwrap();
+        doc.commit_with_message("c-2");
+
+        let list = versions(&doc);
+        assert_eq!(
+            list.iter()
+                .map(|v| name_at(&doc, &v.id))
+                .collect::<Vec<_>>(),
+            [Some("Alice B.".into()), Some("Alice".into())]
+        );
+        let newest = doc
+            .fork_at(&parse_version(&list[0].id, "").unwrap())
+            .unwrap();
+        let listed = newest
+            .doc()
+            .get_map("properties")
+            .get_deep_value()
+            .to_json_value()[crate::urls::DRIVES]
+            .clone();
+        assert!(
+            listed.as_array().unwrap().contains(&json!("atomic:work")),
+            "{listed}"
+        );
     }
 }

@@ -758,6 +758,7 @@ msgstr "Ce lecteur est privé, connectez-vous pour le consulter"
 msgid "Favorites"
 msgstr "Favoris"
 
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Shared with me"
 msgstr "Partagé avec moi"
@@ -1521,6 +1522,7 @@ msgid "Set a title"
 msgstr "Définir un titre"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
+#: ../data-browser/src/components/BreadCrumbs.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
 #: src/components/EditableTitle.tsx
@@ -2550,6 +2552,8 @@ msgid "Empty"
 msgstr "Vide"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: src/components/LoroDocValue.tsx
 msgid "Hide"
@@ -2699,6 +2703,7 @@ msgid "Enter valid JSON..."
 msgstr "Entrez un JSON valide..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
 #: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Installer"
@@ -8776,7 +8781,6 @@ msgstr "Formulaires"
 msgid "Tag name"
 msgstr "Nom de l’étiquette"
 
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Aucun serveur connecté"
@@ -13273,12 +13277,12 @@ msgstr "Cloud Vault, Cloud Server, votre abonnement et la connexion d’un appar
 msgid "Current drive"
 msgstr "Lecteur actuel"
 
-#. 0: entry.label; 1: (e as Error).message
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label; 1: (e as Error).message
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Could not delete {0}: {1}"
 msgstr "Impossible de supprimer {0} : {1}"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete drive"
 msgstr "Supprimer le lecteur"
@@ -13292,8 +13296,8 @@ msgstr "Retirer de ma liste"
 msgid "The drive itself stays as it is."
 msgstr "Le lecteur lui-même reste tel quel."
 
-#. 0: deleting.label
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Delete {0}?"
 msgstr "Supprimer {0} ?"
 
@@ -13561,11 +13565,10 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Échéance {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-#: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Due date"
@@ -14609,6 +14612,7 @@ msgstr "Détails du Cloud Vault"
 msgid "The connection finished, but your workspace is not available here yet."
 msgstr "La connexion est terminée, mais votre espace de travail n’est pas encore disponible ici."
 
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
 msgstr "Recherche de votre lecteur…"
@@ -16676,11 +16680,11 @@ msgstr "Base de données locale en cours de préparation"
 msgid "Local copy not confirmed"
 msgstr "Copie locale non confirmée"
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Aucune sauvegarde ni aucun appareil associé trouvé. Il s’agit peut-être de votre seule copie. La suppression de ce lecteur est irréversible."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "La suppression de ce lecteur est irréversible. Elle peut aussi supprimer des données sur les appareils associés et dans Cloud Vault."
 
@@ -16946,7 +16950,7 @@ msgid "Day of week"
 msgstr "Jour de la semaine"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/TaskDateInput.tsx
 msgid "First due date"
 msgstr "Première échéance"
 
@@ -19493,11 +19497,14 @@ msgid "Other devices"
 msgstr "Autres appareils"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to 1 device"
 msgstr "Connecté à 1 appareil"
 
 #. 0: directPeers
+#. 0: directPeers
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Connected to {0} devices"
 msgstr "Connecté à {0} appareils"
 
@@ -19508,7 +19515,6 @@ msgstr "Aide les appareils des membres à se trouver pour qu’ils puissent se s
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Serveur de synchronisation directe"
-
 
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
@@ -19593,6 +19599,23 @@ msgstr "Il peut contacter {0}, pour copier des fichiers et afficher ce qui s’y
 msgid "It saves nothing that is loaded from other servers."
 msgstr "Il n’enregistre rien qui soit chargé depuis d’autres serveurs."
 
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "This deletes the drive and everything in it, for everybody who uses it. This cannot be undone."
+msgstr "Cela supprime le lecteur et tout son contenu, pour toutes les personnes qui l’utilisent. Cette action est irréversible."
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Removed from your list"
+msgstr "Retirés de votre liste"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back {0}"
+msgstr "Remettre {0}"
+
+#: ../data-browser/src/components/Settings/DriveSettings.tsx
+msgid "Put back"
+msgstr "Remettre"
+
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Could not add this to Shared with me."
@@ -19610,6 +19633,22 @@ msgstr "Les personnes ajoutées par identifiant Atomic ne sont pas prévenues, c
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID get a notification in the app, not an email."
 msgstr "Les personnes ajoutées par identifiant Atomic reçoivent une notification dans l’application, pas un e-mail."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows could not be changed."
+msgstr "Certaines lignes n’ont pas pu être modifiées."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The column setup of this table is missing. These columns come from its rows."
+msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some rows still have the old column setup."
+msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Restore columns"
+msgstr "Restaurer les colonnes"
 
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "The model stopped after only thinking, twice, and gave no answer. Ask it to go on, or ask for a smaller step."
@@ -19639,18 +19678,50 @@ msgstr "Ouvrir sur {0}"
 msgid "This drive could not be opened on {0}."
 msgstr "Ce lecteur n’a pas pu être ouvert sur {0}."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows could not be changed."
-msgstr "Certaines lignes n’ont pas pu être modifiées."
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "This drive was not found on this device. Its public record says it is on <0/>."
+msgstr "Ce lecteur est introuvable sur cet appareil. Son enregistrement public indique qu’il se trouve sur <0/>."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "The column setup of this table is missing. These columns come from its rows."
-msgstr "La configuration des colonnes de ce tableau est manquante. Ces colonnes proviennent de ses lignes."
+#: ../data-browser/src/components/DriveServerQuestion/DriveServerQuestionHost.tsx
+msgid "That server will receive the changes you make to this drive. Only continue if you know this server."
+msgstr "Ce serveur recevra les modifications que vous apportez à ce lecteur. Ne continuez que si vous connaissez ce serveur."
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Some rows still have the old column setup."
-msgstr "Certaines lignes ont encore l’ancienne configuration des colonnes."
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "No other device connected"
+msgstr "Aucun autre appareil connecté"
 
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Restore columns"
-msgstr "Restaurer les colonnes"
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "If one of your other devices has Atomic open, your drive comes from there and opens by itself."
+msgstr "Si Atomic est ouvert sur un de vos autres appareils, votre lecteur vient de là et s’ouvre tout seul."
+
+#: ../data-browser/src/components/Drives/DeleteDriveDialog.tsx
+msgid "Cloud Server and any subscription for this drive stay on until you stop them in your atomic.place account."
+msgstr "Cloud Server et l’éventuel abonnement pour ce lecteur restent actifs jusqu’à ce que vous les arrêtiez dans votre compte atomic.place."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive is on this device. This app knows no server for it."
+msgstr "Ce lecteur est sur cet appareil. Cette application ne lui connaît aucun serveur."
+
+#: ../data-browser/src/handlers/errorHandler.ts
+msgid "You can only read this, so nothing was changed."
+msgstr "Vous pouvez seulement lire ceci, donc rien n’a été modifié."
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "You can only read this, so you cannot add anything here."
+msgstr "Vous pouvez seulement lire ceci, vous ne pouvez donc rien ajouter ici."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Look at your watch to finish installing."
+msgstr "Regardez votre montre pour terminer l’installation."
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "That did not work: is your watch on?"
+msgstr "Cela n’a pas fonctionné : votre montre est-elle allumée ?"
+
+#: ../data-browser/src/components/MyTasks/WatchOffer.tsx
+msgid "Tick off tasks on your watch"
+msgstr "Cochez vos tâches sur votre montre"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Switching…"
+msgstr "Changement en cours…"

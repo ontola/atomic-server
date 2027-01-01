@@ -48,12 +48,13 @@ mod tests;
 
 pub use connection::IceServer;
 pub use identity::{automatic_room, random_token, signaling_url};
+pub use peer::{holds, may_write};
 
 use crate::errors::AtomicResult;
 use crate::storelike::Storelike;
 use crate::{urls, Db, DbEvent, Subject};
 use mesh::Mesh;
-use peer::{holds, Shared};
+use peer::Shared;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -131,8 +132,12 @@ pub struct PeerRoom {
     /// Without this an unknown drive is refused.
     pub expected_peer: Option<String>,
     /// The invite that `expected_peer` made. Its device gives this agent access
-    /// for it. Unused once the drive is here.
+    /// for it. Unused once the drive is here, except with `asks_to_edit`.
     pub invitation: Option<String>,
+    /// Use the invitation, once, for a drive that is here and that this agent
+    /// may only read. For when the person opens the invite, not for a room
+    /// that is joined again: the owner may have taken the right back.
+    pub asks_to_edit: bool,
 }
 
 impl std::fmt::Debug for PeerRoom {
@@ -254,6 +259,7 @@ struct Plan {
     room: String,
     expected_peer: Option<String>,
     invitation: Option<String>,
+    asks_to_edit: bool,
 }
 
 struct OpenRoom {
@@ -305,6 +311,7 @@ impl Service {
                                 room: room.room,
                                 expected_peer: room.expected_peer,
                                 invitation: room.invitation,
+                                asks_to_edit: room.asks_to_edit,
                             };
                             self.joined.insert(room.drive, plan);
                         }
@@ -416,6 +423,8 @@ impl Service {
                     agent: agent.clone(),
                     expected_peer: plan.expected_peer.clone(),
                     invitation: plan.invitation.clone(),
+                    asks_to_edit: plan.asks_to_edit,
+                    asked: Default::default(),
                 }),
                 url: plan.url.clone(),
                 room: plan.room.clone(),
@@ -520,6 +529,7 @@ impl Service {
             // would close the room halfway the first copy.
             expected_peer: self.agent.clone(),
             invitation: None,
+            asks_to_edit: false,
         })
     }
 }

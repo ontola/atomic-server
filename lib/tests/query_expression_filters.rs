@@ -17,8 +17,9 @@ use atomic_lib::{
 };
 
 /// Stands in for a "start" column, and `FILESIZE` for an "end" column: any two
-/// numeric properties every store already has will do.
-const START: &str = urls::CREATED_AT;
+/// numeric properties every store already has will do, except `createdAt`, which
+/// always is the date the resource was made.
+const START: &str = "https://atomicdata.dev/work/v1/start";
 const END: &str = urls::FILESIZE;
 
 fn query_for(table: &str) -> Query {
@@ -271,7 +272,7 @@ async fn a_path_through_a_reference_filters_and_totals() {
     use atomic_lib::expression::Binding;
 
     const PROJECT: &str = "https://example.com/properties/project";
-    const HOURS: &str = urls::CREATED_AT;
+    const HOURS: &str = "https://atomicdata.dev/work/v1/start";
     const RATE: &str = urls::FILESIZE;
 
     let store = Db::init_temp("expression_filter_path").await.unwrap();

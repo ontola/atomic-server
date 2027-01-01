@@ -6,6 +6,8 @@ import {
   type Store,
 } from '@tomic/react';
 import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { restoreOnAccountList } from '../hooks/useAccountDriveCatalog';
+import { sameDrive } from './driveSubjects';
 import { desktopServers } from './managed/desktopDrive';
 
 /**
@@ -35,16 +37,23 @@ export async function inviteHostDrive(
  * private drive: Shared with me, and its `drive` in the drive switcher.
  */
 export async function listShared(
+  store: Store,
   home: Resource,
   target: string,
   drive: string | undefined,
 ): Promise<void> {
   home.push(core.properties.sharedWithMe, [target], true);
 
-  if (drive && drive !== home.subject) {
-    home.push(server.properties.drives, [drive], true);
-  }
+  const listed = drive && !sameDrive(drive, home.subject);
 
+  if (listed) home.push(server.properties.drives, [drive], true);
+
+  await saveLists(home);
+
+  if (listed) restoreOnAccountList(store, drive);
+}
+
+async function saveLists(home: Resource): Promise<void> {
   try {
     await home.save();
   } catch (e) {
@@ -68,7 +77,7 @@ export async function openShared(store: Store, target: string): Promise<void> {
   const home = await store.getResource(await store.privateDriveSubject());
   if (home.error) throw home.error;
 
-  await listShared(home, target, drive);
+  await listShared(store, home, target, drive);
 }
 
 /**
@@ -94,20 +103,29 @@ export async function knownInviteDrive(
  * Save `drive` on the signed-in agent's private drive, the list behind the
  * drive switcher and Settings → drives. For someone who opens an invite they
  * already accepted, e.g. on another device: accepting saves it, this path
- * skips accepting.
+ * skips accepting. And for a drive that came from another device.
+ *
+ * `false` when the private drive is not on this device (yet). Nothing is
+ * written then: a list made here would take the place of the real one.
  */
 export async function bookmarkDrive(
   store: Store,
   drive: string,
-): Promise<void> {
+): Promise<boolean> {
   const home = await store.getResource(await store.privateDriveSubject());
+  if (home.error || home.new || !home.isReady()) return false;
 
-  if (home.error || home.subject === drive) return;
+  if (sameDrive(home.subject, drive)) return true;
 
-  const saved =
-    (home.get(server.properties.drives) as string[] | undefined) ?? [];
-  if (saved.includes(drive)) return;
+  const saved = home.getSubjects(server.properties.drives);
+  const listed = saved.some(subject => sameDrive(subject, drive));
 
-  home.push(server.properties.drives, [drive], true);
-  await home.save();
+  if (!listed) home.push(server.properties.drives, [drive], true);
+
+  // An earlier try may have changed the list and not saved it.
+  if (!listed || home.hasUnsavedChanges()) await saveLists(home);
+
+  restoreOnAccountList(store, drive);
+
+  return true;
 }

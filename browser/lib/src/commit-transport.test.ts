@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
-import { decodeB64 } from './base64.js';
+import { decodeB64, encodeB64 } from './base64.js';
 import { bytesToHex } from './value.js';
 import {
   NativeClientDb,
@@ -11,7 +11,11 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
-import { Store } from './store.js';
+import { Store, StoreEvents } from './store.js';
+import { isReadOnlyRefusal } from './error.js';
+
+/** `READ_ONLY` in `lib/src/runtime/node.rs`. */
+const READ_ONLY = 'You can only read this, so nothing was changed.';
 
 /**
  * The Flutter app's embedded renderer: a `connect: false` store whose host
@@ -26,6 +30,11 @@ async function embeddedStore({ transport = true, noServer = false } = {}) {
   const calls: Array<[string, unknown[]]> = [];
   /** Commits the host applied, as it received them. */
   const applied: Array<Record<string, unknown>> = [];
+  /** What the host has, as it answers a read; `readOnly` makes it refuse. */
+  const host = {
+    readOnly: false,
+    rows: new Map<string, { jsonAd: string; snapshot: string }>(),
+  };
 
   // The host's side of the channel: signs, applies, keeps no page database.
   const channel: NativeChannel = {
@@ -42,14 +51,14 @@ async function embeddedStore({ transport = true, noServer = false } = {}) {
         case 'signBytes':
           return key.signBytes(decodeB64(args[0] as string));
         case 'applyCommit':
+          if (host.readOnly) throw new Error(READ_ONLY);
           applied.push(JSON.parse(args[0] as string));
 
           return null;
         case 'getResourcesWithSnapshots':
-          return (args[0] as string[]).map(() => ({
-            jsonAd: null,
-            snapshot: null,
-          }));
+          return (args[0] as string[]).map(
+            s => host.rows.get(s) ?? { jsonAd: null, snapshot: null },
+          );
         case 'outboxEntries':
         case 'query':
           return method === 'query' ? { subjects: [], count: 0 } : [];
@@ -80,7 +89,7 @@ async function embeddedStore({ transport = true, noServer = false } = {}) {
   (store as unknown as { client: { postCommit: unknown } }).client.postCommit =
     postCommit;
 
-  return { store, db, agentDID, calls, applied, fetch, postCommit };
+  return { store, db, host, agentDID, calls, applied, fetch, postCommit };
 }
 
 const named = (store: Store, name: string) =>
@@ -195,6 +204,76 @@ describe('a commit transport', () => {
       expect(store.getSyncStatus().pendingDirtyCount).toBe(0),
     );
     expect(applied[0][commits.properties.subject]).toBe(doc.subject);
+  });
+});
+
+// The app's node refuses what the person may only read and keeps nothing of it.
+// The page kept showing the change, and offered it to the node again and again.
+describe('a change the host refuses, as the person may only read it', () => {
+  async function readOnlyDoc() {
+    const embed = await embeddedStore({ noServer: true });
+    const { store, host } = embed;
+    const doc = await named(store, 'Their title');
+    await doc.save();
+    host.rows.set(doc.subject, {
+      jsonAd: JSON.stringify({
+        '@id': doc.subject,
+        [core.properties.name]: 'Their title',
+        [commits.properties.lastCommit]: doc.get(commits.properties.lastCommit),
+      }),
+      snapshot: encodeB64(doc.getLoroDoc()!.export({ mode: 'snapshot' })),
+    });
+    host.readOnly = true;
+    const errors: Error[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e));
+
+    return { ...embed, doc, errors };
+  }
+
+  it('puts back what the host has and says so', async () => {
+    const { store, host, applied, doc, errors } = await readOnlyDoc();
+
+    await doc.set(core.properties.name, 'My title');
+    await expect(doc.save()).rejects.toThrow(READ_ONLY);
+
+    await vi.waitFor(() =>
+      expect(doc.get(core.properties.name)).toBe('Their title'),
+    );
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every(isReadOnlyRefusal)).toBe(true);
+    expect(store.outbox.hasPending(doc.subject)).toBe(false);
+    await vi.waitFor(() => expect(store.getSaveState(doc).kind).toBe('idle'));
+
+    // With the right given later, the next edit is only that edit.
+    host.readOnly = false;
+    await doc.set(core.properties.description, 'Now I may');
+    await expect(doc.save()).resolves.toBe('persisted');
+    expect(applied).toHaveLength(2);
+    expect(applied[1][commits.properties.isGenesis]).toBeUndefined();
+    expect(doc.get(core.properties.name)).toBe('Their title');
+  });
+
+  it('refuses a new resource again when it is saved again', async () => {
+    const { store, host } = await readOnlyDoc();
+    const draft = await named(store, 'Document');
+
+    await expect(draft.save()).rejects.toThrow(READ_ONLY);
+    expect(store.outbox.hasPending(draft.subject)).toBe(false);
+    await expect(draft.save()).rejects.toThrow(READ_ONLY);
+
+    host.readOnly = false;
+    await expect(draft.save()).resolves.toBe('persisted');
+  });
+
+  it('brings back what could not be deleted', async () => {
+    const { store, doc } = await readOnlyDoc();
+
+    await expect(doc.destroy()).rejects.toThrow(READ_ONLY);
+
+    await vi.waitFor(() => expect(store.resources.has(doc.subject)).toBe(true));
+    expect(
+      (await store.getResource(doc.subject)).get(core.properties.name),
+    ).toBe('Their title');
   });
 });
 

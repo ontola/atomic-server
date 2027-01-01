@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, render, renderHook } from '@testing-library/react';
+import { Editor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
 import type { Resource } from '@tomic/react';
 import { isItem } from '@tomic/resource-ui/components/Dropdown/index';
 import { TiptapContext } from '@tomic/resource-ui/chunks/RTE/TiptapContext';
 import type { AIMessageContext } from '@chunks/AI/types';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useEditorMenuItems } from './EditorContextMenu';
+import { EditorContextMenu, useEditorMenuItems } from './EditorContextMenu';
 import type { EditorTarget } from './editorTarget';
 
 const DOC = 'did:ad:doc';
@@ -182,4 +184,27 @@ it('quotes the text in the comment box, line by line', () => {
     '> One  \n> Two\n\n',
   );
   expect(app.setPanelOpen).toHaveBeenCalledWith('comments', true, undefined);
+});
+
+// TipTap destroys an editor whose first render takes longer than a moment,
+// while React is still rendering what is in it. The React Compiler reads
+// `editor.commands` during render when a callback mentions it, and that getter
+// throws by then. Vitest compiles this folder, so this fails as the app did.
+it('renders with an editor that was destroyed during the render', () => {
+  const editor = new Editor({ extensions: [StarterKit] });
+  editor.destroy();
+  expect(() => editor.commands).toThrow();
+
+  expect(() =>
+    render(
+      <TiptapContext value={editor}>
+        <EditorContextMenu
+          menu={undefined}
+          onClose={vi.fn()}
+          resource={{ subject: DOC } as Resource}
+          canWrite
+        />
+      </TiptapContext>,
+    ),
+  ).not.toThrow();
 });

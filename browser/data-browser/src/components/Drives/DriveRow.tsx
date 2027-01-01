@@ -36,8 +36,16 @@ export type DriveEntry = ReturnType<typeof useDriveEntries>['entries'][number];
 export function useDriveEntries(opened = true, fetchFirst = Infinity) {
   const store = useStore();
   const { drive } = useSettings();
-  const { drives, privateDrive, loading, catalogName, favorite } =
-    useAllDrives();
+  const {
+    drives,
+    privateDrive,
+    loading,
+    catalogName,
+    favorite,
+    canPutBack,
+    removedDrives,
+    putBack,
+  } = useAllDrives();
   const { syncing } = useDriveActivity();
   const hosting = useDriveHostingStates();
   // A named catalog entry needs no speculative GET on the current node.
@@ -79,6 +87,7 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
       label: driveDisplayName(name || catalogName(subject), subject),
       unavailable,
       isPrivate: sameDrive(subject, privateDrive),
+      canPutBack,
       selected: sameDrive(subject, drive),
       hosting: unavailable
         ? {
@@ -94,6 +103,8 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
   return {
     entries,
     favorite,
+    removedDrives,
+    putBack,
     syncing,
     loading: loading || entries.some(entry => entry.resource?.loading),
     refreshHosting: hosting.refresh,

@@ -1,5 +1,4 @@
 import {
-  commits,
   core,
   type JSONValue,
   type Property,
@@ -27,17 +26,7 @@ export {
   type QuickAddSpec,
 } from '@tomic/table';
 
-/** Whether pressing the button can do anything yet. */
-export function isQuickAddComplete(spec: QuickAddSpec): boolean {
-  return spec.label !== '';
-}
-
-/**
- * Creates one row from a quick-add, and saves it.
- *
- * `createdAt` is set explicitly: the table's collection sorts on it, and a row
- * without one never appears. (The timer's bespoke bar learned this the hard way.)
- */
+/** Creates one row from a quick-add, and saves it. */
 export async function createQuickAddRow(
   store: Store,
   opts: {
@@ -56,7 +45,6 @@ export async function createQuickAddRow(
 
   const propVals: Record<string, JSONValue> = {
     ...filterValues,
-    [commits.properties.createdAt]: Date.now(),
   };
 
   if (spec.field && typed !== undefined && typed !== '') {

@@ -95,7 +95,7 @@ pub struct ProfileInfo {
     pub image_url: Option<String>,
 }
 
-fn other(e: impl ToString) -> AtomicError {
+pub(super) fn other(e: impl ToString) -> AtomicError {
     AtomicError {
         kind: super::error::ErrorKind::Other,
         message: e.to_string(),
@@ -196,15 +196,12 @@ impl AtomicStore {
     // ── Drives ──
 
     /// The agent's drives in the order a drive list shows them: the one in
-    /// use, the most recently used, the rest by name.
+    /// use, the most recently used, the rest by name. Without those taken off
+    /// the list.
     pub async fn list_drives_info(&self) -> Result<Vec<DriveSummary>, AtomicError> {
-        let drives = self.db.list_drives().await.map_err(other)?;
-        let drives = atomic_lib::host::lists::order_drives_by_use(
-            &self.db,
-            &self.recents,
-            drives,
-            |d| (d.subject.as_str(), d.name.as_str()),
-        );
+        let drives = atomic_lib::host::lists::list_shown_drives(&self.db, &self.recents)
+            .await
+            .map_err(other)?;
         let current = self.drive();
         let mut rows = Vec::with_capacity(drives.len());
         for d in drives {
@@ -335,6 +332,10 @@ impl AtomicStore {
     /// inviter's devices, as an invite link can carry them (`&node=`). Such an
     /// invite also works when the inviter's device never announced the drive,
     /// or the directory cannot be reached.
+    ///
+    /// An invite that meets over WebRTC, as browsers and the app make for a
+    /// drive without a server, goes through browser sync, which must be on.
+    /// Such an invite fails after about half a minute without the inviter.
     pub async fn accept_invite_via(
         &self,
         token: String,
@@ -385,6 +386,24 @@ impl AtomicStore {
             });
         }
         parsed.check_peer_redemption().map_err(other)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if parsed.transport.as_deref() == Some("webrtc") {
+            super::browser_sync::get_invited_drive(&self.db, &parsed).await?;
+            self.db.list_drive_in_home(&target).await.map_err(other)?;
+            let me = self.db.get_default_agent().map_err(other)?;
+            if me.subject != parsed.signer {
+                let _ = self.list_shared(&target).await;
+            }
+            self.switch_drive(target.clone())?;
+            // The drive's own rights: a link to read takes none away.
+            let write = atomic_lib::sync::webrtc::may_write(&self.db, &target).await;
+            return Ok(AcceptedInvite {
+                drive: target,
+                write,
+                imported: 1,
+                sync_pending: false,
+            });
+        }
         let mine = self.start_peer().await?;
         let endpoint = atomic_lib::sync::peer::endpoint()
             .ok_or_else(|| AtomicError::network("Peer not started."))?;

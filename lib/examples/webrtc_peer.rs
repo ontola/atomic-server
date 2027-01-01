@@ -155,6 +155,7 @@ impl Node {
                     signaling_url: format!("{}/webrtc-signal", self.portal),
                     expected_peer: Some(word()?.to_string()),
                     invitation: words.next().map(str::to_string),
+                    asks_to_edit: true,
                     drive,
                 })?;
                 json!(true)

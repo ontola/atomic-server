@@ -447,7 +447,7 @@ export function checkHost(known, { validate, changed } = {}) {
     put(subject, {
       ...values({ [IS_A]: [isA ?? []].flat(), ...propVals }),
       [PARENT]: parent,
-      [CREATED_AT]: propVals?.[CREATED_AT] ?? Date.now(),
+      [CREATED_AT]: Date.now(),
     });
     sees(parent, 'add');
   }
@@ -462,7 +462,10 @@ export function checkHost(known, { validate, changed } = {}) {
   }
 
   function edit(subject, propVals, remove) {
-    const props = { ...find(subject), ...values(propVals) };
+    const before = find(subject);
+    const props = { ...before, ...values(propVals) };
+    // The date it was made on is signed: an app does not change it.
+    if (before[CREATED_AT]) props[CREATED_AT] = before[CREATED_AT];
     for (const property of remove) delete props[property];
     put(subject, props);
     sees(props[PARENT], 'change');

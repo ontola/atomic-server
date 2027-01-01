@@ -62,6 +62,7 @@ test.describe('where a new drive lives', () => {
     });
 
     // The page asks the same, starting with the last choice.
+    const previous = page.url();
     await page.goto(`${FRONTEND_URL}/app/new-drive`);
     const field = page.getByLabel('Keep this drive on');
     await expect(field.locator('option:checked')).toHaveText('This device');
@@ -76,6 +77,10 @@ test.describe('where a new drive lives', () => {
       route: { at: 'server' },
       listed: true,
     });
+
+    // The drive took the page's place: back skips it.
+    await page.goBack();
+    await expect(page).toHaveURL(previous);
   });
 
   test('closing the dialog makes nothing', async ({ page }) => {

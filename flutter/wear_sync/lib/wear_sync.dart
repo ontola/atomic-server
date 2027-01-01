@@ -18,6 +18,14 @@ class WearSync {
   Future<void> remove(String address) =>
       _channel.invokeMethod('remove', address);
 
+  /// The connected watches that don't have the watch app.
+  Future<List<String>> watchesWithoutApp() async =>
+      await _channel.invokeListMethod<String>('watchesWithoutApp') ?? const [];
+
+  /// Opens this app's Play Store page on [watches]. Throws when that fails.
+  Future<void> openStore(List<String> watches) =>
+      _channel.invokeMethod('openStore', watches);
+
   /// Calls [changed] when a check arrives from the watch, until null is given.
   Future<void> listen(void Function()? changed) {
     _channel.setMethodCallHandler(

@@ -186,11 +186,6 @@ async function sha256Hex(text: string) {
   ).join('');
 }
 
-/** Lets queued promise callbacks (WebCrypto, postMessage replies) run. */
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
-};
-
 it('carries the proxy ops; the relay op is gone', () => {
   for (const op of [
     'proxyCapability',
@@ -236,12 +231,18 @@ it('has the host send the proxy request it signed with its own key', async () =>
   });
 
   const next = async (op: string) => {
-    await settle();
-    const ask = f.parent.postMessage.mock.calls.at(-1)![0];
-    expect(isViewRequest(ask)).toBe(true);
-    expect(ask.op).toBe(op);
+    // Signing takes as long as it takes on a busy machine, so wait for the
+    // request itself and not for a fixed number of ticks.
+    return vi.waitFor(
+      () => {
+        const ask = f.parent.postMessage.mock.calls.at(-1)![0];
+        expect(isViewRequest(ask)).toBe(true);
+        expect(ask.op).toBe(op);
 
-    return ask;
+        return ask;
+      },
+      { timeout: 4_000, interval: 5 },
+    );
   };
 
   const answer = (id: unknown, result: unknown) =>
@@ -349,7 +350,10 @@ it('refuses a path that would leave the connection, before asking anything', asy
     connectionId: 'c1',
     path: '/../../connections',
   });
-  await settle();
+  await vi.waitFor(() => expect(f.parent.postMessage).toHaveBeenCalled(), {
+    timeout: 4_000,
+    interval: 5,
+  });
   const ask = f.parent.postMessage.mock.calls.at(-1)![0];
   f.reply({
     type: 'atomic.view.response',

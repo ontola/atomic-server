@@ -547,7 +547,15 @@ impl Commit {
                     .get(urls::DRIVE_PROP)
                     .map(|v| v.to_string())
                     .unwrap_or_default();
-                crate::genesis::GenesisCert::new_v2(signer_pubkey, now, nonce, None, parent, drive)
+                let made_at = commit_builder.genesis_date.unwrap_or(now);
+                crate::genesis::GenesisCert::new_v2(
+                    signer_pubkey,
+                    made_at,
+                    nonce,
+                    None,
+                    parent,
+                    drive,
+                )
             }
         };
         let cert_b64 = crate::agents::encode_base64(&cert.encode());
@@ -1092,12 +1100,12 @@ impl Commit {
         }
 
         // NOTE: `createdAt` / `createdBy` are server-managed creation metadata
-        // (materialized from the genesis oplog change). We do NOT reject commits
-        // that carry them: the materialized values round-trip back to clients in
-        // JSON-AD, so a later edit legitimately re-sends them (e.g. saving an
-        // agent's name). Rejecting broke those saves. Forge-resistance is the
-        // job of the genesis certificate (`planning/genesis-self-verifying.md`),
-        // where identity metadata is signed into the DID, not a settable propval.
+        // (materialized from the genesis certificate or oplog change). We do NOT
+        // reject commits that carry them: the materialized values round-trip back
+        // to clients in JSON-AD, so a later edit legitimately re-sends them (e.g.
+        // saving an agent's name). Rejecting broke those saves. The certificate's
+        // date overrules the one in the doc when the state is materialized
+        // (`planning/genesis-self-verifying.md`).
 
         // Pending-import guard: the commit's loroUpdate contained ops whose
         // causal dependencies are missing from the stored doc (e.g. the
@@ -1653,16 +1661,25 @@ impl Commit {
                 store.clear_tombstone(commit.subject.as_str());
             } else if slot_genesis.is_some() {
                 // Another maker may turn out to be the first one.
-                for prop in [urls::CREATED_AT, urls::CREATED_BY] {
-                    refile_atoms(
-                        Some(&applied.resource_old),
-                        &applied.resource_new,
-                        prop,
-                        &mut applied.add_atoms,
-                        &mut applied.remove_atoms,
-                    );
-                }
+                refile_atoms(
+                    Some(&applied.resource_old),
+                    &applied.resource_new,
+                    urls::CREATED_BY,
+                    &mut applied.add_atoms,
+                    &mut applied.remove_atoms,
+                );
             }
+        }
+        if !commit.destroy.unwrap_or(false) {
+            // The commit's diff knows only the date an app wrote, which the
+            // genesis certificate overrules.
+            refile_atoms(
+                (!is_new).then_some(&applied.resource_old),
+                &applied.resource_new,
+                urls::CREATED_AT,
+                &mut applied.add_atoms,
+                &mut applied.remove_atoms,
+            );
         }
         // Check if all required props are there
         if opts.validate_schema {
@@ -2196,6 +2213,9 @@ pub struct CommitBuilder {
     previous_commit: Option<String>,
     /// Whether this is a genesis commit (the first commit for a DID resource).
     pub is_genesis: bool,
+    /// See [`Self::set_genesis_date`].
+    #[serde(default)]
+    genesis_date: Option<i64>,
 }
 
 impl CommitBuilder {
@@ -2209,7 +2229,14 @@ impl CommitBuilder {
             destroy: false,
             previous_commit: None,
             is_genesis: false,
+            genesis_date: None,
         }
+    }
+
+    /// The date (Unix ms) the genesis certificate gets instead of now, for
+    /// something that was made before it could be stored.
+    pub fn set_genesis_date(&mut self, at: i64) {
+        self.genesis_date = Some(at);
     }
 
     pub fn from_commit_builder_json(commit_builder_json: CommitBuilderJSON) -> AtomicResult<Self> {

@@ -376,19 +376,25 @@ class AtomicClient {
     );
   }
 
+  /// What the last [discoverHomeServer] did, one line per step, for showing
+  /// to the person when it did not work out.
+  static final List<String> discoveryLog = [];
+
   /// Finds the server that hosts [drive] from the DID alone and connects to it.
   ///
   /// pkarr names candidate origins (anyone may add one), each is asked for the
   /// drive's genesis certificate, and only one whose certificate verifies
   /// against the DID is trusted. The asking is done here, with the platform's
   /// own HTTPS stack, in parallel with a short deadline each, so a dead origin
-  /// cannot hold up the rest. Returns the origin, or null when none verified.
-  /// What the last [discoverHomeServer] did, one line per step, for showing
-  /// to the person when it did not work out.
-  static final List<String> discoveryLog = [];
-
+  /// cannot hold up the rest. Returns the origin, or null when none verified
+  /// or [agree] says no.
+  ///
+  /// A record is public and naming a server proves nothing about it, so [agree]
+  /// decides whether the server may be used (`agreeToDriveServer`). Before that
+  /// it only gets the unsigned question for the genesis.
   static Future<String?> discoverHomeServer(
     String drive, {
+    required Future<bool> Function(String origin) agree,
     http.Client? client,
     Future<List<String>> Function(String drive)? resolve,
     bool Function(String body, String drive)? verifies,
@@ -406,7 +412,9 @@ class AtomicClient {
     discoveryLog.clear();
     try {
       return await discovery.discover(drive,
-          connect: connect ?? connectFound, maxOrigins: maxOrigins);
+          agree: agree,
+          connect: connect ?? connectFound,
+          maxOrigins: maxOrigins);
     } finally {
       discoveryLog.addAll(discovery.log);
     }
@@ -439,6 +447,16 @@ class AtomicClient {
       ffi.resolveDriveOrigins(drive: drive);
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
+
+  /// Whether only the person's own devices, and paired ones, may supply [drive]
+  /// while it is not here. The public record of a drive names the devices of a
+  /// server next to its address, without saying whose they are.
+  static void onlyFromOwnDevices(String drive, bool only) =>
+      ffi.onlyFromOwnDevices(drive: drive, only: only);
+
+  /// All the servers whose devices may not supply a drive that is missing here.
+  static void setDeclinedServers(List<String> servers) =>
+      ffi.setDeclinedServers(servers: servers);
 
   /// Connects to a server the app found by itself for the active drive.
   static Future<void> connectFound(String origin) =>
@@ -652,6 +670,7 @@ class AtomicClient {
     if (servers.isEmpty) return null;
     final origin = await discoverHomeServer(
       drive,
+      agree: (_) async => true, // One of [servers], which this device knows.
       resolve: (_) async => servers,
       client: client,
       verifies: verifies,

@@ -38,14 +38,14 @@ pub struct SharedVaultReport {
     pub uploaded: bool,
     /// Sealed bytes sent and received, without HTTP overhead.
     pub bytes: u64,
-    /// On the device the owner paired from: agents that still take part but
-    /// may no longer write the drive. They can read what is written until the
-    /// owner pairs again with `replace`.
+    /// On the owner's devices that took part in the pairing: agents that were
+    /// paired but may no longer write the drive. The vault is closed to them,
+    /// and they keep the key until the owner pairs again with `replace`.
     pub former_writers: Vec<String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn transport(session: &str) -> Result<client::HttpTransport, AtomicError> {
+pub(crate) fn transport(session: &str) -> Result<client::HttpTransport, AtomicError> {
     // The parse error would name what is in the session.
     let session: Session = serde_json::from_str(session)
         .map_err(|_| AtomicError::invalid("Not an account session"))?;
@@ -153,7 +153,8 @@ impl AtomicStore {
 
     /// Fetch what others wrote to the vault of `drive` and bring what this
     /// device wrote. `changed`: this device may hold changes the vault lacks.
-    /// Without it and without news this is one small request.
+    /// Without it and without news this is one small request. After an error
+    /// the next call brings what is still pending, whatever its `changed` says.
     pub async fn shared_vault_sync(
         &self,
         session: String,

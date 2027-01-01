@@ -4,8 +4,11 @@
 use super::connection::{opened, Connection, IceServer, NO_ROUTE};
 use super::framing::{Framed, Received};
 use super::identity::channel_binding;
+#[cfg(test)]
+use super::tests;
 use crate::sync::{protocol, webrtc_link::WebRtcPeerLink};
 use crate::{Db, Storelike};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -15,7 +18,8 @@ use webrtc::data_channel::DataChannel;
 /// From the first description to an open channel, the other side included.
 const PAIRING: Duration = Duration::from_secs(60);
 const AUTHENTICATION: Duration = Duration::from_secs(15);
-/// As the browser: this repairs whatever the live frames missed.
+/// As the browser: how often to see whether a reconcile is due, which repairs
+/// whatever the live frames missed.
 const RECONCILE: Duration = Duration::from_secs(2);
 
 /// What every peer of one room shares.
@@ -28,6 +32,11 @@ pub(super) struct Shared {
     pub expected_peer: Option<String>,
     /// Shown to that agent, to be let in.
     pub invitation: Option<String>,
+    /// Also when the drive is here but the agent may not write it.
+    pub asks_to_edit: bool,
+    /// That was done. Once is enough: again would undo it when the owner took
+    /// the right back.
+    pub asked: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -97,14 +106,19 @@ async fn sync(
     // on the drive's own rights do.
     let held = holds(&shared.db, &shared.drive);
     let expected_peer = shared.expected_peer.clone().filter(|_| !held);
-    let invitation = shared
-        .invitation
-        .clone()
-        .filter(|_| expected_peer.is_some());
+    let shows_invitation = match held {
+        false => expected_peer.is_some(),
+        true => {
+            shared.asks_to_edit
+                && !shared.asked.load(Ordering::Relaxed)
+                && !may_write(&shared.db, &shared.drive).await
+        }
+    };
+    let invitation = shared.invitation.clone().filter(|_| shows_invitation);
     let (link, challenge) =
         WebRtcPeerLink::new(shared.db.clone(), &shared.drive, &binding, expected_peer)
             .map_err(|e| e.to_string())?;
-    let link = link.with_invitation(invitation);
+    let link = link.with_invitation(invitation, shared.asked.clone());
     let framed = Framed::new(channel);
     let (queue, frames) = mpsc::unbounded_channel();
     let (ready_tx, ready) = watch::channel(false);
@@ -124,9 +138,22 @@ async fn sync(
 }
 
 /// Whether this device has the drive itself, not only a mention of it.
-pub(super) fn holds(db: &Db, drive: &str) -> bool {
+pub fn holds(db: &Db, drive: &str) -> bool {
     db.get_loro_snapshot_bytes(drive)
         .is_some_and(|snapshot| !snapshot.is_empty())
+}
+
+/// Whether the drive's own rights let the signed-in agent change it. The
+/// store itself lets that agent do anything on this device.
+pub async fn may_write(db: &Db, drive: &str) -> bool {
+    let (Ok(agent), Ok(drive)) = (db.get_default_agent(), db.get_resource(&drive.into()).await)
+    else {
+        return false;
+    };
+    let plain = db.with_own_agent(None);
+    crate::hierarchy::check_write(&plain, &drive, &agent.into())
+        .await
+        .is_ok()
 }
 
 /// Trades descriptions and opens the channel. Returns it with the binding.
@@ -221,7 +248,12 @@ async fn send_changes(
                     report(Progress::Relayed(relayed));
                 }
             }
+            if !link.reconcile_due().await {
+                continue;
+            }
             if let Some(frame) = link.reconcile_frame().await.map_err(|e| e.to_string())? {
+                #[cfg(test)]
+                tests::note_sync(&shared.drive);
                 framed.send(&frame).await?;
             }
         }

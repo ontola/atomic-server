@@ -75,9 +75,9 @@ pub struct OwnDrive {
 }
 
 /// The drives of `store` that are its agent's own: the private drive, and the
-/// drives listed on it that this agent made (first in `write`). The web app's
-/// rule (`ownDrives` in `vaultAutoBackup.ts`). Only drives this store holds:
-/// one that is merely listed has nothing to back up. A drive with a web address
+/// drives listed on it, or taken off that list, that this agent made (first in
+/// `write`). The web app's rule (`ownDrives` in `vaultAutoBackup.ts`). Only
+/// drives this store holds: one that is merely listed has nothing to back up. A drive with a web address
 /// lives on that server, and Cloud Vault refuses it. Whether a server hosts any
 /// other drive is for the host to leave out.
 pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
@@ -89,24 +89,24 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
         return Ok(Vec::new());
     };
     found.push(home.clone());
-    if let Ok(Value::ResourceArray(listed)) = home_resource.get(urls::DRIVES) {
-        for subject in listed.iter().map(|s| s.to_string()) {
-            if !Subject::from(subject.as_str()).is_did()
-                || found.iter().any(|f| same_drive(f, &subject))
-            {
-                continue;
-            }
-            let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
-                continue;
-            };
-            let mine = matches!(
-                drive.get(urls::WRITE),
-                Ok(Value::ResourceArray(writers))
-                    if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
-            );
-            if mine && drive.has_class(urls::DRIVE) {
-                found.push(subject);
-            }
+    let mut candidates = home_resource.get_subjects(urls::DRIVES);
+    candidates.extend(store.held_removed_drives());
+    for subject in candidates {
+        if !Subject::from(subject.as_str()).is_did()
+            || found.iter().any(|f| same_drive(f, &subject))
+        {
+            continue;
+        }
+        let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
+            continue;
+        };
+        let mine = matches!(
+            drive.get(urls::WRITE),
+            Ok(Value::ResourceArray(writers))
+                if writers.first().is_some_and(|w| same_agent(&w.to_string(), &me))
+        );
+        if mine && drive.has_class(urls::DRIVE) {
+            found.push(subject);
         }
     }
 
@@ -508,13 +508,23 @@ impl DriveVault {
         *lock(&self.downloaded) = MemoryVaultStore::read_once();
     }
 
+    /// The signed-in agent's private drive, when this is its vault.
+    fn private_drive(&self) -> AtomicResult<Option<String>> {
+        let home = self.store.private_drive_subject()?;
+        Ok(same_drive(&home, &self.drive.to_string()).then_some(home))
+    }
+
     /// Merge the downloaded objects into the store, held to this drive: what
-    /// is already here is merged with, never replaced.
+    /// is already here is merged with, never replaced. Call
+    /// [`finish_pull`](Self::finish_pull) once there is nothing more to get.
     pub async fn import(&self) -> AtomicResult<Imported> {
         let vault = std::mem::replace(&mut *lock(&self.downloaded), MemoryVaultStore::read_once());
         self.check()?;
         let own = OwnLane::read(&self.store, &self.pseudonym)
             .ok_or("Plan the download before importing it.")?;
+        if let Some(home) = self.private_drive()? {
+            self.store.private_drive_is_coming_in(&home)?;
+        }
         let summary = import_vault_batch_into(
             &self.store,
             &self.key,
@@ -536,6 +546,17 @@ impl DriveVault {
             deletions: summary.tombstones_applied,
             unreadable: summary.objects_unreadable + summary.drive_unknown,
         })
+    }
+
+    /// Everything the vault has was imported, or cannot be read. From here on
+    /// the list on the private drive can be added to.
+    pub async fn finish_pull(&self) -> AtomicResult<()> {
+        self.check()?;
+        let Some(home) = self.private_drive()? else {
+            return Ok(());
+        };
+        self.store.private_drive_came_in(&home).await?;
+        self.store.flush()
     }
 
     /// Whether this store holds the drive itself.

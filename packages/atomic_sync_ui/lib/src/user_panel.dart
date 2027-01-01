@@ -68,6 +68,7 @@ class AtomicUserPanel extends StatefulWidget {
     this.syncingDrives = false,
     this.driveSync = const [],
     this.openDrives,
+    this.onInviteOpened,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
@@ -95,6 +96,10 @@ class AtomicUserPanel extends StatefulWidget {
 
   /// Opens the host's drive list. Standalone panels use their own picker.
   final VoidCallback? openDrives;
+
+  /// An invite was opened here, and its drive may be the active one now. For
+  /// an app that keeps the open drive itself.
+  final VoidCallback? onInviteOpened;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -162,8 +167,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   StreamSubscription<AtomicIdentity?>? _watch;
 
   String? _revealed;
+  bool _secretOpen = false;
   bool _signInOpen = false;
   String? _linked;
+
+  /// Until it is known whether an account is linked, nothing asks to sign in
+  /// to one.
+  bool _linkedKnown = false;
   String? _signInNote;
   bool _signInFailed = false;
   List<AtomicIdentity> _others = const [];
@@ -275,7 +285,9 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       if (_backend.accountProviderName != null) {
         _backend.linkedAccount().then((a) {
           if (mounted) setState(() => _linked = a);
-        }, onError: (Object _) {});
+        }, onError: (Object _) {}).whenComplete(() {
+          if (mounted) setState(() => _linkedKnown = true);
+        });
       }
       await _readDrives();
     } catch (e) {
@@ -346,7 +358,8 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   void _fail(String what, Object e) => showErrorSnack(context, '$what: $e');
 
-  Future<String?> _ask(String title, String hint, {String initial = ''}) {
+  Future<String?> _ask(String title, String hint,
+      {String initial = '', String? action}) {
     final controller = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
@@ -363,7 +376,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
               onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
           TextButton(
               onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: Text(t('Save'))),
+              child: Text(action ?? t('Save'))),
         ],
       ),
     );
@@ -454,6 +467,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       _signInFailed = false;
       _signInOpen = false;
       _revealed = null;
+      _secretOpen = false;
     });
     unawaited(_load());
   }
@@ -639,15 +653,32 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       );
 
   Future<void> _openInvite() async {
-    final link = await _ask(t('Open an invite'), t('Paste the invite link'));
-    if (link == null || link.isEmpty) return;
+    final link = await _ask(
+        t('Open an invite'), t('Paste the invite link'),
+        action: t('Open'));
+    if (link == null || link.isEmpty || !mounted) return;
+    // Finding the other device can take half a minute. Whoever leaves this page
+    // meanwhile still hears how it went, and the host opens the drive.
+    final messenger = ScaffoldMessenger.of(context);
+    final (translate, opened) = (t, widget.onInviteOpened);
+    final failed = t('Could not open the invite');
+    void say(String line) {
+      if (!messenger.mounted) return;
+      messenger.clearSnackBars();
+      messenger.showSnackBar(SnackBar(content: Text(line)));
+    }
+
+    messenger.clearSnackBars();
+    messenger.showSnackBar(SnackBar(
+        duration: const Duration(minutes: 10),
+        content: Text(t('Opening the invite…'))));
     try {
       final line = await _backend.openInvite!(link);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(line)));
-      await _load();
+      say(line);
+      opened?.call();
+      if (mounted) await _load();
     } catch (e) {
-      if (mounted) _fail(t('Could not open the invite'), e);
+      mounted ? _fail(failed, e) : say('$failed: ${shownError(translate, e)}');
     }
   }
 
@@ -750,9 +781,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                 tone: SyncTone.error, icon: Icons.error_outline),
           ),
         _identity(c),
-        if (_backend.signInWithSecret != null ||
-            _backend.signInWithAccount != null)
-          _secrets(c),
+        _account(c),
         if (_others.isNotEmpty ||
             (_agent != null && widget.addAccount != null) ||
             (_agent == null && _backend.createAccount != null) ||
@@ -810,147 +839,188 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   Widget _identity(AppColors c) {
     final agent = _agent;
     final canEdit = agent != null && _canEditProfile;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: canEdit ? _openProfile : null,
-          borderRadius: BorderRadius.circular(12),
-          child: Row(children: [
-            _avatar(agent, 28),
-            const SizedBox(width: SyncGap.l),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    (agent?.name?.isNotEmpty ?? false)
-                        ? shownAgentName(t, agent!.name!)
-                        : t('You'),
-                    style: SyncText.title(c),
-                  ),
-                  if (agent != null)
-                    // The ID with a copy mark: a bare line of grey text gave
-                    // no hint that a tap copies it.
-                    Tooltip(
-                      message: t('Copy ID'),
-                      child: InkWell(
-                        mouseCursor: WidgetStateMouseCursor.clickable,
-                        key: const Key('copy-agent-id'),
-                        onTap: () => _copy(agent.subject, t('Agent ID')),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Padding(
-                          padding:
-                              const EdgeInsets.symmetric(vertical: SyncGap.s),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Flexible(
-                              child: Text(shortId(agent.subject),
-                                  overflow: TextOverflow.ellipsis,
-                                  style: SyncText.caption(c)),
-                            ),
-                            const SizedBox(width: SyncGap.s),
-                            Icon(Icons.copy, size: 20, color: c.textSecondary),
-                          ]),
-                        ),
-                      ),
-                    ),
-                ],
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      onTap: canEdit ? _openProfile : null,
+      borderRadius: BorderRadius.circular(12),
+      child: Row(children: [
+        _avatar(agent, 28),
+        const SizedBox(width: SyncGap.l),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                (agent?.name?.isNotEmpty ?? false)
+                    ? shownAgentName(t, agent!.name!)
+                    : t('You'),
+                style: SyncText.title(c),
               ),
-            ),
-            if (canEdit)
-              Icon(Icons.chevron_right, size: 24, color: c.textSecondary),
-          ]),
+              if (agent != null)
+                // The ID with a copy mark: a bare line of grey text gave
+                // no hint that a tap copies it.
+                Tooltip(
+                  message: t('Copy ID'),
+                  child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    key: const Key('copy-agent-id'),
+                    onTap: () => _copy(agent.subject, t('Agent ID')),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.symmetric(vertical: SyncGap.s),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(
+                          child: Text(shortId(agent.subject),
+                              overflow: TextOverflow.ellipsis,
+                              style: SyncText.caption(c)),
+                        ),
+                        const SizedBox(width: SyncGap.s),
+                        Icon(Icons.copy, size: 20, color: c.textSecondary),
+                      ]),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: SyncGap.m),
-        Wrap(spacing: SyncGap.s, runSpacing: SyncGap.s, children: [
-          if (canEdit)
-            SyncActionButton(
-              icon: Icons.edit_outlined,
-              label:
-                  widget.openProfile != null ? t('Edit profile') : t('Edit your name'),
-              onPressed: _openProfile,
-            ),
-          if (agent != null)
-            SyncActionButton(
-              icon: Icons.key,
-              label: t('Copy secret key'),
-              onPressed: _copySecret,
-            ),
-          if (_backend.signOut != null && widget.signInAsOther != null)
-            SyncActionButton(
-              icon: Icons.swap_horiz,
-              label: t('Sign in to another account'),
-              onPressed: _signInAsOther,
-            ),
-          if (_backend.signOut != null && agent != null)
-            SyncActionButton(
-              icon: Icons.logout,
-              label: t('Sign out'),
-              onPressed: _signOut,
-            ),
-        ]),
-      ],
+        if (canEdit)
+          // Names what a tap on the whole block does.
+          Tooltip(
+            message: widget.openProfile != null
+                ? t('Edit profile')
+                : t('Edit your name'),
+            child: Icon(Icons.chevron_right,
+                size: 24, color: c.textSecondary),
+          ),
+      ]),
     );
   }
 
-  /// Showing the secret and signing in with one: a row each, closed until
-  /// tapped.
-  Widget _secrets(AppColors c) => Padding(
+  /// The one way to an account of the provider while there is none.
+  Widget _signInCard(AppColors c) => Padding(
         padding: const EdgeInsets.only(top: SyncGap.l),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SyncCard(divided: true, children: [
-            if (_agent != null)
-              SyncRow(
-                icon: Icons.visibility_outlined,
-                title: _revealed == null ? t('Show secret key') : t('Hide secret key'),
-                onTap: _toggleSecret,
-              ),
-            if (_revealed != null)
-              Padding(
-                padding: const EdgeInsets.all(SyncGap.l),
-                child: SelectableText(_revealed!, style: SyncText.mono(c)),
-              ),
-            if (_backend.signInWithAccount != null)
-              SyncRow(
-                key: const ValueKey('user-signin-account'),
-                icon: Icons.cloud_outlined,
-                title: _linked == null
-                    ? t('Sign in with {provider}',
-                        {'provider': _backend.accountProviderName!})
-                    : t('Linked to {provider}',
-                        {'provider': _backend.accountProviderName!}),
-                subtitle: _linked,
-                onTap: _signInWithAccount,
-              ),
-            if (_backend.signInWithSecret != null)
-              SyncRow(
-                icon: Icons.login,
-                title: t('Sign in with a secret key'),
-                trailing: Icon(
-                    _signInOpen ? Icons.expand_less : Icons.expand_more,
-                    size: 24,
-                    color: c.textSecondary),
-                onTap: () => setState(() => _signInOpen = !_signInOpen),
-              ),
-            if (_signInOpen && _backend.signInWithSecret != null)
-              Padding(
-                padding: const EdgeInsets.all(SyncGap.l),
-                child: AtomicSecretSignIn(
-                  signIn: _backend.signInWithSecret!,
-                  onSignedIn: _signedInWithSecret,
-                  helperText: t('What you made on this device is added to it.'),
-                ),
-              ),
-          ]),
-          if (_signInNote != null)
-            Padding(
-              padding: const EdgeInsets.only(top: SyncGap.s),
-              child: SyncNote(_signInNote!,
-                  tone: _signInFailed ? SyncTone.error : SyncTone.success),
+        child: SyncCard(padding: const EdgeInsets.all(SyncGap.l), children: [
+          Text(
+              t('Sign in to {provider}',
+                  {'provider': _backend.accountProviderName!}),
+              style: SyncText.bodyStrong(c)),
+          const SizedBox(height: SyncGap.xs),
+          Text(t('Open the drives of your account on this device too.'),
+              style: SyncText.caption(c)),
+          const SizedBox(height: SyncGap.m),
+          SizedBox(
+            width: double.infinity,
+            child: SyncActionButton(
+              key: const ValueKey('user-signin-account'),
+              kind: SyncButtonKind.primary,
+              label: t('Sign in'),
+              onPressed: _signInWithAccount,
             ),
+          ),
         ]),
       );
+
+  /// Your account on this device: where it is linked, its key, and signing in
+  /// and out. What opens is closed until tapped.
+  Widget _account(AppColors c) {
+    final signedIn = _agent != null;
+    Widget expander(bool open) => Icon(
+        open ? Icons.expand_less : Icons.expand_more,
+        size: 24,
+        color: c.textSecondary);
+    final rows = [
+      if (_backend.signInWithAccount != null && _linked != null)
+        SyncRow(
+          key: const ValueKey('user-signin-account'),
+          icon: Icons.cloud_outlined,
+          title: _linked!,
+          subtitle: t('Linked to {provider}',
+              {'provider': _backend.accountProviderName!}),
+          onTap: _signInWithAccount,
+        ),
+      if (signedIn)
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SyncRow(
+            icon: Icons.key,
+            title: t('Secret key'),
+            trailing: expander(_secretOpen),
+            onTap: () => setState(() {
+              _secretOpen = !_secretOpen;
+              _revealed = null;
+            }),
+          ),
+          if (_secretOpen) ...[
+            if (_revealed != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    SyncGap.l + SyncGap.xl + SyncGap.m, 0, SyncGap.l, 0),
+                child: SelectableText(_revealed!, style: SyncText.mono(c)),
+              ),
+            Padding(
+              // Their text lines up with the row's title.
+              padding: const EdgeInsets.only(
+                  left: SyncGap.l + SyncGap.xl, bottom: SyncGap.s),
+              child: Wrap(children: [
+                SyncTextAction(
+                    label: _revealed == null
+                        ? t('Show secret key')
+                        : t('Hide secret key'),
+                    onPressed: _toggleSecret),
+                SyncTextAction(
+                    label: t('Copy secret key'), onPressed: _copySecret),
+              ]),
+            ),
+          ],
+        ]),
+      if (_backend.signInWithSecret != null)
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SyncRow(
+            icon: Icons.login,
+            title: t('Sign in with a secret key'),
+            trailing: expander(_signInOpen),
+            onTap: () => setState(() => _signInOpen = !_signInOpen),
+          ),
+          if (_signInOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  SyncGap.l, SyncGap.s, SyncGap.l, SyncGap.l),
+              child: AtomicSecretSignIn(
+                signIn: _backend.signInWithSecret!,
+                onSignedIn: _signedInWithSecret,
+                helperText: t('What you made on this device is added to it.'),
+              ),
+            ),
+        ]),
+      if (_backend.signOut != null && widget.signInAsOther != null)
+        SyncRow(
+          icon: Icons.swap_horiz,
+          title: t('Sign in to another account'),
+          onTap: _signInAsOther,
+        ),
+      if (_backend.signOut != null && signedIn)
+        SyncRow(
+          icon: Icons.logout,
+          title: t('Sign out'),
+          onTap: _signOut,
+        ),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (_backend.signInWithAccount != null && _linkedKnown && _linked == null)
+        _signInCard(c),
+      if (_signInNote != null)
+        Padding(
+          padding: const EdgeInsets.only(top: SyncGap.m),
+          child: SyncNote(_signInNote!,
+              tone: _signInFailed ? SyncTone.error : SyncTone.success),
+        ),
+      if (rows.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: SyncGap.l),
+          child: SyncCard(divided: true, children: rows),
+        ),
+    ]);
+  }
 
   String? get _driveProgress => widget.syncingDrives
       ? t('Syncing…')

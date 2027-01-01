@@ -158,6 +158,8 @@ void main() {
     final node = newNode();
     await tester.runAsync(() => node.identity.create('Alice'));
     await openPanel(tester, node);
+    await tester.tap(find.text('Secret key'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Show secret key'));
     await real(tester, () async {});
     expect(find.text(node.identity.secret!), findsOneWidget);
@@ -316,8 +318,8 @@ void main() {
     await tester.runAsync(() => node.identity.create('Alice'));
     await openPanel(tester, node);
     // The name is the person's; the device name stays on this device.
-    expect(find.text('Edit your name'), findsOneWidget);
-    expect(find.text('Edit profile'), findsNothing);
+    expect(find.byTooltip('Edit your name'), findsOneWidget);
+    expect(find.byTooltip('Edit profile'), findsNothing);
     expect(find.text('Device name, only on this device. Tap to rename.'),
         findsOneWidget);
     expect(find.text('Tap to rename'), findsNothing);
@@ -328,14 +330,14 @@ void main() {
     await tester.runAsync(() => node.identity.create('Alice'));
     await openPanel(tester, node);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(find.text('Sign out?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(node.identity.secret, isNotNull);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out and remove'));
     await real(tester, () async {});
@@ -360,7 +362,7 @@ void main() {
     final node = newNode();
     final alice = await tester.runAsync(() => node.identity.create('Alice'));
     await openPanel(tester, node);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out and keep'));
     await real(tester, () async {});

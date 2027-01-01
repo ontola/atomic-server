@@ -578,7 +578,12 @@ export function IdentityReconcileGate({
   }
 
   if (skip) {
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        <DriveServerQuestionHost onlySignIn />
+      </>
+    );
   }
 
   if (conflict) {

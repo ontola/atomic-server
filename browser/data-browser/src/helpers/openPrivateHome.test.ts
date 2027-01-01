@@ -3,6 +3,7 @@ import { core, type Resource, type Store } from '@tomic/lib';
 import { openPrivateHome } from './openPrivateHome';
 import { deviceHasDriveData } from './driveData';
 import { restoreFromVault } from './managed/vaultAutoBackup';
+import { serverURLStorage } from './serverURLStorage';
 vi.mock('./driveData', () => ({ deviceHasDriveData: vi.fn() }));
 vi.mock('./originNode', () => ({ isOriginWithoutNode: () => true }));
 vi.mock('./managed/vaultAutoBackup', () => ({ restoreFromVault: vi.fn() }));
@@ -135,4 +136,20 @@ it('does not create a home after the user switches identity', async () => {
   });
   expect(await openPrivateHome(store, home)).toBeUndefined();
   expect(ensure).not.toHaveBeenCalled();
+});
+
+it('makes no empty home after "Not now" to a server that has it', async () => {
+  const declined = vi
+    .spyOn(serverURLStorage, 'getDeclined')
+    .mockReturnValue(['https://found.example']);
+
+  try {
+    expect(await openPrivateHome(store, home)).toBeUndefined();
+    expect(declined).toHaveBeenCalledWith('did:ad:agent:test', home);
+    // A backup would still have been restored.
+    expect(restoreFromVault).toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+  } finally {
+    declined.mockRestore();
+  }
 });

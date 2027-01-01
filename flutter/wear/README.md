@@ -72,6 +72,11 @@ Keep existing app data if Android reports a signing conflict.
    and the phone should both say 1/4. In flight mode, tick another and turn it
    off again: both should say 2/4.
 9. Sign out on the phone. The watch asks you to open the phone app.
+10. Uninstall the watch app and open the **My tasks** page on the phone. A line
+    under the filters offers to install the app on the watch. The Play Store has
+    no page for a debug build, so try **Install** itself with the phone app from
+    Google Play, on a watch whose account may install the app. Close the line:
+    the User page still has **Install on watch**.
 
 ## How it works
 
@@ -105,6 +110,11 @@ The + opens the watch's own speech recognition (`RecognizerIntent`), so the app
 needs no microphone permission. When the watch has none, or it fails (some need
 a network), the watch's own text input opens (`RemoteInput`). When saving fails
 the text stays in the list to try again, as long as the list is open.
+
+Speech recognition listens in the language of the watch, which need not be the
+one you speak. "Speak in", at the bottom of the list, asks for another one
+(`EXTRA_LANGUAGE`); the watch keeps that choice. Whether it is followed is up to
+the recognizer on the watch.
 
 The dates of a snooze are those of the web app (`dateChoices` in
 `TaskSchedule.tsx`), counted from the day of the tap. The phone moves the date
@@ -179,6 +189,18 @@ the phone is online and its battery is not low). The app opts in with
 `ATOMIC_WEAR`. Its native half is the plugin [`wear_sync`](../wear_sync), so
 that the background sync, which has no activity, can use it too.
 
+The My tasks page on the phone offers the watch app in one line under the filters
+([`WatchOffer.tsx`](../../browser/data-browser/src/components/MyTasks/WatchOffer.tsx),
+which asks [`watch_offer.dart`](../lib/atomic/watch_offer.dart) in the app)
+while a connected watch lacks it. The watch app names the capability
+`atomic_tasks_watch` in [`wear.xml`](app/src/main/res/values/wear.xml), which Play
+services only shows to a phone app with the same ID and signature. The button
+opens `market://details` on the watch with `RemoteActivityHelper`. The phone looks
+again each time its app resumes, and never after the line was hidden. The User
+page keeps an **Install on watch** row under **This device** for as long as the
+watch lacks the app, also after that. A watch app from before this capability
+counts as missing until it is updated.
+
 The watch does not calculate when a routine repeats. A new day's routine
 appears once the phone has published that day's list.
 
@@ -194,7 +216,7 @@ this, see [PLAY.md](../android/PLAY.md#watch-app).
 ## Tests
 
 ```sh
-flutter test test/watch_tasks_test.dart test/new_task_ai_test.dart test/background_sync_test.dart
+flutter test test/watch_tasks_test.dart test/new_task_ai_test.dart test/background_sync_test.dart test/watch_offer_test.dart test/screens/sync_screen_test.dart
 ./android/gradlew -p wear :app:testDebugUnitTest :app:lintDebug
 ```
 

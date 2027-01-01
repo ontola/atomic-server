@@ -38,6 +38,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+pub mod removed_drives;
 mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
@@ -2194,11 +2195,22 @@ impl Db {
     /// default one. The agent needs its private key.
     ///
     /// Another device may hold the same drive with content. The genesis made
-    /// here merges with it, but nothing is written to its `drives` list until
-    /// the two have synced (see [`Self::holds_private_drive`]).
+    /// here gives way to it when they merge (see `home_seed`), and nothing is
+    /// written to its `drives` list until the two have synced (see
+    /// [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
+    ) -> AtomicResult<String> {
+        self.make_private_drive(agent, false).await
+    }
+
+    /// `new_key`: the key was made a moment ago, so no other device has this
+    /// drive and it is written the ordinary way.
+    async fn make_private_drive(
+        &self,
+        agent: &crate::agents::Agent,
+        new_key: bool,
     ) -> AtomicResult<String> {
         let agent = agent.clone();
         let private_key = agent
@@ -2215,24 +2227,18 @@ impl Db {
             .map_err(|_| "Agent public key must be 32 bytes")?;
         let cert = crate::genesis::GenesisCert::for_private_drive(signer_pubkey);
 
+        // Not `agent.subject`: an older secret spells the same person
+        // differently, and every device has to seed the same home.
+        let me = crate::identifiers::agent_subject(&crate::agents::encode_base64(&signer_pubkey));
+
         let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
-        builder.set(
-            urls::IS_A.into(),
-            Value::ResourceArray(vec![urls::DRIVE.into()]),
-        );
-        builder.set(urls::NAME.into(), Value::String("My drive".into()));
-        builder.set(
-            urls::WRITE.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::READ.into(),
-            Value::ResourceArray(vec![agent.subject.to_string().into()]),
-        );
-        builder.set(
-            urls::DESCRIPTION.into(),
-            Value::String("Your personal drive.".into()),
-        );
+        if new_key {
+            for (prop, value) in crate::home_seed::content(&me) {
+                builder.set(prop.into(), value);
+            }
+        } else {
+            builder.set_loro_update(crate::home_seed::home_seed(&me)?);
+        }
 
         let commit =
             crate::commit::Commit::create_did_with_cert(builder, &agent, self, Some(cert)).await?;
@@ -2243,7 +2249,9 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
-        self.mark_private_drive_unsynced(&did)?;
+        if !new_key {
+            self.mark_private_drive_unsynced(&did)?;
+        }
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
@@ -2398,53 +2406,15 @@ impl Db {
 
     /// List drives belonging to the current agent.
     /// Falls back to the active drive if the agent resource has no `drives` property.
+    ///
+    /// Also names the drives taken off the list that this device still holds:
+    /// they go on syncing.
     pub async fn list_drives(&self) -> AtomicResult<Vec<DriveInfo>> {
-        let agent = self.get_default_agent()?;
-        // A device signed in with the secret of another one may not hold the
-        // agent yet; the private home below still lists the drives then.
-        let agent_resource = self.get_resource(&agent.subject).await.ok();
-
-        // Keep legacy Agent.drives entries, then include the private home where
-        // create_drive records new drives. Read both during the migration.
-        let mut subjects = match agent_resource.as_ref().map(|a| a.get(urls::DRIVES)) {
-            Some(Ok(Value::ResourceArray(arr))) => {
-                arr.iter().map(|s| s.to_string()).collect::<Vec<_>>()
-            }
-            _ => vec![],
-        };
-        if let Ok(personal) = self.private_drive_subject() {
-            if let Ok(home) = self.get_resource(&personal.as_str().into()).await {
-                if !subjects.contains(&personal) {
-                    subjects.push(personal);
-                }
-                if let Ok(Value::ResourceArray(listed)) = home.get(urls::DRIVES) {
-                    for subject in listed {
-                        let subject = subject.to_string();
-                        if !subjects.contains(&subject) {
-                            subjects.push(subject);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(personal) = self.private_drive_subject() {
-            for waiting in self.waiting_drives(&personal) {
-                if !subjects.contains(&waiting) {
-                    subjects.push(waiting);
-                }
-            }
-        }
-        if let Some(active) = self.get_active_drive() {
-            if !subjects.contains(&active) {
-                subjects.push(active);
-            }
-        }
-        // Drives opened here that no list names (the Welcome drive).
-        for opened in self.opened_drives() {
-            if !subjects.contains(&opened) {
-                subjects.push(opened);
-            }
-        }
+        let mut subjects = self.listed_drives().await?;
+        subjects.extend(self.held_removed_drives());
+        // `did:ad:` and `atomic:` name one drive: the first spelling stays.
+        let mut seen = HashSet::new();
+        subjects.retain(|s| seen.insert(kept_drives::key_of(s)));
 
         let mut drives = Vec::with_capacity(subjects.len());
         for subject in subjects {
@@ -2459,6 +2429,38 @@ impl Db {
         }
 
         Ok(drives)
+    }
+
+    /// The drives that a list names or that were opened here, with repeats.
+    /// Not one that is here only because it was taken off the list.
+    async fn listed_drives(&self) -> AtomicResult<Vec<String>> {
+        let agent = self.get_default_agent()?;
+        // A device signed in with the secret of another one may not hold the
+        // agent yet; the private home below still lists the drives then.
+        let agent_resource = self.get_resource(&agent.subject).await.ok();
+
+        // Keep legacy Agent.drives entries, then include the private home where
+        // create_drive records new drives. Read both during the migration.
+        let mut subjects = match agent_resource.as_ref().map(|a| a.get(urls::DRIVES)) {
+            Some(Ok(Value::ResourceArray(arr))) => {
+                arr.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            }
+            _ => vec![],
+        };
+        if let Ok(personal) = self.private_drive_subject() {
+            let waiting = self.waiting_drives(&personal);
+            if let Ok(home) = self.get_resource(&personal.as_str().into()).await {
+                subjects.push(personal);
+                if let Ok(Value::ResourceArray(listed)) = home.get(urls::DRIVES) {
+                    subjects.extend(listed.iter().map(|s| s.to_string()));
+                }
+            }
+            subjects.extend(waiting);
+        }
+        subjects.extend(self.get_active_drive());
+        // Drives opened here that no list names (the Welcome drive).
+        subjects.extend(self.opened_drives());
+        Ok(subjects)
     }
 
     /// Every Drive this node stores.
@@ -2738,9 +2740,7 @@ impl Db {
     pub async fn setup(&self, agent_name: &str) -> AtomicResult<(crate::agents::Agent, String)> {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
-        let drive = self.ensure_private_drive().await?;
-        // The key was made a moment ago, so no other device has this drive.
-        self.mark_private_drive_synced(&drive)?;
+        let drive = self.make_private_drive(&agent, true).await?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
@@ -5945,6 +5945,33 @@ impl Db {
         Ok(())
     }
 
+    /// A row stored before the certificate's date always won is filed under
+    /// the `createdAt` an app wrote, while `old`, as read, already has the date
+    /// of the certificate. Take it out of where the stored row put it.
+    fn unindex_overruled_date(
+        &self,
+        old: &Resource,
+        new: &Resource,
+        transaction: &mut Transaction,
+    ) -> AtomicResult<()> {
+        let Ok(stored) = self.get_resource_shallow(old.get_subject()) else {
+            return Ok(());
+        };
+        let Ok(date) = stored.get(urls::CREATED_AT) else {
+            return Ok(());
+        };
+        if old.get(urls::CREATED_AT).ok() == Some(date) {
+            return Ok(());
+        }
+        let atom = Atom::new(
+            stored.get_subject().clone(),
+            urls::CREATED_AT.into(),
+            date.clone(),
+        );
+        self.remove_atom_from_index(&atom, &stored, transaction)?;
+        query_index::refile_sort_order_entries(self, &stored, new, transaction)
+    }
+
     /// Recursively removes a resource and its children from the database.
     /// `removed` collects every deleted subject so the caller can tombstone
     /// and announce them after the transaction is applied — nothing is sent on
@@ -6469,6 +6496,9 @@ impl Db {
                 }
             }
             if let Some(new) = &commit_response.resource_new {
+                if let Some(old) = &commit_response.resource_old {
+                    store.unindex_overruled_date(old, new, &mut transaction)?;
+                }
                 for atom in &commit_response.add_atoms {
                     store
                         .add_atom_to_index(atom, new, &mut transaction)

@@ -20,6 +20,7 @@ void main() {
 
     final origin = await AtomicClient.discoverHomeServer(
       drive,
+      agree: (_) async => true,
       client: client,
       resolve: (_) async => [
         'https://impostor.example',
@@ -42,6 +43,7 @@ void main() {
     var connected = false;
     final origin = await AtomicClient.discoverHomeServer(
       drive,
+      agree: (_) async => true,
       client: MockClient((_) async => http.Response('{}', 200)),
       resolve: (_) async => ['https://a.example', 'https://b.example'],
       verifies: (_, __) => false,
@@ -54,6 +56,7 @@ void main() {
   test('one origin that never answers does not stall the others', () async {
     final origin = await AtomicClient.discoverHomeServer(
       drive,
+      agree: (_) async => true,
       client: MockClient((request) async {
         if (request.url.host == 'hung.example') {
           await Future<void>.delayed(const Duration(seconds: 30));
@@ -70,7 +73,9 @@ void main() {
 
   test('no announced origin means no server', () async {
     expect(
-      await AtomicClient.discoverHomeServer(drive, resolve: (_) async => []),
+      await AtomicClient.discoverHomeServer(drive,
+          agree: (_) async => fail('nothing to agree to'),
+          resolve: (_) async => []),
       isNull,
     );
   });

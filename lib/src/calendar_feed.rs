@@ -510,10 +510,68 @@ fn millis(v: &Value) -> Option<i64> {
 }
 
 fn when(r: &Resource, property: &str) -> Option<When> {
-    match r.get(property).ok()? {
-        Value::Date(d) | Value::String(d) => day_start(d).map(|_| When::Day(d.clone())),
+    when_of(r.get(property).ok()?)
+}
+
+fn when_of(value: &Value) -> Option<When> {
+    match value {
+        Value::Date(d) | Value::String(d) => day_start(d)
+            .map(|_| When::Day(d.clone()))
+            // `event-v1` keeps a start as a string, so its offset stays.
+            .or_else(|| instant(d).map(When::At)),
         v => millis(v).map(When::At),
     }
+}
+
+/// Milliseconds since the epoch of an RFC 3339 date-time with its offset,
+/// such as `2026-12-19T18:00:00+01:00`. Without an offset it is no instant.
+fn instant(text: &str) -> Option<i64> {
+    let digits = |s: &str, len: usize| -> Option<i64> {
+        (s.len() == len && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse().ok())
+            .flatten()
+    };
+    let day = day_start(text.get(..10)?)?;
+    let rest = text.get(10..)?;
+    let rest = rest
+        .strip_prefix(['T', 't', ' '])
+        .filter(|r| r.is_ascii())?;
+    let zone = rest.find(['Z', 'z', '+', '-'])?;
+    let (time, offset) = rest.split_at(zone);
+    let (clock, fraction) = match time.split_once('.') {
+        Some((clock, fraction)) => (clock, Some(fraction)),
+        None => (time, None),
+    };
+    let mut parts = clock.split(':');
+    let (h, m, s) = (
+        digits(parts.next()?, 2)?,
+        digits(parts.next()?, 2)?,
+        digits(parts.next()?, 2)?,
+    );
+    // 60 is a leap second.
+    if parts.next().is_some() || h > 23 || m > 59 || s > 60 {
+        return None;
+    }
+    let ms = match fraction {
+        None => 0,
+        Some(f) if !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()) => {
+            format!("{:0<3}", &f[..f.len().min(3)]).parse().ok()?
+        }
+        Some(_) => return None,
+    };
+    let offset_minutes = match offset {
+        "Z" | "z" => 0,
+        _ => {
+            let sign = if offset.starts_with('-') { -1 } else { 1 };
+            let (oh, om) = offset.get(1..)?.split_once(':')?;
+            let (oh, om) = (digits(oh, 2)?, digits(om, 2)?);
+            if oh > 23 || om > 59 {
+                return None;
+            }
+            sign * (oh * 60 + om)
+        }
+    };
+    Some(day + ((h * 60 + m) * 60 + s) * 1000 + ms - offset_minutes * 60_000)
 }
 
 /// Midnight UTC of a `YYYY-MM-DD`.

@@ -9,6 +9,9 @@ const blobs = new Map<string, Uint8Array>();
 let heldNewWorkers: string | undefined;
 /** The next workers cannot open the database file. */
 let brokenFile = false;
+/** The next workers' script does not load, as after a deploy that no longer
+ *  ships it. The browser says so in an event without a message. */
+let missingScript = false;
 let steals = 0;
 let lockHolders = 0;
 
@@ -102,7 +105,8 @@ class TestChannel {
 
 class TestWorker {
   onmessage?: (event: { data: Message }) => void;
-  onerror?: (event: { message: string }) => void;
+  onerror?: (event: { message?: string }) => void;
+  private loads = !missingScript;
   heldType?: string;
   /** Handles this for `busy.ms`, and everything asked after it only then. */
   busy?: { type: string; ms: number };
@@ -113,9 +117,11 @@ class TestWorker {
   constructor() {
     this.heldType = heldNewWorkers;
     workers.push(this);
+    if (!this.loads) setTimeout(() => this.terminated || this.onerror?.({}), 5);
   }
   postMessage(message: Message) {
     this.messages.push(message);
+    if (!this.loads) return;
 
     // A lost acknowledgement can follow a completed content-addressed write.
     if (message.type === 'putBlob') {
@@ -169,6 +175,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   heldNewWorkers = undefined;
   brokenFile = false;
+  missingScript = false;
   steals = 0;
   lockHolders = 0;
   vi.stubGlobal('navigator', {
@@ -1541,4 +1548,89 @@ it('repeats its own reads after the return, and does not call the time away a ti
   expect(waiting).toEqual({ done: true });
   expect(onLeaderTimeout).not.toHaveBeenCalled();
   expect(liveWorkers()).toHaveLength(1);
+});
+
+/** A tab from before a deploy takes the lock. The worker script it asks for is
+ *  gone from the server. */
+async function takeOverWithoutScript(tab: ClientDbWorker) {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  missingScript = true;
+  stealLock(tab);
+  await vi.advanceTimersByTimeAsync(1);
+  missingScript = false;
+  await vi.advanceTimersByTimeAsync(200);
+}
+
+it('gives the database back at once when its worker script does not load', async () => {
+  const leader = await openTab();
+  const outdated = await openTab();
+  await takeOverWithoutScript(outdated);
+
+  expect(leader.isFollower).toBe(false);
+  expect(outdated.isFollower).toBe(true);
+  expect(lockHolders).toBe(1);
+  const reads = [leader, outdated].map(tab => watch(tab.getResource('a')));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(reads).toEqual([{ done: true }, { done: true }]);
+});
+
+it('does not take the database again after its worker script did not load', async () => {
+  const leader = await openTab();
+  const outdated = await openTab();
+  await takeOverWithoutScript(outdated);
+  expect(steals).toBe(1);
+
+  // Too busy to answer the ping in time.
+  const { bc } = leader as unknown as { bc: TestChannel };
+  const hear = bc.onmessage;
+  const missed: { data: Message }[] = [];
+  bc.onmessage = event => missed.push(event);
+  const read = watch(outdated.getResource('a'));
+  await vi.advanceTimersByTimeAsync(15_000);
+
+  expect(read.error?.message).toContain('Reload');
+  expect(steals).toBe(1);
+  expect(leader.isFollower).toBe(false);
+
+  bc.onmessage = hear;
+  missed.forEach(event => hear?.(event));
+  await vi.advanceTimersByTimeAsync(10);
+  const next = watch(outdated.getResource('a'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(next).toEqual({ done: true });
+});
+
+it('does not let reads wait when only the tab without a worker script is left', async () => {
+  const leader = await openTab();
+  const outdated = await openTab();
+  await takeOverWithoutScript(outdated);
+  leader.destroy();
+
+  const first = watch(outdated.getResource('a'));
+  await vi.advanceTimersByTimeAsync(2_001);
+  expect(first.error?.message).toContain('Reload');
+
+  const next = watch(outdated.getResource('b'));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(next.error?.message).toContain('Reload');
+  expect(steals).toBe(1);
+
+  // A tab opened after the deploy brings the database back.
+  await openTab();
+  const back = watch(outdated.getResource('c'));
+  await vi.advanceTimersByTimeAsync(10);
+  expect(back).toEqual({ done: true });
+});
+
+it('says so when its worker script does not load and no other tab is open', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  missingScript = true;
+  const tab = new ClientDbWorker('wasm-url', 'worker-url');
+  clients.push(tab);
+  const init = watch(tab.init('https://example.com'));
+  await vi.advanceTimersByTimeAsync(3_000);
+
+  expect(init).toEqual({ done: true });
+  expect(tab.initError?.message).toContain('Reload');
+  expect(lockHolders).toBe(0);
 });

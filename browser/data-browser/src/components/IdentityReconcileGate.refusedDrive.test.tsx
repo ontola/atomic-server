@@ -95,6 +95,7 @@ vi.mock('../hooks/useKeptAccounts', () => ({
 
 import { serverURLStorage } from '../helpers/serverURLStorage';
 import { buildTheme } from '../styling';
+import { askDriveServer } from './DriveServerQuestion/driveServerQuestionState';
 import { DialogGlobalContextProvider } from './Dialog/DialogGlobalContextProvider';
 import { IdentityReconcileGate } from './IdentityReconcileGate';
 
@@ -555,6 +556,34 @@ describe('a server this device does not know', () => {
     state.pathname = '/app/welcome';
     mounted.rerender(view());
     await settle();
+    expect(asked()).toBeNull();
+  });
+
+  it('is asked about on the sign-in screens for the drive that is signed in to', async () => {
+    state.pathname = '/app/welcome';
+    const mounted = render(view());
+    const ask = () =>
+      askDriveServer({
+        drive: E,
+        agent: store.getAgent()!.subject!,
+        current: node,
+        found: home,
+        signingIn: true,
+      });
+    let answer = ask();
+    await yes();
+    // One at a time, and nothing refused this drive.
+    expect(screen.getAllByTestId('drive-server-question')).toHaveLength(1);
+    expect(asked()!.textContent).toContain('was not found on this device');
+    await click(/^Open on/);
+    expect(await answer).toBe('yes');
+
+    answer = ask();
+    await yes();
+    state.agent = undefined;
+    await act(async () => store.setAgent(undefined));
+    mounted.rerender(view());
+    expect(await answer).toBe('gone');
     expect(asked()).toBeNull();
   });
 

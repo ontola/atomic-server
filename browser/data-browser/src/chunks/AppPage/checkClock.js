@@ -35,7 +35,7 @@ export function checkClock(opening) {
     apply: () => new window.Date().toString(),
     get: (target, key) =>
       key === 'now'
-        ? () => real.date() + Math.round(skipped)
+        ? () => real.date() + Math.ceil(skipped)
         : Reflect.get(target, key),
   });
 
