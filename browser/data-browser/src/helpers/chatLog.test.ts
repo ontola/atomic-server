@@ -1,15 +1,44 @@
-import { describe, it, expect } from 'vitest';
-import { dataBrowser, migratedEntryKey } from '@tomic/react';
+import { describe, it, expect, vi } from 'vitest';
+import { dataBrowser, migratedEntryKey, type Store } from '@tomic/react';
 import {
   CHAT_LOG_CAPACITY,
   hideMigrated,
   isFollowEntry,
   pageWithRoom,
   parseEntryId,
+  sendLogEntry,
   toEntryId,
   windowChat,
   type Timed,
 } from '@tomic/resource-ui/helpers/chatLog';
+
+vi.mock('@tomic/react', async importOriginal => {
+  class NoPages {
+    public build = () => ({ getAllMembers: async () => [] });
+  }
+
+  for (const setter of [
+    'setProperty',
+    'setValue',
+    'setFilters',
+    'setSortBy',
+    'setSortDesc',
+    'setPageSize',
+    'setPreferServer',
+    'setDrive',
+  ]) {
+    Object.assign(NoPages.prototype, {
+      [setter]() {
+        return this;
+      },
+    });
+  }
+
+  return {
+    ...(await importOriginal<typeof import('@tomic/react')>()),
+    CollectionBuilder: NoPages,
+  };
+});
 
 const t = (id: string, at: number): Timed => ({ id, at });
 
@@ -167,5 +196,37 @@ describe('isFollowEntry', () => {
     expect(isFollowEntry({ k: [dataBrowser.classes.followEvent] })).toBe(true);
     expect(isFollowEntry({})).toBe(false);
     expect(isFollowEntry(undefined)).toBe(false);
+  });
+});
+
+describe('sendLogEntry', () => {
+  it('keeps the order of sending when the first lookup is slow', async () => {
+    const texts: string[] = [];
+    const page = {
+      subject: 'page',
+      countChatLogEntries: () => texts.length,
+      getCreatedAt: () => 1,
+      addChatLogEntry: ({ t: text }: { t: string }) => `${texts.push(text)}`,
+      save: async () => undefined,
+    };
+    let lookups = 0;
+    const store = {
+      normalizeSubject: (subject: string) => subject,
+      newResource: async () => page,
+      notifyResourceManuallyCreated: () => undefined,
+      getResource: async (subject: string) => {
+        if (subject === 'page') return page;
+        if (lookups++ === 0) await new Promise(r => setTimeout(r, 20));
+
+        return { get: () => undefined };
+      },
+    } as unknown as Store;
+
+    await Promise.all([
+      sendLogEntry(store, { parent: 'meeting', text: 'Started the meeting.' }),
+      sendLogEntry(store, { parent: 'meeting', text: 'Started recording.' }),
+    ]);
+
+    expect(texts).toEqual(['Started the meeting.', 'Started recording.']);
   });
 });

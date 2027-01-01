@@ -207,8 +207,8 @@ export interface SendLogMessage {
   replyTo?: string;
   /** `FollowEvent` for a system line of a meeting. */
   kind?: string;
-  /** Pages of this chat the client already knows. */
-  pages: string[];
+  /** Pages of this chat the client already knows, or how to look them up. */
+  pages: string[] | (() => Promise<string[]>);
   scope: string;
   /** Called with a page this send creates, before it is saved, so the chat
    *  can list it (and the message) without waiting for the server. */
@@ -262,7 +262,11 @@ async function append(
     prepareEntry,
   }: SendLogMessage,
 ): Promise<string> {
-  const candidates = mergePages(store, scope, pages);
+  const candidates = mergePages(
+    store,
+    scope,
+    typeof pages === 'function' ? await pages() : pages,
+  );
   const infos: PageInfo[] = [];
 
   // Only the newest few matter: older pages are full.
@@ -390,20 +394,26 @@ export async function sendLogEntry(
     : core.properties.parent;
   const value = about ?? parent;
   const scope = scopeKey(property, value);
-  // Pages this client made or saw are remembered; ask the server only for the
-  // first message of a chat.
-  let pages = knownPages(store, scope);
 
-  if (pages.length === 0) {
+  // Looked up once it is this message's turn. Before it joins the queue, a
+  // later message with a faster lookup would end up above this one.
+  const pages = async () => {
+    // Pages this client made or saw are remembered; ask the server only for
+    // the first message of a chat.
+    const seen = knownPages(store, scope);
+
+    if (seen.length > 0) return seen;
+
     const chat = await store.getResource(parent);
     const drive = chat.get(DRIVE_PROP);
-    pages = await queryPages(
+
+    return queryPages(
       store,
       property,
       value,
       typeof drive === 'string' ? drive : undefined,
     );
-  }
+  };
 
   return appendToChatLog(store, {
     parent,

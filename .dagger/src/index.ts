@@ -323,8 +323,9 @@ const E2E_TIMING_SUMMARY = [
  */
 const E2E_SHARD_WEIGHTS: Record<number, string> = {
   4: '118:143:155:114',
-  // The full run on GitHub-hosted machines: each of the four slices cut in two.
-  8: '59:59:72:71:78:77:57:57',
+  // The full run on GitHub-hosted machines, from the test times of run
+  // 53130282213: equal seconds per machine.
+  8: '86:96:85:77:111:66:86:56',
 };
 
 /**
