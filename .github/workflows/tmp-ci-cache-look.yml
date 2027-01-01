@@ -16,30 +16,15 @@ jobs:
       - shell: bash
         run: |
           set +e
-          echo "runner=$RUNNER_NAME $(date -u)"; id; df -h / /var/lib/docker 2>/dev/null; df -B1 / | tail -1
-          docker ps -a --format '{{.Names}} {{.Status}} {{.CreatedAt}} {{.Image}}'
-          docker system df || true
-          e=$(docker ps --filter name=dagger-engine --format '{{.Names}}' | head -1); echo "engine=$e"
-          docker inspect "$e" --format '{{json .Mounts}} {{json .HostConfig.Binds}} {{json .HostConfig.LogConfig}} started={{.State.StartedAt}}'
-          docker exec "$e" cat /etc/dagger/engine.json 2>&1 | head -20
-          ls -la ~/.config/dagger 2>&1
-          docker exec "$e" du -xsh /var/lib/dagger 2>&1 | tail -1 || true
-          echo "== gc log lines"
-          docker logs --since 72h "$e" > /tmp/look-engine-$$.log 2>&1
-          wc -lc /tmp/look-engine-$$.log
-          grep -viE "engine metrics|cache_mounts" /tmp/look-engine-$$.log | grep -iE "prun|gc |garbage|evict|reclaim" | cut -c1-500 | tail -60
-          echo "== free disk over time"
-          grep "engine metrics" /tmp/look-engine-$$.log | grep -oE 'time="[^"]+"|disk-available-/=[0-9]+' | paste - - | awk 'NR%20==1' | tail -150
-          rm -f /tmp/look-engine-$$.log
-          echo "== local cache entries"
-          docker exec "$e" sh -c 'du -xsh /var/lib/dagger/* 2>/dev/null | sort -h | tail'
-          cd "$(mktemp -d)" && curl -sSL https://dl.dagger.io/dagger/releases/1.0.1/dagger_v1.0.1_linux_amd64.tar.gz | tar xz dagger
-          timeout 100 ./dagger query --progress=plain 2>err.txt <<'Q' | python3 -c 'import json,sys; d=json.load(sys.stdin)["engine"]["localCache"]; es=d["entrySet"]; print({k:v for k,v in d.items() if k!="entrySet"}, es["entryCount"], es["diskSpaceBytes"]); [print(round(x["diskSpaceBytes"]/1e9,2), x["createdTimeUnixNano"]//10**9, x["mostRecentUseTimeUnixNano"]//10**9, x["activelyUsed"], x["description"][:150]) for x in sorted(es["entries"], key=lambda x:-x["diskSpaceBytes"])[:45]]'
-          {engine{localCache{minFreeSpace maxUsedSpace reservedSpace targetSpace entrySet{entryCount diskSpaceBytes entries{description diskSpaceBytes createdTimeUnixNano mostRecentUseTimeUnixNano activelyUsed}}}}}
-          Q
-          tail -5 err.txt
-          echo "== cargo and work dirs"
-          du -xsh ~/actions-runner/_work/* ~/_work/* 2>/dev/null | sort -h | tail; du -xsh ~/.cache/* ~/.cargo 2>/dev/null | sort -h | tail -5
-          ps -eo args | grep -iE "prune|watchdog" | grep -v grep | head
-          cat /etc/cron.d/* /etc/cron.daily/* 2>/dev/null | grep -iE "docker|prune"; systemctl cat '*prune*' 2>/dev/null | head -40
-          sleep 30
+          echo "runner=$RUNNER_NAME $(date -u)"; df -h / | tail -1
+          docker ps -a --format '{{.Names}} {{.Status}} {{.Image}}'; docker system df
+          for e in $(docker ps --format '{{.Names}}' | grep -E 'dagger-engine'); do
+            echo "== $e"
+            docker logs --since 400h "$e" 2>&1 | grep -oE 'namespace=\\?"mod\([^)]*\)' | sort | uniq -c
+            docker logs --since 400h "$e" 2>&1 | grep -oE '"gc cleaned up [0-9]+ bytes"|gc cleaned up [0-9]+ bytes' | sort | uniq -c | sort -rn | head -40
+            docker logs --since 400h "$e" 2>&1 | grep -E 'dagql pruned result.*call=Query.cacheVolume.*target' | grep -oE '^time=[^ ]+|key=\\"[^\\]+|measuredSizeBytes=[0-9]+' | paste - - - | tail -60
+          done
+          docker exec atomic-ci-engine sh -c 'df -h /cache-volumes; du -sh /cache-volumes/v1/volumes/* /var/lib/dagger; for f in /cache-volumes/v1/volumes/*/meta.json; do head -c 400 $f; echo; done' 2>&1
+          docker logs atomic-ci-engine 2>&1 | grep -iE "gc cleaned|cache volume" | tail -20
+          du -xsh ~/actions-runner/_work/* ~/.cache/* 2>/dev/null | sort -h | tail -6
+          sleep 25

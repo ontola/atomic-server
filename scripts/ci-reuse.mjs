@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const FULL_STEP = 'Dagger CI (test, lint, build, e2e full)';
+// A full run has its browser tests in jobs of their own; this is their gate.
+const BROWSER_JOB = 'Main (Mancave) / Browser result';
+const BROWSER_STEP = 'Every browser test ran once and passed';
 const MAX_AGE = 6 * 60 * 60 * 1000;
 
 export function receipt(environment, runner) {
@@ -45,13 +48,16 @@ export async function verifiedBatch({ repo, sha, tree, name, api, now = Date.now
         Date.parse(run.updated_at) <= Date.parse(merged_at))) return;
 
   const path = `actions/runs/${run.id}`;
-  const { jobs } = await api(path + '/attempts/1/jobs');
-  const ci = jobs.find(job => job.name === 'Main (Mancave) / CI');
-  if (ci?.conclusion !== 'success' ||
-      !ci.steps.some(step => step.name === FULL_STEP && step.conclusion === 'success')) return;
+  const { jobs } = await api(path + '/attempts/1/jobs?per_page=100');
+  const passed = (name, stepName) => {
+    const job = jobs.find(job => job.name === name);
+    return job?.conclusion === 'success' &&
+      job.steps.some(step => step.name === stepName && step.conclusion === 'success');
+  };
+  if (!passed('Main (Mancave) / CI', FULL_STEP) || !passed(BROWSER_JOB, BROWSER_STEP)) return;
 
   // Artifacts belong to a run, not an attempt. Restrict both sides to attempt 1.
-  const { artifacts } = await api(path + '/artifacts');
+  const { artifacts } = await api(path + '/artifacts?per_page=100');
   if (artifacts.some(a => a.name === name && a.expired === false)) return run.id;
 }
 

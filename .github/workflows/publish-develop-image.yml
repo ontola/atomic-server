@@ -180,7 +180,7 @@ jobs:
         if: steps.recheck.outputs.current == 'true'
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "latest"
+          version: "1.0.1"
           engine-stop: "false"
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           verb: call

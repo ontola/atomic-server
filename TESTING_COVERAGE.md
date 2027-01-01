@@ -1452,7 +1452,11 @@ The production compaction policy is unchanged.
 Portable browser fan-out uses the same production E2E server and Playwright
 configuration on independent Dagger engines. `scripts/browser-bundle.test.mjs`
 checks portable checkout fingerprints, manifest/source/tool/platform validation
-and imported shard graph behavior. `scripts/ci-fanout.test.py` exercises the
+and imported shard graph behavior. Full runs in `main-ci.yml` use this on
+GitHub-hosted machines; `scripts/browser-results.test.mjs` covers their gate
+(missing, duplicate, failed or stale results) and reruns of one shard, and
+`scripts/main-runner-selection.test.mjs` that leaving the browser tests out of
+`ci` always comes with that gate. `scripts/ci-fanout.test.py` exercises the
 temporary runner's resource ownership, deadlines, accounting and report gates
 without creating paid resources. Resource-width fixtures verify default and
 explicit compilation/Rust execution/browser widths, invalid ranges, and exact

@@ -23,20 +23,22 @@ function fixture() {
   };
   const step = { name: 'Dagger CI (test, lint, build, e2e full)', conclusion: 'success' };
   const job = { name: 'Main (Mancave) / CI', conclusion: 'success', steps: [step] };
+  const browserStep = { name: 'Every browser test ran once and passed', conclusion: 'success' };
+  const browser = { name: 'Main (Mancave) / Browser result', conclusion: 'success', steps: [browserStep] };
   const artifact = { name: 'full-ci-example', expired: false };
   const replies = {
     [`commits/${sha}/pulls`]: [pr],
     [`actions/workflows/main.yml/runs?event=workflow_dispatch&head_sha=${head.sha}`]: {
       workflow_runs: [run, { ...run, id: 122 }],
     },
-    'actions/runs/123/attempts/1/jobs': { jobs: [job] },
-    'actions/runs/123/artifacts': { artifacts: [artifact] },
+    'actions/runs/123/attempts/1/jobs?per_page=100': { jobs: [job, browser] },
+    'actions/runs/123/artifacts?per_page=100': { artifacts: [artifact] },
   };
   const api = async path => {
     assert.ok(Object.hasOwn(replies, path), path);
     return replies[path];
   };
-  return { pr, run, job, step, artifact, check: () =>
+  return { pr, run, job, step, browser, browserStep, artifact, check: () =>
     verifiedBatch({ repo, sha, tree, name: 'full-ci-example', now, api }) };
 }
 
@@ -61,6 +63,10 @@ for (const [reason, change] of [
   ['hosted lane', f => f.job.name = 'Main (GitHub) / CI'],
   ['explicit light dispatch', f => f.step.name = f.step.name.replace('full', 'light')],
   ['skipped full step', f => f.step.conclusion = 'skipped'],
+  ['failed browser tests', f => f.browser.conclusion = 'failure'],
+  ['skipped browser gate', f => f.browser.conclusion = 'skipped'],
+  ['missing browser gate', f => f.browser.name = 'other'],
+  ['skipped browser check', f => f.browserStep.conclusion = 'skipped'],
   ['different environment', f => f.artifact.name = 'other'],
   ['expired environment receipt', f => f.artifact.expired = true],
 ]) {
@@ -89,4 +95,9 @@ test('pins the host Node, so every runner writes the same receipt', () => {
   const versions = [...workflow.matchAll(/node-version: *(.+)/g)].map(match => match[1]);
   assert.ok(versions.length > 0);
   for (const version of versions) assert.match(version, /^\d+\.\d+\.\d+$/);
+  // The names verifiedBatch looks for.
+  for (const name of ['name: CI', 'name: Browser result', 'name: Every browser test ran once and passed',
+    'name: Dagger CI (test, lint, build, e2e ${{ inputs.e2e-mode }})']) {
+    assert.equal(workflow.split(`${name}\n`).length, 2, name);
+  }
 });

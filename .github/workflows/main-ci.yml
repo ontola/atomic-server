@@ -1,6 +1,19 @@
 # Reusable Main CI body. Called from main.yml so Mancave and the
 # GitHub-hosted fallback share one step list.
 #
+# Light runs and runs on hosted runners are one job, `ci`, browsers included.
+#
+# A full run on the self-hosted machines is split, because the browser tests
+# took 57 of its 85 minutes there while sharing 8 vCPU with every other check:
+#   reuse           only a develop push: did its batch already pass all this?
+#   ci              everything except the browser tests, self-hosted
+#   bundle          builds server, frontend and test client once, self-hosted
+#   browser         the browser tests, over 8 free GitHub-hosted machines
+#   browser-result  the gate: every test ran once and none failed
+# "Re-run failed jobs" on a red shard reruns that shard and the gate; the bundle
+# and the other shards' results are kept as artifacts for a day.
+# The condition for a split run is repeated per job: `if` cannot read `env`.
+#
 # Not triggered directly — `workflow_call` only.
 
 on:
@@ -29,39 +42,79 @@ on:
 name: Main CI
 
 jobs:
+  # Only a green full dispatch of the exact merged batch can cover a develop
+  # push. A manual dispatch on develop or a rerun of all jobs always tests. Its
+  # own job, so a reused push starts neither the bundle nor the browsers. When
+  # the lookup fails, `run` stays empty, which runs everything.
+  reuse:
+    name: Reuse batch
+    if: >-
+      inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full' &&
+      github.run_attempt == '1' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/develop'
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 10
+    # No `permissions`: it reads Actions and pull requests, which main.yml grants
+    # to the Mancave call only. Asking for them here would make GitHub reject the
+    # hosted call, even though that one skips this job.
+    outputs:
+      run: ${{ steps.batch.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to the container registries
+        uses: ./.github/actions/registry-login
+        with:
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start the CI Dagger engine
+        run: scripts/ci-dagger-engine.sh 1.0.1
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      - name: Resolve Dagger version, platform and CI image digests
+        id: environment
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: dagger/dagger-for-github@8.0.0
+        with:
+          version: "1.0.1"
+          engine-stop: "false"
+          args: ci-environment
+      - name: Identify equivalent full batch
+        id: batch
+        if: steps.environment.outcome == 'success'
+        continue-on-error: true
+        env:
+          CI_ENVIRONMENT: ${{ steps.environment.outputs.output }}
+          CI_RUNNER: ${{ inputs.runner }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-reuse.mjs
+
   ci:
     name: CI
+    needs: reuse
+    # `reuse` is skipped on most runs, and a skipped need skips this job too
+    # unless the condition says otherwise.
+    if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON(inputs.runner) }}
-    # A full run takes 45 to 75 minutes. Without a limit, a wedged Dagger
+    # A hosted full run takes the longest. Without a limit, a wedged Dagger
     # engine held both Mancave runners for GitHub's 6-hour default
     # (2026-09-25, runs 4587 and 4591). 150 leaves room for a cold cache.
     timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
     env:
       NETLIFY_TOKEN: ${{ secrets.NETLIFY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - name: Isolate Docker credentials for this job
-        shell: bash
-        run: |
-          # Persistent runners can have desktop-only credential helpers.
-          # Keep both registry logins and Dagger on one job-local config.
-          docker_config=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
-          echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
-      # Not for publishing; Dagger
-      # pulls `alpine` and the musl-cross images through the host docker
-      # config, and an anonymous Docker Hub pull is rate limited per IP; a
-      # box that runs CI all day exhausts that.
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - name: Log in to the container registries
+        uses: ./.github/actions/registry-login
         with:
-          username: joepmeneer
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start the CI Dagger engine
+        if: runner.environment == 'self-hosted'
+        run: scripts/ci-dagger-engine.sh 1.0.1
       - name: Install Node
         uses: actions/setup-node@v4
         with:
@@ -86,36 +139,14 @@ jobs:
       # uploaded as this run's.
       - name: Clear e2e traces from a previous run
         run: rm -rf e2e-test-results
-      # Only a green full dispatch of the exact merged batch can cover a
-      # develop push. A manual dispatch on develop or a rerun always tests.
-      - name: Resolve Dagger version, platform and CI image digests
-        id: environment
-        if: >-
-          inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full' &&
-          github.run_attempt == '1' && github.event_name == 'push' &&
-          github.ref == 'refs/heads/develop'
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: dagger/dagger-for-github@8.0.0
-        with:
-          version: "latest"
-          engine-stop: "false"
-          args: ci-environment
-      - name: Identify equivalent full batch
-        id: batch
-        if: steps.environment.outcome == 'success'
-        continue-on-error: true
-        env:
-          CI_ENVIRONMENT: ${{ steps.environment.outputs.output }}
-          CI_RUNNER: ${{ inputs.runner }}
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci-reuse.mjs
+      # ci-reuse.mjs looks for this step by name. In a split run the browser tests
+      # are not in it but in `browser`; ci-reuse.mjs then also wants that gate.
       - name: Dagger CI (test, lint, build, e2e ${{ inputs.e2e-mode }})
         id: suite
-        if: steps.batch.outputs.run == ''
+        if: needs.reuse.outputs.run == ''
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "latest"
+          version: "1.0.1"
           # Keep the shared engine up: Mancave runs several jobs at once, and the
           # default stop would kill the engine under a job still using it.
           engine-stop: "false"
@@ -139,11 +170,12 @@ jobs:
             --playwright-mode ${{ inputs.e2e-mode }} --results-key ${{ github.run_id }}-${{ github.run_attempt }}
             ${{ github.ref == 'refs/heads/develop' && '--publish-docs' || '' }}
             ${{ github.event_name == 'workflow_dispatch' && inputs.e2e-mode == 'full' && '--record-environment' || '' }}
+            ${{ inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full' && '--skip-end-to-end' || '' }}
       - name: Publish live docs and TypeDoc after reusing full batch tests
-        if: steps.batch.outputs.run != ''
+        if: needs.reuse.outputs.run != ''
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "latest"
+          version: "1.0.1"
           engine-stop: "false"
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           args: --cache-namespace ${{ runner.name }} publish-ci-docs --netlify-auth-token env://NETLIFY_TOKEN
@@ -166,29 +198,197 @@ jobs:
           name: ${{ steps.tested.outputs.receipt }}
           path: ${{ runner.temp }}/ci-environment.json
           retention-days: 1
-      # Traces, screenshots and page snapshots of failed e2e tests. The `ci`
+      # Traces, screenshots and page snapshots of failed e2e tests, for runs that
+      # are not split (see `browser` for those that are). The `ci`
       # call keeps them in a Dagger cache volume under this run's key (it
       # fails, so it cannot return them); this second call hands them back.
       # Open a trace with `pnpm exec playwright show-trace <trace.zip>` or at
       # trace.playwright.dev.
       - name: Collect e2e traces of failed tests
-        if: failure()
+        if: failure() && !(inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full')
         continue-on-error: true
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "latest"
+          version: "1.0.1"
           engine-stop: "false"
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           verb: call
           args: failed-test-results --results-key ${{ github.run_id }}-${{ github.run_attempt }} export --path e2e-test-results
       - name: Upload e2e traces of failed tests
-        if: failure()
+        if: failure() && !(inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full')
         uses: actions/upload-artifact@v4
         with:
           name: e2e-test-results-${{ github.run_attempt }}
           path: e2e-test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Builds what the browser machines need: the server with the e2e frontend, the
+  # Playwright client image and the list of all tests. Does not wait for `ci`.
+  bundle:
+    name: Browser bundle
+    needs: reuse
+    if: >-
+      !cancelled() && needs.reuse.outputs.run == '' &&
+      inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full'
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: read
+    # Reruns of a shard keep using the bundle of the attempt that built it.
+    outputs:
+      manifest-sha256: ${{ steps.manifest.outputs.sha256 }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to the container registries
+        uses: ./.github/actions/registry-login
+        with:
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start the CI Dagger engine
+        run: scripts/ci-dagger-engine.sh 1.0.1
+      # `--build-jobs` as in the mancave host profile, so that this job and `ci`
+      # share the cached WASM build. Exported outside the checkout, which is
+      # itself an input with a checked fingerprint.
+      - name: Build the browser bundle
+        uses: dagger/dagger-for-github@8.0.0
+        with:
+          version: "1.0.1"
+          engine-stop: "false"
+          cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
+          args: >-
+            --cache-namespace ${{ runner.name }} --build-jobs 12
+            prepare-browser-bundle --source-commit ${{ github.sha }} --include-checks=false
+            export --path ${{ runner.temp }}/browser-bundle
+      - name: Record the manifest hash
+        id: manifest
+        working-directory: ${{ runner.temp }}/browser-bundle
+        run: |
+          ls -l
+          sha256=$(sha256sum manifest.json)
+          echo "sha256=${sha256%% *}" >> "$GITHUB_OUTPUT"
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-bundle-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-bundle
+          if-no-files-found: error
+          retention-days: 1
+          # The image layers, by far the largest part, are already compressed.
+          compression-level: 0
+      # Small, so `browser-result` need not download the whole bundle.
+      - name: Upload the list of tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-inventory-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/browser-bundle/manifest.json
+            ${{ runner.temp }}/browser-bundle/test-inventory.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Free machines (public repository) with 4 vCPU and 16 GB each. They get no
+  # secrets: everything they pull is public.
+  browser:
+    name: Browser ${{ matrix.shard }}
+    needs: bundle
+    # Not the default condition: that also skips when `reuse` was skipped.
+    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      # GitHub guarantees 14 GB. The bundle is on disk three times (download,
+      # engine copy, imported layers) and its image once more unpacked.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Download the bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-bundle-${{ needs.bundle.outputs.attempt }}
+          path: ${{ runner.temp }}/browser-bundle
+      # Succeeds when tests fail, so that the results come out; the next step
+      # decides. Two workers on a machine of their own; retries as on Mancave.
+      - name: Run the browser tests
+        uses: dagger/dagger-for-github@8.0.0
+        with:
+          version: "1.0.1"
+          engine-stop: "false"
+          args: >-
+            browser-shard --bundle ${{ runner.temp }}/browser-bundle
+            --expected-commit ${{ github.sha }} --manifest-sha256 ${{ needs.bundle.outputs.manifest-sha256 }}
+            --shard-index ${{ matrix.shard }} --shard-count 8
+            --playwright-workers 2 --playwright-retries 2
+            export --path ${{ runner.temp }}/browser-results
+      - name: Check the results
+        if: ${{ !cancelled() }}
+        run: node scripts/browser-results.mjs shard "$RUNNER_TEMP/browser-results"
+      # Report, JSON, log and, for failed tests, traces and screenshots. Open a
+      # trace with `pnpm exec playwright show-trace <trace.zip>` or at
+      # trace.playwright.dev. Named per attempt: a rerun adds its own.
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-results
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
+
+  # ci-reuse.mjs looks for this job and its last step by name.
+  browser-result:
+    name: Browser result
+    needs: [reuse, bundle, browser]
+    if: >-
+      always() && needs.reuse.outputs.run == '' &&
+      inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      # A failed download is not the verdict: the last step fails on what is
+      # missing and says what that is.
+      - name: Download the list of tests
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-inventory-${{ needs.bundle.outputs.attempt }}
+          path: ${{ runner.temp }}/inventory
+      - name: Download the results of every shard
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: browser-results-*
+          path: ${{ runner.temp }}/results
+      - name: Every browser test ran once and passed
+        env:
+          SHARDS_RESULT: ${{ needs.browser.result }}
+          MANIFEST_SHA256: ${{ needs.bundle.outputs.manifest-sha256 }}
+        run: node scripts/browser-results.mjs all "$RUNNER_TEMP/inventory" "$RUNNER_TEMP/results"
+
   # The `:develop` docker image is deliberately NOT a job here. It used to be
   # (`images`, `needs: ci`), and its ~50 minute build then sat on the critical
   # path: staging, production, atomic.place, TestFlight and Play all fire on

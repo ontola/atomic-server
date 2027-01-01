@@ -859,6 +859,53 @@ test('builder shares one WASM graph while exporting separate complete production
   assert.ok(metadata.files['checks.oci.tar']);
 });
 
+test('a bundle without the checks image says so and serves browser shards only', async () => {
+  const pipeline = new AtomicServer(makeChain('checkout'));
+  const built = [];
+  pipeline.jsBuild = e2e => {
+    built.push(e2e);
+    return makeChain('built-js');
+  };
+  pipeline.rustBuild = () => makeChain('native-binary');
+  pipeline.browserSourceFingerprint = async () => HASH;
+  pipeline.browserArtifactHash = async () => HASH;
+  resetCalls();
+  await pipeline.prepareBrowserBundle(COMMIT, false);
+  assert.deepEqual(built, [true]);
+  const written = recordedCalls();
+  assert.equal(
+    written.some(([name, path]) => name === 'withFile' && path === 'checks.oci.tar'),
+    false,
+  );
+  const metadata = JSON.parse(
+    written.find(([name, path]) => name === 'withNewFile' && path === 'manifest.json')[2],
+  );
+  assert.equal(metadata.files['checks.oci.tar'], null);
+
+  const bundle = bundleFixture(m => {
+    m.files['checks.oci.tar'] = null;
+  });
+  delete bundle.files['checks.oci.tar'];
+  resetCalls();
+  importFixtureResponse();
+  await pipelineWithoutBuilds().browserShard(bundle, COMMIT, bundle.manifestHash, 1, 8);
+  for (const call of [
+    p => p.validateBrowserBundle(bundle, COMMIT, bundle.manifestHash),
+    p => p.bundleCheck(bundle, COMMIT, bundle.manifestHash, 'js-test', 'token'),
+  ]) {
+    await assert.rejects(() => call(pipelineWithoutBuilds()), /without checks\.oci\.tar/);
+  }
+
+  // A hash that is merely missing is still a broken bundle.
+  const broken = bundleFixture(m => {
+    delete m.files['checks.oci.tar'];
+  });
+  await assert.rejects(
+    () => pipelineWithoutBuilds().browserShard(broken, COMMIT, broken.manifestHash, 1, 8),
+    /must be a lowercase SHA256/,
+  );
+});
+
 test('verified imported workspaces execute every unit, type and TypeDoc check without rebuilding or installing', async () => {
   const expected = {
     'js-test': [
