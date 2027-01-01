@@ -2094,8 +2094,8 @@ msgid "Loading…"
 msgstr "Memuat…"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content."
-msgstr "Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic. Jangan sertakan isi pribadi."
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content."
+msgstr "Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic, beserta versi aplikasi dan platform Anda. Jangan sertakan isi pribadi."
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Thank you. Your feedback has been received."
@@ -2455,8 +2455,8 @@ msgid "Block"
 msgstr "Blokir"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send."
-msgstr "Teks di bawah dikirim ke tim Atomic, juga bila obrolan terenkripsi. Tidak ada yang dikirim sebelum Anda menekan Kirim."
+msgid "The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "Teks di bawah dikirim ke tim Atomic beserta versi aplikasi dan platform Anda, juga bila obrolan terenkripsi. Tidak ada yang dikirim sebelum Anda menekan Kirim."
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Thank you. Your report has been sent."
@@ -2520,8 +2520,8 @@ msgid "Report AI chat"
 msgstr "Laporkan obrolan AI"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
-msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
-msgstr "Menekan Kirim laporan membagikan teks obrolan yang sudah ditinjau, pesan kesalahan, serta deskripsi dan email opsional Anda kepada tim Atomic. Lampiran, data alat, dan penalaran tidak disertakan. Hapus informasi pribadi sebelum mengirim."
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Menekan Kirim laporan membagikan teks obrolan yang sudah ditinjau, pesan kesalahan, serta deskripsi dan email opsional Anda kepada tim Atomic, beserta versi aplikasi dan platform Anda. Lampiran, data alat, dan penalaran tidak disertakan. Hapus informasi pribadi sebelum mengirim."
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Thank you. Your AI chat report has been sent."

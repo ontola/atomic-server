@@ -1,5 +1,7 @@
 ## Unreleased
 
+* The feedback and report dialogs say that the app version and platform are sent
+  along.
 * The drive list has a folded "Removed from your list" with "Put back" per drive,
   when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * `AssistantApi.openNotification` is called when the person opens a notification,

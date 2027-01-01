@@ -2094,8 +2094,8 @@ msgid "Loading…"
 msgstr "Wird geladen …"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content."
-msgstr "Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen an das Atomic-Team. Bitte lass private Inhalte weg."
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content."
+msgstr "Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen an das Atomic-Team, zusammen mit App-Version und Plattform. Bitte lass private Inhalte weg."
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Thank you. Your feedback has been received."
@@ -2455,8 +2455,8 @@ msgid "Block"
 msgstr "Blockieren"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send."
-msgstr "Der Text unten geht an das Atomic-Team, auch wenn der Chat verschlüsselt ist. Nichts wird gesendet, bevor du auf Senden drückst."
+msgid "The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "Der Text unten geht mit App-Version und Plattform an das Atomic-Team, auch wenn der Chat verschlüsselt ist. Nichts wird gesendet, bevor du auf Senden drückst."
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Thank you. Your report has been sent."
@@ -2520,8 +2520,8 @@ msgid "Report AI chat"
 msgstr "KI-Chat melden"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
-msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
-msgstr "Mit Meldung senden teilst du den geprüften Chattext, Fehlermeldungen sowie deine optionale Beschreibung und E-Mail-Adresse mit dem Atomic-Team. Anhänge, Werkzeugdaten und Überlegungen sind nicht enthalten. Entferne private Angaben vor dem Senden."
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Mit Meldung senden teilst du den geprüften Chattext, Fehlermeldungen sowie deine optionale Beschreibung und E-Mail-Adresse mit dem Atomic-Team, zusammen mit App-Version und Plattform. Anhänge, Werkzeugdaten und Überlegungen sind nicht enthalten. Entferne private Angaben vor dem Senden."
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Thank you. Your AI chat report has been sent."

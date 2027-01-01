@@ -32,16 +32,20 @@ String newSentryEventId([Random? random]) {
 /// no issue of them, so nobody would see it. The fingerprint is unique, so each
 /// feedback is its own issue. The server may cut `message`; the full text is in
 /// the feedback context. Same shape as `submitFeedback` in the web app
-/// (`browser/data-browser/src/helpers/feedback.ts`).
+/// (`browser/data-browser/src/helpers/feedback.ts`). [source] names the screen;
+/// the dialogs say that [appVersion] and [os] go along.
 String sentryFeedbackEnvelope({
   required SentryDsn dsn,
   required String message,
   String? email,
   required String source,
+  String? appVersion,
+  String? os,
   required String eventId,
   required DateTime now,
 }) {
   final utc = now.toUtc();
+  final hasVersion = appVersion != null && appVersion.isNotEmpty;
   return [
     jsonEncode({
       'event_id': eventId,
@@ -57,7 +61,13 @@ String sentryFeedbackEnvelope({
       'message': 'Feedback: $message',
       if (email != null && email.isNotEmpty) 'user': {'email': email},
       'fingerprint': ['feedback', eventId],
-      'tags': {'feedback': source, 'soort': 'feedback'},
+      if (hasVersion) 'release': 'atomic-flutter@$appVersion',
+      'tags': {
+        'feedback': source,
+        'soort': 'feedback',
+        if (hasVersion) 'app_version': appVersion,
+        if (os != null && os.isNotEmpty) 'platform': os,
+      },
       'contexts': {
         'feedback': {
           'message': message,
@@ -80,6 +90,8 @@ Future<void> postSentryFeedback(
   required String message,
   String? email,
   required String source,
+  String? appVersion,
+  String? os,
   http.Client? client,
 }) async {
   final c = client ?? http.Client();
@@ -92,6 +104,8 @@ Future<void> postSentryFeedback(
         message: message,
         email: email,
         source: source,
+        appVersion: appVersion,
+        os: os,
         eventId: newSentryEventId(),
         now: DateTime.now(),
       ),

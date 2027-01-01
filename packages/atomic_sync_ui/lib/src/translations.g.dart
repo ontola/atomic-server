@@ -566,8 +566,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Verplaatsen is niet gelukt',
     'Syncing…': 'Synchroniseren…',
     'Loading…': 'Laden…',
-    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.':
-        'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan naar het Atomic-team. Laat privégegevens weg.',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.':
+        'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan naar het Atomic-team, samen met je appversie en platform. Laat privégegevens weg.',
     'Thank you. Your feedback has been received.':
         'Bedankt. Je feedback is ontvangen.',
     'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
@@ -689,8 +689,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
         'Jullie directe berichten verdwijnen uit je lijsten, wat deze persoon in chats schrijft is verborgen en je krijgt er geen meldingen over. De persoon krijgt hier geen bericht van en kan nog steeds schrijven waar jullie allebei toegang hebben. Deblokkeren kan op de gebruikerspagina, onder Geblokkeerde personen.',
     'Block': 'Blokkeren',
-    'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.':
-        'De tekst hieronder gaat naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt.',
+    'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'De tekst hieronder gaat met je appversie en platform naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt.',
     'Thank you. Your report has been sent.':
         'Bedankt. Je melding is verzonden.',
     'Reporting is unavailable on this installation. Email info@ontola.io.':
@@ -709,8 +709,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Someone': 'Iemand',
     'Follow': 'Volgen',
     'Report AI chat': 'AI-chat melden',
-    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
-        'Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres met het Atomic-team. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt.',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres met het Atomic-team, samen met je appversie en platform. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt.',
     'Thank you. Your AI chat report has been sent.':
         'Bedankt. Je AI-chatmelding is verzonden.',
     'Feedback reporting is unavailable on this installation. You can copy the report instead.':
@@ -1970,8 +1970,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Verschieben fehlgeschlagen',
     'Syncing…': 'Wird synchronisiert …',
     'Loading…': 'Wird geladen …',
-    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.':
-        'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen an das Atomic-Team. Bitte lass private Inhalte weg.',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.':
+        'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen an das Atomic-Team, zusammen mit App-Version und Plattform. Bitte lass private Inhalte weg.',
     'Thank you. Your feedback has been received.':
         'Danke. Dein Feedback ist eingegangen.',
     'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
@@ -2098,8 +2098,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
         'Eure Direktnachrichten verschwinden aus deinen Listen, was die Person in Chats schreibt, wird ausgeblendet, und du bekommst keine Benachrichtigungen über sie. Die Person erfährt nichts davon. Sie kann weiterhin dort schreiben, wo ihr beide Zugriff habt. Freigeben kannst du sie auf der Benutzerseite unter Blockierte Personen.',
     'Block': 'Blockieren',
-    'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.':
-        'Der Text unten geht an das Atomic-Team, auch wenn der Chat verschlüsselt ist. Nichts wird gesendet, bevor du auf Senden drückst.',
+    'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Der Text unten geht mit App-Version und Plattform an das Atomic-Team, auch wenn der Chat verschlüsselt ist. Nichts wird gesendet, bevor du auf Senden drückst.',
     'Thank you. Your report has been sent.':
         'Danke. Deine Meldung wurde gesendet.',
     'Reporting is unavailable on this installation. Email info@ontola.io.':
@@ -2118,8 +2118,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Someone': 'Jemand',
     'Follow': 'Folgen',
     'Report AI chat': 'KI-Chat melden',
-    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
-        'Mit Meldung senden teilst du den geprüften Chattext, Fehlermeldungen sowie deine optionale Beschreibung und E-Mail-Adresse mit dem Atomic-Team. Anhänge, Werkzeugdaten und Überlegungen sind nicht enthalten. Entferne private Angaben vor dem Senden.',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Mit Meldung senden teilst du den geprüften Chattext, Fehlermeldungen sowie deine optionale Beschreibung und E-Mail-Adresse mit dem Atomic-Team, zusammen mit App-Version und Plattform. Anhänge, Werkzeugdaten und Überlegungen sind nicht enthalten. Entferne private Angaben vor dem Senden.',
     'Thank you. Your AI chat report has been sent.':
         'Danke. Dein KI-Chat-Bericht wurde gesendet.',
     'Feedback reporting is unavailable on this installation. You can copy the report instead.':
@@ -3391,8 +3391,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Déplacement impossible',
     'Syncing…': 'Synchronisation…',
     'Loading…': 'Chargement…',
-    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.':
-        'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic. N\'incluez pas de contenu privé.',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.':
+        'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic, avec la version de l\'application et la plateforme. N\'incluez pas de contenu privé.',
     'Thank you. Your feedback has been received.':
         'Merci. Votre commentaire a bien été reçu.',
     'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
@@ -3516,8 +3516,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
         'Vos messages directs avec cette personne quittent vos listes, ce qu\'elle écrit dans les discussions est masqué et vous ne recevez plus de notifications à son sujet. Elle n\'en est pas informée. Elle peut toujours écrire là où vous avez tous deux accès. Vous pouvez la débloquer sur la page Utilisateur, sous Personnes bloquées.',
     'Block': 'Bloquer',
-    'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.':
-        'Le texte ci-dessous est envoyé à l\'équipe Atomic, même si la discussion est chiffrée. Rien n\'est envoyé avant que vous n\'appuyiez sur Envoyer.',
+    'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Le texte ci-dessous est envoyé à l\'équipe Atomic avec la version de l\'application et la plateforme, même si la discussion est chiffrée. Rien n\'est envoyé avant que vous n\'appuyiez sur Envoyer.',
     'Thank you. Your report has been sent.':
         'Merci. Votre signalement a été envoyé.',
     'Reporting is unavailable on this installation. Email info@ontola.io.':
@@ -3536,8 +3536,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Someone': 'Quelqu’un',
     'Follow': 'Suivre',
     'Report AI chat': 'Signaler une discussion avec l’IA',
-    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
-        'Envoyer le signalement partage le texte relu de la discussion, les messages d\'erreur, ainsi que votre description et votre e-mail facultatifs avec l\'équipe Atomic. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l\'envoi.',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Envoyer le signalement partage le texte relu de la discussion, les messages d\'erreur, ainsi que votre description et votre e-mail facultatifs avec l\'équipe Atomic, avec la version de l\'application et la plateforme. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l\'envoi.',
     'Thank you. Your AI chat report has been sent.':
         'Merci. Votre rapport de discussion avec l’IA a été envoyé.',
     'Feedback reporting is unavailable on this installation. You can copy the report instead.':
@@ -4798,8 +4798,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'No se pudo mover',
     'Syncing…': 'Sincronizando…',
     'Loading…': 'Cargando…',
-    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.':
-        'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic. No incluyas contenido privado.',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.':
+        'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic, con la versión de la aplicación y la plataforma. No incluyas contenido privado.',
     'Thank you. Your feedback has been received.':
         'Gracias. Hemos recibido tus comentarios.',
     'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
@@ -4922,8 +4922,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
         'Vuestros mensajes directos desaparecen de tus listas, lo que esa persona escribe en los chats se oculta y no recibes notificaciones sobre ella. No se le avisa. Puede seguir escribiendo donde ambos tenéis acceso. Puedes desbloquearla en la página de usuario, en Personas bloqueadas.',
     'Block': 'Bloquear',
-    'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.':
-        'El texto de abajo se envía al equipo de Atomic, también si el chat está cifrado. No se envía nada antes de que pulses Enviar.',
+    'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'El texto de abajo se envía al equipo de Atomic con la versión de la aplicación y la plataforma, también si el chat está cifrado. No se envía nada antes de que pulses Enviar.',
     'Thank you. Your report has been sent.':
         'Gracias. Tu denuncia se ha enviado.',
     'Reporting is unavailable on this installation. Email info@ontola.io.':
@@ -4942,8 +4942,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Someone': 'Alguien',
     'Follow': 'Seguir',
     'Report AI chat': 'Informar sobre el chat de IA',
-    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
-        'Al pulsar Enviar informe compartes el texto revisado del chat, los mensajes de error y tu descripción y correo opcionales con el equipo de Atomic. No se incluyen adjuntos, datos de herramientas ni razonamientos. Quita la información privada antes de enviar.',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Al pulsar Enviar informe compartes el texto revisado del chat, los mensajes de error y tu descripción y correo opcionales con el equipo de Atomic, junto con la versión de la aplicación y la plataforma. No se incluyen adjuntos, datos de herramientas ni razonamientos. Quita la información privada antes de enviar.',
     'Thank you. Your AI chat report has been sent.':
         'Gracias. Se ha enviado tu informe del chat de IA.',
     'Feedback reporting is unavailable on this installation. You can copy the report instead.':
@@ -6205,8 +6205,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not move': 'Tidak dapat memindahkan',
     'Syncing…': 'Menyinkronkan…',
     'Loading…': 'Memuat…',
-    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.':
-        'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic. Jangan sertakan isi pribadi.',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.':
+        'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic, beserta versi aplikasi dan platform Anda. Jangan sertakan isi pribadi.',
     'Thank you. Your feedback has been received.':
         'Terima kasih. Masukan Anda telah diterima.',
     'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
@@ -6327,8 +6327,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
         'Pesan langsung Anda dengan orang ini hilang dari daftar, tulisannya di obrolan disembunyikan, dan Anda tidak menerima notifikasi tentangnya. Orang ini tidak diberi tahu dan masih dapat menulis di tempat yang dapat Anda berdua akses. Buka blokir di halaman Pengguna, pada Orang yang diblokir.',
     'Block': 'Blokir',
-    'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.':
-        'Teks di bawah dikirim ke tim Atomic, juga bila obrolan terenkripsi. Tidak ada yang dikirim sebelum Anda menekan Kirim.',
+    'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Teks di bawah dikirim ke tim Atomic beserta versi aplikasi dan platform Anda, juga bila obrolan terenkripsi. Tidak ada yang dikirim sebelum Anda menekan Kirim.',
     'Thank you. Your report has been sent.':
         'Terima kasih. Laporan Anda telah dikirim.',
     'Reporting is unavailable on this installation. Email info@ontola.io.':
@@ -6347,8 +6347,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Someone': 'Seseorang',
     'Follow': 'Ikuti',
     'Report AI chat': 'Laporkan obrolan AI',
-    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
-        'Menekan Kirim laporan membagikan teks obrolan yang sudah ditinjau, pesan kesalahan, serta deskripsi dan email opsional Anda kepada tim Atomic. Lampiran, data alat, dan penalaran tidak disertakan. Hapus informasi pribadi sebelum mengirim.',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Menekan Kirim laporan membagikan teks obrolan yang sudah ditinjau, pesan kesalahan, serta deskripsi dan email opsional Anda kepada tim Atomic, beserta versi aplikasi dan platform Anda. Lampiran, data alat, dan penalaran tidak disertakan. Hapus informasi pribadi sebelum mengirim.',
     'Thank you. Your AI chat report has been sent.':
         'Terima kasih. Laporan obrolan AI Anda telah dikirim.',
     'Feedback reporting is unavailable on this installation. You can copy the report instead.':

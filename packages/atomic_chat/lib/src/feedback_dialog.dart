@@ -45,7 +45,7 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
         source: widget.source,
         title: t('Send feedback'),
         intro: t(
-            'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team. Please leave out private content.'),
+            'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content.'),
         sent: t('Thank you. Your feedback has been received.'),
         unavailable: t(
             'Feedback reporting is unavailable on this installation. Email info@ontola.io.'),

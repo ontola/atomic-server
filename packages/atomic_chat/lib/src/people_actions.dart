@@ -237,7 +237,7 @@ class _ContentReportDialogState extends State<ContentReportDialog> {
             ? t('Report {name}', {'name': widget.person.label(t)})
             : t('Report message'),
         intro: t(
-            'The text below goes to the Atomic team, also when the chat is encrypted. Nothing is sent before you press Send.'),
+            'The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send.'),
         sent: t('Thank you. Your report has been sent.'),
         unavailable: t(
             'Reporting is unavailable on this installation. Email info@ontola.io.'),

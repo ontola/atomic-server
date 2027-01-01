@@ -38,6 +38,8 @@ void main() {
       message: 'it broke',
       email: 'a@b.co',
       source: 'flutter-ai-chat',
+      appVersion: '0.42.7',
+      os: 'android',
       eventId: 'e' * 32,
       now: DateTime.utc(2026, 1, 2, 3, 4, 5),
     ).split('\n');
@@ -54,8 +56,13 @@ void main() {
     expect(event['message'], 'Feedback: it broke');
     expect(event['user'], {'email': 'a@b.co'});
     expect(event['fingerprint'], ['feedback', 'e' * 32]);
-    expect(
-        event['tags'], {'feedback': 'flutter-ai-chat', 'soort': 'feedback'});
+    expect(event['release'], 'atomic-flutter@0.42.7');
+    expect(event['tags'], {
+      'feedback': 'flutter-ai-chat',
+      'soort': 'feedback',
+      'app_version': '0.42.7',
+      'platform': 'android',
+    });
     expect(event['contexts']['feedback'], {
       'message': 'it broke',
       'contact_email': 'a@b.co',
@@ -75,6 +82,8 @@ void main() {
     final event = jsonDecode(lines[2]) as Map;
     expect(event['contexts']['feedback'], isNot(contains('contact_email')));
     expect(event, isNot(contains('user')));
+    expect(event, isNot(contains('release')));
+    expect(event['tags'], {'feedback': 's', 'soort': 'feedback'});
   });
 
   test('it is posted to the envelope endpoint with the auth header', () async {
