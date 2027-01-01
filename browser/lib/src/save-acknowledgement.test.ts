@@ -12,7 +12,10 @@ import { BLOCK_AFTER_FAILURES } from './local-outbox.js';
 import { ErrorCode } from './ws-v2.js';
 import { StoreEvents } from './store.js';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('explicit save acknowledgement', () => {
   it.each([
@@ -251,6 +254,9 @@ describe('explicit save acknowledgement', () => {
 
   it('names the date of an old blocked entry, not of a fresh one', async () => {
     const { store } = await testStore();
+    // Mid-year, so 38 days ago is always in the same year: a date in another
+    // year is shown with its year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 6, 15, 12) });
     const refusal =
       'Unauthorized. No https://atomicdata.dev/properties/append right has been found for atomic:agent:x in this resource or its parents';
     const errors: string[] = [];
