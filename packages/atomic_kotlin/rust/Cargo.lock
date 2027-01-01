@@ -306,7 +306,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rmp-serde",
- "rustls-native-certs",
  "serde",
  "serde_jcs",
  "serde_json",
