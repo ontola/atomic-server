@@ -111,6 +111,16 @@ describe('feedback delivery', () => {
     expect(JSON.stringify(last())).not.toMatch(/private-(page|referrer)/);
   });
 
+  it('leaves out the trail of pages and console lines', async () => {
+    Sentry.addBreadcrumb({
+      category: 'navigation',
+      data: { to: '/app/show?subject=atomic:private-drive' },
+    });
+    await submitFeedback('Problem', '');
+    expect(last().breadcrumbs).toBeUndefined();
+    expect(JSON.stringify(last())).not.toContain('private-drive');
+  });
+
   it('carries the setup tags', async () => {
     addDiagnosticsToSentryEvents({
       getSyncStatus: () => ({

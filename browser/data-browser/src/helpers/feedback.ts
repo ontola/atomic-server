@@ -53,6 +53,10 @@ export async function submitFeedback(
         ? { headers: { 'User-Agent': userAgent } }
         : undefined;
 
+      // Breadcrumbs hold page addresses and console lines, which can name a
+      // private drive. The form promises setup details, not where someone was.
+      event.breadcrumbs = undefined;
+
       return event;
     });
 
