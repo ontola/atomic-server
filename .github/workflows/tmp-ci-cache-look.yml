@@ -15,6 +15,7 @@ jobs:
     steps:
       - shell: bash
         run: |
+          set +e
           echo "runner=$RUNNER_NAME $(date -u)"; id; df -h / /var/lib/docker 2>/dev/null; df -B1 / | tail -1
           docker ps -a --format '{{.Names}} {{.Status}} {{.CreatedAt}} {{.Image}}'
           docker system df || true
@@ -30,6 +31,13 @@ jobs:
           echo "== free disk over time"
           grep "engine metrics" /tmp/look-engine-$$.log | grep -oE 'time="[^"]+"|disk-available-/=[0-9]+' | paste - - | awk 'NR%20==1' | tail -150
           rm -f /tmp/look-engine-$$.log
+          echo "== local cache entries"
+          docker exec "$e" sh -c 'du -xsh /var/lib/dagger/* 2>/dev/null | sort -h | tail'
+          cd "$(mktemp -d)" && curl -sSL https://dl.dagger.io/dagger/releases/1.0.1/dagger_v1.0.1_linux_amd64.tar.gz | tar xz dagger
+          timeout 100 ./dagger query --progress=plain 2>err.txt <<'Q' | python3 -c 'import json,sys; d=json.load(sys.stdin)["engine"]["localCache"]; es=d["entrySet"]; print({k:v for k,v in d.items() if k!="entrySet"}, es["entryCount"], es["diskSpaceBytes"]); [print(round(x["diskSpaceBytes"]/1e9,2), x["createdTimeUnixNano"]//10**9, x["mostRecentUseTimeUnixNano"]//10**9, x["activelyUsed"], x["description"][:150]) for x in sorted(es["entries"], key=lambda x:-x["diskSpaceBytes"])[:45]]'
+          {engine{localCache{minFreeSpace maxUsedSpace reservedSpace targetSpace entrySet{entryCount diskSpaceBytes entries{description diskSpaceBytes createdTimeUnixNano mostRecentUseTimeUnixNano activelyUsed}}}}}
+          Q
+          tail -5 err.txt
           echo "== cargo and work dirs"
           du -xsh ~/actions-runner/_work/* ~/_work/* 2>/dev/null | sort -h | tail; du -xsh ~/.cache/* ~/.cargo 2>/dev/null | sort -h | tail -5
           ps -eo args | grep -iE "prune|watchdog" | grep -v grep | head
