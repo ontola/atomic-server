@@ -269,7 +269,7 @@ class AtomicAssistantApi extends StoreAssistantApi {
             return answer;
           // The line on My tasks that offers the watch app.
           case 'watchNeedsApp':
-            return jsonEncode(await _watchOffer.needsApp());
+            return jsonEncode(await _watchOffer.showsLine());
           case 'openStoreOnWatch':
             return jsonEncode(await _watchOffer.openStore());
           case 'hideWatchOffer':

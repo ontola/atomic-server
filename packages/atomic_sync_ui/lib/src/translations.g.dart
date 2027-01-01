@@ -289,6 +289,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Privacy': 'Privacy',
     'Blocked people': 'Geblokkeerde personen',
     'Remove this device\'s data': 'Gegevens van dit apparaat verwijderen',
+    'Install on watch': 'Installeer op horloge',
+    'Tick off tasks on your watch': 'Vink taken af op je horloge',
+    'Look at your watch to finish installing.':
+        'Rond de installatie af op je horloge.',
+    'That did not work: is your watch on?':
+        'Dat lukte niet: staat je horloge aan?',
     'Provider, credits, model and usage':
         'Aanbieder, credits, model en gebruik',
     'Could not link the account': 'Kon het account niet koppelen',
@@ -1682,6 +1688,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Privacy': 'Datenschutz',
     'Blocked people': 'Blockierte Personen',
     'Remove this device\'s data': 'Daten dieses Geräts entfernen',
+    'Install on watch': 'Auf der Uhr installieren',
+    'Tick off tasks on your watch': 'Hake Aufgaben auf deiner Uhr ab',
+    'Look at your watch to finish installing.':
+        'Schau auf deine Uhr, um die Installation abzuschließen.',
+    'That did not work: is your watch on?':
+        'Das hat nicht geklappt: Ist deine Uhr eingeschaltet?',
     'Provider, credits, model and usage':
         'Anbieter, Credits, Modell und Nutzung',
     'Could not link the account': 'Das Konto konnte nicht verknüpft werden',
@@ -3099,6 +3111,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Privacy': 'Confidentialité',
     'Blocked people': 'Personnes bloquées',
     'Remove this device\'s data': 'Supprimer les données de cet appareil',
+    'Install on watch': 'Installer sur la montre',
+    'Tick off tasks on your watch': 'Cochez vos tâches sur votre montre',
+    'Look at your watch to finish installing.':
+        'Regardez votre montre pour terminer l’installation.',
+    'That did not work: is your watch on?':
+        'Cela n’a pas fonctionné : votre montre est-elle allumée ?',
     'Provider, credits, model and usage':
         'Fournisseur, crédits, modèle et utilisation',
     'Could not link the account': 'Impossible de lier le compte',
@@ -4505,6 +4523,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Privacy': 'Privacidad',
     'Blocked people': 'Personas bloqueadas',
     'Remove this device\'s data': 'Eliminar los datos de este dispositivo',
+    'Install on watch': 'Instalar en el reloj',
+    'Tick off tasks on your watch': 'Marca tareas como hechas en tu reloj',
+    'Look at your watch to finish installing.':
+        'Mira tu reloj para terminar la instalación.',
+    'That did not work: is your watch on?':
+        'No ha funcionado: ¿está encendido tu reloj?',
     'Provider, credits, model and usage': 'Proveedor, créditos, modelo y uso',
     'Could not link the account': 'No se pudo vincular la cuenta',
     'Account': 'Cuenta',
@@ -5905,6 +5929,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Privacy': 'Privasi',
     'Blocked people': 'Orang yang diblokir',
     'Remove this device\'s data': 'Hapus data perangkat ini',
+    'Install on watch': 'Instal di jam tangan',
+    'Tick off tasks on your watch': 'Centang tugas di jam tangan Anda',
+    'Look at your watch to finish installing.':
+        'Lihat jam tangan Anda untuk menyelesaikan instalasi.',
+    'That did not work: is your watch on?':
+        'Itu tidak berhasil: apakah jam tangan Anda menyala?',
     'Provider, credits, model and usage':
         'Penyedia, kredit, model, dan penggunaan',
     'Could not link the account': 'Tidak dapat menautkan akun',

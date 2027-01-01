@@ -54,12 +54,16 @@ void main() {
   test('stays hidden, also after a restart', () async {
     expect(await api.embedCall('hideWatchOffer', '[]'), 'true');
     expect(await api.embedCall('watchNeedsApp', '[]'), 'false');
-    expect(await WatchOffer(wear: wear, enabled: true).needsApp(), isFalse);
+    final restarted = WatchOffer(wear: wear, enabled: true);
+    expect(await restarted.showsLine(), isFalse);
+    // The row on the User page stays.
+    expect(await restarted.needsApp(), isTrue);
   });
 
   test('is off without watch support', () async {
     final off = WatchOffer(wear: wear);
     expect(await off.needsApp(), isFalse);
+    expect(await off.showsLine(), isFalse);
     expect(await off.openStore(), isFalse);
   });
 }
