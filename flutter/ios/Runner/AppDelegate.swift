@@ -6,6 +6,8 @@ import workmanager_apple
 
 @UIApplicationMain
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  /// The Universal Link the app was opened with, until Dart asks for it.
+  fileprivate var initialLink: String?
   private var linkChannel: FlutterMethodChannel?
   private var liveAudio: LiveAudio?
   private var networkMonitor: NWPathMonitor?
@@ -48,11 +50,18 @@ import workmanager_apple
       }
     }
 
-    // Same channel as Android's MainActivity: Dart's `_handleDeepLink`. Its
-    // `getInitialLink` has no answer here: `openLink` also brings the link the
-    // app was started with.
-    linkChannel = FlutterMethodChannel(
+    // Same channel as Android's MainActivity: Dart's `_handleDeepLink`.
+    let channel = FlutterMethodChannel(
       name: "app.atomicdata.app/deeplink", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "getInitialLink" {
+        result(self?.initialLink)
+        self?.initialLink = nil
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    linkChannel = channel
 
     liveAudio = LiveAudio(messenger: messenger)
 
@@ -78,19 +87,15 @@ import workmanager_apple
     networkMonitor = monitor
   }
 
-  /// A Universal Link (the mailed sign-in link, https://atomic.place/signin).
-  /// Flutter keeps the message until Dart listens, so this also works for the
-  /// link the app was started with.
-  fileprivate func openLink(_ activity: NSUserActivity) {
-    guard activity.activityType == NSUserActivityTypeBrowsingWeb,
-      let link = activity.webpageURL?.absoluteString
-    else { return }
+  /// A link that came in while the app runs.
+  fileprivate func openLink(_ link: String) {
     linkChannel?.invokeMethod("onNewLink", arguments: link)
   }
 }
 
 /// Named in Info.plist (UIApplicationSceneManifest). iOS gives links to the
-/// scene, not to the app delegate.
+/// scene, not to the app delegate: Universal Links, such as the mailed sign-in
+/// link (https://atomic.place/signin).
 class SceneDelegate: FlutterSceneDelegate {
   private var app: AppDelegate? { UIApplication.shared.delegate as? AppDelegate }
 
@@ -99,11 +104,18 @@ class SceneDelegate: FlutterSceneDelegate {
     options connectionOptions: UIScene.ConnectionOptions
   ) {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
-    connectionOptions.userActivities.forEach { app?.openLink($0) }
+    // Dart does not run yet, and a message sent now would be lost: it asks
+    // for this link once it does.
+    app?.initialLink = connectionOptions.userActivities.lazy.compactMap(Self.link).first
   }
 
   override func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
     super.scene(scene, continue: userActivity)
-    app?.openLink(userActivity)
+    if let link = Self.link(userActivity) { app?.openLink(link) }
+  }
+
+  private static func link(_ activity: NSUserActivity) -> String? {
+    guard activity.activityType == NSUserActivityTypeBrowsingWeb else { return nil }
+    return activity.webpageURL?.absoluteString
   }
 }
