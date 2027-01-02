@@ -92,6 +92,10 @@ The current list (`protocol::CAPABILITIES`):
 | `missing-blobs` | After the `SYNC_OK` that answers a `SYNC`, asks (`BLOB_REQUEST`) for bytes of files that it still lacks. See [Blobs](#blobs). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
+A node that was told to accept the key logs of agents also lists `agent-log`
+(experimental), as does a client in its `HELLO`. See
+[`AGENT_LOG`](#agent_log-0x3a).
+
 An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
 WebSocket `AUTH_OK` (not on Iroh streams): it takes the browser's timings at
 `POST /telemetry/client`. See "Performance telemetry" in the installation
@@ -141,6 +145,7 @@ logged and dropped, not answered.
 | `0x37` | `HELLO` | both peers on an Iroh stream; a WebSocket client on open | Iroh handshake and live loop; the WS handler records the client's capabilities. The WS server never sends one (its capabilities ride on `AUTH_OK`). |
 | `0x38` | `SYNC_RESEND` | responder, answering a `SYNC` probe whose hash is stale | client only (browser, Iroh initiator). Tells the client to send its full version-vector `SYNC`. |
 | `0x39` | `DRIVE_SCHEMA` | either, after capability negotiation | WebSocket, Iroh and WebRTC peers. |
+| `0x3A` | `AGENT_LOG` | either, to a side that lists `agent-log`, and before `AUTH`. Experimental. | WebSocket, Iroh and WebRTC peers. Ignored unless the node was told to accept key logs. |
 | `0x40` | `EPHEMERAL` | Iroh peers; WS client and server, both ways | Iroh live loop; WS handler (`require_auth`, then the broadcaster). The server relays between the two transports. |
 | `0x41` | `KEEPALIVE` | both sides, on their own schedule | WS server **echoes** it; Iroh **never** echoes it. |
 | `0x42` | `CHALLENGE` | WS server, as its first frame | client only. Never sent on an Iroh stream. |
@@ -368,6 +373,40 @@ A peer advertising `drive-schema` receives the schema block of each drive once p
 
 The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition and skip mismatches; the hash is the whole admission check. Receivers ignore fields they do not know, and a block that does not parse is logged and dropped without ending the connection. A frame including its tag is bounded by the 1 MiB sync budget, and a larger block is split over several frames.
 
+### AGENT_LOG (0x3A)
+
+> Experimental: the format can still change, and nodes ignore this frame unless
+> they were told to accept key logs (`--accept-agent-logs` on a server).
+
+```text
+[0x3A] [drive_len: u16] [drive_utf8] [log]
+```
+
+The [key log](agents.md#replacing-the-key-of-an-agent-experimental) of one agent.
+`drive` is the drive that is being synced, or empty when the log is of the sender
+itself. There is no answer: a log that is refused changes nothing. The frame is at
+most the largest log plus 1 KiB.
+
+**When it is sent.** A side puts the log of an agent before the first frame that
+needs it: a commit, a deletion or an envelope by that agent, and once per drive the
+logs of the agents in its `read` and `write`. It sends a log once per session, and
+again when it was extended. The other side must have listed `agent-log`, with one
+exception: somebody who replaced their key sends their own log before their `AUTH`,
+because a node that has not heard of the new key would refuse that `AUTH`.
+
+**Before `AUTH`** a side takes one `AGENT_LOG` per session. It keeps an extension
+of a log that it has. The first log of an agent waits in the session, and is stored
+when the `AUTH` after it is by that agent and signed with the key that the log ends
+with. A log never counts as proof of who sends it.
+
+**After `AUTH`** a side also stores the first log of an agent when the sender is
+that agent, or may write to `drive`.
+
+**Sessions end.** When a log is extended, every session that was opened with a key
+that it replaces is closed: a WebSocket with `AUTH_FAILED (8)` and close code 1008.
+An Iroh or WebRTC link is dropped. Sessions that were sent an earlier version, or a
+drive that names the agent, are sent the new one.
+
 ### HELLO (0x37)
 
 ```
@@ -594,7 +633,8 @@ Until an `AUTH` succeeds the session's agent is `Public`. Anything refused
 for that reason answers with `ERROR`, `request_id = 0`, code
 `AUTH_REQUIRED (5)`, and the frame is not processed.
 
-**Iroh streams: everything except `AUTH`.** The accept-side dispatch loop
+**Iroh streams: everything except `AUTH`** and one [`AGENT_LOG`](#agent_log-0x3a),
+which is ignored unless the node accepts key logs. The accept-side dispatch loop
 refuses any other tag, including `HELLO` and `SYNC`, and closes the stream.
 "Public semantics" was never nothing here: an unauthenticated `SYNC` still
 served every publicly readable subject of the drive, and an unauthenticated
@@ -1221,6 +1261,7 @@ every local change silently dropped.
 | WebSocket frame | 16 MiB | actix `frame_size`. A frame over the limit makes actix drop the TCP socket with no close frame, which the browser sees as `code=1006`. |
 | Iroh frame, authenticated | 50 000 000 bytes | `IROH_FRAME_MAX_BYTES` |
 | Iroh frame, before AUTH | 10 000 000 bytes | `IROH_PREAUTH_FRAME_MAX_BYTES`, so an unauthenticated dialer cannot force a 50 MB allocation |
+| WebRTC frame, before AUTH | 8192 bytes, and one `AGENT_LOG` of at most 348 209 bytes | `MAX_FRAME_BEFORE_AUTH`, `MAX_AGENT_LOG_FRAME` |
 | `EPHEMERAL` payload, `LORO` / `PRESENCE` | 64 KiB | `EPHEMERAL_MAX_PAYLOAD` |
 | `EPHEMERAL` payload, `DOC` | 1 MiB | `LIVE_DOC_MAX_PAYLOAD` |
 | `HELLO` name | 64 Unicode scalar values | `HELLO_MAX_CHARS`; over-long is rejected, not truncated |
