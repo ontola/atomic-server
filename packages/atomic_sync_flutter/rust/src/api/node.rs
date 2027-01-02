@@ -350,11 +350,7 @@ impl AtomicStore {
         let target = parsed.target.to_string();
 
         parsed
-            .verify_signature(
-                parsed
-                    .signer_public_key()
-                    .ok_or_else(|| AtomicError::invalid("This invite has no verifiable issuer."))?,
-            )
+            .verify_signer(&*self.db)
             .map_err(|_| AtomicError::invalid("Invalid invitation signature."))?;
         if let Some(authority) = parsed.redemption_origin().map_err(other)? {
             let configured = self.sync.origin().ok_or_else(|| {

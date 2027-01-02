@@ -343,8 +343,8 @@ pub fn genesis_body_verifies(body: &str, drive_did: &str) -> bool {
     let Ok(bytes) = crate::agents::decode_base64(encoded) else {
         return false;
     };
-    crate::genesis::GenesisCert::decode(&bytes)
-        .and_then(|cert| cert.verify_signed_bytes(&bytes, signature))
+    crate::genesis::GenesisCert::decode_with_agent(&bytes)
+        .and_then(|(cert, _)| cert.verify_signed_bytes(&bytes, signature))
         .is_ok()
 }
 

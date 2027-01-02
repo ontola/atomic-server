@@ -83,6 +83,11 @@ impl Clone for Resource {
 /// Gives the `datatypes` tag a property's definition implies, or `None`.
 pub type TagResolver<'a> = dyn Fn(&str) -> Option<&'static str> + 'a;
 
+/// The id of the agent with `key` in it.
+fn agent_subject(key: &crate::agent_log::Key) -> String {
+    crate::identifiers::agent_subject(&crate::agents::encode_base64(key))
+}
+
 impl Resource {
     /// A copy for readers: the property values without the open Loro document,
     /// which [`Clone`] copies by exporting and importing it whole. Do not edit
@@ -274,8 +279,22 @@ impl Resource {
     /// which cannot produce a signature equal to this DID — is rejected rather
     /// than trusted. Callers that check this per rights-decision should cache
     /// the result per subject (the cert never changes for a resource).
+    ///
+    /// Also `None` for a creator who had replaced their key. That takes a store
+    /// to prove: [`Self::genesis_signer_in`].
     pub fn genesis_signer(&self) -> Option<String> {
-        Some(self.genesis_cert()?.signer_did())
+        let (cert, creator) = self.genesis_cert()?;
+        (creator == cert.signer_pubkey).then(|| agent_subject(&creator))
+    }
+
+    /// [`Self::genesis_signer`], also for a creator who had replaced their key.
+    /// Their certificate names them apart from the key that signed it, which
+    /// proves nothing until `store` knows the key as theirs.
+    pub fn genesis_signer_in(&self, store: &impl crate::Storelike) -> Option<String> {
+        let (cert, creator) = self.genesis_cert()?;
+        cert.is_by(store, &creator)
+            .ok()?
+            .then(|| agent_subject(&creator))
     }
 
     /// The agent whose derived private drive this is (see
@@ -284,13 +303,14 @@ impl Resource {
     ///
     /// [`GenesisCert::for_private_drive`]: crate::genesis::GenesisCert::for_private_drive
     pub fn private_drive_owner(&self) -> Option<String> {
-        let cert = self.genesis_cert()?;
+        let (cert, creator) = self.genesis_cert()?;
         let private = crate::genesis::GenesisCert::for_private_drive(cert.signer_pubkey);
-        (cert == private).then(|| cert.signer_did())
+        (cert == private && creator == cert.signer_pubkey).then(|| cert.signer_did())
     }
 
-    /// The genesis certificate, when it proves this subject.
-    fn genesis_cert(&self) -> Option<crate::genesis::GenesisCert> {
+    /// The genesis certificate, when it proves this subject, and the agent it
+    /// names as its maker.
+    fn genesis_cert(&self) -> Option<(crate::genesis::GenesisCert, crate::agent_log::Key)> {
         let subject = self.get_subject().to_string();
         // Agent identifiers are identity-based (`atomic:agent:<pubkey>`), not
         // cert-based; plain URL resources have no cert binding at all.
@@ -303,11 +323,11 @@ impl Resource {
         }
         let cert_b64 = self.get(urls::GENESIS).ok()?.to_string();
         let cert_bytes = crate::agents::decode_base64(&cert_b64).ok()?;
-        let cert = crate::genesis::GenesisCert::decode(&cert_bytes).ok()?;
+        let (cert, creator) = crate::genesis::GenesisCert::decode_with_agent(&cert_bytes).ok()?;
         // Binds the cert (and thus its signer) to this exact subject.
         // Verify the stored bytes: re-encoding would rewrite a v2 header.
         cert.verify_signed_bytes(&cert_bytes, signature).ok()?;
-        Some(cert)
+        Some((cert, creator))
     }
 
     /// Derive `createdAt` / `createdBy` from the genesis oplog change and write
@@ -325,14 +345,15 @@ impl Resource {
         // fall through to the oplog-derived path below.
         if let Some(cert_val) = propvals.get(urls::GENESIS) {
             if let Ok(bytes) = crate::agents::decode_base64(&cert_val.to_string()) {
-                if let Ok(cert) = crate::genesis::GenesisCert::decode(&bytes) {
+                if let Ok((cert, creator)) = crate::genesis::GenesisCert::decode_with_agent(&bytes)
+                {
                     use crate::datatype::DataType;
                     // 0 is no date: every device derives the same private drive.
                     if cert.created_at > 0 {
                         propvals.insert(urls::CREATED_AT.into(), Value::Timestamp(cert.created_at));
                     }
                     if !propvals.contains_key(urls::CREATED_BY) {
-                        if let Ok(v) = Value::new(&cert.signer_did(), &DataType::AtomicUrl) {
+                        if let Ok(v) = Value::new(&agent_subject(&creator), &DataType::AtomicUrl) {
                             propvals.insert(urls::CREATED_BY.into(), v);
                         }
                     }

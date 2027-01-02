@@ -218,6 +218,13 @@ pub trait Storelike: Sized + Send + Sync {
         None
     }
 
+    /// The stored key log of the agent with this key in its id, see
+    /// [`crate::agent_log`]. `None` for an agent without one, and in every
+    /// store that keeps none.
+    fn agent_log(&self, _agent: &crate::agent_log::Key) -> AtomicResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
     /// Clear a bulk-sync tombstone for `subject` — see
     /// [`crate::sync::tombstones::clear_tombstone`] (F11,
     /// planning/unified-sync.md): a subject that legitimately passes a

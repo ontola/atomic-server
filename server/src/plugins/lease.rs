@@ -410,7 +410,7 @@ async fn read_leases(db: &Db, plugin: &str, now: i64) -> Result<Vec<Lease>, Stri
 /// minted a certificate falls back to the commit that carries its signature,
 /// when this node has that commit.
 async fn creator(db: &Db, lease: &Resource) -> Option<String> {
-    if let Some(signer) = lease.genesis_signer() {
+    if let Some(signer) = lease.genesis_signer_in(db) {
         return Some(signer);
     }
     let subject = lease.get_subject().to_string();

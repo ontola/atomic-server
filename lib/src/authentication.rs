@@ -352,6 +352,12 @@ async fn check_signed_values(
     let agent_subject = crate::Subject::from_raw(auth_vals.agent_subject.trim(), None);
     let public_key_trimmed = auth_vals.public_key.trim();
 
+    // Every agent id that holds a key, whatever its spelling: signed with the
+    // key that the agent uses now.
+    if crate::agent_log::check_current(store, agent_subject.as_str(), public_key_trimmed)? {
+        return Ok(Authenticated::Agent(ForAgent::AgentSubject(agent_subject)));
+    }
+
     if agent_subject.is_did() {
         // The DID subject embeds the agent's public key
         // (`did:ad:agent:{pubkey}`) and the auth header carries the same

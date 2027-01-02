@@ -91,6 +91,10 @@ impl Storelike for LocalStore<'_> {
         self.0.get_server_url()
     }
 
+    fn agent_log(&self, agent: &crate::agent_log::Key) -> AtomicResult<Option<Vec<u8>>> {
+        self.0.agent_log(agent)
+    }
+
     fn normalize_subject(&self, subject: &Subject) -> Subject {
         self.0.normalize_subject(subject)
     }

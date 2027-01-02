@@ -306,21 +306,22 @@ impl InviteToken {
         );
 
         self.check_expiry(crate::utils::now())?;
+        self.verify_signer(store)?;
+        self.check_signer_may_write(store).await
+    }
 
+    /// Verifies the signature against the key that the signer uses now.
+    pub fn verify_signer(&self, store: &impl Storelike) -> AtomicResult<()> {
         // The key that signed is the identity being claimed. A `did:ad:agent:`
         // subject and a legacy `https://host/agents/{key}` URL both carry it, and
         // rights checks treat either as that same agent, so it is taken from the
         // subject itself: a resource stored or fetched at such a URL may carry
         // any `publicKey`, and must not decide whose invite this is. A signer
         // that names no key is refused, not looked up.
-        let public_key = self
-            .signer_public_key()
-            .map(str::to_string)
-            .or_else(|| crate::agents::legacy_agent_pubkey(self.signer.as_str()))
+        let agent = crate::agent_log::agent_id(self.signer.as_str())
             .ok_or_else(|| format!("Invite issuer ({}) names no public key", self.signer))?;
-        self.verify_signature(&public_key)?;
-
-        self.check_signer_may_write(store).await
+        let key = crate::agent_log::current_key(store, &agent)?;
+        self.verify_signature(&crate::agents::encode_base64(&key))
     }
 
     /// Errors unless the signer may still write the target in `store`.
@@ -404,7 +405,8 @@ impl InviteToken {
         Ok(())
     }
 
-    /// The signer's public key as embedded in a `did:ad:agent:` subject, if it is one.
+    /// The signer's public key as embedded in a `did:ad:agent:` subject, if it
+    /// is one. They may have replaced it: see [`Self::verify_signer`].
     pub fn signer_public_key(&self) -> Option<&str> {
         self.signer.agent_public_key()
     }

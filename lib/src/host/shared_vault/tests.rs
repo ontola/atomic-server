@@ -247,6 +247,37 @@ async fn requires_signed_membership_for_this_drive_owner_and_epoch() -> AtomicRe
     Ok(())
 }
 
+/// Whoever has a key that Bob replaced is not let in as Bob.
+#[tokio::test]
+async fn a_replaced_key_enrolls_nobody() -> AtomicResult<()> {
+    let a = Db::init_temp("shared_replaced").await?;
+    let (alice, _) = a.setup("alice").await?;
+    let bob = crate::agent_log::make::Owner::new();
+    let owner = alice.subject.to_string();
+    let drive = Subject::from_raw(&a.create_drive("family").await?, None);
+    let old = Enrollment::sign(&bob.agent(0), &drive, &owner, 2).await?;
+    grant_rights(old.writer(), drive.as_str(), true, &a).await?;
+    let issue = || Pairing::issue(&a, &drive, 2, std::slice::from_ref(&old), ID);
+    issue().await?;
+    a.set_accept_agent_logs(true);
+    a.merge_agent_log(&bob.log(1), true)?;
+    assert!(issue().await.is_err());
+    let new = Enrollment::sign(&bob.agent(1), &drive, &owner, 2).await?;
+    let offer = Pairing::issue(&a, &drive, 2, &[new], ID).await?;
+
+    // Nor is an offer taken that is signed with a key that Alice replaced.
+    let b = Db::init_temp("shared_replaced_writer").await?;
+    b.set_accept_agent_logs(true);
+    let bob = bob.agent(1);
+    let accept = || offer.accept_in(&b, &bob, &drive, &owner, 2, "b".repeat(64));
+    accept().await?;
+    let alice = crate::agent_log::make::Owner::of(alice);
+    b.merge_agent_log(&alice.log(1), true)?;
+    let refused = accept().await.err().unwrap();
+    assert!(refused.to_string().contains("signature"), "{refused}");
+    Ok(())
+}
+
 /// Both parents append offline to the same day page. Each pass uses a fresh
 /// filesystem handle, as if neither writer stays online between passes.
 #[tokio::test]

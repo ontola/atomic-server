@@ -10,7 +10,8 @@ pub mod exchange;
 mod outbox;
 
 use super::conversations::vault_proof;
-use crate::agents::{agent_key, decode_base64, same_agent, sign_as, Agent};
+use crate::agent_log::{agent_id, current_key, Key};
+use crate::agents::{decode_base64, same_agent, sign_as, Agent};
 use crate::conversation::{self, Keyring, Member};
 use crate::db::Db;
 use crate::errors::AtomicResult;
@@ -30,12 +31,14 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::collections::BTreeMap;
 
-fn verify(agent: &str, message: &[u8], signature: &str) -> AtomicResult<()> {
-    let public = agent_key(agent).ok_or("Expected an agent identity")?;
-    let bytes = decode_base64(&public)?
-        .try_into()
-        .map_err(|_| "Invalid agent key")?;
-    let key = VerifyingKey::from_bytes(&bytes).map_err(|_| "Invalid agent key")?;
+/// Checks against the key `agent` uses now.
+fn verify(store: &Db, agent: &str, message: &[u8], signature: &str) -> AtomicResult<()> {
+    let agent = agent_id(agent).ok_or("Expected an agent identity")?;
+    verify_by(&current_key(store, &agent)?, message, signature)
+}
+
+fn verify_by(key: &Key, message: &[u8], signature: &str) -> AtomicResult<()> {
+    let key = VerifyingKey::from_bytes(key).map_err(|_| "Invalid agent key")?;
     let signature =
         Signature::from_slice(&decode_base64(signature)?).map_err(|_| "Invalid signature")?;
     key.verify_strict(message, &signature)
@@ -145,7 +148,11 @@ impl Pairing {
             return Err("Expected a non-private drive and a new epoch".into());
         }
         let me = owner.subject.to_string();
-        if !root.genesis_signer().is_some_and(|id| same_agent(&id, &me)) || !is_writer(&root, &me) {
+        if !root
+            .genesis_signer_in(store)
+            .is_some_and(|id| same_agent(&id, &me))
+            || !is_writer(&root, &me)
+        {
             return Err("Only the drive creator with current write access may issue grants".into());
         }
         let mut members = vec![member(&owner)?];
@@ -158,6 +165,7 @@ impl Pairing {
                 return Err("Expected a distinct enrolled drive writer with a hybrid key".into());
             }
             verify(
+                store,
                 id,
                 &request(drive, &me, epoch, &writer.member)?,
                 &writer.signature,
@@ -194,6 +202,9 @@ impl Pairing {
     /// Return just this writer's route to the DEK. The agent's proof
     /// stays on their own device. The account handle is signed together with
     /// the owner's one-time offer.
+    ///
+    /// Knows no key logs, so it only takes an offer that is signed with the key
+    /// in the owner's id. An app uses [`Self::accept_in`].
     pub async fn accept(
         &self,
         agent: &Agent,
@@ -202,8 +213,39 @@ impl Pairing {
         epoch: u32,
         writer_id: String,
     ) -> AtomicResult<Acceptance> {
+        let key = agent_id(owner).ok_or("Expected an agent identity")?;
+        self.accept_by(&key, agent, drive, owner, epoch, writer_id)
+            .await
+    }
+
+    /// [`Self::accept`], with the key that the owner uses now according to
+    /// `store`.
+    pub async fn accept_in(
+        &self,
+        store: &Db,
+        agent: &Agent,
+        drive: &Subject,
+        owner: &str,
+        epoch: u32,
+        writer_id: String,
+    ) -> AtomicResult<Acceptance> {
+        let id = agent_id(owner).ok_or("Expected an agent identity")?;
+        let key = current_key(store, &id)?;
+        self.accept_by(&key, agent, drive, owner, epoch, writer_id)
+            .await
+    }
+
+    async fn accept_by(
+        &self,
+        owner_key: &Key,
+        agent: &Agent,
+        drive: &Subject,
+        owner: &str,
+        epoch: u32,
+        writer_id: String,
+    ) -> AtomicResult<Acceptance> {
         let context = binding(drive, owner, epoch)?;
-        verify(owner, &self.message(&context)?, &self.signature)?;
+        verify_by(owner_key, &self.message(&context)?, &self.signature)?;
         if !valid_id(&writer_id) || same_agent(owner, agent.subject.as_str()) {
             return Err("Expected a separate paired account".into());
         }
@@ -239,6 +281,7 @@ impl Pairing {
             return Err("Drive membership changed during pairing".into());
         }
         verify(
+            store,
             owner.subject.as_str(),
             &self.message(&binding(drive, owner.subject.as_str(), epoch)?)?,
             &self.signature,
@@ -264,6 +307,7 @@ impl Pairing {
                 return Err("Unexpected pairing response".into());
             }
             verify(
+                store,
                 &reply.agent,
                 &reply.message(&self.signature)?,
                 &reply.signature,
@@ -378,7 +422,7 @@ impl<'a> Session<'a> {
         );
         if let Ok(root) = db.get_resource_shallow(&drive) {
             if !root
-                .genesis_signer()
+                .genesis_signer_in(db)
                 .is_some_and(|id| same_agent(&id, owner))
             {
                 return Err("Unexpected drive creator".into());
@@ -487,7 +531,7 @@ impl<'a> Session<'a> {
         let root = self.db.get_resource_shallow(&self.drive)?;
         if !root.has_class(urls::DRIVE)
             || !root
-                .genesis_signer()
+                .genesis_signer_in(self.db)
                 .is_some_and(|id| same_agent(&id, &self.owner))
             || !is_writer(&root, &self.agent)
         {

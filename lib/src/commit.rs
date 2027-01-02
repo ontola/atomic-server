@@ -1,6 +1,7 @@
 //! Describe changes / mutations to data
 
 use crate::{
+    agent_log::{agent_id, KeyAge},
     agents::{decode_base64, encode_base64},
     datatype::DataType,
     errors::{AtomicError, AtomicResult},
@@ -620,18 +621,64 @@ impl Commit {
         Ok(commit)
     }
 
-    /// Check if the Commit's signature matches the signer's public key.
+    /// Check if the Commit's signature matches the signer's public key. This
+    /// is the check for a commit that wants to change something now: a key
+    /// that the signer has replaced does not count, except for a deletion that
+    /// someone else passes on.
     ///
     /// Every failure is an authentication failure (a server answers 401):
     /// there is no signature, the signer is unknown here, its key is not a
     /// key, or the signature does not verify.
     pub async fn validate_signature(&self, store: &impl Storelike) -> AtomicResult<()> {
-        self.check_signature(store)
-            .await
-            .map_err(crate::errors::AtomicError::into_unauthorized)
+        let age = self.validate_kept_signature(store).await?;
+        if age == KeyAge::Current || self.is_passed_on_deletion(store).await {
+            return Ok(());
+        }
+        // An unreadable key log says so itself.
+        if let Some(id) = agent_id(self.signer.as_str()) {
+            crate::agent_log::current_key(store, &id).map_err(AtomicError::into_unauthorized)?;
+        }
+        Err(AtomicError::from(format!(
+            "This Commit is signed with a key that {} has replaced",
+            self.signer
+        ))
+        .with_code(crate::sync::protocol::error_code::INVALID_SIGNATURE)
+        .into_unauthorized())
     }
 
-    async fn check_signature(&self, store: &impl Storelike) -> AtomicResult<()> {
+    /// The check for a commit that was accepted before, here or elsewhere, and
+    /// is now read as history: who signed it? Any key that the signer has ever
+    /// used counts.
+    pub async fn validate_kept_signature(&self, store: &impl Storelike) -> AtomicResult<KeyAge> {
+        self.check_signature(store)
+            .await
+            .map_err(AtomicError::into_unauthorized)
+    }
+
+    /// A device that was offline can get a deletion that was signed before the
+    /// signer replaced their key. The signature does not say when it was made,
+    /// so what counts is who brings it: someone who could delete this
+    /// themselves.
+    #[cfg(feature = "db")]
+    async fn is_passed_on_deletion(&self, store: &impl Storelike) -> bool {
+        let (Some(true), Some(by)) = (self.destroy, crate::sync::ws_apply::passed_on_by()) else {
+            return false;
+        };
+        match store.get_resource(&self.subject).await {
+            Ok(resource) => crate::hierarchy::check_write(store, &resource, &by)
+                .await
+                .is_ok(),
+            // Nothing to delete, which the caller answers.
+            Err(e) => e.error_type == crate::errors::AtomicErrorType::NotFoundError,
+        }
+    }
+
+    #[cfg(not(feature = "db"))]
+    async fn is_passed_on_deletion(&self, _store: &impl Storelike) -> bool {
+        false
+    }
+
+    async fn check_signature(&self, store: &impl Storelike) -> AtomicResult<KeyAge> {
         let commit = self;
         let signature = match commit.signature.as_ref() {
             Some(sig) => sig,
@@ -676,7 +723,7 @@ impl Commit {
         let pubkey_bytes: [u8; 32] = agent_pubkey
             .try_into()
             .map_err(|_| "Ed25519 public key must be 32 bytes")?;
-        let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_bytes)
+        ed25519_dalek::VerifyingKey::from_bytes(&pubkey_bytes)
             .map_err(|e| format!("Invalid public key: {}", e))?;
         let signature_bytes = decode_base64(signature)?;
         let sig_bytes: [u8; 64] = signature_bytes
@@ -684,15 +731,24 @@ impl Commit {
             .map_err(|_| "Ed25519 signature must be 64 bytes")?;
         let sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
         use ed25519_dalek::Verifier;
-        verifying_key
-            .verify(stringified_commit.as_bytes(), &sig)
-            .map_err(|_e| {
-                AtomicError::from(format!(
-                    "Incorrect signature for Commit. This could be due to an error during signing or serialization of the commit. Compare this to the serialized commit in the server: {}",
-                    stringified_commit,
-                ))
-                .with_code(crate::sync::protocol::error_code::INVALID_SIGNATURE)
-            })?;
+        // A commit does not say which key signed it, only which agent did.
+        let signer_id = agent_id(commit.signer.as_str());
+        let keys = match &signer_id {
+            Some(id) => crate::agent_log::known_keys(store, id)?,
+            None => vec![(pubkey_bytes, KeyAge::Current)],
+        };
+        let signed_by = |key: &crate::agent_log::Key| {
+            ed25519_dalek::VerifyingKey::from_bytes(key)
+                .is_ok_and(|key| key.verify(stringified_commit.as_bytes(), &sig).is_ok())
+        };
+        let Some((_, age)) = keys.iter().find(|(key, _)| signed_by(key)) else {
+            return Err(AtomicError::from(format!(
+                "Incorrect signature for Commit. This could be due to an error during signing or serialization of the commit. Compare this to the serialized commit in the server: {}",
+                stringified_commit,
+            ))
+            .with_code(crate::sync::protocol::error_code::INVALID_SIGNATURE));
+        };
+        let age = *age;
 
         // For a genesis DID resource, identity is verified one of two ways
         // (dual-accept, during the migration to self-verifying certs):
@@ -723,7 +779,8 @@ impl Commit {
                     .as_ref()
                     .and_then(|u| crate::Resource::propvals_from_loro_update(u))
                     .ok_or("A property, lens or slot genesis commit must carry its fields")?;
-                return verify_content_addressed_genesis(commit.subject.as_str(), &propvals);
+                verify_content_addressed_genesis(commit.subject.as_str(), &propvals)?;
+                return Ok(age);
             }
             let subject_val = crate::identifiers::identifier_body(commit.subject.as_str())
                 .filter(|body| !body.contains(':'))
@@ -740,9 +797,9 @@ impl Commit {
             if let Some(cert_b64) = cert_b64 {
                 // Path 1: self-verifying genesis certificate.
                 let cert_bytes = decode_base64(&cert_b64)?;
-                let cert = crate::genesis::GenesisCert::decode(&cert_bytes)?;
+                let (cert, creator) = crate::genesis::GenesisCert::decode_with_agent(&cert_bytes)?;
                 cert.verify_signed_bytes(&cert_bytes, subject_val)?;
-                if cert.signer_pubkey != pubkey_bytes {
+                if creator != pubkey_bytes || !cert.is_by(store, &creator)? {
                     return Err(
                         "Genesis certificate signer does not match the commit signer".into(),
                     );
@@ -786,14 +843,14 @@ impl Commit {
                 .into());
             }
         }
-        Ok(())
+        Ok(age)
     }
 
     /// A second genesis for an existing subject is mergeable when it carries a
     /// self-verifying cert for this subject whose signer is this commit's
     /// signer. That is the personal-drive case: every device mints the same
     /// cert, so the same DID, and Loro merges the two docs.
-    fn repeat_genesis_is_mergeable(&self) -> AtomicResult<bool> {
+    fn repeat_genesis_is_mergeable(&self, store: &impl Storelike) -> AtomicResult<bool> {
         if !self.subject.is_did() || self.subject.is_agent_did() {
             return Ok(false);
         }
@@ -819,8 +876,8 @@ impl Commit {
             return Ok(false);
         };
         let cert_bytes = decode_base64(&cert_b64)?;
-        let cert = crate::genesis::GenesisCert::decode(&cert_bytes)?;
-        if cert.verify(subject_val).is_err() {
+        let (cert, creator) = crate::genesis::GenesisCert::decode_with_agent(&cert_bytes)?;
+        if cert.verify_signed_bytes(&cert_bytes, subject_val).is_err() {
             return Ok(false);
         }
         let signer_key = self
@@ -830,10 +887,7 @@ impl Commit {
         let signer_bytes: [u8; 32] = decode_base64(signer_key)?
             .try_into()
             .map_err(|_| "Agent public key must be 32 bytes")?;
-        if cert.signer_pubkey != signer_bytes {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(creator == signer_bytes && cert.is_by(store, &creator)?)
     }
 
     /// Performs the checks specified in CommitOpts and constructs a new Resource.
@@ -984,7 +1038,7 @@ impl Commit {
                 // Deterministic subjects (private drive) emit a repeat genesis
                 // from every device. Accept when the cert verifies and names
                 // this commit's signer; apply_changes merges the Loro update.
-                if !commit.repeat_genesis_is_mergeable()? {
+                if !commit.repeat_genesis_is_mergeable(store)? {
                     return Err(AtomicError::from(format!(
                         "Commit for {} has is_genesis: true, but the resource already exists.",
                         commit.subject
@@ -1183,7 +1237,7 @@ impl Commit {
             // `did:ad:` subject can only be the same author. Observed in the
             // field as a 500 loop on the owner's own home drive, from their
             // second browser.
-            && !commit.repeat_genesis_is_mergeable().unwrap_or(false)
+            && !commit.repeat_genesis_is_mergeable(store).unwrap_or(false)
             && !commit.destroy.unwrap_or(false)
             && commit.loro_update.as_ref().map(|b| b.len()).unwrap_or(0) > 16
             && applied.add_atoms.is_empty()

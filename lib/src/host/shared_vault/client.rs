@@ -422,7 +422,7 @@ pub(super) fn enroll_own(db: &Db, hello: &Hello) -> AtomicResult<()> {
 fn check_creator(db: &Db, drive: &Subject, owner: &str) -> AtomicResult<()> {
     let root = db.get_resource_shallow(drive)?;
     if root
-        .genesis_signer()
+        .genesis_signer_in(db)
         .is_some_and(|id| super::same_agent(&id, owner))
     {
         Ok(())
@@ -452,7 +452,8 @@ pub async fn accept(
         .and_then(Json::as_str)
         .ok_or("The account service gave no writer id")?;
     let reply = pairing
-        .accept(
+        .accept_in(
+            db,
             &db.get_default_agent()?,
             &drive,
             &hello.owner,
