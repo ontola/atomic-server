@@ -331,6 +331,7 @@ pub(crate) mod tests {
     /// then sign in with the agent.
     #[allow(clippy::disallowed_methods)] // a local service, named by whoever runs this
     async fn account(origin: &str, email: &str, agent: &crate::agents::Agent) -> HttpTransport {
+        crate::client::install_default_crypto_provider();
         let http = reqwest::Client::builder().build().unwrap();
         let post = |path: &str, body: serde_json::Value| {
             http.post(format!("{origin}/api/{path}"))

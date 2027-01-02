@@ -126,6 +126,7 @@ pub fn spawn(appstate: AppState) {
     }
     let every = std::time::Duration::from_secs(appstate.config.opts.notify_interval);
     actix_web::rt::spawn(async move {
+        atomic_lib::client::install_default_crypto_provider();
         #[allow(clippy::disallowed_methods)]
         // push endpoints go through the guarded notification_post; the webhook is operator-configured
         let client = reqwest::Client::builder()

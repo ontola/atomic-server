@@ -412,8 +412,7 @@ jobs:
     env:
       # As the atomic.place app uses.
       ANDROID_NDK_VERSION: 27.0.12077973
-      # Same minimum as atomic_sync_flutter.podspec. Without it rustc links for iOS 10,
-      # which lacks symbols that aws-lc needs (___chkstk_darwin).
+      # Same minimum as atomic_sync_flutter.podspec. Without it rustc links for iOS 10.
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
     # Fat LTO and one codegen unit per target (rust/Cargo.toml), five targets
     # per runner.
