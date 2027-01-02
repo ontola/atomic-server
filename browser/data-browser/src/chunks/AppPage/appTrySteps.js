@@ -280,6 +280,8 @@ export class TrySteps {
   }
 
   #report(steps, last) {
+    const showsStyles = SHOWN_STYLES.test(last?.text ?? '');
+    if (showsStyles) this.#isWrong = true;
     const tried = this.#isWrong
       ? 'failed'
       : this.#couldNotTell.size > 0
@@ -301,6 +303,7 @@ export class TrySteps {
       tried,
       steps,
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
+      ...(showsStyles ? { showsStyles: STYLES } : {}),
       saved: savedIn(this.known, this.host.made()),
       seen: this.host.seen(),
       ...(savedNothing && this.#missesText
@@ -433,7 +436,7 @@ const OTHER_NAMES = {
 
 /** A step by the names used here, where only one thing can be meant. */
 function named(given) {
-  const step = chosen(withoutKind({ ...given }));
+  const step = chosen(withoutKind(flat(given)));
 
   for (const [name, others] of Object.entries(OTHER_NAMES))
     for (const other of others) {
@@ -457,11 +460,27 @@ function named(given) {
       : rest;
 }
 
+/** `{ "select": { "into": "Kind", "option": "Soup" } }`: one step in another. */
+function flat(given) {
+  const step = { ...given };
+
+  for (const verb of ['type', 'fill', 'enter', 'select', 'choose']) {
+    const inner = step[verb];
+    if (typeof inner !== 'object' || inner === null) continue;
+    delete step[verb];
+    const { field, list, label, from, ...rest } = inner;
+    const into = rest.into ?? field ?? list ?? label ?? from;
+    Object.assign(step, rest, into === undefined ? {} : { into });
+  }
+
+  return step;
+}
+
 /** `{ "type": "select", "into": "Kind", "value": "Soup" }`, where `type` is the
  *  kind of field. */
 function withoutKind(step) {
   if (!KINDS.test(step.type) || step.into === undefined) return step;
-  const text = ['option', 'value', 'select', 'choose', 'text'].find(
+  const text = ['option', 'value', 'select', 'choose', 'text', 'to'].find(
     each => step[each] !== undefined,
   );
   if (!text) return step;
@@ -566,6 +585,13 @@ export const brokenWithRows = message =>
 /** That a write went well here, and what comes before it for the user. */
 export const asksNote = tables =>
   `Writes to ${tables.map(name => `"${name}"`).join(', ')}, which is not the app's own. That works here as if the user said yes. For real Atomic asks them once whether the app may, the first time. Tell the user, and build no question for it.`;
+
+/** Two rules of a stylesheet, one after the other. */
+const SHOWN_STYLES =
+  /(?:\{[^{}]*\b(?:color|background|margin|padding|border|display|font|width|height)[a-z-]*\s*:[^{}]+\}[^{}]{0,200}){2}/i;
+
+const STYLES =
+  'The app shows its stylesheet as text, where a person reads it, and nothing is styled. Put it between `<style>` and `</style>`.';
 
 /** For an app that loses the guests of a table that it deletes. */
 const goneNote = tables =>

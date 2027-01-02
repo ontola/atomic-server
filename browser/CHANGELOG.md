@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
+- Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
+- `@tomic/lib`: `expandSubject` and `tryExpandRef` take a whole subject with a `#` in front of it.
 - Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
 - The assistant making a table takes a column "Naam" for the name of a row, says which links can go to anything, and says when an app declares a function twice.
 - The assistant building apps is asked to try the second use of an app too, such as undoing or changing something, and may send its steps and edits as text.

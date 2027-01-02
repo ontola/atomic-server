@@ -34,6 +34,8 @@ export interface TryReport {
   savedNothing?: string;
   /** Something was not there that an earlier try may have saved. */
   startsEmpty?: string;
+  /** It showed its own stylesheet as text. */
+  showsStyles?: string;
   /** It showed an id. */
   showsId?: string;
   note?: string;

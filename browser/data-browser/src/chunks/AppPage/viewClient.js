@@ -657,11 +657,21 @@ function notAProperty(property, verb) {
   return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
 }
 
-function refuseUnknown(propVals) {
-  for (const property of Object.keys(propVals ?? {})) {
-    const mistake = notAProperty(property, 'set');
-    if (mistake) throw refusal('a write', mistake);
-  }
+/** `name` is the one column that every row has, so it needs no looking up. */
+const meant = property =>
+  property === 'name' ? `${PROPERTIES}name` : property;
+
+/** The values to write by property. Refuses what is no property. */
+function knownVals(propVals) {
+  return Object.fromEntries(
+    Object.entries(propVals ?? {}).map(([given, value]) => {
+      const property = meant(given);
+      const mistake = notAProperty(property, 'set');
+      if (mistake) throw refusal('a write', mistake);
+
+      return [property, value];
+    }),
+  );
 }
 
 /**
@@ -795,7 +805,8 @@ function makeResource(subject, propVals, title = subject) {
     get props() {
       return { ...props };
     },
-    get(property) {
+    get(given) {
+      const property = meant(given);
       const mistake = notAProperty(property, 'read');
       // An app in use goes on without a column that someone deleted. In a
       // check it is a mistake that nothing on the screen would show.
@@ -811,9 +822,9 @@ function makeResource(subject, propVals, title = subject) {
     },
     /** The value of a column as a person reads it: the name of an option or of
      *  a linked row, a date or a number in their language. `''` for none. */
-    text: property => textOf(resource.get(property), property),
-    set(property, value) {
-      refuseUnknown({ [property]: value });
+    text: property => textOf(resource.get(property), meant(property)),
+    set(given, value) {
+      const [[property]] = Object.entries(knownVals({ [given]: value }));
       props[property] = fit(property, value);
       changed.add(property);
       removed.delete(property);
@@ -821,7 +832,8 @@ function makeResource(subject, propVals, title = subject) {
 
       return this;
     },
-    remove(property) {
+    remove(given) {
+      const property = meant(given);
       delete props[property];
       changed.delete(property);
       removed.add(property);
@@ -1160,7 +1172,7 @@ async function showRows({
 } = {}) {
   if (!(root instanceof Element))
     throw new Error('store.ui.list needs `root`, the element to draw it in.');
-  refuseUnknown(propVals);
+  propVals = knownVals(propVals);
   for (const [property, value] of Object.entries(propVals))
     refuseUndefined('store.ui.list', { property, value });
   if (!table) ({ table, rowClass } = await store.getData());
@@ -1696,7 +1708,7 @@ export const store = {
    * `getData()` is a row of it: it gets the class of those.
    */
   async newResource({ parent: given, isA: classes, propVals = {} } = {}) {
-    refuseUnknown(propVals);
+    propVals = knownVals(propVals);
     const parent = subjectOf(given);
     const isA = classesOfNew(parent, classes);
     await learn(isA);
@@ -1719,10 +1731,11 @@ export const store = {
    * ones before it. Resolves to `{ subjects }`, the new subjects by `localId`.
    */
   async apply(intents) {
-    for (const intent of Array.isArray(intents) ? intents : [])
-      refuseUnknown(intent?.set);
     if (!Array.isArray(intents)) return send('apply', { intents });
-    intents = intents.map((intent, nth) => {
+    intents = intents.map((given, nth) => {
+      const intent = given?.set
+        ? { ...given, set: knownVals(given.set) }
+        : given;
       if (intent?.op !== 'create') return intent;
       const parent = subjectOf(intent.parent);
 

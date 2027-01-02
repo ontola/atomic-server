@@ -32,6 +32,7 @@ import { FailedTries } from './failedTries';
 import { LastPass } from '@chunks/AppPage/lastPass';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
 import { declaredTwice } from '@chunks/AppPage/declaredTwice';
+import { silentCatches } from '@chunks/AppPage/silentCatch';
 import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
@@ -109,6 +110,7 @@ import {
   isRowName,
   placeTable,
   withRowName,
+  withTargets,
 } from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
@@ -661,12 +663,18 @@ export function useAtomicMCPTools({
 
     const { source } = await describeApp(store, drive, app);
     const twice = declaredTwice(source ?? '');
+    const silent = silentCatches(source ?? '');
 
     return {
       ...report,
       ...(twice.length > 0
         ? {
             declaredTwice: `The code has more than one \`function ${twice.join('`, `function ')}\` in the same place. Only the last one runs, without an error. Remove the others.`,
+          }
+        : {}),
+      ...(silent.length > 0
+        ? {
+            silentCatch: `On line ${silent.join(', ')} the code catches the error of a write and does nothing with it, so nobody hears that nothing was saved. Show it: \`store.ui.toast(e.message, { kind: 'error' })\`.`,
           }
         : {}),
     };
@@ -1046,7 +1054,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             const result = await addTableColumns(store, {
               table,
               tableClass,
-              columns,
+              columns: await withTargets(store, columns),
               views,
             });
 
@@ -1339,11 +1347,16 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               keyProblem = (e as Error).message;
             }
 
-            const fields = await addTableColumns(store, {
-              table: await store.getResource(created.data),
-              tableClass: await store.getResource(created.rowClass),
-              columns: (columns ?? []).filter(column => !isRowName(column)),
-            }).then(
+            const addColumns = async () =>
+              addTableColumns(store, {
+                table: await store.getResource(created.data),
+                tableClass: await store.getResource(created.rowClass),
+                columns: await withTargets(
+                  store,
+                  (columns ?? []).filter(column => !isRowName(column)),
+                ),
+              });
+            const fields = await addColumns().then(
               added => columnsForModel(added, columns),
               e => ({
                 // The app is there, so what failed is a thing to repair.
@@ -2071,7 +2084,8 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
         ),
         execute: async ({ name, parent, ...given }) => {
           try {
-            const { columns, views, rows } = withRowName(given);
+            const { columns: asked, views, rows } = withRowName(given);
+            const columns = await withTargets(store, asked);
             const { built: result, ...placed } = await newTable(
               name,
               parent,

@@ -1,7 +1,12 @@
 // @wc-ignore-file
 import { expect, it } from 'vitest';
-import { core } from '@tomic/react';
-import { columnsForModel, isRowName, withRowName } from './placeTable';
+import { core, type Store } from '@tomic/react';
+import {
+  columnsForModel,
+  isRowName,
+  withRowName,
+  withTargets,
+} from './placeTable';
 
 it('describes the columns of a table as an app gets them', () => {
   expect(
@@ -84,4 +89,39 @@ it('says which links can go to anything', () => {
   expect(
     columnsForModel(made, [{ name: 'Sum', type: 'number' }]),
   ).not.toHaveProperty('linksToAnything');
+});
+
+it('links a relation to a class, also when it was given the table', async () => {
+  const store = {
+    getResource: async (subject: string) => ({
+      error: subject === 'atomic:gone' ? new Error('not found') : undefined,
+      get: () => (subject === 'atomic:table' ? 'atomic:friend' : undefined),
+      hasClasses: () => subject === 'atomic:friend',
+    }),
+  } as unknown as Store;
+  const link = (targetClass: string) => ({
+    name: 'Wie',
+    type: 'relation',
+    targetClass,
+  });
+  const Bedrag = { name: 'Bedrag', type: 'number' };
+
+  expect(
+    await withTargets(store, [
+      Bedrag,
+      link('#atomic:friend'),
+      link('atomic:table'),
+      link('https://example.com/person'),
+    ]),
+  ).toEqual([
+    Bedrag,
+    link('atomic:friend'),
+    link('atomic:friend'),
+    link('https://example.com/person'),
+  ]);
+
+  for (const wrong of ['atomic:gone', 'atomic:row', 'Vrienden'])
+    await expect(withTargets(store, [link(wrong)])).rejects.toThrow(
+      `"${wrong}", the targetClass of column "Wie", is not a class`,
+    );
 });
