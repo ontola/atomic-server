@@ -40,6 +40,7 @@ export interface TryReport {
   madeUp?: string;
   asksUser?: string;
   notSaved?: string;
+  linksToGone?: string;
   couldNotTell?: string[];
   next?: string;
 }

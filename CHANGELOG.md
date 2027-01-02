@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Checking and trying an app (also `app try` over MCP) refuses a number outside the range of its column, offers rows for a link without a class, and says when rows still link to a deleted one or a field goes away while somebody types.
 - Trying an app (`app try` over MCP): a field that is not there says which buttons may open its form, a label that occurs twice says how to reach the second, and `"type": "select"` with a `value` picks that value.
 - Wear OS tasks app: "Speak in", at the bottom of the list, sets the language in which you say a new task, for a watch that is set to another language than the one you speak.
 - Flutter app on Android: the User page has an **Install on watch** row under **This device** while your Wear OS watch doesn't have the tasks app, also after you closed the line about it on My tasks.

@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
+- The assistant making a table takes a column "Naam" for the name of a row, says which links can go to anything, and says when an app declares a function twice.
 - The assistant building apps is asked to try the second use of an app too, such as undoing or changing something, and may send its steps and edits as text.
 - Lines that Atomic posts in a chat by itself, such as "Started the meeting." and "Started recording.", now always appear in the order they happened.
 - The due date field of a task in Safari no longer saves a year you are still typing: "20" and Enter used to give the task the year 0020. Enter now keeps the field open, and leaving it keeps the old date. A day picked in a calendar you opened with the space bar is saved right away, and a due date in another year shows that year ("Due 31 Mar 2028") wherever a due date is shown, such as on an assigned comment and in My tasks.

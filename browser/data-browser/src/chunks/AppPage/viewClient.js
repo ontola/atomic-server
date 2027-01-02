@@ -694,6 +694,10 @@ function rowClassOf(table) {
   const rowClass = rowClasses.get(table);
   if (rowClass) return rowClass;
 
+  return noTable();
+}
+
+function noTable() {
   throw refusal(
     'store.getRows',
     'store.getRows takes `{ table, rowClass }`, two subjects, as store.getData() has them: `store.getRows(await store.getData())`, or one of its `tables`.',
@@ -716,6 +720,17 @@ async function noteRowAsTable(table, rowClass) {
     `store.getRows: ${table} is a row, not a table, and there are no rows under it. The table it is in is ${parent}.`,
   );
 }
+
+/** For a row that would be empty, next to its buttons. */
+function noteNothingDrawn() {
+  const message =
+    'store.ui.list: `render` returned nothing, so the row shows its name and values. Return what to show: an element, a text or a list of those.';
+  if (logged.has(message)) return;
+  logged.add(message);
+  console.error(message);
+}
+
+const isThere = each => each !== undefined && each !== null;
 
 /** What a new resource is. In a table without saying so it is a row of it: as
  *  anything else no list of rows would ever have it. */
@@ -1206,11 +1221,14 @@ async function showRows({
   };
 
   const drawRow = async row => {
-    const content = render ? await render(row) : nameAndValues(row, columns);
+    const drawn = render ? [await render(row)].flat(2) : [];
+    const isEmpty = drawn.every(each => each === undefined || each === null);
+    if (render && isEmpty) noteNothingDrawn();
+    const content = isEmpty ? nameAndValues(row, columns) : drawn;
     const item = element(
       'li',
       '',
-      element('div', 'atomic-list-row', ...[content ?? []].flat()),
+      element('div', 'atomic-list-row', ...content.filter(isThere)),
       iconButton(1, row, PENCIL, async () => {
         if (await store.ui.form({ subject: row.subject })) await refresh();
       }),
@@ -1643,8 +1661,12 @@ export const store = {
   /** Every row of a table, given as `getData()` names it, without its views. */
   async getRows(of) {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
-    const table = subjectOf(of?.table ?? of);
-    const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
+    const givenClass = subjectOf(of?.rowClass);
+    const table =
+      givenClass && !of.table
+        ? ((await tableOf(givenClass)) ?? noTable())
+        : subjectOf(of?.table ?? of);
+    const rowClass = givenClass ?? rowClassOf(table);
     const isNew = !rowClasses.has(table);
     if (isNew) rowClasses.set(table, rowClass);
     const rows = [];

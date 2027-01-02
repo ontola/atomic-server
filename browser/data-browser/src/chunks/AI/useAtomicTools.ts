@@ -31,6 +31,7 @@ import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { FailedTries } from './failedTries';
 import { LastPass } from '@chunks/AppPage/lastPass';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
+import { declaredTwice } from '@chunks/AppPage/declaredTwice';
 import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
@@ -103,7 +104,12 @@ import pluginGuide from './skills/plugins/SKILL.md?raw';
 import { codeContext } from './codeMode';
 import { deleteForAssistant, mayRemoveForGood } from './deleteForAssistant';
 import { MadeInChat } from './madeInChat';
-import { columnsForModel, isRowName, placeTable } from './placeTable';
+import {
+  columnsForModel,
+  isRowName,
+  placeTable,
+  withRowName,
+} from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
 export const TOOL_NAMES = {
@@ -653,7 +659,17 @@ export function useAtomicMCPTools({
 
     if (report.ran === 'ok') announceCheckedApp(app);
 
-    return report;
+    const { source } = await describeApp(store, drive, app);
+    const twice = declaredTwice(source ?? '');
+
+    return {
+      ...report,
+      ...(twice.length > 0
+        ? {
+            declaredTwice: `The code has more than one \`function ${twice.join('`, `function ')}\` in the same place. Only the last one runs, without an error. Remove the others.`,
+          }
+        : {}),
+    };
   };
 
   /** Rows in a table while the assistant is making an app may be there to try
@@ -1026,12 +1042,12 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             const result = await addTableColumns(store, {
               table,
               tableClass,
-              columns,
+              columns: columns.filter(column => !isRowName(column)),
               views,
             });
 
             return shortenRefsDeep({
-              ...columnsForModel(result),
+              ...columnsForModel(result, columns),
             });
           } catch (err) {
             return `Error adding columns: ${err}`;
@@ -2049,8 +2065,9 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             },
           },
         ),
-        execute: async ({ name, parent, columns, views, rows }) => {
+        execute: async ({ name, parent, ...given }) => {
           try {
+            const { columns, views, rows } = withRowName(given);
             const { built: result, ...placed } = await newTable(
               name,
               parent,
@@ -2078,7 +2095,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             return shortenRefsDeep({
               ...placed,
               class: result.classSubject,
-              ...columnsForModel(result),
+              ...columnsForModel(result, given.columns),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),

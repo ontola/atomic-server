@@ -289,6 +289,7 @@ export class TrySteps {
     const savedNothing = tried === 'failed' && this.host.savedNothing();
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
+    const linksToGone = this.host.linksToGone();
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -311,6 +312,7 @@ export class TrySteps {
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
       ...(asksFor.length ? { asksUser: asksNote(asksFor) } : {}),
+      ...(linksToGone.length ? { linksToGone: goneNote(linksToGone) } : {}),
       ...(unsaved.length
         ? { notSaved: brief(unsavedNote(unsaved), NOTE_CHARS) }
         : {}),
@@ -564,6 +566,10 @@ export const brokenWithRows = message =>
 /** That a write went well here, and what comes before it for the user. */
 export const asksNote = tables =>
   `Writes to ${tables.map(name => `"${name}"`).join(', ')}, which is not the app's own. That works here as if the user said yes. For real Atomic asks them once whether the app may, the first time. Tell the user, and build no question for it.`;
+
+/** For an app that loses the guests of a table that it deletes. */
+const goneNote = tables =>
+  `Rows of ${tables.map(name => `"${name}"`).join(', ')} still link to a row that was deleted. Does the app still show them, and can they be given another? If not, let the app clear that column of theirs before it deletes the row.`;
 
 const WORDS = { add: 'adding', change: 'changing', delete: 'deleting' };
 

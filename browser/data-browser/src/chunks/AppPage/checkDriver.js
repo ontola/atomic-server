@@ -616,7 +616,7 @@ function stepTaker(settle, wait) {
     return note;
   }
 
-  function typeInto(text, into) {
+  async function typeInto(text, into) {
     const { element, name, note } = findField(into);
     if (element.matches(':disabled') || element.readOnly)
       throw new Missing(`the field "${name}" is there, but it is disabled`);
@@ -653,9 +653,21 @@ function stepTaker(settle, wait) {
       }),
     );
     element.dispatchEvent(keyEvent('keyup', text.slice(-1)));
+    // Here all of it goes in at once. A person types one character, and then
+    // the field is gone.
+    if (element.tagName !== 'SELECT' && text.length > 1) await settle();
+    const isGone =
+      !element.isConnected && !document.activeElement?.matches(FIELDS);
     element.dispatchEvent(new Event('change', { bubbles: true }));
 
-    return note;
+    return isGone
+      ? [
+          note,
+          'the app draws this field again while somebody types in it, so a person can type ONE character and then has to click it again. Draw again on `change`, or only what is around the field',
+        ]
+          .filter(Boolean)
+          .join('; ')
+      : note;
   }
 
   /** An option, in the only list that has it. A list can be made of buttons. */
@@ -780,9 +792,9 @@ function stepTaker(settle, wait) {
         step.press !== undefined
           ? press(step.press)
           : step.select !== undefined
-            ? selectOption(step.select)
+            ? await selectOption(step.select)
             : step.type !== undefined
-              ? typeInto(step.type, step.into)
+              ? await typeInto(step.type, step.into)
               : step.key !== undefined
                 ? pressKey(step.key)
                 : step.drag !== undefined
