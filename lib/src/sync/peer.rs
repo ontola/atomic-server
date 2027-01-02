@@ -401,7 +401,8 @@ fn spawn_dialer(auto_store: Db) {
 ///   neither read nor changed. A process has one NodeID, so another one than
 ///   before is an error, and so is a peer that already runs.
 /// - **Finding devices.** Known devices are dialed at their last known address
-///   and through the address lookups of `endpoint`; none are added. The user
+///   and through the address lookups of `endpoint`; none are added. Without any
+///   lookup, give the address of a new device to [`add_endpoint_addr`]. The user
 ///   data of `endpoint` stays the app's, so this device does not announce its
 ///   drives on the local network, and [`super::local_directory::nearby`] finds
 ///   nobody, unless the app hands its own mDNS lookup to
@@ -409,7 +410,7 @@ fn spawn_dialer(auto_store: Db) {
 /// - **Relay.** This does not wait for one. A dial right after the endpoint was
 ///   bound can fail; the reconnect loop tries again.
 /// - **Stopping.** [`stop`] leaves the endpoint and the router open. Call it
-///   before you close them.
+///   before you close them, and before you start on another endpoint object.
 ///
 /// The `iroh` of the app must be the same one as ours (1.7), or the types do
 /// not match; [`crate::iroh`] is that one.
