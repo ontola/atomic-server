@@ -163,6 +163,7 @@ it('opens the menu of a resource where the app asks for it', () => {
     event.stopPropagation();
   });
   const frame = { current: document.createElement('iframe') };
+  frame.current.getBoundingClientRect = () => new DOMRect(10, 20, 300, 200);
   const { result } = renderHook(() =>
     useHostUI({
       writeRoot: 'atomic:app',
@@ -184,7 +185,7 @@ it('opens the menu of a resource where the app asks for it', () => {
   );
 
   const [[opened, { clientX, clientY }]] = effects.menu.mock.calls;
-  expect([opened, clientX, clientY]).toEqual([subject, 3, 4]);
+  expect([opened, clientX, clientY]).toEqual([subject, 13, 24]);
   expect(reply).toHaveBeenCalledWith(
     expect.not.objectContaining({ error: expect.anything() }),
   );
