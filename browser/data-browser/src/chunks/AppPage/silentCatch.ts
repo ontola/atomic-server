@@ -1,5 +1,5 @@
 // @wc-ignore-file
-const EMPTY = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*/.source;
+const EMPTY = /(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/|\/\/[^\n]*\n)*/.source;
 const CATCH = new RegExp(`\\bcatch\\s*(?:\\([^)]*\\)\\s*)?\\{${EMPTY}\\}`, 'g');
 const WRITES = /\.(?:newResource|save|apply|destroy|upload)\(/;
 
