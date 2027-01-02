@@ -23,10 +23,7 @@ pub async fn inspect_workspace(
         let remote: iroh::EndpointId = node_id
             .parse::<iroh::EndpointId>()
             .map_err(|e| e.to_string())?;
-        let conn = endpoint
-            .connect(remote, peer::ATOMIC_ALPN)
-            .await
-            .map_err(|e| e.to_string())?;
+        let conn = peer::connect(endpoint, remote, peer::ATOMIC_ALPN).await?;
         let result = async {
             let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
             // Spelled for every responder, like the dial-side AUTH in

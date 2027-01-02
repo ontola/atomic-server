@@ -74,7 +74,9 @@ x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"], optional = true 
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
 toml = { version = "1.1.2", optional = true }
 tracing = "0.1"
-reqwest = { version = "0.13.3", default-features = false, features = ["rustls", "json"] }
+# `rustls-no-provider`, not `rustls`: that one brings in aws-lc, a second crypto
+# library next to ring. `client::install_default_crypto_provider` supplies ring.
+reqwest = { version = "0.13.3", default-features = false, features = ["rustls-no-provider", "json"] }
 url = "2"
 urlencoding = "2"
 ulid = "1.2.1"
@@ -91,8 +93,6 @@ md-5 = "0.10"
 tokio = { version = "1.52.3", features = ["rt", "macros", "sync"] }
 async-trait = "0.1.89"
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"], optional = true }
-# Explicit TLS config for the WebSocket client (see `client::tls`).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
 # `jq` for the agent shell (`shell::jq`). jaq is a maintained jq clone in pure
 # Rust (MIT), builds for wasm32-unknown-unknown.
@@ -125,6 +125,12 @@ tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "test-uti
 optional = true
 version = "0.32"
 
+# The local HTTPS server of `tests/https_client.rs`. Its key and certificate are
+# made while the test runs.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
 # Android has no HTTPS trust setup for rustls-platform-verifier (it needs JNI
 # initialisation from the host app, and panics without it), so reqwest is given
 # the system's CA certificates directly. See `client::helpers`.
@@ -132,6 +138,10 @@ version = "0.32"
 # timeout. Native only: the WASM build has no tokio timer.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.52.3", features = ["time"] }
+# The crypto for every TLS connection, with ring as the only backend (see
+# `client::tls`). Not optional: reqwest has no backend of its own. The WASM
+# build leaves TLS to the browser.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 # Peer sync with browsers (`sync::webrtc`). Uses ring and tokio, like the rest.
 # `rtc` is the protocol core `webrtc` is built on, at the same version; one
@@ -157,7 +167,7 @@ db-sled = ["db", "sled", "bincode1"]
 discovery = ["dep:pkarr"]
 iroh = ["dep:iroh", "dep:iroh-mdns-address-lookup", "anyhow", "dep:hostname", "dep:windows-registry"]
 ## WebSocket client. Depends on `db` for the v2 binary protocol (`sync::protocol`).
-ws = ["tokio-tungstenite", "db", "dep:rustls", "dep:webpki-roots"]
+ws = ["tokio-tungstenite", "db", "dep:webpki-roots"]
 ## Peer-to-peer drive sync with web browsers over WebRTC (`sync::webrtc`).
 ## Native only: on wasm32 it adds nothing, the browser has its own WebRTC.
 webrtc = ["ws", "dep:webrtc", "dep:rtc", "dep:bytes"]

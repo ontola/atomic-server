@@ -1742,7 +1742,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Flow | Where |
 |---|---|
 | Cross-process Iroh sync, background start after disconnect, resume and incoming live edits with both sides paused | `lib/tests/cross_process_sync.rs` |
+| HTTPS without the `ws` feature: ring is installed by itself, a provider of the app stays, a server with a trusted certificate is reached and another one refused. Not covered: the trusted half on macOS and Windows, and the list of system certificates that Android uses | `lib/tests/https_client.rs`, `lib/tests/tls_provider.rs` |
 | Iroh stops and starts again in one process: sockets closed, no dials while stopped, sync resumes | `lib/tests/peer_stop.rs` |
+| Sync over the Iroh endpoint of an app, next to a protocol of its own: both ways and live, its NodeID and user data, a stop that ends accepted and dialed connections and leaves the endpoint and the app's protocol working, a start after it. Not covered: a real relay, several network interfaces, the reconnect loop on such an endpoint | `lib/tests/peer_app_endpoint.rs` |
+| The same rights on our own endpoint and on the one of an app: no `AUTH`, a proof for another node or for none, a proof for another drive, an agent without rights, a reader who pushes a change, app streams | `lib/tests/support/peer_rights.rs`, run by `peer_rights_own_endpoint.rs` and `peer_rights_app_endpoint.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
 | A data folder copied to another computer: the app there gets its own NodeID, keeps the drive, paired devices and unsent edits, and syncs with the original | `lib/tests/copied_data_folder.rs` |

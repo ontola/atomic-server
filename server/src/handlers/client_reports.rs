@@ -74,6 +74,7 @@ pub async fn relay(appstate: web::Data<AppState>, body: web::Bytes) -> HttpRespo
         return HttpResponse::NotFound().finish();
     };
 
+    atomic_lib::client::install_default_crypto_provider();
     #[allow(clippy::disallowed_methods)] // target is derived from our own configured DSN
     let sent = reqwest::Client::new()
         .post(target)

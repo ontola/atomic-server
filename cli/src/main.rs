@@ -579,6 +579,8 @@ fn prompt_for_missing_config_values(config: &Config) -> AtomicResult<Config> {
 
 #[tokio::main]
 async fn main() -> AtomicResult<()> {
+    // Before anything builds an HTTP client, which panics without it.
+    atomic_lib::client::install_default_crypto_provider();
     let cli = Cli::parse();
 
     let config_folder = home_dir()

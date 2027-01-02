@@ -131,8 +131,13 @@ fn nearby_within(drive: &str, own: &str, ttl: Duration) -> Vec<String> {
     found.into_iter().map(|(id, _)| id.clone()).collect()
 }
 
-/// Advertise these drives on `endpoint` (replacing the previous list).
+/// Advertise these drives on `endpoint` (replacing the previous list). Does
+/// nothing on the endpoint of an app ([`super::peer::start_with_endpoint`]):
+/// its user data belongs to the app.
 pub fn advertise_on(endpoint: &Endpoint, drives: &[String]) {
+    if super::peer::is_app_endpoint(endpoint) {
+        return;
+    }
     endpoint.set_user_data_for_address_lookup(encode_user_data(drives));
 }
 
