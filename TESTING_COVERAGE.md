@@ -1742,6 +1742,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Flow | Where |
 |---|---|
 | Cross-process Iroh sync, background start after disconnect, resume and incoming live edits with both sides paused | `lib/tests/cross_process_sync.rs` |
+| HTTPS without the `ws` feature: ring is installed by itself, a provider of the app stays, a server with a trusted certificate is reached and another one refused. Not covered: the trusted half on macOS and Windows, and the list of system certificates that Android uses | `lib/tests/https_client.rs`, `lib/tests/tls_provider.rs` |
 | Iroh stops and starts again in one process: sockets closed, no dials while stopped, sync resumes | `lib/tests/peer_stop.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |

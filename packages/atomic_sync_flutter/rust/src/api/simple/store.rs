@@ -471,8 +471,8 @@ pub(crate) async fn index_pending_search(store: &atomic_lib::Db) {
 
 #[frb(init)]
 pub fn init_app() {
-    // Before any TLS use: rustls panics without a process default when both of
-    // its backends are compiled in (they are: ring and aws-lc-rs).
+    // Before any TLS use: reqwest panics without a process default, because we
+    // compile it without a crypto library of its own.
     #[cfg(not(target_family = "wasm"))]
     atomic_lib::client::install_default_crypto_provider();
     // Not `setup_default_user_utils`: that forwards the `log` crate to logcat

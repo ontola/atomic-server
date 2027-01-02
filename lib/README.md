@@ -80,6 +80,12 @@ Existing adapters use these compatibility paths in the meantime.
 Full-text search is currently included with `db`. Internal API labels do not
 introduce new feature gates or remove functionality.
 
+TLS uses ring, and no other crypto library is compiled for it. The crate
+installs ring as the default rustls provider before its first connection, unless
+the app already installed a provider. An app that builds a `reqwest` client of
+its own with the feature `rustls-no-provider` calls
+`client::install_default_crypto_provider()` at startup.
+
 ## Documentation and compatibility
 
 Rustdoc generates the API reference from Rust code comments. For a local

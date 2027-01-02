@@ -155,6 +155,7 @@ impl OpenRouterEmbedder {
 
         let dimensions = config.openrouter_embedding_dimensions;
 
+        atomic_lib::client::install_default_crypto_provider();
         #[allow(clippy::disallowed_methods)] // fixed OpenRouter endpoint
         let client = reqwest::Client::builder()
             .build()
