@@ -3604,3 +3604,86 @@ async fn a_backup_carries_the_key_logs_of_the_drive() {
     assert!(d.db.has_stored_resource(&drive));
     assert_eq!(d.db.agent_log(&alice.id()).unwrap(), None);
 }
+
+/// Whoever can write to a vault has the public log, and can change a byte of a
+/// signature in a copy.
+#[tokio::test]
+async fn a_forged_copy_does_not_keep_the_real_key_log_out_of_the_vault() {
+    use crate::agent_log::{current_key, make::Owner};
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("key_log_forged_a", 'a').await;
+    let (agent, drive) = a.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    let alice = Owner::of(agent);
+    a.db.set_accept_agent_logs(true);
+    a.checkpoint(&drive, &vault).await;
+
+    a.db.merge_agent_log(&alice.log(1), true).unwrap();
+    let mut forged = alice.log(1);
+    *forged.last_mut().unwrap() ^= 1;
+    let mut pack = super::pack::Pack::new(vec![], vec![]);
+    pack.agent_logs = vec![forged];
+    put_pack(&vault, &lane('c'), 1, pack);
+    a.restore(&vault).await;
+    let no_checkpoint = CheckpointPolicy {
+        max_segments: u32::MAX,
+        bytes_ratio: f64::MAX,
+        history: HistoryKeep::Full,
+    };
+    let shipped = a.backup_with(&drive, &vault, no_checkpoint).await;
+    assert!(shipped.is_some(), "the real log is not in the vault yet");
+    let b = Device::new("key_log_forged_b", 'b').await;
+    b.db.set_accept_agent_logs(true);
+    b.restore(&vault).await;
+    assert_ne!(current_key(&b.db, &alice.id()).unwrap(), alice.id());
+}
+
+/// A device that takes no key logs yet reads them once it does, and does not say
+/// before that time that the object with the log can go.
+#[tokio::test]
+async fn a_key_log_that_was_read_while_switched_off_is_read_again() {
+    use crate::agent_log::{current_key, make::Owner};
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("key_log_later_a", 'a').await;
+    let (agent, drive) = a.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    let alice = Owner::of(agent);
+    a.db.set_accept_agent_logs(true);
+    a.db.merge_agent_log(&alice.log(1), true).unwrap();
+    a.checkpoint(&drive, &vault).await;
+
+    let b = Device::new("key_log_later_b", 'b').await;
+    b.restore(&vault).await;
+    assert!(b.db.has_stored_resource(&drive));
+    let second = b.checkpoint(&drive, &vault).await;
+    assert!(second.contains.is_empty() && second.coverage.is_empty());
+    assert!(open_pack(&vault, &second.object_key).agent_logs.is_empty());
+
+    // The first checkpoint is still there, because the second claimed nothing.
+    b.db.set_accept_agent_logs(true);
+    b.pull_catching_up(&vault, &[1]).await;
+    assert_ne!(current_key(&b.db, &alice.id()).unwrap(), alice.id());
+}
+
+/// The checkpoint of a device that knows no key logs takes the place of one that
+/// had them.
+#[tokio::test]
+async fn a_key_log_goes_back_in_the_vault_after_a_checkpoint_without_it() {
+    use crate::agent_log::make::Owner;
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("key_log_dropped_a", 'a').await;
+    let (agent, drive) = a.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    let alice = Owner::of(agent);
+    a.db.set_accept_agent_logs(true);
+    a.db.merge_agent_log(&alice.log(1), true).unwrap();
+    a.checkpoint(&drive, &vault).await;
+    let b = Device::new("key_log_dropped_b", 'b').await;
+    b.restore(&vault).await;
+    b.checkpoint(&drive, &vault).await;
+
+    a.pull(&vault).await;
+    let again = a.backup(&drive, &vault).await.expect("the log goes again");
+    let carried = open_pack(&vault, &again.object_key).agent_logs;
+    assert_eq!(carried, vec![alice.log(1)]);
+}

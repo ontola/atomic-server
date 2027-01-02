@@ -570,6 +570,9 @@ fn record_restore_progress(
     state.imported_lanes.retain(|_, covered| *covered > 0);
     if let Some(n) = progress.applied_checkpoint {
         state.applied_checkpoint = state.applied_checkpoint.max(n);
+        // It takes the place of what came before, and a device that knows no
+        // key logs writes it without them.
+        state.agent_logs.clear();
     }
     state.hold_checkpoints(progress.held_checkpoints);
     for subject in progress.deleted.iter().chain(&progress.replaced) {
@@ -1126,12 +1129,14 @@ async fn pinned_releases(
 }
 
 /// The key logs held here of who may read or write `drive`, by agent in hex.
+/// None when this store takes none.
 fn drive_agent_logs<'a>(
     store: &'a Db,
     drive: &Subject,
 ) -> impl Iterator<Item = AtomicResult<(String, Vec<u8>)>> + 'a {
-    let agents = crate::sync::agent_logs::named_agents(store, drive.as_str());
-    agents.into_iter().filter_map(|agent| {
+    let sends = store.accepts_agent_logs();
+    let agents = sends.then(|| crate::sync::agent_logs::named_agents(store, drive.as_str()));
+    agents.into_iter().flatten().filter_map(|agent| {
         let log = store.agent_log(&agent).transpose()?;
         Some(log.map(|log| (hex::encode(agent), log)))
     })
@@ -2612,7 +2617,11 @@ pub(crate) async fn import_scoped(
         };
         summary.packs_read += 1;
 
-        let credit = if let Some((lane, segment)) = parse_segment_key(object_key) {
+        let credit = if !pack.agent_logs.is_empty() && !store.accepts_agent_logs() {
+            // Not read in full: a device that takes no key logs reads this
+            // object again once it does, and never says it can be deleted.
+            Credit::None
+        } else if let Some((lane, segment)) = parse_segment_key(object_key) {
             Credit::Segment(lane, segment)
         } else {
             match parse_checkpoint_key(object_key) {
@@ -2653,13 +2662,18 @@ pub(crate) async fn import_scoped(
         }
         // Before the entries: their signatures can need these.
         for log in &pack.agent_logs {
-            let taken = crate::agent_log::claimed_agent(log)
-                .and_then(|agent| store.merge_agent_log(log, true).map(|_| agent));
-            match taken {
-                Ok(agent) => {
+            let held = crate::agent_log::claimed_agent(log).and_then(|agent| {
+                store.merge_agent_log(log, true)?;
+                Ok((agent, store.agent_log(&agent)?))
+            });
+            match held {
+                // A copy with other signatures says the same and is no use to
+                // anyone, so that one does not count as stored in the vault.
+                Ok((agent, Some(held))) if held.starts_with(log) => {
                     let known = progress.agent_logs.entry(hex::encode(agent)).or_default();
                     *known = log.len().max(*known);
                 }
+                Ok(_) => {}
                 Err(e) => tracing::warn!("Cloud Vault restore: a key log was rejected: {e}"),
             }
         }
