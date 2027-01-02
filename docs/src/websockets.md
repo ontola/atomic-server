@@ -388,23 +388,29 @@ itself. There is no answer: a log that is refused changes nothing. The frame is 
 most the largest log plus 1 KiB.
 
 **When it is sent.** A side puts the log of an agent before the first frame that
-needs it: a commit, a deletion or an envelope by that agent, and once per drive the
-logs of the agents in its `read` and `write`. It sends a log once per session, and
+needs it: a commit, a deletion or an envelope by that agent. To somebody who may read
+the drive itself it also sends, once per drive, the logs of the agents in its `read`
+and `write` (64 at most). Somebody who may read only a part of the drive does not get
+those, because they tell who uses it. It sends a log once per session, and
 again when it was extended. The other side must have listed `agent-log`, with one
 exception: somebody who replaced their key sends their own log before their `AUTH`,
 because a node that has not heard of the new key would refuse that `AUTH`.
 
-**Before `AUTH`** a side takes one `AGENT_LOG` per session. It keeps an extension
-of a log that it has. The first log of an agent waits in the session, and is stored
+**Before `AUTH`** a side takes one `AGENT_LOG` per session, and ends the session at a
+second one or a larger one. It keeps an extension of a log that it has. The first log of an agent waits in the session, and is stored
 when the `AUTH` after it is by that agent and signed with the key that the log ends
-with. A log never counts as proof of who sends it.
+with, and the store [knows the agent](agents.md#who-may-bring-a-log). A log never counts
+as proof of who sends it.
 
 **After `AUTH`** a side also stores the first log of an agent when the sender is
-that agent, or may write to `drive`.
+that agent and known, or may write to `drive`. It stores 64 first logs per session at
+most. A server counts these frames in its limit on writes.
 
-**Sessions end.** When a log is extended, every session that was opened with a key
-that it replaces is closed: a WebSocket with `AUTH_FAILED (8)` and close code 1008.
-An Iroh or WebRTC link is dropped. Sessions that were sent an earlier version, or a
+**Sessions end.** When a log is extended with a new key, every session that was opened
+with a key that it replaces is closed: a WebSocket with `AUTH_FAILED (8)` and close code
+1008. An Iroh or WebRTC link is dropped, and a paired device that signed in with a
+replaced key is no longer paired: being paired would let it go on without that key.
+Sessions that were sent an earlier version, or a
 drive that names the agent, are sent the new one.
 
 ### HELLO (0x37)

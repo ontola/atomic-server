@@ -83,7 +83,12 @@ The Ed25519 key in the last rotation, or the one in the identifier when there is
 
 A log only grows. An application replaces the log it has by one that starts with the same bytes and has more records. It ignores one that is shorter. It refuses one that disagrees, and keeps the one it had.
 
-Anybody can extend nothing but their own log, so an extension may come from anyone. The first log of an Agent is stored only when that Agent brings it while signing in with the key that the log ends with, or when it comes with a Drive from somebody who may write to that Drive. Otherwise anyone could fill a server with logs.
+#### Who may bring a log
+
+Anybody can extend nothing but their own log, so an extension may come from anyone. Anyone can also make a new Agent with a log, so the first log of an Agent is stored only when:
+
+- that Agent brings it while signing in with the key that the log ends with, and the application knows the Agent: a resource names them in `read`, `write` or `append`, it has their profile, or they may put a Drive there;
+- or it comes with a Drive from somebody who may write to that Drive.
 
 When a log is extended, sessions that were opened with a key that it replaces end.
 
@@ -95,7 +100,7 @@ GET /agent-log?agent=atomic:agent:{publicKey}
 
 The answer is the log as bytes (`application/octet-stream`), to anyone, without signing in. It is a 404 when the server has no log of this Agent or does not accept logs.
 
-An AtomicServer accepts logs when it is started with `--accept-agent-logs` (`ATOMIC_ACCEPT_AGENT_LOGS=true`). Without it a server stores and serves no logs, but a log that it already has still counts.
+An AtomicServer accepts logs when it is started with `--accept-agent-logs` (`ATOMIC_ACCEPT_AGENT_LOGS=true`). Without it a server stores, sends and serves no logs, but a log that it already has still counts.
 
 ### Certificates of an Agent with a replaced key
 

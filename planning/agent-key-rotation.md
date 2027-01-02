@@ -168,14 +168,45 @@ frame; a device from before step A closes the link, and could not have accepted
 the new key either.
 
 **Who may bring the first log of an agent.** An extension is always stored: only
-the owner can make one. The first log is stored only from that agent itself, signed
-in with the key that the log ends with, or together with a drive from somebody who
-may write it. Otherwise anyone could fill a store: a valid log costs nothing to
-make.
+the owner can make one. Agents and logs cost nothing to make, so a first log needs a
+reason to be here, or anyone could fill a store:
 
-**Open sessions.** When a log is extended, sessions that were opened with a
-replaced key end at once (WebSocket, Iroh, WebRTC). Otherwise a stolen key would
-keep working for as long as its socket stays open.
+- From that agent itself, signed in with the key that the log ends with, if the store
+  knows them: something here names them in its rights, it has their profile, or they
+  may put a drive here.
+- Together with a drive from somebody who may write it. Logs come before the first
+  copy of a drive, so for a drive that is not here yet, the sender must be somebody who
+  may put it here. Naming a made-up drive gives nobody more room than they have.
+
+One session brings at most 64 first logs, and a server counts them in its limit on
+writes. Iroh has no such limit, only the 64. One consequence: a closed server refuses an
+agent it never heard of who already replaced their key. So an invite has to bring that
+log (step C).
+
+**Who is sent the logs of a drive.** They tell who uses it, so only somebody who may
+read the drive itself. A guest on one page gets the logs of who signed what they are
+sent.
+
+**Open sessions.** When a key is replaced, sessions that were opened with the old one
+end at once (WebSocket, Iroh, WebRTC). Otherwise a stolen key would keep working for
+as long as its socket stays open.
+
+**Paired devices.** A paired device is trusted by its device id, whatever it signs in
+with. So a stolen one could go on as the owner. A device that shows a replaced key, in a
+link that is open or when either side connects again, is therefore unpaired. Two things
+follow:
+
+- A stolen device that *never* shows a replaced key cannot be recognised: one that
+  signs in as nobody, or as another agent, after the theft looks like any other paired
+  device. **Step C must unpair devices when a key is replaced**, and not wait for this.
+- The owner's own devices are unpaired too if their link is open with the old key. Step C
+  closes links before it announces the new key, and pairs the devices that stay again.
+
+**Cloud Vault and the switch.** An object with logs that a device reads while it takes
+none does not count as read: it reads that object again when the switch is on, and never
+reports it as safe to delete. A device on a release from before step A skips the logs
+and does count the object as read, also after it is updated. So **step B must write a
+fresh checkpoint** from a device that holds the log: that is new to every device.
 
 ### Off by default
 
@@ -348,27 +379,33 @@ ML-DSA stood alone.
 Each step is one pull request per repository. The order matters, because servers
 and apps must be able to *check* a log before anyone can make one.
 
-- [ ] **A. Understand logs, make none.** Nobody notices this step.
+The switch of step A may only be turned on **after the outside review**, anywhere.
+
+- [ ] **A. Understand logs, make none.** Nobody notices this step. `atomic-saas` only
+      gets its `Cargo.lock` updated.
   - [x] In this repository (2 Jan 2027): `lib/src/agent_log.rs` with fixed test
         vectors, `Tree::AgentLogs`, the two checks at every place in the table, the
         `AGENT_LOG` frame and the `agent-log` capability, `GET /agent-log`, reading
         certificate v3, logs in Cloud Vault backups and in replication between
         servers, sessions that end. [Off by default](#off-by-default). Spec in
         `docs/src/agents.md` and `docs/src/websockets.md`.
-  - [ ] Paired changes in the account service and in the integration proxy.
   - [ ] An outside read of the record format before B. Once somebody has saved a
         code, the format can never change.
 - [ ] **B. Save a recovery code.** Turns on the switch of step A, also where the
       browser opens its database (so far that learns it from the first frame). The screen in the web app and in the shared
       Flutter package, sealing, confirmation by the server that decides, the code
-      in a passkey, warnings about a conflict. Ships in a release after A. From
+      in a passkey, warnings about a conflict, a fresh checkpoint in Cloud Vault. The
+      account service keeps the log of an account and decides which one came first. That
+      is not in A: we run that service ourselves and can change it at any time, and the
+      review can still change the format. Ships in a release after A. From
       here on people are protected, even though they cannot replace a key yet.
 - [ ] **C. Replace a key.** The new secret format, the replacement screen, other
-      devices that carry on, a browser that sends its own log before `AUTH`, an
+      devices that carry on, unpairing devices when a key is replaced, a browser that sends its own log before `AUTH`, an
       invite that brings the log of who made it (`accept_invite_at_server` has no
       store to look it up in), v3 certificates in `verifyGenesisCert` (TypeScript
       refuses them now, because it cannot check the key), Cloud Vault keys wrapped again, invites and calendar
-      feeds signed again. Ships switched off and is turned on one release later,
+      feeds signed again. The check in the integration proxy must be live before this is
+      switched on. Ships switched off and is turned on one release later,
       as with `atomic:slot:` ids, so that servers in use can check the result.
 - [ ] **D. Hash-based ids for new agents, hybrid commits, the Ed25519 cutoff.**
       Steps 3 and 4 of the post-quantum plan. Not worked out here.
