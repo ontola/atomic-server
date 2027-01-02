@@ -2094,8 +2094,8 @@ msgid "Loading…"
 msgstr "Laden…"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
-msgstr "Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg."
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team, with your app version and platform. Please leave out private content."
+msgstr "Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan naar het Atomic-team, samen met je appversie en platform. Laat privégegevens weg."
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Thank you. Your feedback has been received."
@@ -2455,8 +2455,8 @@ msgid "Block"
 msgstr "Blokkeren"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send."
-msgstr "De tekst hieronder gaat via Sentry naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt."
+msgid "The text below goes to the Atomic team with your app version and platform, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "De tekst hieronder gaat met je appversie en platform naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt."
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Thank you. Your report has been sent."
@@ -2520,8 +2520,8 @@ msgid "Report AI chat"
 msgstr "AI-chat melden"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
-msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
-msgstr "Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres via Sentry met het Atomic-team. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt."
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team, along with your app version and platform. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres met het Atomic-team, samen met je appversie en platform. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt."
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Thank you. Your AI chat report has been sent."

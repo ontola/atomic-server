@@ -12,7 +12,8 @@ test('AI chats panel starts empty and reopens a saved chat without page navigati
   const reports: string[] = [];
   await page.route('https://example.com/api/123/envelope/**', route => {
     const body = route.request().postData() ?? '';
-    if (body.includes('"type":"feedback"')) reports.push(body);
+    // Sent as an ordinary event with a `feedback` tag.
+    if (/"tags":\{[^}]*"feedback":/.test(body)) reports.push(body);
 
     return route.fulfill({
       status: 200,

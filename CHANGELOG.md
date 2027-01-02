@@ -33,6 +33,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: signing in shows one step at a time. First your email address or your browser, with another device (QR code) and your secret key under "More options". The browser opens right away, and the app tells you when it could not. You can now also sign in with the code from an email where you link your account on the Sync page.
 - Flutter app: your account at the top of the Sync page is one list, with your secret key and signing out in it. Tap your name to edit your profile.
 - Flutter app: after signing in on a new device, your drives come back from Cloud Vault. Before, the app only looked for them on your other devices and on servers, and stopped at "Couldn't reach your devices" when none was on. Your other drives, and files, wait for wifi unless you turned that setting off.
+- Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event, so if you set `SENTRY_DSN_BROWSER` on your own server, it shows up between your issues instead of under User Feedback.
 - Flutter app: Cloud Vault can be turned on right after you made an account in the app. It said "This account belongs to another identity".
 
 ## [v0.42.7] - 2026-12-30
