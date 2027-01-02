@@ -1467,7 +1467,7 @@ function titleOf(subject, property) {
 export const store = {
   files: {
     upload: file => send('uploadFile', { file }),
-    read: subject => send('readFile', { subject }),
+    read: file => send('readFile', { subject: subjectOf(file) }),
     /**
      * Downloads a public https URL into a new File under `parent` (the app
      * when left out). The drive's node fetches it; resolves to `{ subject }`.
@@ -1565,8 +1565,10 @@ export const store = {
     return own;
   },
 
-  async getResource(subject) {
-    const { props, title, ...result } = await send('get', { subject });
+  async getResource(of) {
+    const { props, title, ...result } = await send('get', {
+      subject: subjectOf(of),
+    });
     const [resource] = await readable([
       makeResource(result.subject, props, title),
     ]);
@@ -1784,7 +1786,9 @@ export const store = {
    * into it on every notification will keep going. Guard on what actually
    * changed, or write somewhere you are not watching.
    */
-  subscribe(subject, handler) {
+  subscribe(of, handler) {
+    const subject = subjectOf(of);
+
     const listener = data => {
       if (
         data?.type === 'atomic.view.change' &&

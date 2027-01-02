@@ -9,6 +9,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
 - Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
 - A local model hears why Ollama broke off its answer. In the built app that message arrived empty.
+- Apps: `store.getResource`, `store.subscribe` and `store.files.read` take a whole row too, where they wanted its subject.
 - The assistant understands the whole id of a resource with a `#` in front of it, without `atomic:`.
 - `@tomic/lib`: `expandSubject` and `tryExpandRef` take a whole subject with a `#` in front of it.
 - Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
