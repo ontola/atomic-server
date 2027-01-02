@@ -107,12 +107,13 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/ios-signing"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
-      # Reports and feedback go to the Sentry project of the web and desktop
-      # apps (the DSN is public, as in tauri-release.yml).
+      # Reports and feedback go to our own GlitchTip (speaks the Sentry protocol),
+      # the project of the web and desktop apps (the DSN is public, as in
+      # tauri-release.yml).
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter
-        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432
+        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://71f68882033f4f7b81f13f38e16c4962@monitor.ontola.io/5
       - uses: actions/upload-artifact@v4
         if: steps.signing.outcome == 'success'
         with:

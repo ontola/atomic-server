@@ -119,8 +119,8 @@ void main() {
     final both = state.plus(const {'pictures': 1});
     expect((both.lastError, both.devicesOnly), ('No answer', true));
     expect(state, isNot(const BackgroundState(lastError: 'No answer')));
-    expect(state.withoutError, BackgroundState.idle);
-    expect(both.withoutError, _busy({'pictures': 1}));
+    expect(state.adjusted(error: false), BackgroundState.idle);
+    expect(both.adjusted(error: false), _busy({'pictures': 1}));
   });
 
   testWidgets('an error with nothing running shows a static amber icon',

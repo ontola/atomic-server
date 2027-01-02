@@ -123,6 +123,13 @@ jobs:
               manifest.write_text(source)
           PYTHON
 
+      # Also before publishing, for the same reason: a new project does not get
+      # our Cargo.lock, and atomic_lib 0.42.6 did not compile without it.
+      # Older tags, when a release is resumed by hand, lack the script.
+      - name: atomic_lib must compile in a new project
+        if: hashFiles('scripts/check-fresh-crate.sh') != ''
+        run: scripts/check-fresh-crate.sh
+
       # Publish directly: katyo/publish-crates@v1 runs cargo update between
       # crates, replacing the dependency graph that passed CI. Retain the lock
       # and skip existing versions so a partial release can safely resume.

@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/react';
 import { StoreEvents, type Store } from '@tomic/react';
+import { isFeedbackEvent } from './feedback';
 import { scrubbingOptions } from './sentryScrub';
 
 /**
@@ -107,7 +108,7 @@ export function countRepeatedEvents(
   const counts = new Map<string, number>();
 
   return event => {
-    if (event.tags?.[REPEAT_SUMMARY_TAG]) return;
+    if (event.tags?.[REPEAT_SUMMARY_TAG] || isFeedbackEvent(event)) return;
 
     const key = eventKey(event);
 

@@ -303,6 +303,17 @@ describe('Repeated event counter', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it('does not count feedback', () => {
+    const report = vi.fn();
+    const count = countRepeatedEvents(report);
+
+    for (let i = 0; i < 20; i++) {
+      count({ message: 'It broke', tags: { feedback: 'sidebar' } });
+    }
+
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it('stops tracking new errors past its bound', () => {
     const report = vi.fn();
     const count = countRepeatedEvents(report);

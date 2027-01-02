@@ -246,7 +246,8 @@ which every later build shares.
 
 ### Error reporting in official packages
 
-The release workflow enables Sentry for the embedded WebView on every platform.
+The release workflow enables the Sentry SDK for the embedded WebView on every
+platform. It reports to our own GlitchTip server, which speaks the Sentry protocol.
 Tag builds use `production`; manual workflow builds
 use `staging`. Reports carry the app version and source commit. JavaScript/React
 errors and sidebar feedback are covered; native process crashes are not covered

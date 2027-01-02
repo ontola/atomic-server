@@ -6,7 +6,8 @@ import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_chat_store/atomic_chat_store.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AtomicAiUsageTotal, chosenAgentName;
-import 'package:flutter/foundation.dart' show Listenable, debugPrint;
+import 'package:flutter/foundation.dart'
+    show Listenable, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
 
@@ -205,7 +206,11 @@ class AtomicAssistantApi extends StoreAssistantApi {
     final dsn = parseSentryDsn(_sentryDsn);
     if (dsn == null) throw StateError('Feedback is not set up in this build');
     return postSentryFeedback(dsn,
-        message: message, email: email, source: 'flutter-$source');
+        message: message,
+        email: email,
+        source: 'flutter-$source',
+        appVersion: AtomicClient.deviceInfoJson()['version'] as String?,
+        os: kIsWeb ? 'web' : defaultTargetPlatform.name);
   }
 
   @override
