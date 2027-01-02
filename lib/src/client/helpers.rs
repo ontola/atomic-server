@@ -1957,6 +1957,7 @@ mod content_type_tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let url = format!("http://127.0.0.1:{port}/drive/x");
+        crate::client::install_default_crypto_provider();
         let err = super::fetch_body_with_client(
             &reqwest::Client::new(),
             &url,

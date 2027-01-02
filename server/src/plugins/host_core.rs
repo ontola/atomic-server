@@ -730,6 +730,7 @@ impl HostCore {
         effect: &str,
     ) -> Result<FetchResponse, String> {
         let authorized = self.authorize(request, effect)?;
+        atomic_lib::client::install_default_crypto_provider();
         #[allow(clippy::disallowed_methods)]
         // addresses are checked by egress::checked_addresses and pinned below,
         // except for the origin the operator configured
