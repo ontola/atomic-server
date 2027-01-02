@@ -19,6 +19,8 @@ import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../atomic/removed_drives.dart';
 import '../atomic/session.dart';
+import '../atomic/vault_backup_host.dart';
+import '../atomic/watch_offer.dart';
 import '../screens/ai_settings_screen.dart';
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
 import 'fake_ai.dart';
@@ -35,7 +37,12 @@ const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 /// whoever is signed in now, so what still runs for an account that was left
 /// (an answer, a page handing over its edits) can write nothing any more.
 class AtomicAssistantApi extends StoreAssistantApi {
-  AtomicAssistantApi() : super(store: AtomicStore.defaultStore);
+  AtomicAssistantApi({WatchOffer? watchOffer})
+      : _watchOffer = watchOffer ?? WatchOffer(),
+        super(store: AtomicStore.defaultStore);
+
+  final WatchOffer _watchOffer;
+  VaultBackupHost get _vault => VaultBackupHost.instance;
 
   final Object _account = AtomicClient.account;
 
@@ -244,7 +251,29 @@ class AtomicAssistantApi extends StoreAssistantApi {
             return jsonEncode(await newDriveServers());
           case 'putDriveOnServer':
             final args = jsonDecode(argsJson) as List;
-            await putDriveOnServer(args[0] as String, args[1] as String);
+            final drive = args[0] as String;
+            // Its server keeps it, so it does not also go to Cloud Vault.
+            await _vault.driveMade(drive, here: false);
+            try {
+              await putDriveOnServer(drive, args[1] as String);
+            } catch (_) {
+              unawaited(_vault.driveMade(drive));
+              rethrow;
+            }
+            return 'true';
+          // A page that makes a drive: the new drive page, the Welcome drive, an
+          // assistant's tool.
+          case 'applyCommit':
+            final answer = await super.embedCall(method, argsJson);
+            unawaited(_vault.commitMade(argsJson));
+            return answer;
+          // The line on My tasks that offers the watch app.
+          case 'watchNeedsApp':
+            return jsonEncode(await _watchOffer.showsLine());
+          case 'openStoreOnWatch':
+            return jsonEncode(await _watchOffer.openStore());
+          case 'hideWatchOffer':
+            await _watchOffer.hide();
             return 'true';
           default:
             return super.embedCall(method, argsJson);

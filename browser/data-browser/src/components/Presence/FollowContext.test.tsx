@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   hostMeetingEnded: vi.fn(),
   sendChatMessage: vi.fn(async () => undefined),
   patchLocal: vi.fn(),
+  save: vi.fn(async () => undefined),
   subject: 'did:ad:here' as string | undefined,
 }));
 
@@ -46,7 +47,7 @@ vi.mock('@tomic/react', async importOriginal => ({
     getResource: async () => ({
       get: () => undefined,
       set: async () => {},
-      save: async () => {},
+      save: () => state.save(),
       title: 'T',
     }),
     newResource: async () => ({
@@ -229,5 +230,27 @@ it('on the web: starting a meeting stays in the tab, the app is not told', async
   expect(state.hostMeetingStarted).not.toHaveBeenCalled();
   expect(sessionStorage.getItem('atomic.activeMeeting:did:ad:drive')).toBe(
     'did:ad:meeting',
+  );
+});
+
+it('dates the start line at the start, also when saving is slow', async () => {
+  mount();
+  // Each save takes a second; a recording can start in the meantime.
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  state.save.mockImplementation(async () => {
+    now.mockReturnValue(Date.now() + 1000);
+
+    return undefined;
+  });
+
+  await act(async () => {
+    await probe.follow.startMeeting(undefined, 'did:ad:meeting');
+  });
+  now.mockRestore();
+  state.save.mockImplementation(async () => undefined);
+
+  expect(state.sendChatMessage).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ text: 'Started the meeting.', at: 1000 }),
   );
 });

@@ -1,0 +1,6 @@
+<resources>
+    <!-- How the phone app sees that this watch has the app (WearSyncPlugin.kt). -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>atomic_tasks_watch</item>
+    </string-array>
+</resources>

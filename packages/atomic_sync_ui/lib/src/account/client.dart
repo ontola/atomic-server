@@ -16,6 +16,12 @@ class AtomicBotCheckRequired extends StateError {
   AtomicBotCheckRequired(super.message);
 }
 
+/// No answer from the provider: a lost connection or a timeout. A [StateError]
+/// with a sentence fit to show.
+class AtomicProviderUnreachable extends StateError {
+  AtomicProviderUnreachable(super.message);
+}
+
 /// The code in the sign-in email expired, was used or was guessed wrong too
 /// often: only a new email helps. The link in the old one may still work. A
 /// [StateError] with a sentence fit to show.
@@ -30,6 +36,12 @@ class AtomicEmailCodeRequest {
   const AtomicEmailCodeRequest._(this._secret);
   final String _secret;
 }
+
+/// An identity that can prove itself: [sign] signs a message as [subject].
+typedef AtomicAgentSigner = ({
+  String subject,
+  Future<String> Function(String message) sign
+});
 
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
@@ -102,6 +114,7 @@ class AtomicAccountClient {
   void forgetSession() {
     _token = null;
     _cookie = null;
+    _handedBack = null;
   }
 
   /// An agent as the portal names it. An older secret spells its agent as a
@@ -198,8 +211,16 @@ class AtomicAccountClient {
   /// As [requestEmailSignIn], with a 6-digit code next to the link, for an app
   /// that has a field to type it in ([loginWithEmailCode]). Null when this
   /// portal mails no codes: then the email has only the link.
-  Future<AtomicEmailCodeRequest?> requestEmailCode(String email) async {
-    final answer = await _requestEmail({'email': email.trim(), 'code': true});
+  ///
+  /// With [agent] the account signs in as that identity too, as
+  /// [signUpWithAgent] arranges it.
+  Future<AtomicEmailCodeRequest?> requestEmailCode(String email,
+      {AtomicAgentSigner? agent}) async {
+    final answer = await _requestEmail({
+      'email': email.trim(),
+      'code': true,
+      if (agent != null) 'agent': await _agentProof(agent),
+    });
     Object? request;
     try {
       final json = jsonDecode(answer);
@@ -261,26 +282,10 @@ class AtomicAccountClient {
   /// null. Throws a [StateError] with the portal's own words when it refuses.
   Future<String?> signUpWithAgent(String email, String agentSubject,
       Future<String> Function(String message) sign) async {
-    final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false,
-        body: {'agent_subject': _agentName(agentSubject)});
-    final challenge = _decode(issued.body);
-    if (issued.statusCode != 200 ||
-        challenge is! Map ||
-        challenge['nonce'] is! String ||
-        challenge['challenge'] is! String) {
-      throw StateError(_errorOf(issued) ?? 'Could not start the sign-up');
-    }
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final signature = await sign('${challenge['challenge']} $timestamp');
     final response =
         await _request('POST', 'signup', authenticated: false, body: {
       'email': email.trim(),
-      'agent': {
-        'nonce': challenge['nonce'],
-        'timestamp': timestamp,
-        'signature': signature,
-      },
+      'agent': await _agentProof((subject: agentSubject, sign: sign)),
     });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _signupRefusal(response, 'Could not create the account');
@@ -289,6 +294,26 @@ class AtomicAccountClient {
     return json is Map && json['magic_link'] is String
         ? json['magic_link'] as String
         : null;
+  }
+
+  /// Proves to the portal that [agent] asks, by signing its challenge.
+  Future<Map<String, dynamic>> _agentProof(AtomicAgentSigner agent) async {
+    final issued = await _request('POST', 'auth/agent/challenge',
+        authenticated: false,
+        body: {'agent_subject': _agentName(agent.subject)});
+    final challenge = _decode(issued.body);
+    if (issued.statusCode != 200 ||
+        challenge is! Map ||
+        challenge['nonce'] is! String ||
+        challenge['challenge'] is! String) {
+      throw StateError(_errorOf(issued) ?? 'Could not start the sign-up');
+    }
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'nonce': challenge['nonce'],
+      'timestamp': timestamp,
+      'signature': await agent.sign('${challenge['challenge']} $timestamp'),
+    };
   }
 
   StateError _signupRefusal(http.Response response, String fallback) {
@@ -336,7 +361,7 @@ class AtomicAccountClient {
           .timeout(timeout);
     } catch (e) {
       // Network exceptions can contain the polling URL, including device_code.
-      throw StateError(unreachable(e));
+      throw AtomicProviderUnreachable(unreachable(e));
     }
   }
 
@@ -413,6 +438,11 @@ class AtomicAccountClient {
     _handedBack = null;
     return identity;
   }
+
+  /// [recoverIdentity], kept for [takeHandedBackIdentity]: after a sign-in
+  /// that gives only a session, such as [loginWithEmailCode].
+  Future<void> recoverForHandback() async =>
+      _handedBack = await recoverIdentity();
 
   Future<AtomicLinkProgress> pollLink(AtomicDeviceLink request) async {
     if (request.origin != origin) {

@@ -6,6 +6,7 @@ import {
   useCanWrite,
   Client,
   useStore,
+  commits,
   core,
 } from '@tomic/react';
 import { FaCaretDown, FaCaretRight } from 'react-icons/fa6';
@@ -159,6 +160,8 @@ export function ResourceForm({
         propIsNotRenderedYet &&
         isEssential &&
         !isNeverEditableProp(prop) &&
+        // Signed when the resource is made: another date is not kept.
+        prop !== commits.properties.createdAt &&
         isShown(prop)
       );
     });

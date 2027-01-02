@@ -34,7 +34,9 @@ concurrency:
 #
 # Flow:
 #   1. Pick runner — control job selects the heavy CI runner
-#   2. Main (Mancave) XOR Main (GitHub) — one path, not failure-failover
+#   2. Main (Mancave) XOR Main (GitHub) — one path, not failure-failover.
+#      A full Mancave run builds the browser tests there and runs them on free
+#      GitHub-hosted machines; see main-ci.yml.
 #   3. Main — aggregator for the required status check
 #
 # Trusted heavy CI defaults to Mancave so its Dagger cache stays warm. The
@@ -78,7 +80,7 @@ jobs:
       saas_relevant: ${{ steps.saas.outputs.relevant }}
     steps:
       # Light PR gate: unit tests, lint, builds and the @smoke + @signin Playwright subset.
-      # The full suite (~2h) runs where a regression must not slip through:
+      # The full suite runs where a regression must not slip through:
       # develop, v* tags and the TrekMeester batch branches. A dispatch input
       # other than `auto` overrides the choice by ref. Anything unexpected falls
       # back to full, so a typo cannot shrink a release gate.
@@ -180,7 +182,7 @@ jobs:
     needs: pick
     if: needs.pick.outputs.host == 'mancave'
     uses: ./.github/workflows/main-ci.yml
-    # Read the merged PR, its full CI job and its environment receipt.
+    # Read the merged PR, its full CI jobs and its environment receipt.
     permissions:
       actions: read
       pull-requests: read
@@ -422,6 +424,9 @@ jobs:
             echo "atomic-saas no longer builds against this commit — fix it there on a branch with this name, or here."
             exit 1
           fi
+          # A called workflow succeeds only when none of its jobs failed, so this
+          # covers the browser tests: `browser-result` in main-ci.yml always runs
+          # in a split run and fails unless every test ran and passed.
           if [ "$host" = "mancave" ] && [ "$m" = "success" ]; then
             exit 0
           fi

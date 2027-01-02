@@ -430,12 +430,12 @@ export function FollowProvider({
         | number
         | undefined;
 
+      // The meeting page offers "Listen" as soon as this is set, so a recording
+      // can start while the saves below are still running.
+      const now = Date.now();
+
       if (!startedAt) {
-        await meeting.set(
-          dataBrowser.properties.meetingStartedAt,
-          Date.now(),
-          false,
-        );
+        await meeting.set(dataBrowser.properties.meetingStartedAt, now, false);
         await meeting.set(
           dataBrowser.properties.meetingLeader,
           agentSubject,
@@ -476,6 +476,7 @@ export function FollowProvider({
         const startMessage = sendChatMessage(store, {
           parent: subject,
           text: /* @wc-ignore */ 'Started the meeting.',
+          at: now,
           extraClasses: [dataBrowser.classes.followEvent],
         }).catch(() => undefined);
         meetingNarrationRef.current = startMessage;

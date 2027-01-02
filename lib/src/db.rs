@@ -5945,6 +5945,33 @@ impl Db {
         Ok(())
     }
 
+    /// A row stored before the certificate's date always won is filed under
+    /// the `createdAt` an app wrote, while `old`, as read, already has the date
+    /// of the certificate. Take it out of where the stored row put it.
+    fn unindex_overruled_date(
+        &self,
+        old: &Resource,
+        new: &Resource,
+        transaction: &mut Transaction,
+    ) -> AtomicResult<()> {
+        let Ok(stored) = self.get_resource_shallow(old.get_subject()) else {
+            return Ok(());
+        };
+        let Ok(date) = stored.get(urls::CREATED_AT) else {
+            return Ok(());
+        };
+        if old.get(urls::CREATED_AT).ok() == Some(date) {
+            return Ok(());
+        }
+        let atom = Atom::new(
+            stored.get_subject().clone(),
+            urls::CREATED_AT.into(),
+            date.clone(),
+        );
+        self.remove_atom_from_index(&atom, &stored, transaction)?;
+        query_index::refile_sort_order_entries(self, &stored, new, transaction)
+    }
+
     /// Recursively removes a resource and its children from the database.
     /// `removed` collects every deleted subject so the caller can tombstone
     /// and announce them after the transaction is applied — nothing is sent on
@@ -6469,6 +6496,9 @@ impl Db {
                 }
             }
             if let Some(new) = &commit_response.resource_new {
+                if let Some(old) = &commit_response.resource_old {
+                    store.unindex_overruled_date(old, new, &mut transaction)?;
+                }
                 for atom in &commit_response.add_atoms {
                     store
                         .add_atom_to_index(atom, new, &mut transaction)

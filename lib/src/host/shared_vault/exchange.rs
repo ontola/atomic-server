@@ -5,7 +5,7 @@
 //! [`CHANNEL`]. Nothing of this passes through the account service or the
 //! bucket, except the finished envelope.
 
-use super::client::{self, Hello, Invitation, Transport};
+use super::client::{self, Hello, Invitation, Roster, Transport};
 use super::{same_agent, Acceptance, Enrollment, Pairing};
 use crate::db::Db;
 use crate::errors::AtomicResult;
@@ -49,6 +49,8 @@ enum Message {
     Own,
     Grant(Pairing),
     Accept(Acceptance),
+    /// To another device of the owner, once the new key is in place.
+    Roster(Roster),
     Done,
     /// The reason the other side stopped, for the person.
     Failed(String),
@@ -115,6 +117,7 @@ async fn invite_inner(
     .await;
     let mut writers: Vec<Enrollment> = Vec::new();
     let mut from: Vec<&dyn Pipe> = Vec::new();
+    let mut own: Vec<&dyn Pipe> = Vec::new();
     let mut problem = None;
     for (pipe, answer) in pipes.iter().zip(answers) {
         match answer {
@@ -127,7 +130,7 @@ async fn invite_inner(
                     from.push(*pipe);
                 }
             }
-            Ok(Message::Own) => {}
+            Ok(Message::Own) => own.push(*pipe),
             Ok(_) => problem = Some("Unexpected answer from the other device".into()),
             Err(e) => problem = Some(e),
         }
@@ -169,6 +172,13 @@ async fn invite_inner(
     .into_iter()
     .collect::<AtomicResult<Vec<_>>>()?;
     offer.finish(db, http, replies).await?;
+    // The new key is in place, so nothing of this fails the pairing. A device
+    // that misses it syncs all the same. It cannot tell who takes part, so it
+    // leaves former writers to this one.
+    if let (false, Ok(roster)) = (own.is_empty(), Roster::read(db, drive)) {
+        let roster = Message::Roster(roster);
+        join_all(own.iter().map(|pipe| say(*pipe, &roster))).await;
+    }
     Ok(agents)
 }
 
@@ -203,7 +213,13 @@ async fn answer_inner(
     if same_agent(&me, &hello.owner) {
         client::enroll_own(db, &hello)?;
         say(pipe, &Message::Own).await?;
-        return match hear(pipe).await? {
+        let mut message = hear(pipe).await?;
+        if let Message::Roster(roster) = message {
+            let drive = Subject::from_raw(&hello.drive, None);
+            roster.keep(db, &drive).await?;
+            message = hear(pipe).await?;
+        }
+        return match message {
             Message::Done => Ok(hello.drive),
             _ => Err("Unexpected end of the pairing".into()),
         };
@@ -226,8 +242,12 @@ async fn answer_inner(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::host::shared_vault::client::{tests::family, Auth, HttpTransport};
+    use crate::host::shared_vault::client::{
+        tests::{copy, family, Account, Family},
+        Auth, HttpTransport,
+    };
     use crate::host::shared_vault::{Session, StoredKey};
+    use crate::invite_token::grant_rights;
     use tokio::sync::{mpsc, Mutex};
 
     struct Wire(
@@ -249,6 +269,27 @@ pub(crate) mod tests {
         async fn recv(&self) -> AtomicResult<Option<Vec<u8>>> {
             Ok(self.1.lock().await.recv().await)
         }
+    }
+
+    /// The owner's phone pairs Bob's, with other devices of the owner there.
+    pub(crate) async fn pair_all(f: &Family, own: &[(&Db, &Account)]) -> AtomicResult<()> {
+        let owner = f.a.get_default_agent()?.subject.to_string();
+        let (to_b, b) = wires();
+        let ends: Vec<_> = own.iter().map(|_| wires()).collect();
+        let mut pipes: Vec<&dyn Pipe> = vec![&to_b];
+        pipes.extend(ends.iter().map(|(near, _)| near as &dyn Pipe));
+        let theirs = own
+            .iter()
+            .zip(&ends)
+            .map(|((db, http), (_, far))| answer(db, *http, &owner, far));
+        let (asked, answered, others) = tokio::join!(
+            invite(&f.a, &f.phone_a, &f.drive, &pipes, false),
+            answer(&f.b, &f.phone_b, &owner, &b),
+            join_all(theirs)
+        );
+        asked?;
+        answered?;
+        others.into_iter().try_for_each(|other| other.map(|_| ()))
     }
 
     #[tokio::test]
@@ -345,31 +386,43 @@ pub(crate) mod tests {
         HttpTransport::new(origin, Auth::Cookie(cookie.into())).unwrap()
     }
 
+    /// The two phones of [`family`], each with an account at the service named
+    /// by `ATOMIC_VAULT_E2E_ORIGIN`.
+    async fn real_family(name: &str) -> (Family, HttpTransport, HttpTransport) {
+        let origin = std::env::var("ATOMIC_VAULT_E2E_ORIGIN").unwrap();
+        let f = family(name).await.unwrap();
+        let alice = f.a.get_default_agent().unwrap();
+        let run = format!("{name}-{}", crate::utils::now()).replace('_', "-");
+        let phone_a = account(&origin, &format!("alice-{run}@example.com"), &alice).await;
+        let phone_b = account(&origin, &format!("bob-{run}@example.com"), &f.bob).await;
+        (f, phone_a, phone_b)
+    }
+
+    async fn real_pair(
+        f: &Family,
+        phone_a: &HttpTransport,
+        phone_b: &HttpTransport,
+    ) -> AtomicResult<()> {
+        let (left, right) = wires();
+        let owner = f.a.get_default_agent()?.subject.to_string();
+        let pipes: &[&dyn Pipe] = &[&left];
+        let (asked, answered) = tokio::join!(
+            invite(&f.a, phone_a, &f.drive, pipes, false),
+            answer(&f.b, phone_b, &owner, &right)
+        );
+        assert_eq!(asked?, [f.bob.subject.to_string()]);
+        assert_eq!(answered?, f.drive.to_string());
+        Ok(())
+    }
+
     /// Against a running account service with development magic links and an
     /// S3 bucket: `ATOMIC_VAULT_E2E_ORIGIN=http://localhost:49237 cargo test
     /// -p atomic_lib --features db-redb,iroh --lib real_service -- --ignored`.
     #[tokio::test]
     #[ignore = "needs a local account service"]
     async fn two_phones_share_through_a_real_service() -> AtomicResult<()> {
-        let origin = std::env::var("ATOMIC_VAULT_E2E_ORIGIN").unwrap();
-        let f = family("vault_e2e").await?;
-        let alice = f.a.get_default_agent()?;
-        let run = crate::utils::now();
-        let phone_a = account(&origin, &format!("alice-{run}@example.com"), &alice).await;
-        let phone_b = account(&origin, &format!("bob-{run}@example.com"), &f.bob).await;
-        let pair = async |replace| -> AtomicResult<()> {
-            let (left, right) = wires();
-            let owner = alice.subject.to_string();
-            let pipes: &[&dyn Pipe] = &[&left];
-            let (asked, answered) = tokio::join!(
-                invite(&f.a, &phone_a, &f.drive, pipes, replace),
-                answer(&f.b, &phone_b, &owner, &right)
-            );
-            assert_eq!(asked?, [f.bob.subject.to_string()]);
-            assert_eq!(answered?, f.drive.to_string());
-            Ok(())
-        };
-        pair(false).await?;
+        let (f, phone_a, phone_b) = real_family("vault_e2e").await;
+        real_pair(&f, &phone_a, &phone_b).await?;
 
         f.log(&f.a, "feeding").await?;
         let first = client::sync(&f.a, &phone_a, &f.drive, true).await?;
@@ -393,7 +446,7 @@ pub(crate) mod tests {
 
         // A new pairing rotates the key; earlier entries stay readable.
         // The owner goes first under a new key, also without news.
-        pair(false).await?;
+        real_pair(&f, &phone_a, &phone_b).await?;
         f.log(&f.b, "bath").await?;
         assert!(client::sync(&f.b, &phone_b, &f.drive, true).await.is_err());
         assert!(client::sync(&f.a, &phone_a, &f.drive, true).await?.uploaded);
@@ -403,6 +456,81 @@ pub(crate) mod tests {
             f.entries(&f.a).await?,
             ["bath", "diaper", "feeding", "sleep"]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a local account service"]
+    async fn a_writer_is_cut_off_at_a_real_service() -> AtomicResult<()> {
+        let (f, phone_a, phone_b) = real_family("vault_e2e_cut").await;
+        real_pair(&f, &phone_a, &phone_b).await?;
+        let sync_a = async || client::sync(&f.a, &phone_a, &f.drive, true).await;
+        let sync_b = async || client::sync(&f.b, &phone_b, &f.drive, true).await;
+        sync_a().await?;
+        f.log(&f.b, "stored").await?;
+        sync_b().await?;
+        f.log(&f.b, "too late").await?;
+
+        f.revoke(&f.a).await?;
+        let bob = f.bob.subject.to_string();
+        assert_eq!(sync_a().await?.former_writers, std::slice::from_ref(&bob));
+        assert!(sync_b().await.is_err());
+        let vault = client::link(&f.a, &f.drive)?.unwrap().pseudonym;
+        for what in ["state", "key", "objects"] {
+            let path = format!("{vault}/{what}");
+            assert!(phone_b.api("GET", &path, None).await.is_err(), "{what}");
+        }
+        f.log(&f.a, "alone").await?;
+        sync_a().await?;
+        assert_eq!(f.entries(&f.a).await?, ["alone", "stored"]);
+
+        // The right comes back and they pair again.
+        grant_rights(&bob, f.drive.as_str(), true, &f.a).await?;
+        real_pair(&f, &phone_a, &phone_b).await?;
+        for _ in 0..2 {
+            sync_a().await?;
+            sync_b().await?;
+        }
+        for db in [&f.a, &f.b] {
+            assert_eq!(f.entries(db).await?, ["alone", "stored", "too late"]);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a local account service"]
+    async fn copied_databases_share_through_a_real_service() -> AtomicResult<()> {
+        let (f, phone_a, phone_b) = real_family("vault_e2e_copy").await;
+        real_pair(&f, &phone_a, &phone_b).await?;
+        client::sync(&f.a, &phone_a, &f.drive, true).await?;
+        f.log(&f.b, "start").await?;
+        client::sync(&f.b, &phone_b, &f.drive, true).await?;
+        client::sync(&f.a, &phone_a, &f.drive, true).await?;
+        let (copy_a, copy_b) = (copy(&f.a).await?, copy(&f.b).await?);
+        let devices = [
+            (&f.a, &phone_a),
+            (&copy_a, &phone_a),
+            (&f.b, &phone_b),
+            (&copy_b, &phone_b),
+        ];
+        let mut all = vec!["start".to_string()];
+        for round in 0..3 {
+            for (n, (db, phone)) in devices.iter().enumerate() {
+                let text = format!("{round} {n}");
+                f.log(db, &text).await?;
+                all.push(text);
+                client::sync(db, *phone, &f.drive, true).await?;
+            }
+        }
+        for _ in 0..2 {
+            for (db, phone) in devices {
+                client::sync(db, phone, &f.drive, true).await?;
+            }
+        }
+        all.sort();
+        for (n, (db, _)) in devices.iter().enumerate() {
+            assert_eq!(f.entries(db).await?, all, "device {n}");
+        }
         Ok(())
     }
 
@@ -427,10 +555,11 @@ pub(crate) mod tests {
         assert_eq!(f.entries(&f.a).await?, ["diaper", "feeding"]);
         assert!(f.sync_b(true).await.is_err());
         assert_eq!(f.entries(&f.b).await?, ["feeding"]);
-        // Not only the pin on Bob's phone: the new key does not open for him.
+        // Not only the service refuses: the new key does not open for Bob.
         let link = client::link(&f.a, &f.drive)?.unwrap();
         let path = format!("{}/key", link.pseudonym);
-        let key: StoredKey = serde_json::from_value(f.phone_b.api("GET", &path, None).await?)?;
+        let key: StoredKey = serde_json::from_value(f.phone_a.api("GET", &path, None).await?)?;
+        assert!(f.phone_b.api("GET", &path, None).await.is_err());
         let connect = |db| {
             let drive = f.drive.clone();
             let epoch = key.key_epoch;

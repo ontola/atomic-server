@@ -1,5 +1,6 @@
 package io.ontola.atomic.wear
 
+import android.app.AlertDialog
 import android.app.RemoteInput
 import android.content.Intent
 import android.graphics.Color
@@ -22,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.wear.input.RemoteInputIntentHelper
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
 
 /** All tasks. A tap on the circle is done, on the title opens the task, and a
@@ -90,6 +92,7 @@ class TasksActivity : Screen() {
             val tap = postponed?.takeIf { it.key == key }
             column.addView(if (tap == null) taskRow(item, key) else undoRow(tap), rowParams())
         }
+        column.addView(languageRow(), rowParams())
         if (ask) {
             ask = false
             speak()
@@ -121,8 +124,39 @@ class TasksActivity : Screen() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.add))
+        language?.let { intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
         // Not every watch has a recognizer, or lets another app open it.
         if (!opened(intent, SPOKEN)) type()
+    }
+
+    /** The language to speak in, null for the one of the watch. A watch in English
+     * does not know that its owner speaks Dutch. */
+    private var language: String?
+        get() = getPreferences(MODE_PRIVATE).getString(LANGUAGE, null)
+        set(tag) = getPreferences(MODE_PRIVATE).edit().putString(LANGUAGE, tag).apply()
+
+    private fun languageName(tag: String?): String {
+        if (tag == null) return getString(R.string.watchLanguage)
+        val locale = Locale.forLanguageTag(tag)
+        return locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
+    }
+
+    private fun languageRow() = TextView(this).apply {
+        text = captioned(getString(R.string.speakIn), languageName(language))
+        setTextColor(Look.title)
+        textSize = Look.TITLE_SP
+        minimumHeight = dp(48)
+        gravity = Gravity.CENTER
+        setPadding(dp(14), dp(6), dp(14), dp(6))
+        setOnClickListener {
+            AlertDialog.Builder(context)
+                .setSingleChoiceItems(LANGUAGES.map(::languageName).toTypedArray(), LANGUAGES.indexOf(language)) { dialog, at ->
+                    language = LANGUAGES[at]
+                    dialog.dismiss()
+                    show(shown)
+                }.show()
+        }
+        accessibilityDelegate = actions(emptyList()) {}
     }
 
     /** The system's own screen for text, with whatever keyboard the watch has. */
@@ -335,6 +369,9 @@ class TasksActivity : Screen() {
         const val ADD = "add"
         private const val UNDO_MS = 4000
         private const val TEXT = "text"
+        private const val LANGUAGE = "language"
+        /** Those the phone app is translated into. */
+        private val LANGUAGES = listOf(null, "en-US", "nl-NL", "de-DE", "es-ES", "fr-FR", "id-ID")
         internal const val SPOKEN = 1
         internal const val TYPED = 2
     }

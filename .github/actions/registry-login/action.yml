@@ -1,0 +1,33 @@
+name: Log in to the container registries
+description: >-
+  Gives this job its own Docker config with both registry logins. Run it before
+  the first Dagger step of a job; not needed on hosted runners that only pull
+  public images.
+inputs:
+  dockerhub-token:
+    description: Docker Hub token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Isolate Docker credentials for this job
+      shell: bash
+      run: |
+        # Persistent runners can have desktop-only credential helpers.
+        # Keep both registry logins and Dagger on one job-local config.
+        docker_config=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
+        echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
+    # Not for publishing; Dagger pulls `alpine` and the musl-cross images
+    # through the host docker config, and an anonymous Docker Hub pull is rate
+    # limited per IP; a box that runs CI all day exhausts that.
+    - name: Log in to Docker Hub
+      uses: docker/login-action@v3
+      with:
+        username: joepmeneer
+        password: ${{ inputs.dockerhub-token }}
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}

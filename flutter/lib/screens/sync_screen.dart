@@ -29,12 +29,14 @@ import 'package:atomic_chat/atomic_chat.dart'
 
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
+import '../atomic/atomic_client.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
 import '../atomic/network_meter.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
 import '../atomic/vault_backup_host.dart';
+import '../atomic/watch_offer.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -167,6 +169,10 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final ValueListenable<VaultBackup?>? vaultBackup;
 
+  /// The drives that will come from Cloud Vault; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultArrivals>? vaultArrivals;
+
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
   final Widget Function(String subject)? profilePage;
@@ -197,8 +203,13 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Future<void> Function(String address)? requestDeletion;
 
+  /// Finds a watch without the watch app; the app's own by default.
+  @visibleForTesting
+  final WatchOffer? watchOffer;
+
   const SyncScreen({
     super.key,
+    this.watchOffer,
     this.onDeviceDataRemoved,
     this.removeDeviceData,
     this.requestDeletion,
@@ -211,6 +222,7 @@ class SyncScreen extends StatefulWidget {
     this.loadModels,
     this.portalCookie,
     this.vaultBackup,
+    this.vaultArrivals,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -220,7 +232,7 @@ class SyncScreen extends StatefulWidget {
   State<SyncScreen> createState() => _SyncScreenState();
 }
 
-class _SyncScreenState extends State<SyncScreen> {
+class _SyncScreenState extends State<SyncScreen> with WidgetsBindingObserver {
   shared.Translate get t => shared.tOf(context);
 
   late final shared.AtomicSettingsBackend _backend =
@@ -229,18 +241,66 @@ class _SyncScreenState extends State<SyncScreen> {
   late bool _syncingDrives;
   late List<shared.DriveSyncStatus> _drives;
 
+  late final _arrivals =
+      widget.vaultArrivals ?? VaultBackupHost.instance.arrivals;
+
+  /// With where the ones that are not here yet come from.
+  List<shared.DriveSyncStatus> get _driveSync {
+    final (drives: coming, :onWifi) = _arrivals.value;
+    return [
+      for (final s in _drives)
+        s.state == shared.DriveSyncState.waiting &&
+                coming.contains(AtomicClient.driveKey(s.drive))
+            ? s.withSource(onWifi
+                ? shared.DriveSource.vaultOnWifi
+                : shared.DriveSource.vault)
+            : s,
+    ];
+  }
+
+  void _arrivalsChanged() => setState(() {});
+
   /// The Background activity row; null hides it.
   String? _work;
   bool _problem = false;
   Timer? _workTimer;
 
+  late final _watchOffer = widget.watchOffer ?? WatchOffer();
+  bool _watchNeedsApp = false;
+
+  /// Whether the Play Store opened on the watch; null before a tap.
+  bool? _watchOpened;
+
+  Future<void> _lookForWatch() async {
+    final needed = await _watchOffer.needsApp();
+    if (!mounted) return;
+    setState(() {
+      _watchNeedsApp = needed;
+      if (!needed) _watchOpened = null;
+    });
+  }
+
+  Future<void> _installOnWatch() async {
+    final opened = await _watchOffer.openStore();
+    if (mounted) setState(() => _watchOpened = opened);
+  }
+
+  /// The app may have been installed on the watch meanwhile.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _lookForWatch();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _lookForWatch();
     _activity.start();
     _syncingDrives = _activity.value.syncingDrives;
     _drives = _activity.value.drives;
     _activity.addListener(_syncChanged);
+    _arrivals.addListener(_arrivalsChanged);
     _workChanged();
   }
 
@@ -279,8 +339,10 @@ class _SyncScreenState extends State<SyncScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _workTimer?.cancel();
     _activity.removeListener(_syncChanged);
+    _arrivals.removeListener(_arrivalsChanged);
     _activity.stop();
     super.dispose();
   }
@@ -398,7 +460,7 @@ class _SyncScreenState extends State<SyncScreen> {
                 key: ValueKey(shell?.drive.value),
                 backend: _backend,
                 syncingDrives: _syncingDrives,
-                driveSync: _drives,
+                driveSync: _driveSync,
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),
@@ -468,6 +530,18 @@ class _SyncScreenState extends State<SyncScreen> {
                     if (_work case final work?)
                       _BackgroundActivityRow(work, problem: _problem),
                     if (BackgroundSync.supported) const BackgroundRows(),
+                    if (_watchNeedsApp)
+                      shared.SyncRow(
+                        key: const Key('install-on-watch'),
+                        icon: Icons.watch_outlined,
+                        title: t('Install on watch'),
+                        subtitle: switch (_watchOpened) {
+                          null => t('Tick off tasks on your watch'),
+                          true => t('Look at your watch to finish installing.'),
+                          false => t('That did not work: is your watch on?'),
+                        },
+                        onTap: _installOnWatch,
+                      ),
                   ],
                   loadExpanded: () async =>
                       (await SharedPreferences.getInstance())
@@ -649,16 +723,25 @@ class _AccountSectionState extends State<_AccountSection> {
       if (widget.linkAccount != null) {
         await widget.linkAccount!(context, portal);
       } else {
-        await showDialog<bool>(
+        final agent = await AccountStore.agentSigner();
+        if (!mounted) return;
+        await shared.showAtomicDialog<bool>(
           context: context,
           barrierDismissible: false,
           builder: (_) => shared.AtomicAccountLinkDialog(
+            agent: agent,
             client: shared.AtomicAccountClient(portal),
             deviceName: widget.info.deviceName.isEmpty
                 ? 'atomic.place'
                 : widget.info.deviceName,
             save: AccountStore.save,
-            openInBrowser: (url) => _openInBrowser(context, url),
+            // The dialog itself says that it did not open.
+            openInBrowser: (url) async {
+              if (!await launchUrl(url,
+                  mode: LaunchMode.externalApplication)) {
+                throw StateError('The browser did not open');
+              }
+            },
           ),
         );
       }

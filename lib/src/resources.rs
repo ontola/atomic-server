@@ -319,20 +319,17 @@ impl Resource {
     /// from the genesis change, normalised to milliseconds.
     fn materialize_genesis_metadata(doc: &crate::loro::AtomicLoroDoc, propvals: &mut PropVals) {
         // Prefer the inline genesis certificate — it's the authoritative,
-        // offline-verifiable source of creation facts. `createdBy`/`createdAt`/
-        // `parent`/`drive` are materialized from it (never clobbering a value
-        // already present). Legacy resources without a cert fall through to the
-        // oplog-derived path below.
+        // offline-verifiable source of creation facts. Its date always wins: a
+        // `createdAt` in the doc is whatever an app wrote. `createdBy` /
+        // `parent` / `drive` only fill a gap. Legacy resources without a cert
+        // fall through to the oplog-derived path below.
         if let Some(cert_val) = propvals.get(urls::GENESIS) {
             if let Ok(bytes) = crate::agents::decode_base64(&cert_val.to_string()) {
                 if let Ok(cert) = crate::genesis::GenesisCert::decode(&bytes) {
                     use crate::datatype::DataType;
-                    if cert.created_at > 0 && !propvals.contains_key(urls::CREATED_AT) {
-                        if let Ok(v) =
-                            Value::new(&cert.created_at.to_string(), &DataType::Timestamp)
-                        {
-                            propvals.insert(urls::CREATED_AT.into(), v);
-                        }
+                    // 0 is no date: every device derives the same private drive.
+                    if cert.created_at > 0 {
+                        propvals.insert(urls::CREATED_AT.into(), Value::Timestamp(cert.created_at));
                     }
                     if !propvals.contains_key(urls::CREATED_BY) {
                         if let Ok(v) = Value::new(&cert.signer_did(), &DataType::AtomicUrl) {
@@ -830,7 +827,8 @@ impl Resource {
     }
 
     /// Like [`Self::sign_pending`], for a new DID resource: signs a genesis
-    /// commit and sets this resource's subject to the `did:ad:` it derives.
+    /// commit, with the certificate that holds its maker and date, and sets
+    /// this resource's subject to the `did:ad:` it derives.
     pub async fn sign_genesis_pending(
         &mut self,
         agent: &crate::agents::Agent,
@@ -840,17 +838,9 @@ impl Resource {
         self.commit.set_subject(self.subject.clone());
         self.sync_loro_changes_to_commit_builder()?;
 
-        let mut builder = self.get_commit_builder().clone();
-        builder.is_genesis = true;
-        let mut commit = builder.sign(agent, store, self).await?;
-        let signature = commit
-            .signature
-            .as_ref()
-            .ok_or("No signature generated for genesis commit")?;
-        let did = Subject::from_raw(&crate::identifiers::resource_subject(signature), None);
-
-        self.subject = did.clone();
-        commit.subject = did;
+        let commit =
+            crate::Commit::create_did(self.get_commit_builder().clone(), agent, store).await?;
+        self.subject = commit.subject.clone();
 
         Ok(commit)
     }

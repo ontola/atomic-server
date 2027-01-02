@@ -12,7 +12,6 @@ import {
 } from '@testing-library/react';
 import {
   AtomicError,
-  commits,
   core,
   dataBrowser,
   Datatype,
@@ -164,7 +163,6 @@ async function setup() {
       isA: LOST,
       propVals: {
         [NAME]: name,
-        [commits.properties.createdAt]: Date.now(),
         ...values,
       },
     });

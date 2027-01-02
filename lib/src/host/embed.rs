@@ -1790,8 +1790,11 @@ mod tests {
     /// holds. The real one keeps its name and rights.
     #[tokio::test]
     async fn a_private_drive_made_in_the_page_gives_way() {
+        // One database each for every run: making one takes seconds on a busy
+        // machine. Each run is a new person, with a private drive of its own.
+        let store = Db::init_redb(None).await.unwrap();
+        let page = Db::init_redb(None).await.unwrap();
         for _ in 0..20 {
-            let store = Db::init_redb(None).await.unwrap();
             let bob = store.create_agent(Some("Bob")).await.unwrap();
             store.set_default_agent(bob.clone());
             let node = AtomicNode::from_db(store.clone());
@@ -1802,7 +1805,6 @@ mod tests {
             store.apply_commit(commit, &opts).await.unwrap();
             let real = store.get_resource(&home).await.unwrap();
 
-            let page = Db::init_redb(None).await.unwrap();
             let seed = crate::home_seed::home_seed(bob.subject.as_str()).unwrap();
             let remade = crate::home_seed::tests::home_from(&page, &bob, seed).await;
             let body = crate::client::commit_to_wire_json(&remade, &page)

@@ -1193,6 +1193,7 @@ create --class table --json \"{{\\\"name\\\":\\\"Chores\\\",\\\"classtype\\\":\\
             saved.get_subjects(&format!("{v}/assignees")),
             [grant.person.clone()]
         );
+        assert!(saved.get(urls::GENESIS).is_ok());
         assert!(saved.get(urls::CREATED_AT).is_ok());
         let ran = sh(
             &appstate,

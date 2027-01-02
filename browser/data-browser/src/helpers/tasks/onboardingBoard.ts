@@ -1,7 +1,6 @@
 import {
   canonicalizeScheme,
   CollectionBuilder,
-  commits,
   core,
   dataBrowser,
   preferencesSchema,
@@ -192,9 +191,9 @@ export async function installWelcomeTasks(
           // that line is gone.
           [name]: step.title,
           [body]: step.description,
-          // My tasks keeps this order.
-          [commits.properties.createdAt]: now + index,
         },
+        // My tasks keeps this order.
+        createdAt: now + index,
       }),
     ),
   );
@@ -279,7 +278,6 @@ async function createBoard(
         [body]: step.description,
         [assignees]: [agent],
         [status]: [taskSchema.tags.Todo],
-        [commits.properties.createdAt]: Date.now(),
       },
     });
     checkTarget();

@@ -207,6 +207,8 @@ export interface SendLogMessage {
   replyTo?: string;
   /** `FollowEvent` for a system line of a meeting. */
   kind?: string;
+  /** When it was sent, ms. Defaults to when it is written. */
+  at?: number;
   /** Pages of this chat the client already knows. */
   pages: string[];
   scope: string;
@@ -256,6 +258,7 @@ async function append(
     text,
     replyTo,
     kind,
+    at,
     pages,
     scope,
     onNewPage,
@@ -283,6 +286,7 @@ async function append(
     t: text,
     ...(replyTo && { r: replyTo }),
     ...(kind && { k: kind }),
+    ...(at !== undefined && { c: at }),
   };
 
   if (target) {
@@ -374,6 +378,11 @@ export interface SendEntryOptions {
   replyTo?: string;
   /** Marks a system line, for example a follow event in a meeting. */
   kind?: string;
+  /**
+   * When it happened, ms. Messages are listed by this time, so looking up the
+   * chat's pages or saving something first does not change their order.
+   */
+  at?: number;
 }
 
 /**
@@ -383,7 +392,7 @@ export interface SendEntryOptions {
  */
 export async function sendLogEntry(
   store: Store,
-  { parent, text, about, replyTo, kind }: SendEntryOptions,
+  { parent, text, about, replyTo, kind, at = Date.now() }: SendEntryOptions,
 ): Promise<string> {
   const property = about
     ? dataBrowser.properties.about
@@ -411,6 +420,7 @@ export async function sendLogEntry(
     text,
     replyTo,
     kind,
+    at,
     pages,
     scope,
   });

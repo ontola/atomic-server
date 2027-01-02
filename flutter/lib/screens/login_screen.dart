@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show Perf, normalizeServerUrl;
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackupException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:atomic_chat/atomic_chat.dart'
@@ -16,6 +18,7 @@ import '../atomic/atomic_client.dart';
 import '../atomic/drive_server.dart' show lacksDrive, oneSessionAtATime;
 import '../atomic/get_started.dart';
 import '../atomic/peer_sync_host.dart';
+import '../atomic/vault_backup_host.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
 import '../theme.dart';
@@ -79,6 +82,10 @@ class LoginScreen extends StatefulWidget {
   @visibleForTesting
   final Future<String?> Function(String? drive)? hostedServer;
 
+  /// Test seam: what restores the drive from Cloud Vault.
+  @visibleForTesting
+  final VaultBackupHost? vault;
+
   const LoginScreen(
       {super.key,
       required this.onLoggedIn,
@@ -93,7 +100,8 @@ class LoginScreen extends StatefulWidget {
       this.accounts,
       this.activate,
       this.driveHere,
-      this.hostedServer});
+      this.hostedServer,
+      this.vault});
 
   @override
   State<LoginScreen> createState() => LoginScreenState();
@@ -131,6 +139,9 @@ class LoginScreenState extends State<LoginScreen> {
   shared.AtomicEmailCodeRequest? _codeRequest;
   String? _codeError;
 
+  /// Signed in with the email, and getting the identity from the account.
+  bool _recovering = false;
+
   /// Another address, or signed in some other way: the code of the last email
   /// is not asked for anymore.
   void _forgetSentEmail() {
@@ -156,6 +167,11 @@ class LoginScreenState extends State<LoginScreen> {
 
   /// What the sync step is doing right now, while it is busy.
   String? _status;
+
+  /// How far the restore from Cloud Vault is (0..1); null when none is running.
+  double? _restored;
+
+  VaultBackupHost get _vault => widget.vault ?? VaultBackupHost.instance;
 
   /// What the server lookup did, for the error text.
   String _lookup = '';
@@ -236,6 +252,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
     } else {
       unawaited(PeerSyncHost.instance.stop());
+      unawaited(_vault.stop());
     }
     setState(() {
       _step = _home;
@@ -483,17 +500,33 @@ class LoginScreenState extends State<LoginScreen> {
       }
       if (left()) return;
       setState(() => _status = t('Looking for your devices…'));
-      final report = await AtomicClient.syncConnectivityNow();
-      if (left()) return;
+      // Both at once: no other device has to be on for a drive in Cloud Vault.
+      final fromVault =
+          wanted == null ? null : _restoreFromVault(wanted, left: left);
+      String devices;
+      try {
+        final report = await AtomicClient.syncConnectivityNow();
+        devices = report.imported > 0 || report.livePeers > 0
+            ? t('Synced, but your drive isn’t here yet. Try again.')
+            : report.message;
+      } catch (e) {
+        devices = '$e';
+      }
+      if (left() || await _finishIfHere()) return;
+      final problem = await fromVault;
+      if (left() || await _finishIfHere()) return;
 
-      if (await _finishIfHere()) return;
-
-      setState(() => _error = [
-            if (_lookup.isNotEmpty) _lookup,
-            report.imported > 0 || report.livePeers > 0
-                ? t('Synced, but your drive isn’t here yet. Try again.')
-                : report.message,
-          ].join('\n'));
+      final lookup = [if (_lookup.isNotEmpty) _lookup, devices].join('\n');
+      setState(() {
+        _error = lookup;
+        if (problem != null) {
+          _addressFailure = SyncFailure(
+            title: t('Couldn’t get your drive from Cloud Vault'),
+            summary: problem,
+            details: lookup.split('\n'),
+          );
+        }
+      });
     } catch (e) {
       if (!left() && _waiting != null) setState(() => _error = e.toString());
     } finally {
@@ -503,6 +536,28 @@ class LoginScreenState extends State<LoginScreen> {
           _status = null;
         });
       }
+    }
+  }
+
+  /// Gets [drive] from the account's backup, when it has one. Its arrival ends
+  /// the wait, while its files still come in. Returns what went wrong.
+  Future<String?> _restoreFromVault(String drive,
+      {required bool Function() left}) async {
+    void show(double? restored) {
+      if (!left()) setState(() => _restored = restored);
+    }
+
+    try {
+      await _vault.restore(drive,
+          onProgress: (done, total) => show(total == 0 ? 0 : done / total));
+      return null;
+    } catch (e) {
+      debugPrint('Restoring from Cloud Vault failed: $e');
+      return e is VaultBackupException
+          ? e.message
+          : t('Something went wrong.');
+    } finally {
+      show(null);
     }
   }
 
@@ -523,7 +578,7 @@ class LoginScreenState extends State<LoginScreen> {
 
   /// A new identity on this device, its personal drive and the Welcome drive,
   /// then straight into the app. No form and no secret to read first: the
-  /// secret is kept on the device, and Sync → Copy secret key gives it for
+  /// secret is kept on the device, and Sync → Secret key gives it for
   /// another device.
   Future<void> _getStarted() async {
     setState(() {
@@ -609,8 +664,7 @@ class LoginScreenState extends State<LoginScreen> {
     }
     setState(() {
       _busy = true;
-      _error = null;
-      _forgetSentEmail();
+      _error = _codeError = null;
     });
     final client = widget.accountClient?.call() ??
         shared.AtomicAccountClient(AccountStore.defaultPortal);
@@ -636,7 +690,10 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _busy = false);
     }
     // Only the portal's own page may mail this address: sign in there.
-    if (inBrowser && mounted) await _signInWithAccount(email: address);
+    if (inBrowser && mounted) {
+      _forgetSentEmail();
+      await _signInWithAccount(email: address);
+    }
   }
 
   /// The code from the email instead of its link: the same session, and the
@@ -706,15 +763,17 @@ class LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// "Sign in with atomic.place": the account sign-in (a code approved on a
-  /// device or in the browser), then the identity its backup holds, which
+  /// "Continue in your browser" or "Use another device": the account sign-in
+  /// (a code approved there), then the identity its backup holds, which
   /// signs the app in exactly like a pasted secret. With [email] the browser
   /// opens at the page that mails that address a sign-in link.
   Future<void> _signInWithAccount(
       {Future<shared.AtomicRecoveredIdentity> Function()? recover,
-      String? email}) async {
+      String? email,
+      shared.AtomicLinkStep step = shared.AtomicLinkStep.browser}) async {
     setState(() {
       _busy = true;
+      _recovering = recover != null;
       _error = null;
     });
     shared.AtomicRecoveredIdentity? identity;
@@ -722,11 +781,11 @@ class LoginScreenState extends State<LoginScreen> {
       identity = recover != null
           ? await recover()
           : await (widget.accountSignIn?.call(context) ??
-              _defaultAccountSignIn(context, email));
+              _defaultAccountSignIn(context, email, step));
     } catch (e) {
       if (mounted) {
         setState(() {
-          _busy = false;
+          _busy = _recovering = false;
           _error = '$e';
           // The account is linked but its secret can't be recovered here:
           // the paste field is the way on.
@@ -747,25 +806,29 @@ class LoginScreenState extends State<LoginScreen> {
             AccountStore.hostedServer(drive, store: session))(identity.drive);
     await _signInWithSecret(identity.secret,
         drive: identity.drive, hostedServer: hosted);
+    if (mounted && _recovering) setState(() => _recovering = false);
   }
 
   /// The account sign-in that waits for the browser, done when it ended.
   Future<void>? _linking;
 
   Future<shared.AtomicRecoveredIdentity?> _defaultAccountSignIn(
-      BuildContext context, String? email) {
+      BuildContext context, String? email, shared.AtomicLinkStep step) {
     final found = shared.signInWithAccountProvider(
       context,
       provider: Uri.parse(AccountStore.defaultPortal),
       store: session,
       deviceName: 'atomic.place',
       email: email,
-      // This screen has its own step for it.
+      // This screen has its own steps for the rest.
       offerSecret: false,
+      initialStep: step,
       client: widget.accountClient?.call(),
       openUrl: widget.openBrowser ??
           (url) async {
-            await launchUrl(url, mode: LaunchMode.externalApplication);
+            if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+              throw StateError('The browser did not open');
+            }
           },
     );
     _linking = found.then<void>((_) {}, onError: (_) {});
@@ -887,16 +950,20 @@ class LoginScreenState extends State<LoginScreen> {
           unawaited(_leaveNeedsSync());
           return;
         }
-        if (_busy) return;
-        setState(() {
-          // The secret field goes back to the ways to sign in.
-          _step = _step == _Step.signIn ? _Step.signInOptions : _home;
-          _error = null;
-        });
+        if (!_busy) _back();
       },
       child: _scaffold(c),
     );
   }
+
+  /// One step back: from the secret field or the emailed code to the ways to
+  /// sign in, and from there to the welcome screen.
+  void _back() => setState(() {
+        final toOptions = _step == _Step.signIn || _sentTo != null;
+        _step = toOptions ? _Step.signInOptions : _home;
+        _error = null;
+        _forgetSentEmail();
+      });
 
   Widget _scaffold(AppColors c) {
     // The start-up screen goes on until it is known who is signed in.
@@ -930,7 +997,7 @@ class LoginScreenState extends State<LoginScreen> {
       case _Step.welcome:
         return _buildWelcome(c);
       case _Step.signInOptions:
-        return _buildSignInOptions(c);
+        return _buildSignInOptions();
       case _Step.starting:
         return _buildStarting(c);
       case _Step.signIn:
@@ -1012,97 +1079,79 @@ class LoginScreenState extends State<LoginScreen> {
 
   // ── Sign in options ─────────────────────────────────────────────────
 
-  /// The ways to sign in, grouped under Sign in: the atomic.place account, or
-  /// a secret from another device.
-  Widget _buildSignInOptions(AppColors c) {
+  /// The ways to sign in, the same as in the account dialog
+  /// ([shared.AtomicAccountLinkDialog]), or the code of the email that was
+  /// sent.
+  Widget _buildSignInOptions() {
+    final sentTo = _sentTo;
     return Column(
-      key: const ValueKey('signin-options'),
+      key: ValueKey(sentTo == null ? 'signin-options' : 'signin-email-sent'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            if (!widget.addAccount)
-              IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() {
-                  _step = _Step.welcome;
-                  _error = null;
-                }),
-              ),
-            Text(t('Sign in'),
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        const SizedBox(height: 24),
-        if (!widget.addAccount) ...[
-          TextField(
-            controller: _email,
-            enabled: !_busy,
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
-            decoration: InputDecoration(labelText: t('Email address')),
-            onSubmitted: (_) => _sendEmail(),
-            onChanged: (_) {
-              if (_sentTo != null) setState(_forgetSentEmail);
-            },
+        _header(sentTo == null ? t('Sign in') : t('Check your email'),
+            widget.addAccount ? null : _back),
+        const SizedBox(height: 16),
+        if (_recovering)
+          shared.SignInWaiting(t('Signing in'))
+        else if (sentTo != null)
+          shared.SignInEmailSent(
+            address: sentTo,
+            request: _codeRequest,
+            linkOpensHere: true,
+            onCode: _signInWithCode,
+            onResend: _sendEmail,
+            busy: _busy,
+            codeError: _codeError,
+            error: _errorBox(),
+          )
+        else
+          shared.SignInOptions(
+            // The link in the email would open the account in use.
+            email: widget.addAccount ? null : _email,
+            onEmail: widget.addAccount
+                ? null
+                // Not again for the second tap of a double one.
+                : () {
+                    if (_sentTo == null) _sendEmail();
+                  },
+            onBrowser: () => _openAccountDialog(shared.AtomicLinkStep.browser),
+            onOtherDevice: () =>
+                _openAccountDialog(shared.AtomicLinkStep.otherDevice),
+            onSecret: () => setState(() {
+              _step = _Step.signIn;
+              _error = null;
+            }),
+            busy: _busy,
+            error: _errorBox(),
           ),
-          const SizedBox(height: 12),
-          if (_codeRequest case final request?) ...[
-            Text(t(
-                'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.',
-                {'address': _sentTo})),
-            const SizedBox(height: 12),
-            shared.EmailCodeField(
-              // Another email, another code: start empty.
-              key: ObjectKey(request),
-              onSubmit: _signInWithCode,
-              busy: _busy,
-              error: _codeError,
-            ),
-            TextButton(
-              onPressed: _busy ? null : _sendEmail,
-              child: Text(t('Resend email')),
-            ),
-          ] else ...[
-            FilledButton(
-              onPressed: _busy ? null : _sendEmail,
-              child: Text(_sentTo == null
-                  ? t('Sign in with email')
-                  : t('Resend email')),
-            ),
-            if (_sentTo != null)
-              Text(t(
-                  'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.',
-                  {'address': _sentTo})),
-          ],
-          const SizedBox(height: 12),
-        ],
-        ElevatedButton(
-          key: const ValueKey('sign-in-with-account'),
-          onPressed: _busy ? null : () => _signInWithAccount(),
-          style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: Text(t('Sign in with atomic.place')),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          key: const ValueKey('sign-in-with-secret'),
-          onPressed: _busy
-              ? null
-              : () => setState(() {
-                    _step = _Step.signIn;
-                    _error = null;
-                  }),
-          style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: Text(t('Sign in with a secret')),
-        ),
-        _errorWidget(),
       ],
     );
   }
+
+  void _openAccountDialog(shared.AtomicLinkStep step) {
+    if (!_busy) _signInWithAccount(step: step);
+  }
+
+  /// The title of a step, with an arrow to the one before.
+  Widget _header(String title, VoidCallback? onBack) => Row(children: [
+        if (onBack != null)
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: t('Back'),
+            // In line with the fields below it.
+            style: IconButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(36, 48)),
+            onPressed: _busy ? null : onBack,
+          ),
+        Expanded(
+          child: Text(title,
+              style:
+                  const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        ),
+      ]);
 
   // ── Sign In ─────────────────────────────────────────────────────────
 
@@ -1113,26 +1162,11 @@ class LoginScreenState extends State<LoginScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => setState(() {
-                    _step = _Step.signInOptions;
-                    _error = null;
-                  }),
-                ),
-                Text(t('Your secret'),
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              t('Paste your secret to restore your identity.'),
-              style: TextStyle(fontSize: 13, color: c.iconDisabled),
-            ),
-            const SizedBox(height: 24),
+            _header(t('Use a secret key'), _back),
+            const SizedBox(height: 16),
+            Text(t('Paste your secret to restore your identity.'),
+                style: shared.SyncText.body(c)),
+            const SizedBox(height: 16),
             // Signing in restores who you are. Where your data is, is the next
             // screen's question — and only if it turns out not to be here, which
             // is the moment it can be asked with something to point at (`needsSync`
@@ -1161,11 +1195,9 @@ class LoginScreenState extends State<LoginScreen> {
               autofocus: true,
               // Enter submits — a secret is one line, pasted or not.
               onSubmitted: (_) => _busy ? null : _doSignIn(),
-              decoration: InputDecoration(
-                labelText: t('Your secret'),
-                border: const OutlineInputBorder(),
-                isDense: true,
-                suffixIcon: IconButton(
+              decoration: shared.signInField(
+                t('Your secret'),
+                suffix: IconButton(
                   icon: Icon(
                     _obscureSecret ? Icons.visibility : Icons.visibility_off,
                     size: 20,
@@ -1180,28 +1212,19 @@ class LoginScreenState extends State<LoginScreen> {
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton(
+                  child: shared.SyncActionButton(
+                    kind: shared.SyncButtonKind.primary,
+                    label: _busy ? t('Signing in') : t('Sign in'),
                     onPressed: _busy ? null : _doSignIn,
-                    style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14)),
-                    child: _busy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: shared.AtomicSpinner())
-                        : Text(t('Sign in')),
                   ),
                 ),
                 const SizedBox(width: 8),
                 // Paste-and-go: the secret lives on another device's clipboard,
                 // so one tap pastes it and signs in.
-                OutlinedButton.icon(
+                shared.SyncActionButton(
+                  icon: Icons.content_paste,
+                  label: t('Paste'),
                   onPressed: _busy ? null : _pasteSecretAndSignIn,
-                  icon: const Icon(Icons.content_paste, size: 18),
-                  label: Text(t('Paste')),
-                  style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 14, horizontal: 12)),
                 ),
               ],
             ),
@@ -1220,7 +1243,10 @@ class LoginScreenState extends State<LoginScreen> {
     }
     return NeedsSyncView(
       searching: _busy,
-      status: _status,
+      status:
+          _restored == null ? _status : t('Getting it from Cloud Vault…'),
+      syncing: _restored != null,
+      progress: _restored,
       failure: _addressFailure ??
           (_error == null ? null : SyncFailure.parse(_error!)),
       // Looking again is asking again: from here there is no other way back to
@@ -1339,22 +1365,22 @@ class LoginScreenState extends State<LoginScreen> {
             keyboard: keyboard),
       );
 
-  Widget _errorWidget() {
-    if (_error == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Theme.of(context).extension<AppColors>()?.errorBg ??
-              Colors.red.shade50,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: shared.ErrorText(_error!,
-            color:
-                Theme.of(context).extension<AppColors>()?.alert ?? Colors.red,
-            fontSize: 13),
+  Widget _errorWidget() => _error == null
+      ? const SizedBox.shrink()
+      : Padding(padding: const EdgeInsets.only(top: 16), child: _errorBox());
+
+  Widget? _errorBox() {
+    if (_error == null) return null;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).extension<AppColors>()?.errorBg ??
+            Colors.red.shade50,
+        borderRadius: BorderRadius.circular(8),
       ),
+      child: shared.ErrorText(_error!,
+          color: Theme.of(context).extension<AppColors>()?.alert ?? Colors.red,
+          fontSize: 13),
     );
   }
 }
@@ -1374,7 +1400,7 @@ String signInError(Object error, [shared.Translate t = shared.tEn]) {
   if (notASecret) {
     return t('That is not a secret. A secret is the long code you saved when '
         'you made your identity; on a device that is signed in, Sync → '
-        'Copy secret key gives it.');
+        'Secret key gives it.');
   }
   return shared.shownError(t, text);
 }

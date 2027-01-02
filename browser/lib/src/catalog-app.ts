@@ -4,16 +4,19 @@ import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
-  addAppColumns,
   createLocalFirstApp,
   describeApp,
   updateApp,
+  updateAppTables,
   type AppDescription,
   type LocalFirstApp,
 } from './plugin-app.js';
 import { pluginSchema } from './plugin-log.js';
-import { planRowSchema } from './app-columns.js';
-import type { OntologyInput } from './ontology-input.js';
+import {
+  MAX_MANIFEST_BYTES,
+  planAppManifest,
+  type AppManifest,
+} from './app-manifest.js';
 import type { JSONValue } from './value.js';
 import {
   ensureSchema,
@@ -34,13 +37,14 @@ import {
  * identity the New menu makes. The app then records where it came from, so the
  * catalog can say which version is installed and offer the next one.
  *
- * An entry can also declare the columns of the app's rows (`app-schema`), so
- * they are typed fields in the table and not JSON in one text property. A host
- * from before that ignores it and makes rows with only a name.
+ * An entry can also link to the manifest the app publishes next to its module
+ * (`app-manifest`, `app-manifest.ts`), which declares its tables and names the
+ * published class of their rows, so fields are typed and not JSON in one text property. A host from
+ * before that ignores it and makes one table, whose rows have only a name.
  *
  * Updating is `updateApp`: only the entry point's source changes, so the app's
- * rows, identity and rights survive it. Columns the new version declares are
- * added first; none is ever changed or removed.
+ * rows, identity and rights survive it. Tables the new version declares, and
+ * columns of their classes, are added first; none is ever changed or removed.
  */
 
 const CATALOG = 'https://atomicdata.dev/integrations/properties/';
@@ -56,7 +60,8 @@ export const catalogAppProperties = {
   integrity: `${CATALOG}app-module-integrity`,
   rowName: `${CATALOG}app-row-name`,
   rowNamePlural: `${CATALOG}app-row-name-plural`,
-  rowSchema: `${CATALOG}app-schema`,
+  manifest: `${CATALOG}app-manifest`,
+  manifestIntegrity: `${CATALOG}app-manifest-integrity`,
 } as const;
 
 /** One installable app, as a catalog entry describes it. */
@@ -72,8 +77,8 @@ export interface CatalogApp {
   /** `sha256-`, `sha384-` or `sha512-` followed by base64, as in SRI. */
   integrity: string;
   rowName?: { singular: string; plural: string };
-  /** The columns of its rows, checked. Its one class is the row class. */
-  rowSchema?: OntologyInput;
+  /** Where its manifest is, for exactly `version`, and the hash of it. */
+  manifest?: { url: string; integrity: string };
 }
 
 const asString = (value: unknown): string | undefined =>
@@ -126,25 +131,24 @@ export function parseCatalogApp(
   if (!id || !name || !version || !module || !integrity) return undefined;
   if (!INTEGRITY.test(integrity)) return undefined;
 
+  // Half a manifest would install an app without the tables it counts on.
+  const manifestUrl = asString(values[p.manifest]);
+  const manifestIntegrity = asString(values[p.manifestIntegrity]);
+  if (!manifestUrl !== !manifestIntegrity) return undefined;
+  if (manifestIntegrity && !INTEGRITY.test(manifestIntegrity)) return undefined;
+
   let resolved: string;
+  let manifest: CatalogApp['manifest'];
 
   try {
     resolved = resolveModuleUrl(module, catalogUrl);
+    if (manifestUrl && manifestIntegrity)
+      manifest = {
+        url: resolveModuleUrl(manifestUrl, catalogUrl),
+        integrity: manifestIntegrity,
+      };
   } catch {
     return undefined;
-  }
-
-  const rowSchema = values[p.rowSchema] as OntologyInput | undefined;
-
-  if (rowSchema !== undefined) {
-    try {
-      planRowSchema(rowSchema);
-    } catch (error) {
-      // The entry just disappears from the page, so tell its author why.
-      console.warn(`Catalog app ${id} has an invalid app-schema:`, error);
-
-      return undefined;
-    }
   }
 
   const singular = asString(values[p.rowName]);
@@ -159,7 +163,7 @@ export function parseCatalogApp(
     emoji: asString(values[p.emoji]),
     description: asString(values[p.description]),
     rowName: singular && plural ? { singular, plural } : undefined,
-    rowSchema,
+    manifest,
   };
 }
 
@@ -206,21 +210,73 @@ export async function fetchCatalogAppModule(
   app: Pick<CatalogApp, 'module' | 'integrity' | 'name' | 'version'>,
   transport: typeof fetch = fetch,
 ): Promise<string> {
-  const response = await transport(app.module, { credentials: 'omit' });
+  return fetchPinned(
+    { ...app, url: app.module, maxBytes: MAX_MODULE_BYTES, limit: '4 MiB' },
+    transport,
+  );
+}
+
+/**
+ * Fetches an app's manifest, or `undefined` for an app without one. Throws
+ * unless its bytes match the hash in the catalog and it can be made real.
+ */
+export async function fetchCatalogAppManifest(
+  { manifest, name, version }: CatalogApp,
+  transport: typeof fetch = fetch,
+): Promise<AppManifest | undefined> {
+  if (!manifest) return undefined;
+  const text = await fetchPinned(
+    {
+      ...manifest,
+      name: `The manifest of ${name}`,
+      version,
+      maxBytes: MAX_MANIFEST_BYTES,
+      limit: '64 KiB',
+    },
+    transport,
+  );
+
+  try {
+    const parsed = JSON.parse(text) as AppManifest;
+    planAppManifest(parsed);
+
+    return parsed;
+  } catch (error) {
+    throw new Error(
+      `The manifest of ${name} ${version} is not valid: ${(error as Error).message}. Nothing was installed.`,
+      { cause: error },
+    );
+  }
+}
+
+async function fetchPinned(
+  file: {
+    url: string;
+    integrity: string;
+    name: string;
+    version: string;
+    maxBytes: number;
+    limit: string;
+  },
+  transport: typeof fetch,
+): Promise<string> {
+  const response = await transport(file.url, { credentials: 'omit' });
 
   if (!response.ok) {
     throw new Error(
-      `${app.name} ${app.version} could not be downloaded (${response.status}) from ${app.module}`,
+      `${file.name} ${file.version} could not be downloaded (${response.status}) from ${file.url}`,
     );
   }
 
   const text = await response.text();
 
-  if (new TextEncoder().encode(text).length > MAX_MODULE_BYTES) {
-    throw new Error(`${app.name} ${app.version} is larger than 4 MiB`);
+  if (new TextEncoder().encode(text).length > file.maxBytes) {
+    throw new Error(
+      `${file.name} ${file.version} is larger than ${file.limit}`,
+    );
   }
 
-  const algorithm = app.integrity.split('-')[0] as keyof typeof ALGORITHMS;
+  const algorithm = file.integrity.split('-')[0] as keyof typeof ALGORITHMS;
 
   if (!(algorithm in ALGORITHMS)) {
     throw new Error(`Unsupported integrity algorithm: ${algorithm}`);
@@ -228,9 +284,9 @@ export async function fetchCatalogAppModule(
 
   const actual = await subresourceIntegrity(text, algorithm);
 
-  if (actual !== app.integrity) {
+  if (actual !== file.integrity) {
     throw new Error(
-      `${app.name} ${app.version} does not match the catalog: expected ${app.integrity}, got ${actual}. Nothing was installed.`,
+      `${file.name} ${file.version} does not match the catalog: expected ${file.integrity}, got ${actual}. Nothing was installed.`,
     );
   }
 
@@ -353,8 +409,9 @@ export async function installCatalogApp(
   },
 ): Promise<LocalFirstApp> {
   const { drive, app } = options;
-  const [source, schema] = await Promise.all([
+  const [source, manifest, schema] = await Promise.all([
     fetchCatalogAppModule(app, options.transport),
+    fetchCatalogAppManifest(app, options.transport),
     ensureSchema(store, drive, {
       properties: [
         ...pluginSchema().properties,
@@ -371,7 +428,7 @@ export async function installCatalogApp(
     emoji: app.emoji,
     description: app.description,
     rowName: app.rowName,
-    rowSchema: app.rowSchema,
+    manifest,
     source,
     values: provenanceValues(schema, { ...app, url: app.module }),
   });
@@ -379,10 +436,10 @@ export async function installCatalogApp(
 
 /**
  * Moves an installed app to the catalog's version. The entry point's source
- * and the provenance change, and columns the version declares are added if the
- * app lacks them; rows, identity and rights stay.
+ * and the provenance change, and tables and columns the version declares are
+ * added if the app lacks them; rows, identity and rights stay.
  *
- * The columns come first, so the new code never runs without them, and the
+ * The tables come first, so the new code never runs without them, and the
  * version last, so an update that was cut off is offered again.
  */
 export async function updateCatalogApp(
@@ -395,8 +452,11 @@ export async function updateCatalogApp(
   },
 ): Promise<AppDescription> {
   const { drive, subject, app } = options;
-  const source = await fetchCatalogAppModule(app, options.transport);
-  if (app.rowSchema) await addAppColumns(store, drive, subject, app.rowSchema);
+  const [source, manifest] = await Promise.all([
+    fetchCatalogAppModule(app, options.transport),
+    fetchCatalogAppManifest(app, options.transport),
+  ]);
+  if (manifest) await updateAppTables(store, drive, subject, manifest);
   await updateApp(store, drive, { app: subject, source });
   // The person chose this version as a whole, whatever was there before.
   await store.notifyAppCodeSaved?.(subject, source);

@@ -370,7 +370,7 @@ pub async fn add_subtask(
     }
     let mut builder = child_builder(parent, &super::rows::first_class(&task));
     builder.set(urls::NAME.into(), Value::String(title.into()));
-    builder.set(urls::CREATED_AT.into(), Value::Timestamp(clock.now));
+    builder.set_genesis_date(clock.now);
     create_and_push(node, pusher, &store.get_default_agent()?, builder).await
 }
 
@@ -1345,7 +1345,6 @@ pub async fn start_task_timer(
     let link = task_link(store, &task, subject).await;
     let mut row = child_builder(table.get_subject().as_str(), &row_class);
     row.set(urls::NAME.into(), Value::String(link.title));
-    row.set(urls::CREATED_AT.into(), Value::Timestamp(start));
     row.set(WORK_START.into(), Value::Timestamp(start));
     row.set(urls::ABOUT.into(), Value::AtomicUrl(subject.into()));
     let drive = text(&task, urls::DRIVE_PROP);
@@ -3296,7 +3295,7 @@ mod tests {
         let row = read(&d, row[0].as_str()).await;
         assert_eq!(name_of(&row), "First");
         assert_eq!(text(&row, WORK_PROJECT), d.drive);
-        assert_eq!(time(&row, urls::CREATED_AT), Some(1_000));
+        assert_eq!(time(&row, WORK_START), Some(1_000));
         assert!(row.has_class(urls::FOLDER));
 
         // Again on the same task: the same interval.
