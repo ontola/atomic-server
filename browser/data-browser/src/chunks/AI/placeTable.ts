@@ -1,6 +1,11 @@
 // @wc-ignore-file
 import { CollectionBuilder, core, dataBrowser, type Store } from '@tomic/react';
-import { addAppTable, findSchema, pluginSchema } from '@tomic/lib';
+import {
+  addAppTable,
+  expandSubject,
+  findSchema,
+  pluginSchema,
+} from '@tomic/lib';
 import type { BuildTableResult } from '@tomic/table-page/TablePage/createTableFromSpec';
 import { describeTable } from '@tomic/table-page/TablePage/tableOps';
 import type { ChatWork } from './chatWork';
@@ -208,4 +213,37 @@ export function withRowName<Table extends AskedTable<unknown>>(
     }),
     ...(table.views && { views: table.views.map(inView) }),
   };
+}
+
+/**
+ * The columns with the class that each relation links to as a subject. Also for
+ * a model that gave the table instead. Throws when there is no such class: the
+ * column would offer no rows at all, and nothing says why.
+ */
+export async function withTargets<Column extends AskedColumn>(
+  store: Store,
+  columns: Column[],
+): Promise<Column[]> {
+  return Promise.all(
+    columns.map(async column => {
+      if (column.type !== 'relation' || !column.targetClass) return column;
+      const subject = expandSubject(column.targetClass);
+      // Of a shared ontology, which need not be reachable now.
+      if (/^https?:/.test(subject)) return { ...column, targetClass: subject };
+
+      const target = /^(atomic|did):/.test(subject)
+        ? await store.getResource(subject)
+        : undefined;
+      const ofTable = target?.get(core.properties.classtype);
+      if (typeof ofTable === 'string')
+        return { ...column, targetClass: ofTable };
+
+      if (!target || target.error || !target.hasClasses(core.classes.class))
+        throw new Error(
+          `"${column.targetClass}", the targetClass of column "${column.name}", is not a class. Give the \`class\` that create_table returned for the table it links to. Is that table not there yet? Make it first.`,
+        );
+
+      return { ...column, targetClass: subject };
+    }),
+  );
 }

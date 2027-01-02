@@ -5,12 +5,7 @@ import type { SeenRows } from './checkAnswers.js';
 interface Seen {
   did: Map<string, Set<SeenRows['did'][number]>>;
   told: string;
-  wasUsed: boolean;
 }
-
-/** What a model does not think of: it tries an app once, from nothing. */
-const AGAIN =
-  'This tried the first use. Most mistakes are in the second, so try that too, in one go: change or undo what is there already, with other rows next to it, and add one more after something was made from the rows. Do the other rows stay as they were, and is the old one not overwritten?';
 
 /**
  * What the apps that were made in this chat were seen doing with their rows,
@@ -24,7 +19,6 @@ export class LastPass {
     this.apps.set(app, {
       did: new Map(),
       told: '',
-      wasUsed: false,
     });
   }
 
@@ -33,15 +27,6 @@ export class LastPass {
 
     for (const { table, did } of seen)
       known?.did.set(table, new Set([...(known.did.get(table) ?? []), ...did]));
-  }
-
-  /** Once, after the first try that went well. */
-  public again(app: string): string | undefined {
-    const known = this.apps.get(app);
-    if (!known || known.wasUsed) return undefined;
-    known.wasUsed = true;
-
-    return AGAIN;
   }
 
   /** What was never seen, in words. Undefined when that is nothing, or was
