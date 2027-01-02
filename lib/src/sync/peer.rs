@@ -146,7 +146,8 @@ pub async fn start_on(
     machine: Option<super::machine::Fingerprint>,
 ) -> anyhow::Result<(NodeId, Router)> {
     let (node_id, router, connect) = open(store, machine).await?;
-    connect.await;
+    // Spawned, so a caller that gives up waiting does not lose the dialer.
+    let _ = tokio::spawn(connect).await;
     Ok((node_id, router))
 }
 
