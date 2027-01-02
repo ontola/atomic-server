@@ -4,10 +4,12 @@
 
 use super::protocol::{self, tag};
 use crate::{
-    agent_log::{agent_id, claimed_agent, current_key, held, is_readable, AgentLog, Key},
+    agent_log::{
+        agent_id, claimed_agent, current_key, held, is_readable, known_key, AgentLog, Key, KeyAge,
+    },
     agents::ForAgent,
     authentication::AuthValues,
-    db::{trees::Tree, Db},
+    db::{prop_val_sub_index::find_in_prop_val_sub_index, trees::Tree, Db},
     errors::AtomicResult,
     Storelike,
 };
@@ -15,6 +17,10 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
+
+/// How many first logs a store takes in one session, and how many logs of who
+/// may use a drive it sends with that drive.
+const MAX_LOGS: usize = 64;
 
 /// What one session knows about key logs.
 #[derive(Default)]
@@ -26,7 +32,9 @@ pub struct SessionLogs {
     offer_used: bool,
     /// The agent the other side proved to be, and the key it did that with. Both
     /// halves of a [`Self::split`] session know it.
-    key: Arc<Mutex<Option<(Key, Key)>>>,
+    signed_in: Arc<Mutex<Option<(ForAgent, Key)>>>,
+    /// How many first logs this session brought.
+    brought: usize,
     /// The other side lists [`protocol::CAP_AGENT_LOG`].
     takes: bool,
     /// How much of each log the other side was sent. A log only grows.
@@ -45,29 +53,34 @@ impl SessionLogs {
     /// that proved to be `from`.
     ///
     /// What extends a log we hold is always taken: only its owner can make that.
-    /// The first log of an agent is taken from that agent, and from someone who
-    /// may write the drive that the frame names, else anyone could fill the
-    /// store. With `trust_owned`, a device that we chose to sync our own drive
-    /// with also counts, as it does for the drive itself. Use [`ForAgent::Sudo`]
-    /// for the server of a drive.
+    /// The first log of an agent is taken from that agent if this store knows
+    /// them ([`is_known`]), and from someone who may write the drive that the
+    /// frame names, else anyone could fill the store. With `trust_owned`, a
+    /// device that we chose to sync our own drive with also counts, as it does
+    /// for the drive itself. Use [`ForAgent::Sudo`] for the server of a drive.
     ///
-    /// Never an error for the session: a log we do not take changes nothing.
+    /// A log we do not take changes nothing. `false` when the session has to
+    /// end: it sent more than one frame of this kind before its `AUTH`, or a
+    /// larger one than there is.
     pub async fn receive(
         &mut self,
         store: &Db,
         payload: &[u8],
         from: &ForAgent,
         trust_owned: bool,
-    ) {
-        if !store.accepts_agent_logs() {
-            return;
-        }
+    ) -> bool {
         let before_auth = matches!(from, ForAgent::Public);
-        if before_auth && std::mem::replace(&mut self.offer_used, true) {
-            return;
+        if before_auth
+            && (std::mem::replace(&mut self.offer_used, true)
+                || payload.len() >= protocol::MAX_AGENT_LOG_FRAME)
+        {
+            return false;
+        }
+        if !store.accepts_agent_logs() {
+            return true;
         }
         let Some((drive, log)) = protocol::decode_agent_log(payload) else {
-            return;
+            return true;
         };
         let may_start = match claimed_agent(log) {
             Ok(agent) => match from {
@@ -76,17 +89,22 @@ impl SessionLogs {
                     self.offered = Some(log.to_vec());
                     false
                 }
-                ForAgent::AgentSubject(from) if agent_id(from.as_str()) == Some(agent) => true,
+                ForAgent::AgentSubject(own) if agent_id(own.as_str()) == Some(agent) => {
+                    is_known(store, &agent)
+                }
                 _ => may_write_drive(store, drive, from, trust_owned).await,
             },
             Err(e) => {
                 tracing::debug!("ignored a key log: {e}");
-                return;
+                return true;
             }
         };
-        if let Err(e) = store.merge_agent_log(log, may_start) {
-            tracing::info!("refused a key log: {e}");
+        let is_first = claimed_agent(log).is_ok_and(|agent| !is_held(store, &agent));
+        match store.merge_agent_log(log, may_start && self.brought < MAX_LOGS) {
+            Ok(stored) => self.brought += usize::from(stored && is_first),
+            Err(e) => tracing::info!("refused a key log: {e}"),
         }
+        true
     }
 
     /// What was offered before `AUTH`, for [`settle_offer`].
@@ -94,29 +112,29 @@ impl SessionLogs {
         self.offered.take()
     }
 
-    /// The other side proved who it is with this `AUTH` payload.
-    pub fn authenticated(&mut self, auth: &[u8]) {
-        if let Ok(auth) = serde_json::from_slice::<AuthValues>(auth) {
-            self.authenticated_as(&auth.agent_subject, &auth.public_key);
-        }
-    }
-
-    /// [`Self::authenticated`], by another way than `AUTH`.
-    pub fn authenticated_as(&mut self, agent: &str, public_key: &str) {
+    /// The other side proved to be `agent`, with this key.
+    pub fn sign_in(&mut self, agent: &ForAgent, public_key: &str) {
         let key = crate::agents::decode_base64(public_key.trim());
         let key = key.ok().and_then(|key| key.try_into().ok());
-        *self.lock_key() = agent_id(agent.trim()).zip(key);
+        *self.lock() = key.map(|key| (agent.clone(), key));
     }
 
-    fn lock_key(&self) -> std::sync::MutexGuard<'_, Option<(Key, Key)>> {
-        self.key.lock().unwrap_or_else(|e| e.into_inner())
+    /// Who the other side proved to be.
+    pub fn agent(&self) -> ForAgent {
+        let signed_in = self.lock();
+        let agent = signed_in.as_ref().map(|(agent, _)| agent.clone());
+        agent.unwrap_or(ForAgent::Public)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(ForAgent, Key)>> {
+        self.signed_in.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// For a link that reads and writes in separate tasks: what reads goes on
     /// with `self`, what writes with the answer.
     pub fn split(&mut self) -> Self {
         Self {
-            key: self.key.clone(),
+            signed_in: self.signed_in.clone(),
             takes: self.takes,
             sent: std::mem::take(&mut self.sent),
             drives: std::mem::take(&mut self.drives),
@@ -127,8 +145,11 @@ impl SessionLogs {
     /// Whether the other side still is who it proved to be. Not after its key
     /// was replaced: whoever replaced it may have done so because it was stolen.
     pub fn is_valid(&self, store: &Db) -> bool {
-        let key = *self.lock_key();
-        key.is_none_or(|(agent, key)| current_key(store, &agent).is_ok_and(|now| now == key))
+        match &*self.lock() {
+            Some((ForAgent::AgentSubject(agent), key)) => agent_id(agent.as_str())
+                .is_none_or(|agent| current_key(store, &agent).is_ok_and(|now| now == *key)),
+            _ => true,
+        }
     }
 
     /// The log of our own agent, to send before our `AUTH`. Only when the key
@@ -136,7 +157,7 @@ impl SessionLogs {
     /// did not say yet whether it takes one; who does not know the frame could
     /// not accept the new key either.
     pub fn before_auth(&mut self, store: &Db, own: &str) -> Option<Vec<u8>> {
-        let log = own_log(store, own)?;
+        let log = to_send(store, &agent_id(own)?)?;
         let replaced = log.keys().is_ok_and(|keys| keys.len() > 1);
         replaced.then(|| self.frame("", &log)).flatten()
     }
@@ -146,13 +167,12 @@ impl SessionLogs {
         if !self.takes {
             return None;
         }
-        let log = own_log(store, own)?;
+        let log = to_send(store, &agent_id(own)?)?;
         self.frame("", &log)
     }
 
     /// `frames` for the other side, each after the logs it needs to check them:
-    /// of who signed a commit, a deletion or an envelope in it, and once per
-    /// drive of the agents that may read or write it.
+    /// of who signed a commit, a deletion or an envelope in it.
     pub fn with_logs(&mut self, store: &Db, drive: &str, frames: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         if !self.takes || !has_logs(store) {
             return frames;
@@ -170,15 +190,16 @@ impl SessionLogs {
         if !self.takes || !has_logs(store) {
             return vec![];
         }
-        let agents = self.agents_in(store, frame);
+        let agents = signers_in(frame);
         let logs = agents
             .iter()
             .map(|agent| self.of_agent(store, drive, agent));
         logs.flatten().collect()
     }
 
-    /// The logs of who may read or write `drive`, for an other side that may
-    /// know of it. Once per drive.
+    /// The logs of who may read or write `drive`, once per drive. They tell who
+    /// that is, so only for an other side that may read the drive itself, not
+    /// for a guest on one page.
     pub fn of_drive(&mut self, store: &Db, drive: &str) -> Vec<Vec<u8>> {
         if !self.takes || !has_logs(store) || !self.drives.insert(drive.to_string()) {
             return vec![];
@@ -186,8 +207,8 @@ impl SessionLogs {
         let agents = named_agents(store, drive);
         let logs = agents
             .iter()
-            .map(|agent| self.of_agent(store, drive, agent));
-        logs.flatten().collect()
+            .filter_map(|agent| self.of_agent(store, drive, agent));
+        logs.take(MAX_LOGS).collect()
     }
 
     /// The log of `agent` was extended: the frame that tells the other side, if
@@ -218,8 +239,7 @@ impl SessionLogs {
     }
 
     fn of_agent(&mut self, store: &Db, drive: &str, agent: &Key) -> Option<Vec<u8>> {
-        let log = held(store, agent).ok().flatten()?;
-        self.frame(drive, &log)
+        self.frame(drive, &to_send(store, agent)?)
     }
 
     fn frame(&mut self, drive: &str, log: &AgentLog) -> Option<Vec<u8>> {
@@ -231,61 +251,60 @@ impl SessionLogs {
         *sent = bytes.len();
         Some(protocol::encode_agent_log(drive, bytes))
     }
-
-    fn agents_in(&mut self, store: &Db, frame: &[u8]) -> Vec<Key> {
-        let Some((&tag, data)) = frame.split_first() else {
-            return vec![];
-        };
-        let mut agents = Vec::new();
-        let drive = match tag {
-            tag::COMMIT => {
-                agents.extend(protocol::decode_commit(data).and_then(|c| signer(c.commit_json)));
-                None
-            }
-            tag::SYNC_PUSH => protocol::decode_sync_push(data).map(|push| {
-                agents.extend(push.envelopes.iter().filter_map(|e| signer(&e.json)));
-                push.drive
-            }),
-            tag::SYNC_DIFF => protocol::decode_sync_diff(data).map(|diff| {
-                agents.extend(diff.remove_commits.values().filter_map(|json| signer(json)));
-                diff.drive
-            }),
-            tag::SYNC | tag::SYNC_OK => protocol::sync_drive(data).map(str::to_string),
-            _ => None,
-        };
-        if let Some(drive) = drive.filter(|drive| !self.drives.contains(drive)) {
-            agents.extend(named_agents(store, &drive));
-            self.drives.insert(drive);
-        }
-        agents
-    }
 }
 
-/// The log that the sender of `auth` offered first. It is stored when `auth`
-/// is signed with the key that the log ends with: then the agent itself brought
-/// it. An error when the log holds what this version cannot read, so that
-/// nobody goes on with an older key.
-pub(super) fn settle_offer(store: &Db, auth: &AuthValues, log: &[u8]) -> AtomicResult<()> {
+/// Who signed something in `frame`.
+fn signers_in(frame: &[u8]) -> Vec<Key> {
+    let Some((&tag, data)) = frame.split_first() else {
+        return vec![];
+    };
+    let signers = match tag {
+        tag::COMMIT => protocol::decode_commit(data).map(|c| vec![signer(c.commit_json)]),
+        tag::SYNC_PUSH => protocol::decode_sync_push(data)
+            .map(|push| push.envelopes.iter().map(|e| signer(&e.json)).collect()),
+        tag::SYNC_DIFF => protocol::decode_sync_diff(data)
+            .map(|diff| diff.remove_commits.values().map(|c| signer(c)).collect()),
+        _ => None,
+    };
+    signers.into_iter().flatten().flatten().collect()
+}
+
+/// The log that the sender of `auth` offered first. The signature in `auth` is
+/// checked already. The log is stored when that was made with the key that it
+/// ends with, for then the agent itself brought it, and the store knows them.
+/// An error when the log holds what this version cannot read, so that nobody
+/// goes on with an older key.
+pub(crate) fn settle_offer(store: &Db, auth: &AuthValues, log: &[u8]) -> AtomicResult<()> {
     let agent = claimed_agent(log)?;
     if agent_id(auth.agent_subject.trim()) != Some(agent) {
         return Ok(());
     }
     is_readable(log)?;
-    if !crate::authentication::is_signed_now(auth) {
+    // Not checked yet, which the merge does.
+    let last = AgentLog::from_store(log.to_vec())?.current_key()?;
+    if crate::agents::decode_base64(auth.public_key.trim())?.as_slice() != last {
         return Ok(());
     }
-    let key = crate::agents::decode_base64(auth.public_key.trim())?;
-    let settled = AgentLog::verify(log).and_then(|log| {
-        if log.current_key()?.as_slice() != key {
-            return Ok(false);
-        }
-        store.merge_agent_log(log.as_bytes(), true)
-    });
-    if let Err(e) = settled {
+    if let Err(e) = store.merge_agent_log(log, is_known(store, &agent)) {
         // Not the say of this log, then, but of the one held or the id.
         tracing::info!("refused a key log: {e}");
     }
     Ok(())
+}
+
+/// Whether this `AUTH` was signed just now, with a key that its agent replaced:
+/// whoever sent it has a stolen key, or a device that was left behind.
+pub(crate) fn shows_replaced_key(store: &Db, auth: &[u8]) -> bool {
+    let Ok(auth) = serde_json::from_slice::<AuthValues>(auth) else {
+        return false;
+    };
+    let key = crate::agents::decode_base64(auth.public_key.trim());
+    let key = key.ok().and_then(|key| Key::try_from(key).ok());
+    let Some((agent, key)) = agent_id(auth.agent_subject.trim()).zip(key) else {
+        return false;
+    };
+    matches!(known_key(store, &agent, &key), Ok(Some(KeyAge::Replaced)))
+        && crate::authentication::is_signed_now(&auth)
 }
 
 /// The frame with the log of this node's own agent, for a connection that sends
@@ -306,7 +325,7 @@ pub(crate) async fn passing_on<F: std::future::Future>(
     apply: F,
 ) -> F::Output {
     let commit = match frame.split_first() {
-        Some((&tag::COMMIT, data)) if has_logs(store) => protocol::decode_commit(data),
+        Some((&tag::COMMIT, data)) if holds_logs(store) => protocol::decode_commit(data),
         _ => None,
     };
     match commit {
@@ -327,7 +346,7 @@ pub(super) async fn has_replaced_key(store: &Db, commit_json: &str) -> bool {
 }
 
 /// Nobody has a log yet, so this is what nearly every frame costs.
-fn has_logs(store: &Db) -> bool {
+fn holds_logs(store: &Db) -> bool {
     store
         .kv
         .scan_prefix_lazy(Tree::AgentLogs, &[])
@@ -335,8 +354,38 @@ fn has_logs(store: &Db) -> bool {
         .is_some()
 }
 
-fn own_log(store: &Db, own: &str) -> Option<AgentLog> {
-    held(store, &agent_id(own)?).ok().flatten()
+/// Whether there can be a log to send. Never when the store takes none.
+fn has_logs(store: &Db) -> bool {
+    store.accepts_agent_logs() && holds_logs(store)
+}
+
+fn to_send(store: &Db, agent: &Key) -> Option<AgentLog> {
+    let sends = store.accepts_agent_logs();
+    sends.then(|| held(store, agent).ok().flatten()).flatten()
+}
+
+fn is_held(store: &Db, agent: &Key) -> bool {
+    !matches!(store.agent_log(agent), Ok(None))
+}
+
+/// Whether this store has a reason to keep the log of `agent`: something here
+/// gives them rights, it has their profile, or they may bring a drive here.
+/// Anyone can make agents, and a log for each.
+fn is_known(store: &Db, agent: &Key) -> bool {
+    let key = crate::agents::encode_base64(agent);
+    let spellings = crate::identifiers::agent_pubkey_spellings(&key);
+    spellings.iter().any(|key| {
+        let agent = crate::Subject::from(crate::identifiers::agent_subject(key));
+        let named = crate::Value::AtomicUrl(agent.clone());
+        let rights = [crate::urls::READ, crate::urls::WRITE, crate::urls::APPEND];
+        store.has_stored_resource(&agent)
+            || store.may_enroll_drive(agent.as_str(), &ForAgent::AgentSubject(agent.clone()))
+            || rights.iter().any(|right| {
+                find_in_prop_val_sub_index(store, right, Some(&named))
+                    .next()
+                    .is_some()
+            })
+    })
 }
 
 fn signer(commit_json: &str) -> Option<Key> {
@@ -368,8 +417,13 @@ async fn may_write_drive(store: &Db, drive: &str, from: &ForAgent, trust_owned: 
         return false;
     }
     match store.get_resource_shallow(&drive.into()) {
-        Ok(root) => super::engine::may_accept_drive_write(store, &root, from, trust_owned).await,
-        // The logs come before the first copy of a drive.
+        Ok(root) => {
+            store.sync_policy().admit_drive_write(drive)
+                && super::engine::may_accept_drive_write(store, &root, from, trust_owned).await
+        }
+        // The logs come before the first copy of a drive. Only from someone who
+        // may put any drive here, so that naming one that is not there gives
+        // nobody more room than they have.
         Err(_) => store.may_enroll_drive(drive, from),
     }
 }

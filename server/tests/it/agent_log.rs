@@ -159,3 +159,91 @@ async fn replication_carries_the_logs_of_a_drive() {
     assert_eq!(node.log_of(&bob).await, Some(bob.log(1)));
     assert_eq!(node.log_of(&stranger).await, None);
 }
+
+/// A thief signs in with the stolen key, and then sends two `AUTH`s at once: one
+/// of an agent of their own, and one that fails. The failing one must not leave
+/// the session signed in as the owner, without the key that proved it.
+#[tokio::test]
+async fn a_failed_sign_in_leaves_agent_and_key_together() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let node = node("agent_log_auth_race", ACCEPT).await;
+    let (agent, drive) = node.store.setup("Alice").await.unwrap();
+    let alice = Owner::of(agent);
+    let (mut ws, _) = tokio_tungstenite::connect_async(&node.ws).await.unwrap();
+    let auth = |agent: &Agent| protocol::encode_auth(agent, &node.url).unwrap();
+    let mut bad = auth(&alice.agent(0));
+    bad.pop();
+    let own = Agent::new(None).unwrap();
+    for frame in [auth(&alice.agent(0)), auth(&own), bad] {
+        ws.feed(Message::Binary(frame.into())).await.unwrap();
+    }
+    ws.flush().await.unwrap();
+    let get = async |ws: &mut tokio_tungstenite::WebSocketStream<_>, id: u16| {
+        let get = protocol::encode_get(id, &drive);
+        let _ = ws.send(Message::Binary(get.into())).await;
+        let wait = Duration::from_secs(5);
+        while let Ok(Some(Ok(msg))) = tokio::time::timeout(wait, ws.next()).await {
+            let Message::Binary(frame) = msg else {
+                continue;
+            };
+            match frame[0] {
+                protocol::tag::UPDATE => return true,
+                protocol::tag::ERROR if frame[1..3] == id.to_be_bytes() => return false,
+                _ => {}
+            }
+        }
+        false
+    };
+    // Signed in as their own agent, who may not read the drive.
+    assert!(!get(&mut ws, 7).await);
+    node.store.merge_agent_log(&alice.log(1), true).unwrap();
+    assert!(!get(&mut ws, 8).await);
+}
+
+/// Somebody who may read one page subscribes to the drive for it, and is not
+/// told who else uses that drive.
+#[tokio::test]
+async fn a_guest_who_subscribes_gets_no_logs_of_the_drive() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let node = node("agent_log_guest", ACCEPT).await;
+    let (agent, drive) = node.store.setup("Alice").await.unwrap();
+    let alice = Owner::of(agent);
+    let guest = Agent::new(None).unwrap();
+    let page = node
+        .store
+        .create_resource(atomic_lib::urls::FOLDER, &drive, "Page", None)
+        .await
+        .unwrap();
+    let mut page = node.store.get_resource(&page.into()).await.unwrap();
+    let readers = Value::ResourceArray(vec![guest.subject.to_string().into()]);
+    page.set_unsafe(atomic_lib::urls::READ.into(), readers)
+        .unwrap();
+    page.save_locally(&node.store).await.unwrap();
+    node.store.merge_agent_log(&alice.log(1), true).unwrap();
+
+    for (who, expected) in [(&guest, false), (&alice.agent(1), true)] {
+        let (mut ws, _) = tokio_tungstenite::connect_async(&node.ws).await.unwrap();
+        let caps = [
+            protocol::CAP_AGENT_LOG,
+            atomic_lib::identifiers::CAP_CANONICAL_SCHEME,
+        ];
+        for frame in [
+            protocol::encode_hello_with_caps("test", &caps),
+            protocol::encode_auth(who, &node.url).unwrap(),
+            protocol::encode_sub(&drive),
+        ] {
+            ws.send(Message::Binary(frame.into())).await.unwrap();
+        }
+        let mut told = false;
+        let wait = Duration::from_secs(2);
+        while let Ok(Some(Ok(msg))) = tokio::time::timeout(wait, ws.next()).await {
+            if let Message::Binary(frame) = msg {
+                assert_ne!(frame[0], protocol::tag::ERROR, "{frame:?}");
+                told |= frame[0] == protocol::tag::AGENT_LOG;
+            }
+        }
+        assert_eq!(told, expected);
+    }
+}

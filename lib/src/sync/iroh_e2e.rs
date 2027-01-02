@@ -2070,6 +2070,88 @@ async fn e2e_a_replaced_key_is_learned_from_the_owner_and_refused_from_the_thief
     assert!(!thief.has_resource_locally(&pair.drive));
 }
 
+/// Alice replaced her key because device A was stolen. Device B was paired with
+/// it, and somebody who is paired is trusted with the drive whoever they are.
+struct Stolen {
+    pair: IrohPair,
+}
+
+impl Stolen {
+    async fn new(name: &str) -> Self {
+        let pair = setup_pair(name).await;
+        let alice = Owner::of(pair.db_a.get_default_agent().unwrap());
+        sync_b_from_a(&pair).await;
+        pair.db_b.set_accept_agent_logs(true);
+        pair.db_b.merge_agent_log(&alice.log(1), true).unwrap();
+        pair.db_b.set_default_agent(alice.agent(1));
+        // The thief's software takes whoever calls.
+        pair.db_a.set_accept_agent_logs(true);
+        let stolen = Self { pair };
+        // The link that was open proved the old key.
+        let second = std::time::Duration::from_secs(1);
+        assert!(wait_until(10 * second, || async { !stolen.is_paired() }).await);
+        // As if there was none at the time.
+        let (db, node) = (&stolen.pair.db_b, &stolen.pair.node_id_a);
+        crate::sync::peer::add_known_peer_for_drive(db, node, "A", &stolen.pair.drive);
+        stolen
+    }
+
+    fn is_paired(&self) -> bool {
+        crate::sync::peer::is_paired_peer(&self.pair.db_b, &self.pair.node_id_a)
+    }
+
+    /// The thief edits on the stolen device, and B dials it by itself, as it
+    /// does for a device it was paired with. Whether B took the edit.
+    async fn gets_in(&self) -> bool {
+        let pair = &self.pair;
+        let made = pair
+            .db_a
+            .create_resource(crate::urls::FOLDER, &pair.drive, "by the thief", None)
+            .await
+            .unwrap();
+        let (ep, node, db) = (&pair.ep_b, &pair.node_id_a, &pair.db_b);
+        let _ =
+            crate::sync::peer::sync_drive_with_peer_automatically(ep, node, &pair.drive, db, true)
+                .await;
+        pair.db_b.has_resource_locally(&made)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e2e_a_paired_device_with_a_replaced_key_is_no_longer_trusted() {
+    let stolen = Stolen::new("iroh_stolen_answers").await;
+    assert!(!stolen.gets_in().await);
+    assert!(!stolen.is_paired());
+
+    // Another agent, or none, does not bring the trust back.
+    let other = crate::agents::Agent::new(Some("other")).unwrap();
+    stolen.pair.db_a.set_default_agent(other);
+    assert!(!stolen.gets_in().await);
+    assert!(!stolen.is_paired());
+}
+
+/// The same when the stolen device is the one that dials, here B.
+#[tokio::test(flavor = "multi_thread")]
+async fn e2e_a_paired_device_that_dials_with_a_replaced_key_is_no_longer_trusted() {
+    use crate::sync::peer;
+    let pair = setup_pair("iroh_stolen_dials").await;
+    let alice = Owner::of(pair.db_a.get_default_agent().unwrap());
+    let thief = pair.ep_b.id().to_string();
+    let paired = || peer::is_paired_peer(&pair.db_a, &thief);
+    peer::add_known_peer_for_drive(&pair.db_a, &thief, "B", &pair.drive);
+    sync_b_from_a(&pair).await;
+    assert!(paired());
+
+    pair.db_a.set_accept_agent_logs(true);
+    pair.db_a.merge_agent_log(&alice.log(1), true).unwrap();
+    pair.db_a.set_default_agent(alice.agent(1));
+    let (ep, node, db) = (&pair.ep_b, &pair.node_id_a, &pair.db_b);
+    let dialed = peer::sync_drive_with_peer_using(ep, node, &pair.drive, db, true).await;
+    dialed.unwrap_err();
+    let second = std::time::Duration::from_secs(1);
+    assert!(wait_until(10 * second, || async { !paired() }).await);
+}
+
 /// A link that was opened with a stolen key ends when the key is replaced.
 #[tokio::test(flavor = "multi_thread")]
 async fn e2e_an_open_link_ends_when_its_key_is_replaced() {

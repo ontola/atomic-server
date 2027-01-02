@@ -483,7 +483,7 @@ impl<'a> Look<'a> {
             .await
             .is_ok_and(|found| found.subjects.is_empty());
         // Its own resource arrives before what is in it.
-        if is_empty && !self.is_me(&creator_of(&root)) {
+        if is_empty && !self.is_me(&creator_of(self.store, &root)) {
             return Standing::Waiting;
         }
         Standing::Fresh
@@ -664,7 +664,7 @@ impl<'a> Look<'a> {
     /// on another device.
     async fn assigned_by(&self, task: &Resource) -> (Option<String>, Option<i64>) {
         let subject = task.get_subject().to_string();
-        let creator = creator_of(task);
+        let creator = creator_of(self.store, task);
         let change = {
             let snapshot = self.store.get_loro_snapshot(task.get_subject());
             let doc = snapshot.and_then(|s| crate::loro::AtomicLoroDoc::from_snapshot(&s).ok());
@@ -803,7 +803,8 @@ impl<'a> Look<'a> {
                     .is_some_and(|who| self.is_me(&who))
                 {
                     Some("reply")
-                } else if is_comment && held.is_some_and(|r| self.is_me(&creator_of(r))) {
+                } else if is_comment && held.is_some_and(|r| self.is_me(&creator_of(self.store, r)))
+                {
                     Some("comment")
                 } else {
                     None
@@ -1188,16 +1189,16 @@ pub(super) async fn answered_author(
         }
         None => row_resource(store, &Subject::from(to))
             .await
-            .map(|r| creator_of(&r)),
+            .map(|r| creator_of(store, &r)),
     }
 }
 
-pub(super) fn creator_of(resource: &Resource) -> String {
+pub(super) fn creator_of(store: &Db, resource: &Resource) -> String {
     resource
         .get(urls::CREATED_BY)
         .map(|v| v.to_string())
         .ok()
-        .or_else(|| resource.genesis_signer())
+        .or_else(|| resource.genesis_signer_in(store))
         .unwrap_or_default()
 }
 

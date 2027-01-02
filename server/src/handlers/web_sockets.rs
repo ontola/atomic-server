@@ -77,12 +77,12 @@ pub async fn web_socket_handler(
     // authenticate is reported.
     let header_key = auth_header_values
         .as_ref()
-        .map(|auth| (auth.agent_subject.clone(), auth.public_key.clone()));
+        .map(|auth| auth.public_key.clone());
     let for_agent =
         get_agent_from_auth_values_or_public(auth_header_values, &appstate.store).await?;
     let mut logs = SessionLogs::default();
-    if let (Some((agent, key)), true) = (header_key, for_agent != ForAgent::Public) {
-        logs.authenticated_as(&agent, &key);
+    if let Some(key) = header_key {
+        logs.sign_in(&for_agent, &key);
     }
 
     // The origin this socket was opened on, as the client sees it (scheme
@@ -103,7 +103,6 @@ pub async fn web_socket_handler(
             client_capabilities: Vec::new(),
             fragments: None,
             commit_monitor_addr: appstate.commit_monitor.clone(),
-            agent: for_agent,
             scope,
             store: appstate.store.clone(),
             connection_id: new_connection_id(),
@@ -162,7 +161,6 @@ pub struct WebSocketConnection {
     /// whether it is text, and the bytes so far. See `handle_fragment`.
     fragments: Option<(bool, Vec<u8>)>,
     commit_monitor_addr: Addr<CommitMonitor>,
-    agent: ForAgent,
     scope: Scope,
     store: Db,
     /// Unique-per-process identifier. Threaded through `CommitOpts` into
@@ -187,7 +185,8 @@ pub struct WebSocketConnection {
     /// Reconcile answers not yet handed to the socket writer. See
     /// [`PacedFrames`].
     paced: PacedFrames,
-    /// The agent key logs of this session, and the key it was opened with.
+    /// The agent key logs of this session. Also who it is signed in as, together
+    /// with the key that proved it: see [`Self::agent`].
     logs: SessionLogs,
 }
 
@@ -474,7 +473,12 @@ impl WebSocketConnection {
     /// upgrade request, or an `AUTH` frame that succeeded. A session that
     /// has neither is `Public`.
     fn is_authenticated(&self) -> bool {
-        !matches!(self.agent, ForAgent::Public)
+        !matches!(self.agent(), ForAgent::Public)
+    }
+
+    /// Who this session is signed in as.
+    fn agent(&self) -> ForAgent {
+        self.logs.agent()
     }
 
     /// Gate for frames that need an identity. Reads (`GET`, `SUB <drive>`,
@@ -587,36 +591,49 @@ impl WebSocketConnection {
             // this log.
             ws_v2::tag::AGENT_LOG => {
                 let store = self.store.clone();
-                let agent = self.agent.clone();
+                let agent = self.agent();
+                if let ForAgent::AgentSubject(subject) = &agent {
+                    let limited = self.write_rate_limiter.check(subject.as_str(), false);
+                    if let Err(limited) = limited {
+                        tracing::debug!("ws {}: left out a key log: {limited}", self.connection_id);
+                        return;
+                    }
+                }
                 let payload = bin[1..].to_vec();
                 let mut logs = std::mem::take(&mut self.logs);
                 ctx.wait(
                     async move {
-                        logs.receive(&store, &payload, &agent, false).await;
-                        logs
+                        let go_on = logs.receive(&store, &payload, &agent, false).await;
+                        (logs, go_on)
                     }
                     .into_actor(self)
-                    .map(|logs, actor, _| actor.logs = logs),
+                    .map(|(logs, go_on), actor, ctx| {
+                        actor.logs = logs;
+                        if !go_on {
+                            ctx.close(Some(ws::CloseCode::Policy.into()));
+                            ctx.stop();
+                        }
+                    }),
                 );
             }
 
             // AUTH is engine-owned (verify + assign identity). It's the one
             // engine-delegated frame that MUTATES the session agent, so unlike
-            // the read-only delegations below we must write the (possibly
-            // changed) agent back onto the actor after the future resolves —
-            // a cloned agent handed to `handle_frame` would otherwise drop the
-            // identity the AUTH just proved.
+            // the read-only delegations below nothing else runs until it is
+            // done: two of them side by side could leave the agent of one with
+            // the key of the other. It takes one signature check, no network.
             ws_v2::tag::AUTH => {
                 let store = self.store.clone();
-                let mut agent = self.agent.clone();
+                let before = self.agent();
+                let mut agent = before.clone();
                 let bin_vec = bin.to_vec();
-                let offered_log = self.logs.take_offer();
+                let mut logs = std::mem::take(&mut self.logs);
                 let request_origin = self.request_origin.clone();
                 let nonce = self.auth_nonce.clone();
                 let replication = matches!(self.scope, Scope::Replication(..));
                 let started = timer.clone();
                 let span = timer.span();
-                ctx.spawn(
+                ctx.wait(
                     async move {
                         started.mark_started();
                         // The browser signs the server origin as
@@ -654,32 +671,30 @@ impl WebSocketConnection {
                             &mut agent,
                             binding,
                             challenge,
-                            offered_log,
+                            &mut logs,
                         )
                         .await;
-                        (responses, agent, bin_vec)
+                        (responses, logs)
                     }
                     .instrument(span)
                     .into_actor(self)
-                    .map(move |(responses, agent, auth), actor, ctx| {
+                    .map(move |(responses, logs), actor, ctx| {
+                        actor.logs = logs;
+                        // It can have been replaced while this was checked.
+                        if !actor.key_still_counts(ctx) {
+                            return;
+                        }
                         // Subscriptions were admitted under the previous
                         // identity; have the monitor re-check them against
                         // this one (see `Handler<RebindAgent>`).
-                        if actor.agent != agent {
+                        let agent = actor.agent();
+                        if before != agent {
                             actor
                                 .commit_monitor_addr
                                 .do_send(crate::actor_messages::RebindAgent {
                                     addr: ctx.address(),
                                     agent: agent.to_string(),
                                 });
-                        }
-                        actor.agent = agent;
-                        if Outcome::of_frames(&responses) != Outcome::Error {
-                            actor.logs.authenticated(&auth[1..]);
-                            // It can have been replaced while this was checked.
-                            if !actor.key_still_counts(ctx) {
-                                return;
-                            }
                         }
                         let responses: Vec<Vec<u8>> = responses
                             .into_iter()
@@ -719,7 +734,7 @@ impl WebSocketConnection {
             | ws_v2::tag::SUB
             | ws_v2::tag::UNSUB => {
                 let store = self.store.clone();
-                let mut agent = self.agent.clone();
+                let mut agent = self.agent();
                 let bin_vec = bin.to_vec();
                 // Subjects in the answer follow what this client said it
                 // speaks in its HELLO: a client that predates the rename
@@ -750,6 +765,8 @@ impl WebSocketConnection {
                         // Everything before this (the blocking pool, the sync
                         // turn) was waiting.
                         started.mark_started();
+                        // The drive this is about, if this agent may read it.
+                        let mut whole = None;
                         let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
                             &bin_vec, &store, &mut agent, wire,
                         )
@@ -775,16 +792,28 @@ impl WebSocketConnection {
                                 {
                                     let schema = sent.offer(&store, drive, &caps).await;
                                     out.frames.splice(0..0, schema);
+                                    whole = Some(drive.to_string());
                                 }
                             }
                         }
-                        out
+                        // Also admitted for who may only read a page in it.
+                        if let Some(subject) = &out.subscribe {
+                            let may = atomic_lib::sync::engine::agent_may_read_drive(
+                                &store, subject, &agent,
+                            );
+                            whole = may.await.then(|| subject.clone());
+                        }
+                        (out, whole)
                     }
                     .instrument(span)
                 };
                 ctx.spawn(run_frame(tag, sync_frames, work).into_actor(self).map(
-                    move |out, actor, ctx| {
+                    move |(out, whole), actor, ctx| {
                         timer.finish(Outcome::of_frames(&out.frames), &out.frames);
+                        let logs = whole.map(|drive| actor.logs.of_drive(&actor.store, &drive));
+                        if let Some(logs) = logs.filter(|logs| !logs.is_empty()) {
+                            actor.send_paced(logs, FrameTimer::default(), ctx);
+                        }
                         if takes_sync_turn(tag) {
                             let drive = drive.unwrap_or_default();
                             let frames = actor.logs.with_logs(&actor.store, &drive, out.frames);
@@ -800,15 +829,12 @@ impl WebSocketConnection {
                             return;
                         }
                         if let Some(subject) = out.subscribe {
-                            for log in actor.logs.of_drive(&actor.store, &subject) {
-                                ctx.binary(log);
-                            }
                             actor
                                 .commit_monitor_addr
                                 .do_send(crate::actor_messages::Subscribe {
                                     addr: ctx.address(),
                                     subject,
-                                    agent: actor.agent.to_string(),
+                                    agent: actor.agent().to_string(),
                                     source_id: actor.connection_id.clone(),
                                     canonical_scheme: actor.client_capabilities.iter().any(|c| {
                                         c == atomic_lib::identifiers::CAP_CANONICAL_SCHEME
@@ -833,7 +859,7 @@ impl WebSocketConnection {
                     return;
                 };
                 let request_id = decoded.request_id;
-                let limited = match &self.agent {
+                let limited = match &self.agent() {
                     ForAgent::Sudo => Ok(()),
                     ForAgent::AgentSubject(subject) => {
                         self.write_rate_limiter.check(&subject.to_string(), false)
@@ -963,7 +989,7 @@ impl WebSocketConnection {
                     source: EphemeralSource::Socket(ctx.address()),
                     kind: decoded.kind,
                     subject: decoded.drive.into(),
-                    agent: self.agent.to_string(),
+                    agent: self.agent().to_string(),
                     update: decoded.payload,
                 });
             }
@@ -998,7 +1024,7 @@ impl WebSocketConnection {
                     let drive = drive.to_string();
                     let checked = drive.clone();
                     let store = self.store.clone();
-                    let agent = self.agent.clone();
+                    let agent = self.agent();
                     let started = timer.clone();
                     let span = timer.span();
                     ctx.spawn(
@@ -1050,7 +1076,7 @@ impl WebSocketConnection {
                     .do_send(crate::actor_messages::SubscribeLoroSync {
                         addr: ctx.address(),
                         subject: msg.subject,
-                        agent: self.agent.to_string(),
+                        agent: self.agent().to_string(),
                     });
             }
         } else if let Some(json) = text.strip_prefix("LORO_SYNC_UNSUBSCRIBE ") {
@@ -1076,7 +1102,7 @@ impl WebSocketConnection {
                     .do_send(crate::actor_messages::SubscribePresence {
                         addr: ctx.address(),
                         drive: msg.subject,
-                        agent: self.agent.to_string(),
+                        agent: self.agent().to_string(),
                     });
             }
         } else if let Some(json) = text.strip_prefix("PRESENCE_UNSUBSCRIBE ") {
@@ -1113,7 +1139,7 @@ impl WebSocketConnection {
             // browser holds everything the server has before going local).
             if let Ok(req) = serde_json::from_str::<RbsrItemsRequest>(json) {
                 let store = self.store.clone();
-                let agent = self.agent.clone();
+                let agent = self.agent();
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
                 let started = timer.clone();
@@ -1403,16 +1429,20 @@ impl SubscriptionTurns {
     }
 }
 
+/// What the engine says to a frame, and the drive that it is about when the
+/// agent may read that drive itself.
+type Answer = (atomic_lib::sync::engine::HandleOutput, Option<String>);
+
 /// Runs one engine-delegated frame: off the worker when [`runs_off_worker`],
 /// holding the connection's sync turn only when [`takes_sync_turn`].
 async fn run_frame<W, F>(
     tag: u8,
     sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
     work: W,
-) -> atomic_lib::sync::engine::HandleOutput
+) -> Answer
 where
     W: FnOnce(Option<tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>>) -> F,
-    F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
+    F: std::future::Future<Output = Answer> + Send + 'static,
 {
     if !runs_off_worker(tag) {
         return work(None).await;
@@ -1425,23 +1455,24 @@ where
     run_off_worker(work(turn)).await
 }
 
-async fn run_off_worker<F>(fut: F) -> atomic_lib::sync::engine::HandleOutput
+async fn run_off_worker<F>(fut: F) -> Answer
 where
-    F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
+    F: std::future::Future<Output = Answer> + Send + 'static,
 {
     let handle = tokio::runtime::Handle::current();
     match actix_web::rt::task::spawn_blocking(move || handle.block_on(fut)).await {
         Ok(out) => out,
         Err(e) => {
             tracing::error!("Off-worker frame task failed: {e}");
-            atomic_lib::sync::engine::HandleOutput {
+            let out = atomic_lib::sync::engine::HandleOutput {
                 frames: vec![ws_v2::encode_error(
                     0,
                     ws_v2::error_code::UNKNOWN,
                     "Request failed on the server",
                 )],
                 ..Default::default()
-            }
+            };
+            (out, None)
         }
     }
 }
@@ -1539,7 +1570,7 @@ mod tests {
         let sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>> =
             Arc::default();
         let held = sync_frames.clone().lock_owned().await;
-        let done = |_turn| async { atomic_lib::sync::engine::HandleOutput::default() };
+        let done = |_turn| async { Answer::default() };
 
         for tag in [ws_v2::tag::GET, ws_v2::tag::GET_MANY, ws_v2::tag::SUB] {
             let read = run_frame(tag, sync_frames.clone(), done);

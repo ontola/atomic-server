@@ -191,7 +191,9 @@ pub async fn redeem_at(
             match buf[0] {
                 protocol::tag::AGENT_LOG => {
                     let nobody = crate::agents::ForAgent::Public;
-                    logs.receive(store, &buf[1..], &nobody, false).await;
+                    if !logs.receive(store, &buf[1..], &nobody, false).await {
+                        return Err(unreached("The other device sent something unreadable."));
+                    }
                 }
                 protocol::tag::AUTH if !sent => {
                     let Ok(proof) =
@@ -205,12 +207,11 @@ pub async fn redeem_at(
                         continue;
                     }
                     let signer = parsed.signer.as_str();
-                    let settled = logs.take_offer().map_or(Ok(()), |log| {
-                        super::agent_logs::settle_offer(store, &proof, &log)
-                    });
-                    if settled.is_err()
+                    let settle =
+                        |log: Vec<u8>| super::agent_logs::settle_offer(store, &proof, &log).is_ok();
+                    if crate::authentication::check_auth_signature(&expected, &proof).is_err()
+                        || !logs.take_offer().is_none_or(settle)
                         || !check_current(store, signer, &proof.public_key).unwrap_or(false)
-                        || crate::authentication::check_auth_signature(&expected, &proof).is_err()
                     {
                         return Err(RedeemError {
                             reached: true,

@@ -171,7 +171,7 @@ pub async fn record(store: &Db, grant: &Grant) -> AtomicResult<Vec<String>> {
     }
     let named = keys_of(&named_in(&target));
     let mut others: Vec<String> = named_above(store, &target).await.into_iter().collect();
-    others.push(creator_of(&target));
+    others.push(creator_of(store, &target));
     others.extend(
         store
             .app_agent_keys()

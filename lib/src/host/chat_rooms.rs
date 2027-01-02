@@ -392,6 +392,7 @@ impl RoomCursor {
 /// other child, one without text, or one moved into the log (its migrated
 /// key is in `keys`).
 fn legacy_line(
+    store: &Db,
     subject: &Subject,
     resource: &crate::Resource,
     keys: &std::collections::HashSet<String>,
@@ -425,7 +426,7 @@ fn legacy_line(
         .get(urls::CREATED_BY)
         .map(|v| v.to_string())
         .ok()
-        .or_else(|| resource.genesis_signer())
+        .or_else(|| resource.genesis_signer_in(store))
         .unwrap_or_default();
     let reply_to = resource
         .get(urls::REPLY_TO)
@@ -478,7 +479,7 @@ async fn legacy_lines(
                 let Ok(resource) = store.get_resource(&subject).await else {
                     continue;
                 };
-                let Some(line) = legacy_line(&subject, &resource, keys) else {
+                let Some(line) = legacy_line(store, &subject, &resource, keys) else {
                     continue;
                 };
                 if let Some((at, id)) = hi {
@@ -536,7 +537,7 @@ async fn read_lines(store: &Db, chat: &str) -> AtomicResult<Vec<Line>> {
         let Ok(resource) = store.get_resource(subject).await else {
             continue;
         };
-        lines.extend(legacy_line(subject, &resource, &keys));
+        lines.extend(legacy_line(store, subject, &resource, &keys));
     }
     lines.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     Ok(lines)

@@ -126,15 +126,8 @@ pub const CAPABILITIES: &[&str] = &[
 ];
 
 /// Takes [`tag::AGENT_LOG`]. Not in the lists here: only a store that was told
-/// to accept key logs lists it, see [`with_agent_logs`].
+/// to accept key logs lists it, see `engine::capabilities`.
 pub const CAP_AGENT_LOG: &str = "agent-log";
-
-/// What a node lists: `caps`, and [`CAP_AGENT_LOG`] when its store accepts key
-/// logs.
-pub fn with_agent_logs<'a>(caps: &[&'a str], accepts: bool) -> Vec<&'a str> {
-    let agent_log = accepts.then_some(CAP_AGENT_LOG);
-    caps.iter().copied().chain(agent_log).collect()
-}
 
 /// Server capability: after the `SYNC_OK` that answers a `SYNC`, asks
 /// (`BLOB_REQUEST`) for bytes of files in that drive that it still lacks. So
@@ -1845,8 +1838,6 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 
 #[cfg(test)]
 mod tests {
-    /// The envelope-reference capabilities name the Loro minor version this
-    /// crate builds with; bumping `loro` must bump them.
     #[test]
     fn agent_log_roundtrip_and_size() {
         let frame = encode_agent_log("atomic:d", b"log");
@@ -1863,6 +1854,8 @@ mod tests {
         assert_eq!(decode_agent_log(&encode_agent_log("", &larger)[1..]), None);
     }
 
+    /// The envelope-reference capabilities name the Loro minor version this
+    /// crate builds with; bumping `loro` must bump them.
     #[test]
     fn envelope_ref_capabilities_name_the_loro_minor() {
         let manifest = include_str!("../../Cargo.toml");

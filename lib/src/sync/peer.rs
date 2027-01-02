@@ -1944,32 +1944,32 @@ fn register_live_peer(
             "[live] write loop started for {}",
             &write_peer_id[..write_peer_id.len().min(12)]
         );
+        let mut keepalive_at = tokio::time::Instant::now() + super::protocol::KEEPALIVE_INTERVAL;
         loop {
             // Send a KEEPALIVE whenever there is nothing else to say, so the
             // peer can tell an idle link from a dead one. Without traffic the
             // far side has no way to distinguish "quiet" from "gone", and a
             // half-open connection survives until some lower layer eventually
             // notices — 15 minutes, in the case this was written for.
-            let mut before = Vec::new();
-            let msg = tokio::select! {
+            let (logs, msg) = tokio::select! {
                 biased;
+                _ = tokio::time::sleep_until(keepalive_at) => {
+                    (vec![], super::protocol::encode_keepalive_wire_msg())
+                }
+                next = rx.recv() => match next {
+                    Some(msg) => {
+                        let frame = msg.get(4..).unwrap_or_default();
+                        (sent_logs.before_frame(&logs_store, &logs_drive, frame), msg)
+                    }
+                    // Channel closed: the peer was deregistered.
+                    None => break,
+                },
                 extended = extended_logs.recv() => {
-                    before = match extended {
-                        Ok(agent) => sent_logs
-                            .extended(&logs_store, &agent)
-                            .into_iter()
-                            .collect(),
+                    let logs = match extended {
+                        Ok(agent) => Vec::from_iter(sent_logs.extended(&logs_store, &agent)),
                         Err(_) => sent_logs.all_extended(&logs_store),
                     };
-                    Vec::new()
-                }
-                next = tokio::time::timeout(super::protocol::KEEPALIVE_INTERVAL, rx.recv()) => {
-                    match next {
-                        Ok(Some(msg)) => msg,
-                        // Channel closed: the peer was deregistered.
-                        Ok(None) => break,
-                        Err(_) => super::protocol::encode_keepalive_wire_msg(),
-                    }
+                    (logs, vec![])
                 }
             };
             if !sent_logs.is_valid(&logs_store) {
@@ -1977,19 +1977,21 @@ fn register_live_peer(
                     "[live] closing: the key of {} was replaced",
                     &write_peer_id[..write_peer_id.len().min(12)]
                 );
+                stop_trusting(&logs_store, &write_peer_id);
                 break;
             }
-            if let Some(frame) = msg.get(4..) {
-                before.extend(sent_logs.before_frame(&logs_store, &logs_drive, frame));
-            }
-            let msg: Vec<u8> = before
-                .iter()
-                .flat_map(|log| frame_with_len(log))
-                .chain(msg)
-                .collect();
-
-            match send.write_all(&msg).await {
+            let write = async {
+                for log in &logs {
+                    send.write_all(&frame_with_len(log)).await?;
+                }
+                send.write_all(&msg).await
+            };
+            match write.await {
                 Ok(_) => {
+                    if !msg.is_empty() || !logs.is_empty() {
+                        keepalive_at =
+                            tokio::time::Instant::now() + super::protocol::KEEPALIVE_INTERVAL;
+                    }
                     tracing::trace!(
                         "[live] wrote {} bytes to {}",
                         msg.len(),
@@ -2113,12 +2115,15 @@ fn register_live_peer(
 
             // The key that this peer signed in with was replaced since.
             if !logs.is_valid(&store) {
+                stop_trusting(&store, &read_peer_id);
                 break;
             }
 
             if buf[0] == super::protocol::tag::AGENT_LOG {
-                logs.receive(&store, &buf[1..], &agent, link.initiated_by_us)
-                    .await;
+                let owned = link.initiated_by_us;
+                if !logs.receive(&store, &buf[1..], &agent, owned).await {
+                    break;
+                }
                 continue;
             }
 
@@ -2452,6 +2457,9 @@ fn register_live_peer(
                         "[live] refusing AUTH from {}",
                         &read_peer_id[..read_peer_id.len().min(12)]
                     );
+                    if super::agent_logs::shows_replaced_key(&store, &buf[1..]) {
+                        stop_trusting(&store, &read_peer_id);
+                    }
                     break;
                 }
                 invalidate_drive_cache_on_identity_change(
@@ -3120,7 +3128,13 @@ async fn dial_and_sync(
                 } else {
                     &remote_agent
                 };
-                logs.receive(store, payload, from, false).await;
+                if !logs.receive(store, payload, from, false).await {
+                    return Err("The other device did not say who it is".into());
+                }
+                if !logs.is_valid(store) {
+                    stop_trusting(store, &remote_key);
+                    return Err(KEY_REPLACED.into());
+                }
             }
             super::protocol::tag::HELLO => {
                 // First HELLO from the accept side wins; later ones are
@@ -3340,16 +3354,12 @@ async fn dial_and_sync(
                             );
                         }
                         Ok(auth) => {
-                            if let Some(log) = logs.take_offer() {
-                                if let Err(e) = super::agent_logs::settle_offer(store, &auth, &log)
-                                {
-                                    tracing::warn!("[sync] peer's auth-back ignored: {e}");
-                                    continue;
-                                }
-                            }
-                            match crate::authentication::get_agent_from_auth_values_and_check(
-                                Some(auth),
+                            let key = auth.public_key.clone();
+                            match crate::authentication::get_agent_after_offer(
+                                auth,
                                 store,
+                                false,
+                                logs.take_offer(),
                             )
                             .await
                             {
@@ -3370,7 +3380,7 @@ async fn dial_and_sync(
                                         &mut drive_cache,
                                     );
                                     remote_agent = a;
-                                    logs.authenticated(payload);
+                                    logs.sign_in(&remote_agent, &key);
                                     if waits_for_auth.take().is_some() {
                                         if !offer.may_go_on(&remote_agent, fetching).await {
                                             REFUSED_DRIVES.record_failure(
@@ -3393,6 +3403,12 @@ async fn dial_and_sync(
                                                 .map_err(io_err)?;
                                         }
                                     }
+                                }
+                                // Being paired does not help it: it may be
+                                // stolen, and the reason for the new key.
+                                Err(_) if super::agent_logs::shows_replaced_key(store, payload) => {
+                                    stop_trusting(store, &remote_key);
+                                    return Err(KEY_REPLACED.into());
                                 }
                                 Err(e) => {
                                     tracing::debug!("[sync] peer's auth-back rejected: {e}");
@@ -4366,20 +4382,28 @@ pub(super) async fn handle_peer_auth_frame(
             "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`)",
         )];
     }
-    let reply = super::engine::handle_auth_frame_with_log(
+    super::engine::handle_auth_frame_with_log(
         payload,
         store,
         agent,
         super::engine::AuthBinding::Unbound,
         super::engine::AuthChallenge::Issued(my_node_key),
-        logs.take_offer(),
+        logs,
     )
-    .await;
-    let accepted = |r: &Vec<u8>| r.first() == Some(&super::protocol::tag::AUTH_OK);
-    if reply.iter().any(accepted) {
-        logs.authenticated(payload);
+    .await
+}
+
+const KEY_REPLACED: &str = "That device signed in with a key that was replaced";
+
+/// Forget a device that signed in with a key which its agent has replaced: it
+/// may be a stolen one. Being paired would let it go on as the owner whatever it
+/// signs in with next, also when that is nothing.
+pub(super) fn stop_trusting(store: &Db, node_id: &str) {
+    if is_paired_peer(store, node_id) {
+        tracing::warn!("No longer paired with {node_id}: {KEY_REPLACED}");
+        remove_known_peer(store, node_id);
     }
-    reply
+    remove_live_peer_any(node_id);
 }
 
 /// Accept a handshake and hand the stream to live sync when the exchange ends.
@@ -4437,10 +4461,14 @@ async fn handle_stream(
         let payload = &buf[1..];
 
         if tag == tag::AGENT_LOG {
-            logs.receive(&store, payload, &agent, false).await;
+            if !logs.receive(&store, payload, &agent, false).await {
+                refuse_stream(&mut send, &[auth_required_error(tag)]).await;
+                return Ok(0);
+            }
             continue;
         }
         if !logs.is_valid(&store) {
+            stop_trusting(&store, &remote_key);
             break;
         }
 
@@ -4504,6 +4532,9 @@ async fn handle_stream(
             if tag == super::protocol::tag::SYNC
                 && super::engine::agent_may_read_drive(&store, &bound.to_string(), &agent).await
             {
+                for frame in logs.of_drive(&store, &bound.pure_id()) {
+                    write_frame(&mut send, &frame).await.map_err(io_err)?;
+                }
                 for frame in schema.offer(&store, &bound.to_string(), &peer_caps).await {
                     send.write_all(&frame_with_len(&frame))
                         .await
@@ -4563,6 +4594,9 @@ async fn handle_stream(
                         "[accept] closing: AUTH from {} failed",
                         &remote_key[..remote_key.len().min(12)]
                     );
+                    if super::agent_logs::shows_replaced_key(&store, payload) {
+                        stop_trusting(&store, &remote_key);
+                    }
                     refuse_stream(&mut send, &reply).await;
                     return Ok(0);
                 }

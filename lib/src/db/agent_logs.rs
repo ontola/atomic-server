@@ -4,9 +4,10 @@
 //! that, and could hide the log there.
 
 use crate::{
-    agent_log::{claimed_agent, held, AgentLog, Key, Merge},
+    agent_log::{claimed_agent, AgentLog, Key, Merge},
     db::{trees::Tree, Db},
-    errors::AtomicResult,
+    errors::{AtomicError, AtomicResult},
+    Storelike,
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -19,7 +20,7 @@ const CONFLICT: &[u8] = b"agent-log-conflict:";
 #[derive(Clone)]
 pub(super) struct AgentLogs {
     accept: Arc<AtomicBool>,
-    /// Held while a log is read, extended and written.
+    /// Held from a last look at a log until its extension is written.
     writing: Arc<Mutex<()>>,
     changed: Sender<Key>,
 }
@@ -32,6 +33,10 @@ impl Default for AgentLogs {
             changed: channel(64).0,
         }
     }
+}
+
+fn disagrees() -> AtomicError {
+    "This key log disagrees with the one held for this agent".into()
 }
 
 fn conflict_key(agent: &Key) -> Vec<u8> {
@@ -51,7 +56,7 @@ impl Db {
         self.agent_logs.accept.load(Ordering::Relaxed)
     }
 
-    /// The agents whose log was extended. Who missed some of them has to look
+    /// The agents whose key was replaced. Who missed some of them has to look
     /// at each session again.
     pub fn subscribe_agent_logs(&self) -> Receiver<Key> {
         self.agent_logs.changed.subscribe()
@@ -71,36 +76,46 @@ impl Db {
             return Ok(false);
         }
         let agent = claimed_agent(offered)?;
-        let writing = self
-            .agent_logs
-            .writing
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let log = match held(self, &agent)? {
-            None if !may_start => return Ok(false),
-            None => AgentLog::verify(offered)?,
-            Some(held) => match held.merge(offered)? {
-                Merge::Unchanged => return Ok(false),
-                Merge::Extended(log) => log,
-                Merge::Conflict(other) => {
-                    self.keep_conflict(&agent, &other)?;
-                    return Err("This key log disagrees with the one held for this agent".into());
+        loop {
+            // Checking takes long, so it is done before the lock.
+            let before = self.agent_log(&agent)?;
+            let held = before.clone().map(AgentLog::from_store).transpose()?;
+            let log = match held {
+                None if !may_start => return Ok(false),
+                None => AgentLog::verify(offered)?,
+                // One conflict says enough. Anyone can send the same again.
+                Some(held)
+                    if held.disagrees(offered)? && self.agent_log_conflict(&agent)?.is_some() =>
+                {
+                    return Err(disagrees())
                 }
-            },
-        };
-        self.kv.insert(Tree::AgentLogs, &agent, log.as_bytes())?;
-        // A crash must not bring back the key that this replaces.
-        self.kv.flush()?;
-        drop(writing);
-        // Fails when nobody listens.
-        let _ = self.agent_logs.changed.send(agent);
-        Ok(true)
+                Some(held) => match held.merge(offered)? {
+                    Merge::Unchanged => return Ok(false),
+                    Merge::Extended(log) => log,
+                    Merge::Conflict(other) => {
+                        self.keep_conflict(&agent, &other)?;
+                        return Err(disagrees());
+                    }
+                },
+            };
+            let writing = self.agent_logs.writing.lock();
+            let writing = writing.unwrap_or_else(|e| e.into_inner());
+            if self.agent_log(&agent)? != before {
+                continue;
+            }
+            self.kv.insert(Tree::AgentLogs, &agent, log.as_bytes())?;
+            drop(writing);
+            // A seal alone ends no session. Fails when nobody listens.
+            if log.keys()?.len() > 1 {
+                let _ = self.agent_logs.changed.send(agent);
+            }
+            // A crash must not bring back the key that this replaces.
+            self.kv.flush()?;
+            return Ok(true);
+        }
     }
 
     fn keep_conflict(&self, agent: &Key, other: &AgentLog) -> AtomicResult<()> {
-        if self.agent_log_conflict(agent)?.is_some() {
-            return Ok(());
-        }
         tracing::warn!(agent = %hex::encode(agent), "Two key logs of one agent disagree");
         self.kv
             .insert(Tree::PluginMeta, &conflict_key(agent), other.as_bytes())
@@ -159,8 +174,7 @@ mod tests {
         assert!(store.merge_agent_log(&owner.log(2), false).unwrap());
         assert!(!store.merge_agent_log(&owner.log(1), true).unwrap());
         assert_eq!(stored(&store, &owner).unwrap(), owner.log(2));
-        assert_eq!(changes.try_recv().unwrap(), owner.id());
-        assert_eq!(changes.try_recv().unwrap(), owner.id());
+        assert_eq!(changes.try_recv().unwrap(), owner.id(), "not for the seal");
         assert!(changes.try_recv().is_err());
     }
 
@@ -177,6 +191,15 @@ mod tests {
         assert_eq!(stored(&store, &owner).unwrap(), owner.log(0));
         let conflict = store.agent_log_conflict(&owner.id()).unwrap().unwrap();
         assert_eq!(conflict, thief.log(1));
+
+        // Once there is one, nothing that disagrees is checked again.
+        let mut junk = thief.log(3);
+        *junk.last_mut().unwrap() ^= 1;
+        let refused = store.merge_agent_log(&junk, true).unwrap_err();
+        assert!(refused.to_string().contains("disagrees"), "{refused}");
+        // The owner can still go on.
+        assert!(store.merge_agent_log(&owner.log(1), true).unwrap());
+        assert!(store.merge_agent_log(&owner.log(0), true).is_ok());
 
         let stranger = Owner::new();
         let mut forged = owner.log(0);

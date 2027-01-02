@@ -279,8 +279,10 @@ impl AppHandler {
                 .ok_or("closed before AUTH")?;
             match frame.split_first() {
                 Some((&protocol::tag::AGENT_LOG, log)) => {
-                    logs.receive(&self.store, log, &ForAgent::Public, false)
-                        .await
+                    let nobody = ForAgent::Public;
+                    if !logs.receive(&self.store, log, &nobody, false).await {
+                        return Err("Expected AUTH".into());
+                    }
                 }
                 _ => break frame,
             }
@@ -303,7 +305,12 @@ impl AppHandler {
         };
         let caps = super::engine::capabilities(&self.store, protocol::CAPABILITIES);
         write_frame(&mut send, &protocol::encode_auth_ok_with_caps(&caps)).await?;
-        tokio::spawn(close_when_replaced(self.store.clone(), conn.clone(), logs));
+        tokio::spawn(close_when_replaced(
+            self.store.clone(),
+            conn.clone(),
+            logs,
+            remote.clone(),
+        ));
         tracing::info!("[app] {} opened {channel} as {agent}", short(&remote));
         let app = AppConnection {
             conn,
@@ -367,7 +374,7 @@ impl AppHandler {
 
 /// An app stream can stay open for long, and the app that reads it knows nothing
 /// of keys.
-async fn close_when_replaced(store: Db, conn: Connection, logs: SessionLogs) {
+async fn close_when_replaced(store: Db, conn: Connection, logs: SessionLogs, remote: String) {
     let mut extended = store.subscribe_agent_logs();
     while logs.is_valid(&store) {
         tokio::select! {
@@ -376,6 +383,7 @@ async fn close_when_replaced(store: Db, conn: Connection, logs: SessionLogs) {
             _ = extended.recv() => {}
         }
     }
+    super::peer::stop_trusting(&store, &remote);
     conn.close(0u32.into(), b"key replaced");
 }
 

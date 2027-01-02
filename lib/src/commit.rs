@@ -687,56 +687,44 @@ impl Commit {
                     .with_code(crate::sync::protocol::error_code::INVALID_SIGNATURE))
             }
         };
+        // A commit does not say which key signed it, only which agent did. The
+        // id of an agent holds its first key, also in the legacy HTTP form
+        // (`https://host/agents/{pubkey}`): rights checks treat that signer as
+        // `did:ad:agent:{pubkey}`. A resource stored (or fetched) at that URL
+        // must not override it: anyone can publish a resource at
+        // `https://theirs/agents/<victim key>` carrying their own key.
+        let signer = commit.signer.as_str();
         let signer_subject = store.normalize_subject(&commit.signer);
-        // For agent DIDs, the public key IS the DID — extract directly.
-        let pubkey_b64 = if commit.signer.is_agent_did() {
-            commit
-                .signer
-                .agent_public_key()
-                .ok_or("Invalid atomic:agent / did:ad:agent signer")?
-                .to_string()
-        } else if let Some(path_key) = crate::agents::legacy_agent_pubkey(commit.signer.as_str()) {
-            // Legacy HTTP agents (`https://host/agents/{pubkey}`): rights
-            // checks treat this signer as `did:ad:agent:{pubkey}`, so the key
-            // in the path is the identity being claimed and is what the
-            // signature must verify against. A resource stored (or fetched)
-            // at that URL must not override it: anyone can publish a resource
-            // at `https://theirs/agents/<victim key>` carrying their own key.
-            path_key
+        let keys = if let Some(id) = agent_id(signer) {
+            crate::agent_log::known_keys(store, &id)?
+        } else if commit.signer.is_agent_did()
+            || crate::agents::legacy_agent_pubkey(signer).is_some()
+        {
+            return Err(format!("The signer {signer} does not hold an Ed25519 public key").into());
         } else if signer_subject.is_local() {
-            match store.get_resource(&signer_subject).await {
-                Ok(resource) => resource.get(urls::PUBLIC_KEY)?.to_string(),
-                Err(_) => return Err(format!("Signer {} not found in store", commit.signer).into()),
-            }
+            let Ok(resource) = store.get_resource(&signer_subject).await else {
+                return Err(format!("Signer {signer} not found in store").into());
+            };
+            let key = decode_base64(&resource.get(urls::PUBLIC_KEY)?.to_string())?;
+            let key = key
+                .try_into()
+                .map_err(|_| "Ed25519 public key must be 32 bytes")?;
+            vec![(key, KeyAge::Current)]
         } else {
             // Never fetch a signer over the network to learn its key: the
             // fetch is unauthenticated SSRF and the body would be stored as
             // a trusted resource.
             return Err(format!(
-                "Signer {} is hosted elsewhere; only did:ad:agent signers or agents known to this store can sign commits here",
-                commit.signer
+                "Signer {signer} is hosted elsewhere; only did:ad:agent signers or agents known to this store can sign commits here",
             )
             .into());
         };
-        let agent_pubkey = decode_base64(&pubkey_b64)?;
         let stringified_commit = commit.serialize_deterministically_json_ad(store).await?;
-        let pubkey_bytes: [u8; 32] = agent_pubkey
-            .try_into()
-            .map_err(|_| "Ed25519 public key must be 32 bytes")?;
-        ed25519_dalek::VerifyingKey::from_bytes(&pubkey_bytes)
-            .map_err(|e| format!("Invalid public key: {}", e))?;
-        let signature_bytes = decode_base64(signature)?;
-        let sig_bytes: [u8; 64] = signature_bytes
+        let sig_bytes: [u8; 64] = decode_base64(signature)?
             .try_into()
             .map_err(|_| "Ed25519 signature must be 64 bytes")?;
         let sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
         use ed25519_dalek::Verifier;
-        // A commit does not say which key signed it, only which agent did.
-        let signer_id = agent_id(commit.signer.as_str());
-        let keys = match &signer_id {
-            Some(id) => crate::agent_log::known_keys(store, id)?,
-            None => vec![(pubkey_bytes, KeyAge::Current)],
-        };
         let signed_by = |key: &crate::agent_log::Key| {
             ed25519_dalek::VerifyingKey::from_bytes(key)
                 .is_ok_and(|key| key.verify(stringified_commit.as_bytes(), &sig).is_ok())
@@ -799,7 +787,9 @@ impl Commit {
                 let cert_bytes = decode_base64(&cert_b64)?;
                 let (cert, creator) = crate::genesis::GenesisCert::decode_with_agent(&cert_bytes)?;
                 cert.verify_signed_bytes(&cert_bytes, subject_val)?;
-                if creator != pubkey_bytes || !cert.is_by(store, &creator)? {
+                // The key in the id of the agent comes last.
+                let signer_key = keys.last().map(|(key, _)| *key);
+                if Some(creator) != signer_key || !cert.is_by(store, &creator)? {
                     return Err(
                         "Genesis certificate signer does not match the commit signer".into(),
                     );
@@ -5535,7 +5525,7 @@ mod test {
         assert_eq!(prop.subject, id);
         let res = store.get_resource(&id.as_str().into()).await.unwrap();
         // No cert: creation metadata degrades to the oplog fallback.
-        assert!(res.genesis_signer().is_none());
+        assert!(res.genesis_signer_in(&store).is_none());
         assert!(res.get(urls::GENESIS).is_err());
     }
 

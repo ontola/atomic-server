@@ -13,6 +13,7 @@ use crate::{
     db::Db,
     genesis::GenesisCert,
     sync::{
+        agent_logs::SessionLogs,
         browser_peer::BrowserPeerSession,
         engine::{ingest_commit_json, CommitIngestOpts},
         protocol::{self, error_code, tag},
@@ -390,4 +391,147 @@ async fn off_by_default() {
     let page = w.page().await;
     let commit = w.signed(&page, &w.alice.agent(0), Some("as before")).await;
     w.submit(&commit).await.unwrap();
+}
+
+/// Takes no new drives from anybody.
+struct Closed;
+impl crate::sync::policy::SyncPolicy for Closed {
+    fn drive_is_allowed(&self, _: &str) -> bool {
+        true
+    }
+    fn drive_within_quota(&self, _: &str) -> bool {
+        true
+    }
+    fn may_enroll_drive(&self, _: &str, _: &ForAgent) -> bool {
+        false
+    }
+}
+
+impl World {
+    async fn closed(name: &str) -> Self {
+        let w = Self::new(name, 0).await;
+        w.db.set_sync_policy(std::sync::Arc::new(Closed));
+        w
+    }
+
+    /// Give `to` the right to read `subject`.
+    async fn share(&self, subject: &str, to: &Agent) {
+        let mut resource = self.db.get_resource(&subject.into()).await.unwrap();
+        let readers = Value::ResourceArray(vec![to.subject.to_string().into()]);
+        resource.set_unsafe(urls::READ.into(), readers).unwrap();
+        resource.save_locally(&self.db).await.unwrap();
+    }
+
+    /// Whether the store takes the log of `owner` from `from`, with this drive.
+    async fn takes(&self, logs: &mut SessionLogs, from: &Agent, drive: &str, o: &Owner) -> bool {
+        let frame = protocol::encode_agent_log(drive, &o.log(1));
+        let from = ForAgent::from(from);
+        assert!(logs.receive(&self.db, &frame[1..], &from, false).await);
+        self.db.agent_log(&o.id()).unwrap().is_some()
+    }
+}
+
+/// Anyone can make agents, sign in with them and make a log for each.
+#[tokio::test]
+async fn a_stranger_cannot_fill_a_store() {
+    let w = World::closed("keylog_fill").await;
+    let mut logs = SessionLogs::default();
+    let bob = Owner::new();
+    for drive in ["", "atomic:made-up", w.drive.as_str()] {
+        assert!(!w.takes(&mut logs, &bob.agent(1), drive, &bob).await);
+        assert!(
+            !w.takes(&mut logs, &bob.agent(1), drive, &Owner::new())
+                .await
+        );
+    }
+    // Nor before signing in.
+    let (mut peer, proof) = session(&w);
+    let log = protocol::encode_agent_log("", &bob.log(1));
+    peer.handle(&w.db, &log).await.unwrap();
+    let auth = protocol::encode_auth(&bob.agent(1), &proof).unwrap();
+    assert!(peer.handle(&w.db, &auth).await.is_err());
+    assert_eq!(w.db.agent_log(&bob.id()).unwrap(), None);
+
+    // Alice gave Bob a page, so this store knows him.
+    w.share(&w.page().await, &bob.day_one).await;
+    assert!(w.takes(&mut logs, &bob.agent(1), "", &bob).await);
+}
+
+#[tokio::test]
+async fn a_session_brings_a_limited_number_of_first_logs() {
+    let w = World::new("keylog_cap", 0).await;
+    let mut logs = SessionLogs::default();
+    let mut kept = 0;
+    for _ in 0..70 {
+        let other = Owner::new();
+        kept += usize::from(
+            w.takes(&mut logs, &w.alice.agent(0), &w.drive, &other)
+                .await,
+        );
+    }
+    assert_eq!(kept, 64);
+}
+
+/// One log before `AUTH`, also when this store takes none.
+#[tokio::test]
+async fn more_than_one_log_before_signing_in_ends_the_session() {
+    let w = World::new("keylog_before_auth", 0).await;
+    let frame = |n| protocol::encode_agent_log("", &w.alice.log(n));
+    for on in [true, false] {
+        w.db.set_accept_agent_logs(on);
+        let (mut peer, _) = session(&w);
+        peer.handle(&w.db, &frame(1)).await.unwrap();
+        assert!(peer.handle(&w.db, &frame(1)).await.is_err());
+
+        let large = vec![0; protocol::MAX_AGENT_LOG_FRAME];
+        let mut logs = SessionLogs::default();
+        assert!(!logs.receive(&w.db, &large, &ForAgent::Public, false).await);
+    }
+}
+
+/// The logs of a drive tell who uses it.
+#[tokio::test]
+async fn a_guest_on_one_page_is_not_told_who_uses_the_drive() {
+    let w = World::new("keylog_guest", 0).await;
+    let page = w.page().await;
+    w.replace(1);
+    let guest = Agent::new(None).unwrap();
+    w.share(&page, &guest).await;
+    let sync = crate::sync::engine::encode_catch_up(&w.drive, &Default::default());
+    let told = async |who: &Agent| {
+        let (mut peer, proof) = session(&w);
+        let hello = protocol::encode_auth_ok_with_caps(&[protocol::CAP_AGENT_LOG]);
+        let auth = protocol::encode_auth(who, &proof).unwrap();
+        peer.handle(&w.db, &auth).await.ok()?;
+        peer.handle(&w.db, &hello).await.unwrap();
+        let out = peer.handle(&w.db, &sync).await.unwrap();
+        Some(out.frames.iter().any(|frame| frame[0] == tag::AGENT_LOG))
+    };
+    assert_eq!(told(&w.alice.agent(1)).await, Some(true));
+    assert_ne!(told(&guest).await, Some(true));
+
+    // Only who signed what is sent, whatever drive it is in.
+    let mut logs = SessionLogs::default();
+    logs.set_capabilities(&[protocol::CAP_AGENT_LOG]);
+    assert_eq!(logs.with_logs(&w.db, &w.drive, vec![sync]).len(), 1);
+    let commit = w.signed(&page, &w.alice.agent(1), Some("x")).await;
+    let commit = protocol::encode_commit(1, &commit);
+    assert_eq!(logs.with_logs(&w.db, &w.drive, vec![commit]).len(), 2);
+}
+
+/// What is held still counts, but nothing goes out.
+#[tokio::test]
+async fn switched_off_sends_nothing() {
+    let w = World::new("keylog_off_sends", 1).await;
+    let own = w.alice.day_one.subject.to_string();
+    let sends = || {
+        let mut logs = SessionLogs::default();
+        logs.set_capabilities(&[protocol::CAP_AGENT_LOG]);
+        let before = logs.before_auth(&w.db, &own).is_some();
+        let after = SessionLogs::default().before_auth(&w.db, &own).is_some();
+        (before, after, !logs.of_drive(&w.db, &w.drive).is_empty())
+    };
+    assert_eq!(sends(), (true, true, false), "the drive names only her");
+    w.db.set_accept_agent_logs(false);
+    assert_eq!(sends(), (false, false, false));
 }

@@ -320,7 +320,8 @@ impl WebRtcPeerLink {
             token => token.as_str().ok_or("Invalid browser invite")?,
         };
         // Prove who asks before anything is granted to them.
-        let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload).await? else {
+        let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload, None).await?.0
+        else {
             return Err("An invite needs a signed-in peer".into());
         };
         let target = InviteToken::decode(token)?.target;

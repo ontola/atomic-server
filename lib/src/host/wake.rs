@@ -184,7 +184,8 @@ impl Look<'_> {
                     .and_then(|v| v.to_int())
                     .unwrap_or(0);
                 if self.is_recent(at) {
-                    self.sealed(&resource, &creator_of(&resource)).await;
+                    self.sealed(&resource, &creator_of(self.store, &resource))
+                        .await;
                 }
             }
             What::Replica => self.replicated_task(&resource).await,
@@ -306,7 +307,7 @@ impl Look<'_> {
             let mut to = mentions(&line.text);
             to.extend(answered_author(self.store, &entries, line).await);
             if is_comment {
-                to.extend(place.as_ref().map(creator_of));
+                to.extend(place.as_ref().map(|p| creator_of(self.store, p)));
             }
             for who in to {
                 if !is_signer(&who) && !same_agent(&line.author, &who) {
@@ -353,7 +354,7 @@ impl Look<'_> {
         let Some(doc) = page_doc(self.store, &task.get_subject().pure_id()) else {
             return;
         };
-        let creator = creator_of(task);
+        let creator = creator_of(self.store, task);
         for who in assignees {
             let Some(change) = assigning_change(&doc, &who) else {
                 continue;

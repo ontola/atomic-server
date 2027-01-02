@@ -255,6 +255,37 @@ impl AgentLog {
     /// What becomes of this log when `offered` arrives. Only ever extends it,
     /// and only checks the records that are new.
     pub fn merge(&self, offered: &[u8]) -> AtomicResult<Merge> {
+        let (held, new) = self.split_with(offered)?;
+        let same = same_records(&held, &new);
+        let (ours, added) = (held.known.get(..same), new.known.get(same..));
+        let (Some(ours), Some(added)) = (ours, added.filter(|added| !added.is_empty())) else {
+            return Ok(Merge::Unchanged);
+        };
+        let extends = same == held.known.len();
+        if extends && held.more {
+            return Err(unreadable());
+        }
+        match ours.last() {
+            Some(last) => check_rotations(tip(last)?, added)?,
+            None => check_all(added)?,
+        }
+        let log = Self {
+            bytes: [ours.concat(), added.concat()].concat(),
+        };
+        Ok(match extends {
+            true => Merge::Extended(log),
+            false => Merge::Conflict(log),
+        })
+    }
+
+    /// Whether `offered` says something else than this log. Checks no
+    /// signature, so this costs next to nothing.
+    pub fn disagrees(&self, offered: &[u8]) -> AtomicResult<bool> {
+        let (held, new) = self.split_with(offered)?;
+        Ok(same_records(&held, &new) < held.known.len().min(new.known.len()))
+    }
+
+    fn split_with<'a>(&'a self, offered: &'a [u8]) -> AtomicResult<(Records<'a>, Records<'a>)> {
         let (held, new) = (split(&self.bytes)?, split(offered)?);
         if take::<32>(offered, 1)? != self.agent()? {
             return Err("The key log is of another agent".into());
@@ -262,32 +293,15 @@ impl AgentLog {
         if new.more {
             return Err(unreadable());
         }
-        let same = held
-            .known
-            .iter()
-            .zip(&new.known)
-            .all(|(ours, theirs)| body(ours) == body(theirs));
-        if !same {
-            check_all(&new.known)?;
-            return Ok(Merge::Conflict(Self {
-                bytes: offered.to_vec(),
-            }));
-        }
-        let Some(added) = new
-            .known
-            .get(held.known.len()..)
-            .filter(|added| !added.is_empty())
-        else {
-            return Ok(Merge::Unchanged);
-        };
-        if held.more {
-            return Err(unreadable());
-        }
-        let last = held.known.last().ok_or("The key log is empty")?;
-        check_rotations(tip(last)?, added)?;
-        let bytes = [&self.bytes[..], &added.concat()].concat();
-        Ok(Merge::Extended(Self { bytes }))
+        Ok((held, new))
     }
+}
+
+/// How many records two logs start with that say the same.
+fn same_records(ours: &Records, theirs: &Records) -> usize {
+    let both = ours.known.iter().zip(&theirs.known);
+    both.take_while(|(ours, theirs)| body(ours) == body(theirs))
+        .count()
 }
 
 fn keys(records: &Records) -> AtomicResult<Vec<Key>> {

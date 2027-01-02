@@ -280,16 +280,9 @@ impl Resource {
     /// than trusted. Callers that check this per rights-decision should cache
     /// the result per subject (the cert never changes for a resource).
     ///
-    /// Also `None` for a creator who had replaced their key. That takes a store
-    /// to prove: [`Self::genesis_signer_in`].
-    pub fn genesis_signer(&self) -> Option<String> {
-        let (cert, creator) = self.genesis_cert()?;
-        (creator == cert.signer_pubkey).then(|| agent_subject(&creator))
-    }
-
-    /// [`Self::genesis_signer`], also for a creator who had replaced their key.
-    /// Their certificate names them apart from the key that signed it, which
-    /// proves nothing until `store` knows the key as theirs.
+    /// The certificate of a creator who had replaced their key names them apart
+    /// from the key that signed it, which proves nothing until `store` knows the
+    /// key as theirs.
     pub fn genesis_signer_in(&self, store: &impl crate::Storelike) -> Option<String> {
         let (cert, creator) = self.genesis_cert()?;
         cert.is_by(store, &creator)
@@ -298,7 +291,7 @@ impl Resource {
     }
 
     /// The agent whose derived private drive this is (see
-    /// [`GenesisCert::for_private_drive`]), proven like [`Self::genesis_signer`].
+    /// [`GenesisCert::for_private_drive`]), proven like [`Self::genesis_signer_in`].
     /// Nobody else can make a drive with that id.
     ///
     /// [`GenesisCert::for_private_drive`]: crate::genesis::GenesisCert::for_private_drive
@@ -2229,17 +2222,20 @@ mod test {
             let (store, agent, subject) = mint_resource_and_agent().await;
             let resource = store.get_resource(&subject.as_str().into()).await.unwrap();
             assert_eq!(
-                resource.genesis_signer().as_deref(),
+                resource.genesis_signer_in(&store).as_deref(),
                 Some(agent.subject.to_string().as_str()),
                 "the verified cert signer must be the creating agent"
             );
         }
 
-        #[test]
-        fn a_resource_without_a_cert_has_no_signer() {
+        #[tokio::test]
+        async fn a_resource_without_a_cert_has_no_signer() {
             // A plain URL resource carries no genesis cert.
             let resource = Resource::new("https://localhost/plain".into());
-            assert_eq!(resource.genesis_signer(), None);
+            assert_eq!(
+                resource.genesis_signer_in(&crate::Db::init_temp("no_cert").await.unwrap()),
+                None
+            );
         }
 
         #[tokio::test]
@@ -2254,7 +2250,7 @@ mod test {
                 )
                 .unwrap();
             assert_eq!(
-                resource.genesis_signer(),
+                resource.genesis_signer_in(&store),
                 None,
                 "a cert that does not verify against the subject must not be trusted"
             );
