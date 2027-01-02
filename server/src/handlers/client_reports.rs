@@ -16,7 +16,10 @@ pub const TUNNEL_PATH: &str = "/api/client-reports";
 /// Feedback may carry a screenshot-sized payload, but never more than this.
 const MAX_ENVELOPE_BYTES: usize = 1_000_000;
 
-/// The ingest endpoint for `dsn`, e.g. `https://o1.ingest.sentry.io/api/42/envelope/`.
+/// The ingest endpoint for `dsn`, e.g.
+/// `https://o1.ingest.sentry.io/api/42/envelope/?sentry_key=key`. The key is in the
+/// query, as the SDK sends it without a tunnel: not every server that speaks the
+/// Sentry protocol reads it from the envelope header.
 fn ingest_url(dsn: &str) -> Option<String> {
     let url = url::Url::parse(dsn.trim()).ok()?;
     let host = url.host_str()?;
@@ -29,11 +32,12 @@ fn ingest_url(dsn: &str) -> Option<String> {
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
 
     Some(format!(
-        "{}://{}{}/api/{}/envelope/",
+        "{}://{}{}/api/{}/envelope/?sentry_key={}",
         url.scheme(),
         host,
         port,
-        project
+        project,
+        url.username()
     ))
 }
 
@@ -100,7 +104,7 @@ mod tests {
     fn builds_ingest_url() {
         assert_eq!(
             ingest_url("https://key@o1.ingest.sentry.io/42").as_deref(),
-            Some("https://o1.ingest.sentry.io/api/42/envelope/")
+            Some("https://o1.ingest.sentry.io/api/42/envelope/?sentry_key=key")
         );
         assert_eq!(ingest_url("https://key@o1.ingest.sentry.io/"), None);
     }

@@ -254,21 +254,38 @@ const DEV_DRIVE_MARKER: &str = "[atomic-data:dev-drive]";
 /// refreshes it.
 const PKARR_REANNOUNCE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// How soon to try again what needs the network and failed. A computer that
+/// was just switched on often has no network yet when the server starts.
+const NETWORK_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// When to announce again. After a failure soon, then each time twice as late,
+/// as one drive can keep failing; `retry` holds the next of those delays.
+fn next_announcement(failed: usize, retry: &mut std::time::Duration) -> std::time::Duration {
+    if failed == 0 {
+        *retry = NETWORK_RETRY;
+        return PKARR_REANNOUNCE_INTERVAL;
+    }
+    let delay = *retry;
+    *retry = (delay * 2).min(PKARR_REANNOUNCE_INTERVAL);
+    delay
+}
+
 /// Publish this server's Iroh NodeID and public https origin to the pkarr DHT, one record per drive
 /// it hosts. Pkarr keys the record by a keypair derived from the drive's DID
 /// (see `atomic_lib::discovery::publish_node_id`), so clients resolving a
 /// `?drive=did:ad:...` hint can find the node(s) hosting that specific drive.
 ///
 /// Dev-drives are skipped (they accumulate by the hundreds during
-/// development and publishing each is pure noise).
+/// development and publishing each is pure noise). Returns how many failed.
 async fn announce_drives_pkarr(
     appstate: &crate::appstate::AppState,
     node_id: Option<&str>,
     http_origin: Option<&str>,
-) -> Result<(), String> {
+) -> usize {
     use atomic_lib::Storelike;
 
     let mut published = 0;
+    let mut failed = 0;
     let mut skipped_dev = 0;
     for resource in appstate.store.all_resources(false) {
         if let Ok(classes_val) = resource.get(atomic_lib::urls::IS_A) {
@@ -303,7 +320,10 @@ async fn announce_drives_pkarr(
 
         match atomic_lib::discovery::publish_drive_record(drive_did, node_id, http_origin).await {
             Ok(_) => published += 1,
-            Err(e) => tracing::warn!("Pkarr: failed for drive {drive_did}: {e}"),
+            Err(e) => {
+                failed += 1;
+                tracing::warn!("Pkarr: failed for drive {drive_did}: {e}");
+            }
         }
     }
     tracing::info!(
@@ -311,7 +331,7 @@ async fn announce_drives_pkarr(
         published,
         skipped_dev
     );
-    Ok(())
+    failed
 }
 
 // Increase the maximum payload size (for POSTing a body, for example) to 50MB
@@ -326,6 +346,7 @@ pub async fn serve(config: crate::config::Config) -> AtomicServerResult<()> {
 
 /// Like [`serve`], but invokes `on_ready(&AppState)` once the store, indexes and
 /// transports are up but before the HTTP server begins accepting connections.
+/// The Iroh relay may still be connecting then.
 /// Embedders (e.g. a managed-node wrapper) use this to install a sync policy and
 /// spawn background tasks without forking the server. Self-hosted use goes
 /// through [`serve`] with a no-op hook.
@@ -445,10 +466,13 @@ where
     // The NodeID to announce through pkarr, set once Iroh is up.
     let mut pkarr_node_id: Option<String> = None;
 
-    // Start Iroh peer-to-peer transport
+    // Start Iroh peer-to-peer transport. The relay connects in the background:
+    // HTTP does not need it, and the desktop app's window waits for HTTP.
     let _iroh_router = {
         let store = appstate.store.clone();
-        match atomic_lib::sync::peer::start_on(store.clone(), appstate.config.machine).await {
+        match atomic_lib::sync::peer::start_in_background(store.clone(), appstate.config.machine)
+            .await
+        {
             Ok((node_id, router)) => {
                 tracing::info!(
                     "Iroh transport ready as \"{}\". Connect with: {}",
@@ -489,18 +513,15 @@ where
         let http_origin = atomic_lib::discovery::public_https_origin(&appstate.config.get_origin());
         if pkarr_node_id.is_some() || http_origin.is_some() {
             actix_web::rt::spawn(async move {
-                let mut interval = actix_web::rt::time::interval(PKARR_REANNOUNCE_INTERVAL);
+                let mut retry = NETWORK_RETRY;
                 loop {
-                    interval.tick().await;
-                    if let Err(e) = announce_drives_pkarr(
+                    let failed = announce_drives_pkarr(
                         &appstate_clone,
                         pkarr_node_id.as_deref(),
                         http_origin.as_deref(),
                     )
-                    .await
-                    {
-                        tracing::warn!("Pkarr announcement failed: {e}");
-                    }
+                    .await;
+                    actix_web::rt::time::sleep(next_announcement(failed, &mut retry)).await;
                 }
             });
         }
@@ -513,7 +534,11 @@ where
     // is not a phone-home.
     let replication_store = appstate.store.clone();
     actix_web::rt::spawn(async move {
-        crate::plugins::replicate::reconcile_replication_targets(&replication_store).await;
+        use crate::plugins::replicate::reconcile_replication_targets;
+        if reconcile_replication_targets(&replication_store).await > 0 {
+            actix_web::rt::time::sleep(NETWORK_RETRY).await;
+            reconcile_replication_targets(&replication_store).await;
+        }
     });
 
     // Deletes file blobs nothing references any more, in the background.
@@ -863,6 +888,25 @@ const BANNER: &str = r#"
 / /_/ / /_/ /_/ / / / / / / / /__/_____(__  )  __/ /   | |/ /  __/ /
 \__,_/\__/\____/_/ /_/ /_/_/\___/     /____/\___/_/    |___/\___/_/
 "#;
+
+#[cfg(test)]
+mod announcement_tests {
+    use super::{next_announcement, NETWORK_RETRY, PKARR_REANNOUNCE_INTERVAL};
+
+    #[test]
+    fn a_failed_announcement_is_tried_again_soon_and_then_less_often() {
+        let mut retry = NETWORK_RETRY;
+        assert_eq!(next_announcement(1, &mut retry), NETWORK_RETRY);
+        assert_eq!(next_announcement(1, &mut retry), NETWORK_RETRY * 2);
+        for _ in 0..10 {
+            next_announcement(1, &mut retry);
+        }
+        assert_eq!(next_announcement(1, &mut retry), PKARR_REANNOUNCE_INTERVAL);
+
+        assert_eq!(next_announcement(0, &mut retry), PKARR_REANNOUNCE_INTERVAL);
+        assert_eq!(next_announcement(1, &mut retry), NETWORK_RETRY);
+    }
+}
 
 #[cfg(test)]
 mod connection_budget_tests {

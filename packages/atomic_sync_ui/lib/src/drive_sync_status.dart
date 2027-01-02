@@ -62,6 +62,7 @@ class DriveSyncStatus {
     this.lastOkMs,
     this.retrying = false,
     this.connectToGet = false,
+    this.devicesOnly = false,
     this.source = DriveSource.device,
   });
 
@@ -88,6 +89,10 @@ class DriveSyncStatus {
   /// changes.
   final bool connectToGet;
 
+  /// With [DriveSyncState.unreachable]: nothing but the person's other devices
+  /// could not be reached, never a server and never one that stopped halfway.
+  final bool devicesOnly;
+
   /// With [DriveSyncState.waiting]: where the drive comes from.
   final DriveSource source;
 
@@ -101,6 +106,7 @@ class DriveSyncStatus {
         lastOkMs: lastOkMs,
         retrying: retrying,
         connectToGet: connectToGet,
+        devicesOnly: devicesOnly,
         source: source,
       );
 
@@ -188,11 +194,12 @@ class DriveSyncStatus {
       other.lastOkMs == lastOkMs &&
       other.retrying == retrying &&
       other.connectToGet == connectToGet &&
+      other.devicesOnly == devicesOnly &&
       other.source == source;
 
   @override
   int get hashCode => Object.hash(drive, state, otherSide, connected, received,
-      expected, lastOkMs, retrying, connectToGet, source);
+      expected, lastOkMs, retrying, connectToGet, devicesOnly, source);
 }
 
 /// A drive's subject without its scheme and locator: the same for every

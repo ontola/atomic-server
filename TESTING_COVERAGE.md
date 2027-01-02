@@ -2293,10 +2293,10 @@ routing that a second node would require does not exist yet.
 
 ## Error reporting and feedback
 
-- `browser/data-browser/src/helpers/feedback.test.ts`: unavailable reporting, failed delivery, blank input and successful submission.
-- `browser/data-browser/src/helpers/sentry.test.ts`: runtime disable override, environment and build attribution.
+- `browser/data-browser/src/helpers/feedback.test.ts`: drives the real Sentry SDK with a fake transport. Unavailable reporting, blank input, acceptance, refusal, network failure and timeout; the ordinary event it sends (source and setup tags, full text and email in the context, no request URL), the same words twice, a text the SDK would ignore as an error, and no copy of the text in later error reports. `flutter/test/sentry_feedback_test.dart` covers the same event from the Flutter app.
+- `browser/data-browser/src/helpers/sentry.test.ts`: runtime disable override, environment and build attribution, and feedback left out of the repeat counter.
 - `browser/e2e/tests/feedback.spec.ts`: sidebar form, failed Sentry transport with the mailto fallback link, retained input and successful retry, and no Feedback menu item when reporting is off; uses a fake Sentry project with intercepted transport (`enableFakeSentry` in `test-utils.ts`). E2E runs without Sentry, so every other spec sees feedback hidden; specs that exercise Feedback, Report this error or Report AI chat turn the fake project on.
-- `browser/data-browser/src/chunks/AI/formatAIChatReport.test.ts`: reviewable AI chat text, error inclusion, attachment-data exclusion, and long-chat truncation. `ai-sidebar-navigation.spec.ts` checks the menu, preview, and explicit send through a fake Sentry feedback transport; a real Sentry receipt still needs production verification.
+- `browser/data-browser/src/chunks/AI/formatAIChatReport.test.ts`: reviewable AI chat text, error inclusion, attachment-data exclusion, and long-chat truncation. `ai-sidebar-navigation.spec.ts` checks the menu, preview, and explicit send through a fake Sentry transport; a real receipt in GlitchTip still needs production verification.
 - Real Sentry evidence and remaining production gates: `planning/sentry-feedback-readiness.md`.
 
 ### E2E browser diagnostic gate

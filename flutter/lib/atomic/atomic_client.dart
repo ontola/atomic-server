@@ -93,6 +93,7 @@ class AtomicClient {
             lastOkMs: d.lastOkMs?.toInt(),
             retrying: d.retrying,
             connectToGet: d.connectToGet,
+            devicesOnly: d.devicesOnly,
           ),
       ],
     );

@@ -10637,8 +10637,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DriveSyncStatus dco_decode_drive_sync_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return DriveSyncStatus(
       drive: dco_decode_String(arr[0]),
       state: dco_decode_String(arr[1]),
@@ -10649,6 +10649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[6]),
       retrying: dco_decode_bool(arr[7]),
       connectToGet: dco_decode_bool(arr[8]),
+      devicesOnly: dco_decode_bool(arr[9]),
     );
   }
 
@@ -11670,6 +11671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_retrying = sse_decode_bool(deserializer);
     var var_connectToGet = sse_decode_bool(deserializer);
+    var var_devicesOnly = sse_decode_bool(deserializer);
     return DriveSyncStatus(
         drive: var_drive,
         state: var_state,
@@ -11679,7 +11681,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         expected: var_expected,
         lastOkMs: var_lastOkMs,
         retrying: var_retrying,
-        connectToGet: var_connectToGet);
+        connectToGet: var_connectToGet,
+        devicesOnly: var_devicesOnly);
   }
 
   @protected
@@ -12790,6 +12793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
     sse_encode_bool(self.retrying, serializer);
     sse_encode_bool(self.connectToGet, serializer);
+    sse_encode_bool(self.devicesOnly, serializer);
   }
 
   @protected

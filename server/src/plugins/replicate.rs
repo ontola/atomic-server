@@ -240,14 +240,15 @@ async fn sign_as_this_server(store: &Db, drive: &str) -> AtomicResult<ReplicateA
 /// This is what makes the feature declarative rather than a one-shot command: a
 /// target survives a restart, and anything committed while the remote was
 /// unreachable catches up on boot. Failures are logged, never fatal — a hosted
-/// backup being down must not stop the server.
-pub async fn reconcile_replication_targets(store: &Db) {
+/// backup being down must not stop the server. Returns how many targets failed.
+pub async fn reconcile_replication_targets(store: &Db) -> usize {
+    let mut failed = 0;
     let drives = match store.get_all_replication_targets() {
         Ok(drives) => drives,
         Err(e) => {
             tracing::warn!("[replicate] could not read replication targets: {e}");
 
-            return;
+            return failed;
         }
     };
 
@@ -263,6 +264,7 @@ pub async fn reconcile_replication_targets(store: &Db) {
                 atomic_lib::agents::ForAgent::AgentSubject(target.authorized_by.as_str().into());
 
             if let Err(e) = atomic_lib::client::ensure_public_url(&target.url).await {
+                failed += 1;
                 tracing::warn!("[replicate] {drive} to {} skipped: {e}", target.url);
                 continue;
             }
@@ -283,11 +285,13 @@ pub async fn reconcile_replication_targets(store: &Db) {
                     unverified_replication(&target.url, outcome.pushed)
                 ),
                 Err(e) => {
+                    failed += 1;
                     tracing::warn!("[replicate] {drive} to {} failed: {e}", target.url)
                 }
             }
         }
     }
+    failed
 }
 
 #[cfg(test)]
