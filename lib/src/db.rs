@@ -1,6 +1,7 @@
 //! Persistent, ACID compliant, threadsafe to-disk store.
 //! Powered by redb (sled only to migrate old stores).
 
+mod agent_logs;
 mod ai_chat_migration;
 #[cfg(test)]
 mod ai_chat_migration_test;
@@ -573,6 +574,8 @@ pub struct Db {
     /// Whether this node keeps publication feed logs. Off by default: only a
     /// server that serves `/sync-feed` needs them. See [`feed_log`].
     serves_feeds: Arc<std::sync::atomic::AtomicBool>,
+    /// See [`agent_logs`].
+    agent_logs: agent_logs::AgentLogs,
     /// Where the DB is stored on disk.
     #[allow(dead_code)]
     path: std::path::PathBuf,
@@ -750,6 +753,7 @@ impl Db {
             drive_event_seq: Default::default(),
             drive_events_on: Default::default(),
             serves_feeds: Default::default(),
+            agent_logs: Default::default(),
             base_domain,
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
@@ -4275,7 +4279,7 @@ impl Db {
         let is_agent = |who: String| crate::agents::same_agent(&who, agent);
         let made = |resource: &Resource| {
             resource
-                .genesis_signer()
+                .genesis_signer_in(self)
                 .or_else(|| crate::envelopes::genesis_signer(self, resource.get_subject().as_str()))
                 .is_some_and(is_agent)
         };
@@ -6731,6 +6735,10 @@ impl Storelike for Db {
 
     fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
         self.set_active_drive(drive)
+    }
+
+    fn agent_log(&self, agent: &crate::agent_log::Key) -> AtomicResult<Option<Vec<u8>>> {
+        self.kv.get(Tree::AgentLogs, agent)
     }
 
     fn clear_tombstone(&self, subject: &str) {

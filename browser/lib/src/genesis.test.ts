@@ -247,3 +247,28 @@ describe('GenesisCert golden vectors (shared fixture)', () => {
     });
   }
 });
+
+it('reads a certificate that names the agent next to the key', async ({
+  expect,
+}) => {
+  // Shared with Rust: lib/src/agent_log/vectors.json.
+  const vectors = JSON.parse(
+    readFileSync(
+      new URL('../../../lib/src/agent_log/vectors.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { agent: string; keys: string[]; genesisV3: string };
+  const cert = decodeGenesisCert(unhex(vectors.genesisV3));
+  expect(cert).toMatchObject({
+    version: 3,
+    signerPubkey: unhex(vectors.keys[2]),
+    agent: unhex(vectors.keys[0]),
+    createdAt: 1_234_567,
+    parent: 'atomic:parent',
+    drive: 'atomic:drive',
+  });
+  expect(genesisSignerDid(cert)).toBe(vectors.agent);
+  // Whether the key is one of that agent is not known here.
+  expect(await verifyGenesisCert(cert, 'AAAA')).toBe(false);
+  expect(() => encodeGenesisCert(cert)).toThrow('only be read');
+});

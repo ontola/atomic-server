@@ -241,9 +241,14 @@ async fn exchange(
     let client = WsClient::connect(target_ws_url).await?;
 
     match auth {
-        ReplicateAuth::Agent(agent) => client.authenticate(&agent).await?,
-        ReplicateAuth::PreSigned(frame) => client.authenticate_with_frame(frame).await?,
+        ReplicateAuth::Agent(agent) => client.authenticate_from(store, &agent).await?,
+        ReplicateAuth::PreSigned(frame) => {
+            client.authenticate_with_frame_from(store, frame).await?
+        }
         ReplicateAuth::Anonymous => {}
+    }
+    if way.sends() {
+        client.send_logs_of_drive(store, drive).await?;
     }
 
     let mut rx = client.subscribe();
@@ -588,6 +593,9 @@ async fn drive_exchange(
                         draining = true;
                     }
                 }
+            }
+            WsMessage::AgentLog { payload } if way.takes() => {
+                client.take_agent_log(store, &payload).await;
             }
             WsMessage::DriveSchema { schema } if way.takes() => {
                 store.cache_property_schema(&schema.properties)?;

@@ -102,4 +102,6 @@ caller may read:
 `verified` means the answering node re-checked the signature with the same
 code it applies commits with. `complete` means every client-authored change
 in the oplog is claimed by a verified kept commit. A version no kept commit covers
-is shown as *Unattributed*; a signer is never guessed.
+is shown as *Unattributed*; a signer is never guessed. An entry also has
+`"key_replaced": true` when the signer has [replaced the key](../agents.md#replacing-the-key-of-an-agent-experimental)
+that signed it: that shows who signed, but not that it was before the replacement.

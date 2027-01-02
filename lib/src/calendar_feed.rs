@@ -263,11 +263,8 @@ async fn feed_owner(store: &Db, feed: &Resource, settings: &Settings) -> Option<
     if store.normalize_subject(&server) == owner {
         return None;
     }
-    let agent = Subject::from(owner.as_str());
-    let public_key: [u8; 32] = decode_base64(agent.agent_public_key()?)
-        .ok()?
-        .try_into()
-        .ok()?;
+    let agent = crate::agent_log::agent_id(&owner)?;
+    let public_key = crate::agent_log::current_key(store, &agent).ok()?;
     let signature: [u8; 64] = decode_base64(&feed.get(FEED_SIGNATURE).ok()?.to_string())
         .ok()?
         .try_into()

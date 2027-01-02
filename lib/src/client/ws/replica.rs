@@ -34,6 +34,7 @@ impl WsClient {
         let subjects = engine::collect_drive_subjects(store, &subject).await;
         let vvs = engine::build_drive_vvs(store, &subjects);
         let drive = subject.pure_id();
+        self.send_logs_of_drive(store, &drive).await?;
         let frame = engine::encode_catch_up(&drive, &vvs);
         // Reserve before registering. Even an immediate reply matches and
         // cancelling a blocked send leaves no outstanding request.
@@ -49,6 +50,10 @@ impl WsClient {
     /// connection signed in with. Which drives the server hosts is recorded
     /// per account ([`ws_apply::apply_server_updates`]).
     pub async fn apply_replica_message(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
+        if let WsMessage::AgentLog { payload } = &msg {
+            self.take_agent_log(store, payload).await;
+            return Ok(());
+        }
         self.replica.apply(store, self.origin(), msg).await?;
         let behind = std::mem::take(
             &mut *self

@@ -17,7 +17,7 @@ use crate::loro::AtomicLoroDoc;
 use crate::{Db, Storelike};
 use std::borrow::Cow;
 
-use super::protocol;
+use super::{agent_logs::SessionLogs, protocol};
 
 /// What an `AUTH` frame's `requestedSubject` has to name for this session.
 ///
@@ -108,6 +108,20 @@ pub async fn handle_auth_frame(
     binding: AuthBinding<'_>,
     challenge: AuthChallenge<'_>,
 ) -> Vec<Vec<u8>> {
+    let mut logs = SessionLogs::default();
+    handle_auth_frame_with_log(payload, store, agent, binding, challenge, &mut logs).await
+}
+
+/// [`handle_auth_frame`] in a session that takes key logs: uses the one that the
+/// other side offered, and remembers with which key it signed in.
+pub async fn handle_auth_frame_with_log(
+    payload: &[u8],
+    store: &Db,
+    agent: &mut crate::agents::ForAgent,
+    binding: AuthBinding<'_>,
+    challenge: AuthChallenge<'_>,
+    logs: &mut SessionLogs,
+) -> Vec<Vec<u8>> {
     let refuse = |msg: String| {
         vec![protocol::encode_error(
             0,
@@ -176,18 +190,27 @@ pub async fn handle_auth_frame(
         }
     }
 
-    let verified = if replication {
-        crate::authentication::get_agent_from_replication_proof(auth, store).await
-    } else {
-        crate::authentication::get_agent_from_auth_values_and_check(Some(auth), store).await
-    };
+    let key = auth.public_key.clone();
+    let offered = logs.take_offer();
+    let verified =
+        crate::authentication::get_agent_after_offer(auth, store, replication, offered).await;
     match verified {
         Ok(a) => {
+            logs.sign_in(&a, &key);
             *agent = a;
-            vec![protocol::encode_auth_ok()]
+            let caps = capabilities(store, protocol::CAPABILITIES);
+            vec![protocol::encode_auth_ok_with_caps(&caps)]
         }
         Err(e) => refuse(format!("Auth failed: {e}")),
     }
+}
+
+/// `caps` as a node with this store lists them: with
+/// [`protocol::CAP_AGENT_LOG`] when it accepts key logs.
+pub fn capabilities<'a>(store: &Db, caps: &[&'a str]) -> Vec<&'a str> {
+    let agent_log = store.accepts_agent_logs();
+    let agent_log = agent_log.then_some(protocol::CAP_AGENT_LOG);
+    caps.iter().copied().chain(agent_log).collect()
 }
 
 /// Which identifier spelling a connection understands, from the capabilities

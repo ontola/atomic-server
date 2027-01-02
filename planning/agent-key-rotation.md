@@ -1,9 +1,9 @@
 # Replaceable agent keys (pre-rotation)
 
-> **Status:** Design, 1 Jan 2027. Nothing is built. Works out step 2 of
-> [`post-quantum-identity.md`](./post-quantum-identity.md), whose five decisions
-> (Joep, 3 Dec 2026) stand. Checked against develop at `e8b7676`.
-> One product choice is open, see [Open](#open).
+> **Status:** Design of 1 Jan 2027. Step A (reading and checking logs) is built,
+> and off unless a store is told to take logs. Nothing makes a log yet. Works out
+> step 2 of [`post-quantum-identity.md`](./post-quantum-identity.md), whose five
+> decisions (Joep, 3 Dec 2026) stand.
 
 ## What it gives you
 
@@ -92,8 +92,12 @@ Rules:
 5. Records carry no time and no random value. Two devices that replace the same
    key with the same code write identical bytes, so that cannot cause a fork.
 6. An unknown record type makes the log invalid from there on. A store that
-   meets one refuses the agent's new writes and asks for an update. It must not
-   fall back to an older key.
+   holds such a log (an older version after a newer one on the same data) refuses
+   the agent's new writes and asks for an update. It must not fall back to an
+   older key. Such a log is **not taken from anyone else**, and who offers one
+   before `AUTH` is refused: a store cannot check a record it does not know, so
+   anybody could add one byte to somebody's log and lock them out everywhere. For
+   the same reason a later record type must reach stores that know it first.
 
 The ML-DSA key is in the log from the first rotation although commits keep using
 Ed25519. This is what makes the switch itself quantum-safe. Without it, the
@@ -114,9 +118,12 @@ Each becomes one of two calls in a new `lib/src/agent_log.rs`:
 | --- | --- |
 | `Commit::check_signature` for a commit that is being submitted | current |
 | `check_signed_values` (HTTP headers, `AUTH`, replication proofs) | current |
+| Issuer of an invite that is redeemed between devices (`sync/invite.rs`) | current |
 | `invite_token.rs`, `calendar_feed.rs`, `host/shared_vault.rs` | current; the app signs open invites and feeds again after a replacement |
 | `import_envelope_with`, history attribution | known |
-| Genesis certificates, `repeat_genesis_is_mergeable` | known |
+| Genesis certificate v3, `repeat_genesis_is_mergeable` | known |
+| Genesis certificates v1 and v2 | the key in the id, see [below](#genesis-certificate-v3) |
+| Creator of a resource: Cloud Vault sharing, app leases, what a peer may supply | the agent the certificate names, if the key is known |
 | Account service: sign-in by secret, account links, drive enrollment | current |
 | Integration proxy in atomic-plugins (`agent_id.rs`, its own parser) | current |
 
@@ -129,7 +136,8 @@ commit, so a device that was offline can receive one that was signed, in good
 faith, with a key that has since been replaced. Accept it only when it is
 relayed by a peer that may write to that drive with a current key. Refuse it
 when it is submitted directly. That peer could make the deletion itself anyway,
-so this gives nobody more power.
+so this gives nobody more power. A browser link (WebRTC) leaves such a commit out
+when it comes as a live change, and takes the deletion with the next reconcile.
 
 ### Where the log lives
 
@@ -152,6 +160,64 @@ How it travels:
   `read` and `write` name, next to their profiles.
 
 The log is public, like the agent's public key.
+
+**Before `AUTH`.** A server that has not heard of a replacement would refuse the
+owner's new key. So somebody who replaced their key sends their log first, without
+knowing whether the other side takes it. A server from before step A drops the
+frame; a device from before step A closes the link, and could not have accepted
+the new key either.
+
+**Who may bring the first log of an agent.** An extension is always stored: only
+the owner can make one. Agents and logs cost nothing to make, so a first log needs a
+reason to be here, or anyone could fill a store:
+
+- From that agent itself, signed in with the key that the log ends with, if the store
+  knows them: something here names them in its rights, it has their profile, or they
+  may put a drive here.
+- Together with a drive from somebody who may write it. Logs come before the first
+  copy of a drive, so for a drive that is not here yet, the sender must be somebody who
+  may put it here. Naming a made-up drive gives nobody more room than they have.
+
+One session brings at most 64 first logs, and a server counts them in its limit on
+writes. Iroh has no such limit, only the 64. One consequence: a closed server refuses an
+agent it never heard of who already replaced their key. So an invite has to bring that
+log (step C).
+
+**Who is sent the logs of a drive.** They tell who uses it, so only somebody who may
+read the drive itself. A guest on one page gets the logs of who signed what they are
+sent.
+
+**Open sessions.** When a key is replaced, sessions that were opened with the old one
+end at once (WebSocket, Iroh, WebRTC). Otherwise a stolen key would keep working for
+as long as its socket stays open.
+
+**Paired devices.** A paired device is trusted by its device id, whatever it signs in
+with. So a stolen one could go on as the owner. A device that shows a replaced key, in a
+link that is open or when either side connects again, is therefore unpaired. Two things
+follow:
+
+- A stolen device that *never* shows a replaced key cannot be recognised: one that
+  signs in as nobody, or as another agent, after the theft looks like any other paired
+  device. **Step C must unpair devices when a key is replaced**, and not wait for this.
+- The owner's own devices are unpaired too if their link is open with the old key. Step C
+  closes links before it announces the new key, and pairs the devices that stay again.
+
+**Cloud Vault and the switch.** An object with logs that a device reads while it takes
+none does not count as read: it reads that object again when the switch is on, and never
+reports it as safe to delete. A device on a release from before step A skips the logs
+and does count the object as read, also after it is updated. So **step B must write a
+fresh checkpoint** from a device that holds the log: that is new to every device.
+
+### Off by default
+
+A store takes, sends and serves no logs until it is told to
+(`Db::set_accept_agent_logs`, `ATOMIC_ACCEPT_AGENT_LOGS` on a server,
+`acceptAgentLogs` in `@tomic/lib`). There are two reasons. The format gets an
+outside review first, and logs that were stored before that could never be changed.
+And as long as owners cannot save a code, only a thief would have a use for it:
+whoever has a stolen key could seal it before the owner can. A log that a store
+already has still counts when the switch is off, so turning it off never brings an
+older key back.
 
 ### When two logs disagree
 
@@ -259,11 +325,16 @@ who decides when two logs disagree, as described above.
 A certificate holds the public key of its maker, and `createdBy` is read from it
 (`signer_did`). For an agent that replaced its key, that key no longer is the
 agent. Version 3 therefore has the agent id next to the key. It is only written
-by agents with at least one rotation. Resource ids stay 64-byte signatures, so
+by agents with at least one rotation, and refused when the two are equal. Versions 1
+and 2 keep naming the agent whose *id* is the signing key. So a store refuses a v2
+certificate by a replacement key: read as v2 it would make a second agent out of
+that key. Resource ids stay 64-byte signatures, so
 nothing changes for links or for finding a drive's server.
 
 ## What this does not solve
 
+- **What a thief set up with the key** stays: rights they gave, apps they connected
+  over MCP, devices they registered for notifications. Step C has to list these.
 - **What a thief already read** stays read, and what was harvested from old
   encrypted conversations stays openable. Existing conversations get a new key
   only once key rotation for conversations is built
@@ -295,7 +366,8 @@ A throwaway Rust program (1 Jan 2027, `ml-dsa` 0.1.3, `ed25519-dalek` 3,
   0.6 ms on a cloud machine. ML-DSA added about 98 kB to a small WASM file, 25 kB
   after gzip.
 
-Not tried: a phone, a browser, or any of it inside Atomic.
+Step A has since put this inside Atomic, with tests over WebSocket and Iroh. Not
+tried: a phone, or a real browser.
 
 `ml-dsa` has never had an independent audit, says its own README, and had two
 security advisories in January 2026, both fixed before 0.1.0. That is acceptable
@@ -307,21 +379,33 @@ ML-DSA stood alone.
 Each step is one pull request per repository. The order matters, because servers
 and apps must be able to *check* a log before anyone can make one.
 
-- [ ] **A. Understand logs, make none.** `agent_log.rs` with fixed test vectors
-      shared with TypeScript, `Tree::AgentLogs`, the two checks at every place in
-      the table, the frame and the capability, `GET /agent-log`, reading
-      certificate v3, logs in Cloud Vault backups. Spec in `docs/src/agents.md`
-      and `docs/src/websockets.md`. Paired changes in the account service and in
-      the integration proxy. Nobody notices this step.
+The switch of step A may only be turned on **after the outside review**, anywhere.
+
+- [ ] **A. Understand logs, make none.** Nobody notices this step. `atomic-saas` only
+      gets its `Cargo.lock` updated.
+  - [x] In this repository (2 Jan 2027): `lib/src/agent_log.rs` with fixed test
+        vectors, `Tree::AgentLogs`, the two checks at every place in the table, the
+        `AGENT_LOG` frame and the `agent-log` capability, `GET /agent-log`, reading
+        certificate v3, logs in Cloud Vault backups and in replication between
+        servers, sessions that end. [Off by default](#off-by-default). Spec in
+        `docs/src/agents.md` and `docs/src/websockets.md`.
   - [ ] An outside read of the record format before B. Once somebody has saved a
         code, the format can never change.
-- [ ] **B. Save a recovery code.** The screen in the web app and in the shared
+- [ ] **B. Save a recovery code.** Turns on the switch of step A, also where the
+      browser opens its database (so far that learns it from the first frame). The screen in the web app and in the shared
       Flutter package, sealing, confirmation by the server that decides, the code
-      in a passkey, warnings about a conflict. Ships in a release after A. From
+      in a passkey, warnings about a conflict, a fresh checkpoint in Cloud Vault. The
+      account service keeps the log of an account and decides which one came first. That
+      is not in A: we run that service ourselves and can change it at any time, and the
+      review can still change the format. Ships in a release after A. From
       here on people are protected, even though they cannot replace a key yet.
 - [ ] **C. Replace a key.** The new secret format, the replacement screen, other
-      devices that carry on, Cloud Vault keys wrapped again, invites and calendar
-      feeds signed again. Ships switched off and is turned on one release later,
+      devices that carry on, unpairing devices when a key is replaced, a browser that sends its own log before `AUTH`, an
+      invite that brings the log of who made it (`accept_invite_at_server` has no
+      store to look it up in), v3 certificates in `verifyGenesisCert` (TypeScript
+      refuses them now, because it cannot check the key), Cloud Vault keys wrapped again, invites and calendar
+      feeds signed again. The check in the integration proxy must be live before this is
+      switched on. Ships switched off and is turned on one release later,
       as with `atomic:slot:` ids, so that servers in use can check the result.
 - [ ] **D. Hash-based ids for new agents, hybrid commits, the Ed25519 cutoff.**
       Steps 3 and 4 of the post-quantum plan. Not worked out here.
@@ -339,11 +423,12 @@ Tests that decide whether A to C are right:
   drive and for a drive that is only in Cloud Vault.
 - Two accounts on one device: replacing the key of one leaves the other alone.
 
-## Open
+## When the app asks for it
 
-- **When does the app ask people to save a code?** Since October, signing up
-  shows no recovery code, because signing in is enough to open the account
-  backup. That keeps signing up easy, but it also means most people have nothing
-  that could replace a key. Proposal: do not ask while signing up. Ask once, in
-  place, when somebody has something to lose (a second device, or a drive shared
-  with someone), and leave it in Settings > Security after that.
+Decided by Joep, 1 Jan 2027: not while signing up. The app asks **once, later**,
+when somebody has something to lose: when they add a second device or share a drive.
+After that it is only in Settings > Security.
+
+The reason: since October signing up shows no recovery code, because signing in is
+enough to open the account backup. That keeps signing up easy, but most people then
+have nothing that could replace a key.

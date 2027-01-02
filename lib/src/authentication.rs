@@ -296,22 +296,45 @@ pub async fn get_agent_from_auth_values_or_public(
     }
 }
 
-/// The Agent that signed a replication proof. The caller holds the session to
-/// what [`parse_replication_subject`] says: every other check in this module
-/// refuses such a proof.
-pub async fn get_agent_from_replication_proof(
-    auth_vals: AuthValues,
-    store: &impl Storelike,
+/// Whether these values were signed just now with the key that they name. Says
+/// nothing about whose key that is.
+#[cfg(feature = "db")]
+pub(crate) fn is_signed_now(auth: &AuthValues) -> bool {
+    matches!(check_proof(auth), Ok(None))
+}
+
+/// [`get_agent_from_auth_values_and_check`], after the sender offered a key log.
+///
+/// With `replication`, this takes a replication proof and nothing else. The
+/// caller then holds the session to what [`parse_replication_subject`] says:
+/// every other check in this module refuses such a proof.
+#[cfg(feature = "db")]
+pub(crate) async fn get_agent_after_offer(
+    auth: AuthValues,
+    store: &crate::Db,
+    replication: bool,
+    offered_log: Option<Vec<u8>>,
 ) -> AtomicResult<ForAgent> {
-    if parse_replication_subject(&auth_vals.requested_subject).is_none() {
-        return Err(AtomicError::unauthorized("Not a replication proof".into()));
+    let refuse = AtomicError::into_unauthorized;
+    check_kind(&auth, replication).map_err(refuse)?;
+    if let Some(reason) = check_proof(&auth).map_err(refuse)? {
+        return Err(AtomicError::unauthorized(reason));
     }
-    match check_signed_values(auth_vals, store)
-        .await
-        .map_err(AtomicError::into_unauthorized)?
-    {
-        Authenticated::Agent(for_agent) => Ok(for_agent),
-        Authenticated::NotFresh(reason) => Err(AtomicError::unauthorized(reason)),
+    if let Some(log) = offered_log {
+        crate::sync::agent_logs::settle_offer(store, &auth, &log).map_err(refuse)?;
+    }
+    identify(auth, store).await.map_err(refuse)
+}
+
+fn check_kind(auth: &AuthValues, replication: bool) -> AtomicResult<()> {
+    match replication {
+        true if parse_replication_subject(&auth.requested_subject).is_none() => {
+            Err("Not a replication proof".into())
+        }
+        false if auth.requested_subject.starts_with(REPLICATION_PREFIX) => {
+            Err("A replication proof only copies one drive".into())
+        }
+        _ => Ok(()),
     }
 }
 
@@ -319,9 +342,7 @@ async fn check_auth_values(
     auth_vals: AuthValues,
     store: &impl Storelike,
 ) -> AtomicResult<Authenticated> {
-    if auth_vals.requested_subject.starts_with(REPLICATION_PREFIX) {
-        return Err("A replication proof only copies one drive".into());
-    }
+    check_kind(&auth_vals, false)?;
     check_signed_values(auth_vals, store).await
 }
 
@@ -329,64 +350,56 @@ async fn check_signed_values(
     auth_vals: AuthValues,
     store: &impl Storelike,
 ) -> AtomicResult<Authenticated> {
+    Ok(match check_proof(&auth_vals)? {
+        Some(reason) => Authenticated::NotFresh(reason),
+        None => Authenticated::Agent(identify(auth_vals, store).await?),
+    })
+}
+
+/// Checks what the values say of themselves, not whose key it is. Answers why
+/// when the timestamp is not accepted.
+fn check_proof(auth_vals: &AuthValues) -> AtomicResult<Option<String>> {
     // If there are auth headers, check 'em, make sure they are valid.
     // The signature first: a proof that does not verify is a forgery whatever
     // its timestamp says, and is refused outright.
-    check_auth_signature(&auth_vals.requested_subject, &auth_vals)
+    check_auth_signature(&auth_vals.requested_subject, auth_vals)
         .map_err(|e| format!("Error checking authentication headers. {}", e))?;
     // check if the timestamp is valid: not in the future, and not so old
     // that a captured proof could be replayed indefinitely.
-    if let Err(e) = check_timestamp_fresh(
+    let fresh = check_timestamp_fresh(
         auth_vals.timestamp,
         ACCEPTABLE_TIME_DIFFERENCE,
         AUTH_MAX_AGE_MS,
-    ) {
-        return Ok(Authenticated::NotFresh(format!(
-            "Authentication timestamp rejected. {}",
-            e
-        )));
-    }
+    );
+    Ok(fresh
+        .err()
+        .map(|e| format!("Authentication timestamp rejected. {e}")))
+}
+
+/// Whose key the values were signed with.
+async fn identify(auth_vals: AuthValues, store: &impl Storelike) -> AtomicResult<ForAgent> {
     // check if the public key belongs to the agent
-    // For DID subjects, we need to fetch the agent resource locally
-    // unless it's a DID based on the public key, in which case we can verify it directly.
     let agent_subject = crate::Subject::from_raw(auth_vals.agent_subject.trim(), None);
     let public_key_trimmed = auth_vals.public_key.trim();
 
-    if agent_subject.is_did() {
-        // The DID subject embeds the agent's public key
-        // (`did:ad:agent:{pubkey}`) and the auth header carries the same
-        // key. The two may use different base64 alphabets — the url-safe
-        // alphabet (the new default) vs the legacy standard alphabet
-        // (`+` `/` `=`) — so a raw-string `ends_with` wrongly rejects a key
-        // whose decoded BYTES are identical. Compare the decoded bytes.
-        let did_pubkey = agent_subject
-            .agent_public_key()
-            .unwrap_or_else(|| agent_subject.as_str());
-        if public_keys_match(did_pubkey, public_key_trimmed) {
-            return Ok(Authenticated::Agent(ForAgent::AgentSubject(agent_subject)));
-        } else {
-            return Err(format!(
-                "The public key in the auth headers '{}' does not match the DID subject '{}'",
-                public_key_trimmed, auth_vals.agent_subject
-            )
-            .into());
-        }
+    // Every agent id that holds a key, whatever its spelling: signed with the
+    // key that the agent uses now.
+    //
+    // That includes legacy `https://host/agents/{pubkey}` subjects, which every
+    // rights check treats as `did:ad:agent:{pubkey}`. Looking the key up in a
+    // resource at that URL instead would let anyone host
+    // `https://theirs/agents/<victim key>` carrying their own key and be
+    // authorized as the victim (including as the server's own root agent,
+    // whose key is public).
+    if crate::agent_log::check_current(store, agent_subject.as_str(), public_key_trimmed)? {
+        return Ok(ForAgent::AgentSubject(agent_subject));
     }
-
-    // Legacy `https://host/agents/{pubkey}` subjects are treated as
-    // `did:ad:agent:{pubkey}` by every rights check, so the key in the
-    // path is the identity being claimed: bind it to the signing key.
-    // Looking the key up in a resource at that URL instead would let
-    // anyone host `https://theirs/agents/<victim key>` carrying their own
-    // key and be authorized as the victim (including as the server's own
-    // root agent, whose key is public).
-    if let Some(path_key) = crate::agents::legacy_agent_pubkey(agent_subject.as_str()) {
-        if public_keys_match(&path_key, public_key_trimmed) {
-            return Ok(Authenticated::Agent(ForAgent::AgentSubject(agent_subject)));
-        }
+    if agent_subject.is_did()
+        || crate::agents::legacy_agent_pubkey(agent_subject.as_str()).is_some()
+    {
         return Err(format!(
-            "The public key in the auth headers '{}' does not match the agent subject '{}'",
-            public_key_trimmed, auth_vals.agent_subject
+            "The agent subject '{}' does not hold a public key",
+            auth_vals.agent_subject
         )
         .into());
     }
@@ -412,7 +425,7 @@ async fn check_signed_values(
                 .into(),
         )
     } else {
-        Ok(Authenticated::Agent(ForAgent::AgentSubject(agent_subject)))
+        Ok(ForAgent::AgentSubject(agent_subject))
     }
 }
 

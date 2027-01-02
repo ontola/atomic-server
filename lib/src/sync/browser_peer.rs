@@ -31,6 +31,8 @@ pub struct BrowserPeerSession {
     /// peer confirmed, see [`Self::own_profile_frames`].
     profile_sent: Versions,
     profile_confirmed: Versions,
+    /// Which agent key logs went over this session, and the key of the peer.
+    logs: super::agent_logs::SessionLogs,
     /// When to send the next `SYNC`, see [`Self::reconcile_due`].
     rounds: Rounds,
 }
@@ -98,6 +100,7 @@ impl BrowserPeerSession {
             peer_holds: Default::default(),
             offered: None,
             takes_profile: false,
+            logs: Default::default(),
             profile_sent: Default::default(),
             profile_confirmed: Default::default(),
             rounds: Rounds::new(),
@@ -195,9 +198,39 @@ impl BrowserPeerSession {
 
     /// The peer's `AUTH_OK` payload.
     pub(crate) fn accepted(&mut self, payload: &[u8]) {
-        self.takes_profile = protocol::decode_auth_ok(payload)
-            .iter()
-            .any(|cap| cap == CAP_OWN_PROFILE);
+        let caps = protocol::decode_auth_ok(payload);
+        self.takes_profile = caps.iter().any(|cap| cap == CAP_OWN_PROFILE);
+        self.logs.set_capabilities(&caps);
+    }
+
+    /// The `AGENT_LOG` to send before this device's own `AUTH`, when it needs
+    /// one.
+    pub fn log_before_auth(&mut self, db: &Db) -> Option<Vec<u8>> {
+        self.logs.before_auth(db, self.own_agent.as_deref()?)
+    }
+
+    /// `frames` for the peer, after the key logs it needs to check them.
+    pub(crate) fn with_logs(&mut self, db: &Db, frames: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        self.logs.with_logs(db, &self.drive, frames)
+    }
+
+    /// The key log of `agent` was extended here. What the peer has to hear
+    /// about that, or an error when it was the peer's own and it can no longer
+    /// use this session.
+    pub(crate) fn log_extended(
+        &mut self,
+        db: &Db,
+        agent: &crate::agent_log::Key,
+    ) -> AtomicResult<Option<Vec<u8>>> {
+        self.check_key(db)?;
+        Ok(self.logs.extended(db, agent))
+    }
+
+    pub(crate) fn check_key(&self, db: &Db) -> AtomicResult<()> {
+        if self.logs.is_valid(db) {
+            return Ok(());
+        }
+        Err("The peer signed in with a key that was replaced since".into())
     }
 
     /// The agent that this device and the peer are both signed in with.
@@ -376,7 +409,7 @@ impl BrowserPeerSession {
     }
 
     pub async fn can_send(&self, db: &Db, subject: &str) -> bool {
-        if self.closed || matches!(self.agent, ForAgent::Public) {
+        if self.closed || matches!(self.agent, ForAgent::Public) || !self.logs.is_valid(db) {
             return false;
         }
         let Ok(resource) = db.get_resource(&subject.into()).await else {
@@ -399,7 +432,13 @@ impl BrowserPeerSession {
 
     /// Who an `AUTH` payload proves the peer to be on this channel. Says
     /// nothing about what that agent may do, and leaves the session as it was.
-    pub(crate) async fn verify_auth(&self, db: &Db, payload: &[u8]) -> AtomicResult<ForAgent> {
+    /// Also answers the key it did that with.
+    pub(crate) async fn verify_auth(
+        &self,
+        db: &Db,
+        payload: &[u8],
+        offered_log: Option<Vec<u8>>,
+    ) -> AtomicResult<(ForAgent, String)> {
         let auth: crate::authentication::AuthValues = serde_json::from_slice(payload)?;
         if auth.requested_subject != self.proof_subject {
             return Err("Wrong drive or channel challenge".into());
@@ -412,23 +451,39 @@ impl BrowserPeerSession {
         {
             return Err("Unexpected peer identity".into());
         }
-        crate::authentication::get_agent_from_auth_values_and_check(Some(auth), db).await
+        let key = auth.public_key.clone();
+        let agent = crate::authentication::get_agent_after_offer(auth, db, false, offered_log);
+        Ok((agent.await?, key))
     }
 
     pub async fn handle(&mut self, db: &Db, frame: &[u8]) -> AtomicResult<BrowserPeerOutput> {
         if self.closed {
             return Err("Peer session closed".into());
         }
-        let result = self.handle_inner(db, frame).await;
-        if result.is_err() {
+        let result = match self.check_key(db) {
+            Ok(()) => self.handle_inner(db, frame).await,
+            Err(e) => Err(e),
+        };
+        let Ok(mut out) = result else {
             self.closed = true;
+            return result;
+        };
+        out.frames = self.with_logs(db, out.frames);
+        if frame.first() == Some(&protocol::tag::SYNC) {
+            let mut logs = self.logs.all_extended(db);
+            if engine::agent_may_read_drive(db, &self.drive, &self.agent).await {
+                logs.extend(self.logs.of_drive(db, &self.drive));
+            }
+            out.frames.splice(0..0, logs);
         }
-        result
+        Ok(out)
     }
 
     async fn handle_inner(&mut self, db: &Db, frame: &[u8]) -> AtomicResult<BrowserPeerOutput> {
         let (&tag, payload) = frame.split_first().ok_or("Empty peer frame")?;
-        let cap = if matches!(self.agent, ForAgent::Public) {
+        let cap = if tag == protocol::tag::AGENT_LOG {
+            crate::agent_log::MAX_LOG_LEN + 8192
+        } else if matches!(self.agent, ForAgent::Public) {
             8192
         } else {
             16 * 1024 * 1024
@@ -437,22 +492,41 @@ impl BrowserPeerSession {
             return Err("Peer frame exceeds session budget".into());
         }
         let mut out = BrowserPeerOutput::default();
+        if tag == protocol::tag::AGENT_LOG {
+            // This person's other device brings the first copy of a drive, also
+            // of one that they can only read.
+            let from = match self.is_own_device() {
+                true => &ForAgent::Sudo,
+                false => &self.agent,
+            };
+            if !self.logs.receive(db, payload, from, false).await {
+                return Err("Peer AUTH required".into());
+            }
+            return Ok(out);
+        }
         if tag == protocol::tag::AUTH {
             if !matches!(self.agent, ForAgent::Public) {
                 return Err("Peer already authenticated".into());
             }
-            self.agent = self.verify_auth(db, payload).await?;
+            let offered = self.logs.take_offer();
+            let (agent, key) = self.verify_auth(db, payload, offered).await?;
+            self.logs.sign_in(&agent, &key);
+            self.agent = agent;
             if let Ok(drive) = db.get_resource(&self.drive.as_str().into()).await {
                 crate::hierarchy::check_read(db, &drive, &self.agent).await?;
             } else if self.expected_peer.is_none() {
                 return Err("An unknown drive requires an explicitly selected peer".into());
             }
             let caps = [protocol::CAPABILITIES, &[CAP_OWN_PROFILE]].concat();
+            let caps = engine::capabilities(db, &caps);
             out.frames.push(protocol::encode_auth_ok_with_caps(&caps));
             return Ok(out);
         }
         if tag == protocol::tag::AUTH_OK {
             self.accepted(payload);
+            if let Some(own) = &self.own_agent {
+                out.frames.extend(self.logs.after_auth(db, own));
+            }
             return Ok(out);
         }
         if matches!(self.agent, ForAgent::Public) {
@@ -834,6 +908,12 @@ impl BrowserPeerSession {
             // Signed by someone who may not do this here. It changes nothing,
             // and is no reason to end the link for the rest of the drive.
             Err(err) if err.code == protocol::error_code::UNAUTHORIZED_WRITE => {
+                tracing::info!("[browser_peer] left out a commit on {subject}: {err}");
+                Ok(false)
+            }
+            // Nor is a commit signed with a key that the signer has replaced. If
+            // it is a deletion, the next reconcile passes it on.
+            Err(err) if super::agent_logs::has_replaced_key(db, json).await => {
                 tracing::info!("[browser_peer] left out a commit on {subject}: {err}");
                 Ok(false)
             }

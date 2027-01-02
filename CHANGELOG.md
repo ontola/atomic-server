@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- AtomicServer, experimental and off by default: with `--accept-agent-logs` a server takes, checks and serves the key logs of Agents, a first step towards replacing a stolen key and keeping your Agent. No app makes them yet and the format can still change.
+
 ## [v0.42.8] - 2027-01-02
 
 v0.42.7 was not published. Its changes are in this version.

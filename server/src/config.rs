@@ -236,6 +236,13 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_DISABLE_PLUGIN_RUNS")]
     pub disable_plugin_runs: bool,
 
+    /// EXPERIMENTAL: accept and serve the key logs of Agents, with which someone
+    /// can replace the key of their Agent and keep its address. The format can
+    /// still change. A log that this server already holds also counts without
+    /// this option.
+    #[clap(long, env = "ATOMIC_ACCEPT_AGENT_LOGS")]
+    pub accept_agent_logs: bool,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]

@@ -135,6 +135,13 @@ pub struct Pack {
     /// Added 2026-12-23. Optional and additive like `recreated_after`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub releases: BTreeMap<String, String>,
+    /// The key logs ([`crate::agent_log`]) of the agents that may read or write
+    /// the drive. Each names its own agent. Without them a restored drive would
+    /// refuse who has replaced their key.
+    ///
+    /// Added 2027-01-02. Optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_logs: Vec<Vec<u8>>,
 }
 
 /// Deletions of one subject, each named by the lane segment that stores its
@@ -155,6 +162,7 @@ impl Pack {
             slots_destroyed_at: BTreeMap::new(),
             contains: BTreeSet::new(),
             releases: BTreeMap::new(),
+            agent_logs: Vec::new(),
         }
     }
 
@@ -178,13 +186,17 @@ impl Pack {
             slots_destroyed_at: BTreeMap::new(),
             contains: BTreeSet::new(),
             releases: BTreeMap::new(),
+            agent_logs: Vec::new(),
         }
     }
 
     /// Nothing changed since the last segment — worth checking before sealing,
     /// so an idle device does not upload an object per backup tick.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.tombstones.is_empty() && self.releases.is_empty()
+        self.entries.is_empty()
+            && self.tombstones.is_empty()
+            && self.releases.is_empty()
+            && self.agent_logs.is_empty()
     }
 
     /// MessagePack rather than JSON: these are byte payloads, and base64ing

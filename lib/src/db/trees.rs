@@ -64,6 +64,9 @@ pub enum Tree {
     /// after it was replaced or revoked. Key `drive \0 app \0 agent key`, value
     /// the agent. Apart from [`Tree::AppAgent`], whose rows keep one format.
     AppAgentNames,
+    /// The key logs of agents that saved a recovery code, by the 32 bytes of
+    /// the key in the agent's id. Only ever extended. See `db::agent_logs`.
+    AgentLogs,
 }
 
 const RESOURCES: &str = "resources_v3";
@@ -98,10 +101,11 @@ const OUTBOX: &str = "outbox_v1";
 const VERSION_VECTORS: &str = "version_vectors_v1";
 const APP_ERRORS: &str = "app_errors_v1";
 const APP_AGENT_NAMES: &str = "app_agent_names_v1";
+const AGENT_LOGS: &str = "agent_logs_v1";
 
 impl Tree {
     /// Every tree, in the order backends create them.
-    pub const ALL: [Tree; 22] = [
+    pub const ALL: [Tree; 23] = [
         Tree::Resources,
         Tree::WatchedQueries,
         Tree::PropValSub,
@@ -124,6 +128,7 @@ impl Tree {
         Tree::VersionVectors,
         Tree::AppErrors,
         Tree::AppAgentNames,
+        Tree::AgentLogs,
     ];
 
     /// The on-disk name of this tree. Every backend (sled tree, redb table)
@@ -153,6 +158,7 @@ impl Tree {
             Tree::VersionVectors => VERSION_VECTORS,
             Tree::AppErrors => APP_ERRORS,
             Tree::AppAgentNames => APP_AGENT_NAMES,
+            Tree::AgentLogs => AGENT_LOGS,
         }
     }
 }

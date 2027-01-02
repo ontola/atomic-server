@@ -132,7 +132,7 @@ impl Conversations {
             .get(urls::CREATED_BY)
             .map(|v| v.to_string())
             .ok()
-            .or_else(|| resource.genesis_signer())
+            .or_else(|| resource.genesis_signer_in(store))
             .or_else(|| {
                 resource
                     .get(urls::WRITE)

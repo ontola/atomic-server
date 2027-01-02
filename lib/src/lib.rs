@@ -3,6 +3,7 @@
 /// The version of this library, for an app to show in its About / device views.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod agent_log;
 pub mod agents;
 /// **Internal:** aggregation helpers; outside the application API contract.
 pub mod aggregate;

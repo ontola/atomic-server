@@ -653,7 +653,7 @@ impl Notifier {
         if is_agent(row.private_drive_owner()) {
             return InboxDrive::Derived;
         }
-        if !is_agent(row.genesis_signer()) {
+        if !is_agent(row.genesis_signer_in(&self.store)) {
             return InboxDrive::Other;
         }
         let Ok(profile) = self
@@ -685,12 +685,12 @@ impl Notifier {
                 let Ok(commit) = crate::Commit::from_json_ad(&row.json) else {
                     return false;
                 };
-                if commit.validate_signature(&self.store).await.is_err() {
+                if commit.validate_kept_signature(&self.store).await.is_err() {
                     return false;
                 }
                 Some(commit.signer.to_string())
             }
-            None => resource.genesis_signer(),
+            None => resource.genesis_signer_in(&self.store),
         };
         let Some(signer) = signer.map(|s| self.agent_id(&s)) else {
             return false;

@@ -29,7 +29,7 @@ pub use iroh::Endpoint;
 
 use super::peer::write_frame;
 use super::protocol::{self, InviteGranted};
-use crate::{agents::ForAgent, invite_token::InviteToken, Db, Storelike};
+use crate::{agent_log::check_current, agents::ForAgent, invite_token::InviteToken, Db, Storelike};
 
 fn refuse(message: &str) -> Vec<Vec<u8>> {
     vec![protocol::encode_error(
@@ -166,12 +166,16 @@ pub async fn redeem_at(
         ),
     )
     .map_err(|e| unreached(e.to_string()))?;
+    if let Some(log) = super::agent_logs::own_log_before_auth(store) {
+        write_frame(&mut send, &log).await.map_err(unreached)?;
+    }
     write_frame(&mut send, &auth).await.map_err(unreached)?;
     let nonce = protocol::new_challenge_nonce();
     let expected = proof_subject(&remote_key, &nonce);
     write_frame(&mut send, &protocol::encode_challenge(&nonce))
         .await
         .map_err(unreached)?;
+    let mut logs = super::agent_logs::SessionLogs::default();
     let read = async {
         let mut sent = false;
         loop {
@@ -185,6 +189,12 @@ pub async fn redeem_at(
                 .await
                 .map_err(|_| unreached(OFFLINE))?;
             match buf[0] {
+                protocol::tag::AGENT_LOG => {
+                    let nobody = crate::agents::ForAgent::Public;
+                    if !logs.receive(store, &buf[1..], &nobody, false).await {
+                        return Err(unreached("The other device sent something unreadable."));
+                    }
+                }
                 protocol::tag::AUTH if !sent => {
                     let Ok(proof) =
                         serde_json::from_slice::<crate::authentication::AuthValues>(&buf[1..])
@@ -196,8 +206,12 @@ pub async fn redeem_at(
                     if proof.requested_subject != expected {
                         continue;
                     }
-                    if parsed.signer.agent_public_key() != Some(proof.public_key.as_str())
-                        || crate::authentication::check_auth_signature(&expected, &proof).is_err()
+                    let signer = parsed.signer.as_str();
+                    let settle =
+                        |log: Vec<u8>| super::agent_logs::settle_offer(store, &proof, &log).is_ok();
+                    if crate::authentication::check_auth_signature(&expected, &proof).is_err()
+                        || !logs.take_offer().is_none_or(settle)
+                        || !check_current(store, signer, &proof.public_key).unwrap_or(false)
                     {
                         return Err(RedeemError {
                             reached: true,

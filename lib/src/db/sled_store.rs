@@ -36,6 +36,7 @@ pub struct SledStore {
     version_vectors: sled::Tree,
     app_errors: sled::Tree,
     app_agent_names: sled::Tree,
+    agent_logs: sled::Tree,
 }
 
 impl SledStore {
@@ -71,6 +72,7 @@ impl SledStore {
         let version_vectors = db.open_tree(Tree::VersionVectors)?;
         let app_errors = db.open_tree(Tree::AppErrors)?;
         let app_agent_names = db.open_tree(Tree::AppAgentNames)?;
+        let agent_logs = db.open_tree(Tree::AgentLogs)?;
 
         Ok(SledStore {
             db,
@@ -96,6 +98,7 @@ impl SledStore {
             version_vectors,
             app_errors,
             app_agent_names,
+            agent_logs,
         })
     }
 
@@ -128,6 +131,7 @@ impl SledStore {
             Tree::VersionVectors => &self.version_vectors,
             Tree::AppErrors => &self.app_errors,
             Tree::AppAgentNames => &self.app_agent_names,
+            Tree::AgentLogs => &self.agent_logs,
         }
     }
 }

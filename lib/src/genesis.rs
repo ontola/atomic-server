@@ -40,6 +40,12 @@ pub const GENESIS_VERSION_V1: u8 = 0x01;
 /// so the next byte is v2.
 pub const GENESIS_VERSION_V2: u8 = 0x02;
 
+/// v3 certificate format: as v2, with the 32 bytes of the creator's agent id
+/// after the signing key. For an agent that replaced its key (see
+/// [`crate::agent_log`]), whose signing key no longer is its id. Experimental:
+/// this version only reads them.
+pub const GENESIS_VERSION_V3: u8 = 0x03;
+
 /// Version written by new (non-personal-drive) certificates.
 pub const GENESIS_VERSION: u8 = GENESIS_VERSION_V2;
 
@@ -145,7 +151,20 @@ impl GenesisCert {
 
     /// Parse the canonical binary layout. Rejects unknown versions, truncated
     /// input, and trailing bytes.
+    ///
+    /// Also rejects [`GENESIS_VERSION_V3`]: its creator is not its signer, and
+    /// this result cannot say so. See [`Self::decode_with_agent`].
     pub fn decode(bytes: &[u8]) -> AtomicResult<Self> {
+        match Self::decode_with_agent(bytes)? {
+            (cert, agent) if agent == cert.signer_pubkey => Ok(cert),
+            _ => Err("This genesis certificate names its creator apart from its signer".into()),
+        }
+    }
+
+    /// [`Self::decode`] for every version, with the key in the id of the agent
+    /// that the certificate says made it. That it did is not checked here: see
+    /// [`Self::is_by`].
+    pub fn decode_with_agent(bytes: &[u8]) -> AtomicResult<(Self, crate::agent_log::Key)> {
         fn take<'a>(bytes: &'a [u8], cursor: &mut usize, n: usize) -> AtomicResult<&'a [u8]> {
             let end = *cursor + n;
             if end > bytes.len() {
@@ -159,13 +178,21 @@ impl GenesisCert {
         let mut cursor = 0;
         let header = take(bytes, &mut cursor, 2)?;
         let version = header[0];
-        if version != GENESIS_VERSION_V1 && version != GENESIS_VERSION_V2 {
+        if !(GENESIS_VERSION_V1..=GENESIS_VERSION_V3).contains(&version) {
             return Err(format!("Unsupported genesis certificate version {version}").into());
         }
         let flags = header[1];
 
         let mut signer_pubkey = [0u8; 32];
         signer_pubkey.copy_from_slice(take(bytes, &mut cursor, 32)?);
+
+        let mut agent = signer_pubkey;
+        if version == GENESIS_VERSION_V3 {
+            agent.copy_from_slice(take(bytes, &mut cursor, 32)?);
+            if agent == signer_pubkey {
+                return Err("A v3 genesis certificate is for a replaced key only".into());
+            }
+        }
 
         let created_at = i64::from_le_bytes(take(bytes, &mut cursor, 8)?.try_into().unwrap());
 
@@ -198,25 +225,35 @@ impl GenesisCert {
         // cert that claims v2 but carries `did:ad:` would verify and then be
         // compared against canonical propvals as a different string, the
         // split the version byte exists to rule out. Refuse it at the door.
-        if version == GENESIS_VERSION_V2 {
+        if version >= GENESIS_VERSION_V2 {
             for (name, value) in [("parent", &parent), ("drive", &drive)] {
                 if crate::identifiers::canonicalize_scheme(value) != *value {
                     return Err(format!(
-                        "Genesis certificate v2 {name} must use the atomic: scheme, got {value}"
+                        "Genesis certificate v{version} {name} must use the atomic: scheme, got {value}"
                     )
                     .into());
                 }
             }
         }
 
-        Ok(Self {
+        let cert = Self {
             signer_pubkey,
             created_at,
             nonce,
             state_hash,
             parent,
             drive,
-        })
+        };
+        Ok((cert, agent))
+    }
+
+    /// Whether the key that signed this is, or was, a key of `agent`.
+    pub fn is_by(
+        &self,
+        store: &impl crate::Storelike,
+        agent: &crate::agent_log::Key,
+    ) -> AtomicResult<bool> {
+        Ok(crate::agent_log::known_key(store, agent, &self.signer_pubkey)?.is_some())
     }
 
     /// The signing agent's identifier (`atomic:agent:<pubkey>`), so callers can

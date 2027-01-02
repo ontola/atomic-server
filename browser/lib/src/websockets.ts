@@ -62,6 +62,7 @@ import {
   encodeEphemeral,
   decodeEphemeral,
   EphemeralKind,
+  CAP_AGENT_LOG,
   CLIENT_CAPABILITIES,
   CLIENT_HELLO_NAME,
   decodeError,
@@ -1493,6 +1494,15 @@ export class WSClient {
           );
         break;
 
+      case Tag.AGENT_LOG:
+        // The local database verifies it. Nothing here does.
+        if (!this.store.acceptAgentLogs) break;
+        this.store
+          .getClientDb()
+          ?.receiveAgentLog?.(payload)
+          .catch(error => console.warn('[WS] Could not keep a key log', error));
+        break;
+
       case Tag.KEEPALIVE:
         // The echo of our liveness probe; `handleMessage` already noted the
         // arrival, which is all a keepalive is for.
@@ -2218,7 +2228,10 @@ export class WSClient {
     // Introduce ourselves: the capabilities this client speaks (a slim
     // COMMIT_OK, for one). A server that predates client HELLOs drops the
     // frame unread.
-    this.sendBinary(encodeHello(CLIENT_HELLO_NAME, CLIENT_CAPABILITIES));
+    const caps = this.store.acceptAgentLogs
+      ? [...CLIENT_CAPABILITIES, CAP_AGENT_LOG]
+      : CLIENT_CAPABILITIES;
+    this.sendBinary(encodeHello(CLIENT_HELLO_NAME, caps));
     this.startLiveness();
 
     const doSync = async () => {

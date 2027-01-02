@@ -9,6 +9,7 @@
 
 mod common;
 
+mod agent_log;
 mod blob_gc;
 mod blob_sync;
 mod chunked_file_sync;

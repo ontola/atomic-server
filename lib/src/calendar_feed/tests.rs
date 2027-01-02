@@ -700,3 +700,17 @@ async fn the_signed_text_stays_the_same() {
          \"sources\":[\"atomic:a\",\"atomic:b\"],\"token\":\"token\"}"
     );
 }
+
+/// Whoever has a key that the owner replaced opens no calendar with it.
+#[tokio::test]
+async fn a_replaced_key_opens_no_calendar() {
+    let w = World::new().await;
+    let feed = w.feed(serde_json::json!({})).await;
+    assert!(!w.closed(&feed).await);
+    let anna = crate::agent_log::make::Owner::of(w.anna.clone());
+    w.store.set_accept_agent_logs(true);
+    w.store.merge_agent_log(&anna.log(1), true).unwrap();
+    assert!(w.closed(&feed).await);
+    w.sign(&anna.agent(1), &feed).await;
+    assert!(!w.closed(&feed).await);
+}

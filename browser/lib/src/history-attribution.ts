@@ -23,6 +23,9 @@ export interface Attribution {
   signature: string;
   /** The signature checked out against the signer's key on the answering node. */
   verified: boolean;
+  /** The signer replaced the key that signed this since. It shows who signed,
+   *  but not that it was before the replacement. */
+  keyReplaced?: true;
   /** Loro change messages (drain tokens) this envelope introduced. */
   tokens: string[];
   destroy: boolean;
@@ -78,6 +81,7 @@ export function parseHistoryAttribution(
       createdAt: Number(a.created_at ?? a.createdAt ?? 0),
       signature: a.signature,
       verified: a.verified === true,
+      ...(a.key_replaced === true && { keyReplaced: true }),
       tokens: Array.isArray(a.tokens)
         ? a.tokens.filter((t): t is string => typeof t === 'string')
         : [],

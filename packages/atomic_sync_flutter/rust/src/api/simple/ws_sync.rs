@@ -435,7 +435,7 @@ impl SyncSession {
         reader: &mut tokio::task::JoinSet<()>,
     ) -> Result<Arc<WsClient>, AtomicError> {
         let client = Arc::new(WsClient::connect(url).await?);
-        client.authenticate(agent).await?;
+        client.authenticate_from(store, agent).await?;
         // Consume immediately, including while SUB and the initial GET
         // are in flight. A lagged receiver requires a fresh catch-up.
         let mut rx = client.subscribe();
@@ -833,7 +833,7 @@ impl SyncSession {
                     let client = WsClient::connect(&server_origin_to_ws_url(&origin)?)
                         .await
                         .map_err(err)?;
-                    client.authenticate(&agent).await.map_err(err)?;
+                    client.authenticate_from(store, &agent).await.map_err(err)?;
                     Arc::new(client)
                 }
             };

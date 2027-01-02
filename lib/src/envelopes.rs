@@ -882,7 +882,7 @@ pub async fn import_envelope_with(
             ops.extend(dropped.map(row_key).map(delete_row));
         }
     }
-    commit.validate_signature(store).await?;
+    commit.validate_kept_signature(store).await?;
     ops.push(Operation {
         tree: Tree::Envelopes,
         method: Method::Insert,
@@ -925,6 +925,10 @@ pub struct Attribution {
     pub signature: String,
     /// The signature checks out against the signer's key on this node.
     pub verified: bool,
+    /// The signer replaced the key that signed this. So this shows who signed,
+    /// but not that it was before the replacement: a stolen key can do it too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub key_replaced: bool,
     /// Loro change messages (the client's drain tokens) the envelope's update
     /// introduced. History buckets versions by the same token, so a version
     /// maps to its signer by lookup.
@@ -990,7 +994,7 @@ pub async fn attribute_history(store: &Db, subject: &str) -> AtomicResult<Histor
     } = envelopes_checked(store, subject);
     for envelope in retained {
         let commit = crate::commit::Commit::from_json_ad(&envelope.json)?;
-        let verified = commit.validate_signature(store).await.is_ok();
+        let key_age = commit.validate_kept_signature(store).await.ok();
 
         // Tokens this envelope introduced. A genesis carries a snapshot and
         // a browser edit only its delta, but a Rust builder commit (and a
@@ -1020,7 +1024,8 @@ pub async fn attribute_history(store: &Db, subject: &str) -> AtomicResult<Histor
             signer: commit.signer.to_string(),
             created_at: commit.created_at,
             signature: envelope.signature.clone(),
-            verified,
+            verified: key_age.is_some(),
+            key_replaced: key_age == Some(crate::agent_log::KeyAge::Replaced),
             tokens,
             destroy: commit.destroy.unwrap_or(false),
             genesis: is_genesis,

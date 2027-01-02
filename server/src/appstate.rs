@@ -100,6 +100,7 @@ impl AppState {
         store.set_node_key(crate::node_key::load_or_create(&config.config_dir)?);
         // This server serves `/sync-feed`, so it keeps the publication feed logs.
         store.set_serves_feeds(true);
+        store.set_accept_agent_logs(config.opts.accept_agent_logs);
 
         // `config.toml` holds this server's agent secret and was created
         // world-readable by every version before this one. Narrowed on every
