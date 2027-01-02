@@ -3,7 +3,10 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/network_meter.dart';
+import 'package:atomic_app/atomic/sync_notice_policy.dart';
 import 'package:atomic_app/atomic/vault_backup_host.dart';
+import 'package:atomic_chat/atomic_chat.dart'
+    show BackgroundActivity, BackgroundState;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/vault.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
@@ -64,6 +67,18 @@ class _Backup extends VaultBackup {
     closed = true;
     return super.dispose();
   }
+}
+
+/// Says what a test tells it to.
+class _Reports extends _Backup {
+  _Reports()
+      : super('did:ad:agent:me',
+            MockClient((_) async => http.Response('[]', 200)));
+  final said = StreamController<VaultBackupStatus>.broadcast();
+  @override
+  Stream<VaultBackupStatus> get watch => said.stream;
+  @override
+  void start() {}
 }
 
 /// Restores by name only.
@@ -245,6 +260,97 @@ void main() {
     await settle();
     expect(asked, 1);
     expect(host.service.value!.status.state, VaultBackupState.off);
+  });
+
+  group('no other device was found', () {
+    const drive = 'did:ad:home', why = 'No other device answered.';
+    late _Reports backup;
+    late VaultBackupHost host;
+    late BackgroundActivity activity;
+    var native = BackgroundState.idle;
+
+    setUp(() async {
+      backup = _Reports();
+      host = VaultBackupHost(
+        delay: Duration.zero,
+        supported: true,
+        agent: () async => (subject: 'did:ad:agent:me', secret: 'secret'),
+        open: (_, __) async => backup,
+      );
+      addTearDown(host.stop);
+      host.start();
+      await settle();
+      native = const BackgroundState(lastError: why, devicesOnly: true);
+      activity = BackgroundActivity()
+        ..hostPoller = () => host.shown(native, drive);
+      addTearDown(activity.dispose);
+    });
+
+    /// Whether the toast shows after an hour of failures.
+    bool toast() {
+      var now = DateTime(2027);
+      final policy = SyncNoticePolicy(now: () => now);
+      now = now.add(const Duration(hours: 1));
+      return [
+        for (var i = 0; i < 3; i++)
+          policy.failed(
+              inForeground: true, synced: host.makesUpFor(native, drive)),
+      ].last;
+    }
+
+    /// Whether the icon and the row show. The toast has to agree.
+    Future<bool> problem() async {
+      await settle();
+      activity.poll();
+      final shown = activity.value.problem;
+      expect(activity.value.otherWork, shown ? native.lastError : null);
+      expect(toast(), shown);
+      return shown;
+    }
+
+    void say(VaultBackupState state,
+            {String? message, String of = 'atomic:home?drive=x'}) =>
+        backup.said.add(VaultBackupStatus(state, drives: {
+          of: VaultBackupStatus(state, at: DateTime(2027), message: message),
+        }));
+
+    test('is no problem while Cloud Vault is up to date', () async {
+      expect(await problem(), isTrue);
+      say(VaultBackupState.backedUp);
+      expect(await problem(), isFalse);
+      say(VaultBackupState.busy);
+      expect(await problem(), isFalse);
+    });
+
+    test('is one as soon as Cloud Vault is not', () async {
+      for (final state in VaultBackupState.values) {
+        if (state == VaultBackupState.backedUp ||
+            state == VaultBackupState.busy) {
+          continue;
+        }
+        say(VaultBackupState.backedUp);
+        expect(await problem(), isFalse);
+        say(state);
+        expect(await problem(), isTrue, reason: state.name);
+        // Trying again does not make it good yet.
+        say(VaultBackupState.busy);
+        expect(await problem(), isTrue, reason: state.name);
+      }
+      say(VaultBackupState.backedUp);
+      expect(await problem(), isFalse);
+      backup.said.add(const VaultBackupStatus(VaultBackupState.signedOut));
+      expect(await problem(), isTrue);
+      say(VaultBackupState.backedUp, of: 'did:ad:other');
+      expect(await problem(), isTrue);
+      say(VaultBackupState.backedUp, message: 'A part could not be read');
+      expect(await problem(), isTrue);
+    });
+
+    test('edits that cannot be sent stay a problem', () async {
+      say(VaultBackupState.backedUp);
+      native = const BackgroundState(lastError: '1 change is waiting');
+      expect(await problem(), isTrue);
+    });
   });
 
   test('files go on wifi only, until the person changes that', () async {
