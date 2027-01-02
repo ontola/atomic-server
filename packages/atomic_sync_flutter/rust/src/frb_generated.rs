@@ -16090,6 +16090,7 @@ impl SseDecode for crate::api::simple::store::BackgroundActivity {
         let mut var_total = <u32>::sse_decode(deserializer);
         let mut var_byKind = <std::collections::HashMap<String, u32>>::sse_decode(deserializer);
         let mut var_lastError = <Option<String>>::sse_decode(deserializer);
+        let mut var_devicesOnly = <bool>::sse_decode(deserializer);
         let mut var_lastOkMs = <Option<i64>>::sse_decode(deserializer);
         let mut var_drives =
             <Vec<crate::api::simple::store::DriveSyncStatus>>::sse_decode(deserializer);
@@ -16097,6 +16098,7 @@ impl SseDecode for crate::api::simple::store::BackgroundActivity {
             total: var_total,
             by_kind: var_byKind,
             last_error: var_lastError,
+            devices_only: var_devicesOnly,
             last_ok_ms: var_lastOkMs,
             drives: var_drives,
         };
@@ -16230,6 +16232,7 @@ impl SseDecode for crate::api::simple::store::DriveSyncStatus {
         let mut var_lastOkMs = <Option<i64>>::sse_decode(deserializer);
         let mut var_retrying = <bool>::sse_decode(deserializer);
         let mut var_connectToGet = <bool>::sse_decode(deserializer);
+        let mut var_devicesOnly = <bool>::sse_decode(deserializer);
         return crate::api::simple::store::DriveSyncStatus {
             drive: var_drive,
             state: var_state,
@@ -16240,6 +16243,7 @@ impl SseDecode for crate::api::simple::store::DriveSyncStatus {
             last_ok_ms: var_lastOkMs,
             retrying: var_retrying,
             connect_to_get: var_connectToGet,
+            devices_only: var_devicesOnly,
         };
     }
 }
@@ -18651,6 +18655,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::simple::store::BackgroundActi
             self.total.into_into_dart().into_dart(),
             self.by_kind.into_into_dart().into_dart(),
             self.last_error.into_into_dart().into_dart(),
+            self.devices_only.into_into_dart().into_dart(),
             self.last_ok_ms.into_into_dart().into_dart(),
             self.drives.into_into_dart().into_dart(),
         ]
@@ -18831,6 +18836,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::simple::store::DriveSyncStatu
             self.last_ok_ms.into_into_dart().into_dart(),
             self.retrying.into_into_dart().into_dart(),
             self.connect_to_get.into_into_dart().into_dart(),
+            self.devices_only.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -19672,6 +19678,7 @@ impl SseEncode for crate::api::simple::store::BackgroundActivity {
         <u32>::sse_encode(self.total, serializer);
         <std::collections::HashMap<String, u32>>::sse_encode(self.by_kind, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
+        <bool>::sse_encode(self.devices_only, serializer);
         <Option<i64>>::sse_encode(self.last_ok_ms, serializer);
         <Vec<crate::api::simple::store::DriveSyncStatus>>::sse_encode(self.drives, serializer);
     }
@@ -19779,6 +19786,7 @@ impl SseEncode for crate::api::simple::store::DriveSyncStatus {
         <Option<i64>>::sse_encode(self.last_ok_ms, serializer);
         <bool>::sse_encode(self.retrying, serializer);
         <bool>::sse_encode(self.connect_to_get, serializer);
+        <bool>::sse_encode(self.devices_only, serializer);
     }
 }
 

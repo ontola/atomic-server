@@ -9599,6 +9599,16 @@ export class Store {
    * server usually holds as an empty Agent. Asked before the old server, it
    * always answers, and the name and drives there are never read.
    */
+  /** Whether this store keeps a socket to its server that is not open now. */
+  private isAwaitingServer(): boolean {
+    return (
+      !this._serverConnected &&
+      !this.noServer &&
+      this.serverUrlWithoutSocket !== this.serverUrl &&
+      this.webSockets.has(this.serverUrl)
+    );
+  }
+
   /** Agents whose legacy migration has already been started — see
    *  `adoptLegacyAgentIdentity`. */
   private legacyAdoptionRuns = new Set<string>();
@@ -9666,6 +9676,19 @@ export class Store {
     if (!legacySubject || !agent.subject) return;
 
     if (this.legacyAdoptionRuns.has(agent.subject)) return;
+
+    // A server that is still starting (the desktop app's own node) has not said
+    // what it holds. Going on without it made the personal drive again next to
+    // the real one, and the saves failed.
+    if (this.isAwaitingServer()) {
+      const unsubscribe = this.on(StoreEvents.ConnectionChanged, connected => {
+        if (!connected && this.agent === agent) return;
+        unsubscribe();
+        if (this.agent === agent) void this.adoptLegacyAgentIdentity(agent);
+      });
+
+      return;
+    }
 
     this.legacyAdoptionRuns.add(agent.subject);
 

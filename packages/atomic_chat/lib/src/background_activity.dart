@@ -19,6 +19,10 @@ class BackgroundState {
   /// The last background failure, cleared by the next success.
   final String? lastError;
 
+  /// [lastError] is only about reaching the person's other devices, never about
+  /// edits that can't be sent.
+  final bool devicesOnly;
+
   /// When a task last succeeded (ms since the epoch).
   final int? lastOkMs;
 
@@ -29,6 +33,7 @@ class BackgroundState {
     this.total = 0,
     this.byKind = const {},
     this.lastError,
+    this.devicesOnly = false,
     this.lastOkMs,
     this.drives = const [],
   });
@@ -68,6 +73,19 @@ class BackgroundState {
     return lines.isEmpty ? null : lines.join(' · ');
   }
 
+  /// The same with other [drives], and without [lastError] when [error] is
+  /// false.
+  BackgroundState adjusted(
+          {bool error = true, List<DriveSyncStatus>? drives}) =>
+      BackgroundState(
+        total: total,
+        byKind: byKind,
+        lastError: error ? lastError : null,
+        devicesOnly: error && devicesOnly,
+        lastOkMs: lastOkMs,
+        drives: drives ?? this.drives,
+      );
+
   BackgroundState plus(Map<String, int> dart) {
     if (dart.isEmpty) return this;
     final merged = Map<String, int>.of(byKind);
@@ -80,6 +98,7 @@ class BackgroundState {
       total: total + extra,
       byKind: merged,
       lastError: lastError,
+      devicesOnly: devicesOnly,
       lastOkMs: lastOkMs,
       drives: drives,
     );
@@ -90,13 +109,14 @@ class BackgroundState {
       other is BackgroundState &&
       other.total == total &&
       other.lastError == lastError &&
+      other.devicesOnly == devicesOnly &&
       other.lastOkMs == lastOkMs &&
       listEquals(other.drives, drives) &&
       mapEquals(other.byKind, byKind);
 
   @override
   int get hashCode => Object.hash(
-      total, lastError, lastOkMs, byKind.length, drives.length);
+      total, lastError, devicesOnly, lastOkMs, byKind.length, drives.length);
 }
 
 /// Holds one Dart-side task in the count until [end] (safe to call twice).

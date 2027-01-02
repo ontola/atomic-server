@@ -25,9 +25,12 @@ test('sidebar feedback retains a failed report and retries successfully', async 
   const reports: string[] = [];
   await page.route('https://example.com/api/123/envelope/**', async route => {
     const body = route.request().postData() ?? '';
-    if (body.includes('"type":"feedback"')) reports.push(body);
+    // Sent as an ordinary event with a `feedback` tag. The SDK sends a session
+    // update next to it, which is not the one to reject.
+    const isReport = /"tags":\{[^}]*"feedback":/.test(body);
+    if (isReport) reports.push(body);
     await route.fulfill({
-      status,
+      status: isReport ? status : 200,
       body: '{}',
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*' },

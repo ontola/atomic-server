@@ -76,6 +76,32 @@ describe('ensurePrivateDrive is idempotent', () => {
     expect(agentDID).toBeTruthy();
   });
 
+  it('waits for a server that is still starting', async ({ expect }) => {
+    const { store } = await testStore();
+    const agent = store.getAgent()!;
+    agent.legacySubject = 'https://atomicdata.dev/agents/QmExample=';
+    const fetchLegacy = vi.fn(async () => undefined);
+    const internals = store as unknown as {
+      adoptLegacyAgentIdentity: (a: unknown) => Promise<void>;
+      fetchLegacyAgentResource: () => Promise<undefined>;
+      webSockets: Map<string, unknown>;
+    };
+    internals.fetchLegacyAgentResource = fetchLegacy;
+    internals.webSockets.set(store.getServerUrl(), {});
+    store.setServerConnected(false);
+
+    await internals.adoptLegacyAgentIdentity(agent);
+    await internals.adoptLegacyAgentIdentity(agent);
+    expect(fetchLegacy).not.toHaveBeenCalled();
+
+    store.setServerConnected(true);
+    await vi.waitFor(() => expect(fetchLegacy).toHaveBeenCalledTimes(1));
+    store.setServerConnected(false);
+    store.setServerConnected(true);
+    await Promise.resolve();
+    expect(fetchLegacy).toHaveBeenCalledTimes(1);
+  });
+
   it('also looks for a legacy agent at its current atomic:agent subject', async ({
     expect,
   }) => {

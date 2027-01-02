@@ -309,6 +309,29 @@ describe('the store an app has while it is checked', () => {
     await expect(make({ 'atomic:number': 'one' })).rejects.toThrow('nummer');
     expect(await store.getRows(MOVES)).toEqual([]);
   });
+
+  it('knows the name of a row by `name`, to write and to read', async () => {
+    const row = await store.newResource({
+      parent: MOVES.table,
+      isA: [MOVES.rowClass],
+      propVals: { name: 'Spel 1' },
+    });
+    expect(row.get('name')).toBe('Spel 1');
+    await row.set('name', 'Spel 2').save();
+    await store.apply([
+      {
+        op: 'create',
+        parent: MOVES.table,
+        isA: [MOVES.rowClass],
+        set: { name: 'Spel 3' },
+      },
+    ]);
+    const names = (await store.getRows(MOVES)).map(
+      (each: { get: (of: string) => string }) => each.get(name),
+    );
+
+    expect(names.sort()).toEqual(['Spel 2', 'Spel 3']);
+  });
 });
 
 describe("a table that is not the app's", () => {

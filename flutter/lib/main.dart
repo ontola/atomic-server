@@ -221,7 +221,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       _loggedIn ? _signedInAsOther(account) : _onLoggedIn();
     });
     BackgroundActivity.instance.hostPoller = () {
-      final state = AtomicClient.backgroundActivity();
+      final state = VaultBackupHost.instance.shown(
+          AtomicClient.backgroundActivity(), AtomicClient.getActiveDrive());
       // The app schedules its first sync before the native task starts.
       // Cover that window without counting the same task twice.
       if (_backgroundSyncRunning && (state.byKind['sync'] ?? 0) == 0) {
@@ -619,7 +620,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _syncFailures++;
     // The raw detail is for developers; the Sync page has the status.
     debugPrint('Background sync failed ($_syncFailures in a row): $message');
-    if (_syncNotice.failed(inForeground: _inForeground)) {
+    if (_syncNotice.failed(
+        inForeground: _inForeground, synced: _keptInVault())) {
       _toasts.show(
         _syncToastKey,
         t("Couldn't sync right now. We'll keep trying."),
@@ -627,6 +629,17 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       );
     }
     _scheduleSyncRetry();
+  }
+
+  /// Whether that failure is no problem, by the rule of the avatar's mark.
+  bool _keptInVault() {
+    try {
+      return VaultBackupHost.instance.makesUpFor(
+          AtomicClient.backgroundActivity(), AtomicClient.getActiveDrive());
+    } catch (e) {
+      debugPrint('Background activity not read: $e');
+      return false;
+    }
   }
 
   void _syncSucceeded() {

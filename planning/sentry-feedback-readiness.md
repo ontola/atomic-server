@@ -2,6 +2,8 @@
 
 Production remains on hold. Updated 2026-09-07.
 
+Since 2027-01-01 reports and feedback go to our own GlitchTip (`monitor.ontola.io`, project `atomic-browser`), and feedback is sent as an ordinary event because GlitchTip makes no issue of a `feedback` item. The evidence below is from Sentry. Source-map upload needs a `SENTRY_AUTH_TOKEN` made in GlitchTip.
+
 - [x] Audit browser initialization and sidebar.
 - [x] Report React caught, uncaught and recoverable errors using React 19 root callbacks.
 - [x] Add sidebar feedback with optional reply email, validation, retained text on delivery failure, and info@ontola.io fallback.

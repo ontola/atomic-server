@@ -79,6 +79,7 @@ class AtomicClient {
       total: a.total,
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
+      devicesOnly: a.devicesOnly,
       lastOkMs: a.lastOkMs?.toInt(),
       drives: [
         for (final d in a.drives)
@@ -92,6 +93,7 @@ class AtomicClient {
             lastOkMs: d.lastOkMs?.toInt(),
             retrying: d.retrying,
             connectToGet: d.connectToGet,
+            devicesOnly: d.devicesOnly,
           ),
       ],
     );

@@ -140,7 +140,9 @@ describe('Ollama in a chat', () => {
     expect(errors).toEqual([]);
     expect(text).toBe('Now the table. It is there.');
     expect(bodies).toHaveLength(2);
-    expect(bodies[1]).toBe(bodies[0]);
+    expect(bodies[0]).not.toContain('broke off');
+    expect(bodies[1]).toContain('broke off and was not kept');
+    expect(bodies[1]).toContain('XML syntax error on line 15');
   });
 
   it('says what went wrong when that fails too', async () => {
