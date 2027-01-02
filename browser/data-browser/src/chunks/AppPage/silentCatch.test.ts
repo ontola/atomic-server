@@ -20,6 +20,8 @@ it('leaves alone what says so, or what writes nothing', () => {
 } catch (e) {
   store.ui.toast(String(e));
 }
-try { sound.play(); } catch {}`),
+try { sound.play(); } catch {}
+try { await row.save(); } catch (e) { /* tell them */ store.ui.toast(e.message); }
+function x() { /* later */ }`),
   ).toEqual([]);
 });
