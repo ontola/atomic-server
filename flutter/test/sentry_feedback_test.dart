@@ -53,7 +53,7 @@ void main() {
     expect(event['platform'], 'other');
     expect(event['level'], 'info');
     expect(event['timestamp'], 1767323045);
-    expect(event['message'], 'Feedback: it broke');
+    expect(event['message'], 'Feedback (flutter-ai-chat)');
     expect(event['user'], {'email': 'a@b.co'});
     expect(event['fingerprint'], ['feedback', 'e' * 32]);
     expect(event['release'], 'atomic-flutter@0.42.7');

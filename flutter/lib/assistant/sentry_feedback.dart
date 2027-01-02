@@ -30,8 +30,9 @@ String newSentryEventId([Random? random]) {
 ///
 /// An ordinary event, not a `feedback` item: GlitchTip accepts those but makes
 /// no issue of them, so nobody would see it. The fingerprint is unique, so each
-/// feedback is its own issue. The server may cut `message`; the full text is in
-/// the feedback context. Same shape as `submitFeedback` in the web app
+/// feedback is its own issue. `message` is the title, which goes into an alert
+/// mail, so it never holds what the person wrote; that is only in the feedback
+/// context. Same shape as `submitFeedback` in the web app
 /// (`browser/data-browser/src/helpers/feedback.ts`). [source] names the screen;
 /// the dialogs say that [appVersion] and [os] go along.
 String sentryFeedbackEnvelope({
@@ -58,7 +59,7 @@ String sentryFeedbackEnvelope({
       'timestamp': utc.millisecondsSinceEpoch / 1000,
       'platform': 'other',
       'level': 'info',
-      'message': 'Feedback: $message',
+      'message': 'Feedback ($source)',
       if (email != null && email.isNotEmpty) 'user': {'email': email},
       'fingerprint': ['feedback', eventId],
       if (hasVersion) 'release': 'atomic-flutter@$appVersion',

@@ -75,7 +75,7 @@ describe('feedback delivery', () => {
     expect(last()).toMatchObject({
       event_id: id,
       level: 'info',
-      message: 'Feedback: Problem',
+      message: 'Feedback (sidebar)',
       user: { email: 'person@example.com' },
       fingerprint: ['feedback', id],
       tags: { feedback: 'sidebar', soort: 'feedback' },
@@ -160,7 +160,8 @@ describe('feedback delivery', () => {
 
   it('sends a report about an error the SDK itself ignores', async () => {
     await submitFeedback("Can't find variable: gmo", '', 'error');
-    expect(last().message).toBe("Feedback: Can't find variable: gmo");
+    expect(last().message).toBe('Feedback (error)');
+    expect(last().contexts!.feedback!.message).toBe("Can't find variable: gmo");
   });
 
   it('does not add the text to later error reports', async () => {
@@ -207,7 +208,8 @@ describe('feedback delivery', () => {
     expect(message).toContain('is not enrolled for sync on this node');
     expect(message).not.toContain('http');
     await submitFeedback(message, '', 'error');
-    expect(last().message).toBe(`Feedback: ${message}`);
+    expect(last().contexts!.feedback!.message).toBe(message);
+    expect(last().message).toBe('Feedback (error)');
     expect(last().tags).toMatchObject({ feedback: 'error' });
   });
 });

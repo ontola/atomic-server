@@ -39,8 +39,9 @@ export async function submitFeedback(
     // the InboundFilters and Dedupe integrations, which judge errors by their
     // message, from silently dropping what a person wrote.
     scope.addEventProcessor(event => {
-      // The prefix tells feedback from errors in a list of issues and in mails.
-      event.message = `Feedback: ${text}`;
+      // This is the issue's title, which goes into an alert mail through a mail
+      // service abroad. So it says where feedback was written, never what.
+      event.message = `Feedback (${source})`;
       // One issue per feedback, also for the same words twice.
       event.fingerprint = [FEEDBACK_TAG, event.event_id ?? crypto.randomUUID()];
       // Only what the person typed in the form; next to the anonymous id.
@@ -64,7 +65,7 @@ export async function submitFeedback(
       level: 'info',
       // `soort` is the same on feedback from all Ontola apps.
       tags: { [FEEDBACK_TAG]: source, soort: 'feedback' },
-      // The server cuts the title and the message; this is the full text.
+      // The only place that holds what the person wrote.
       contexts: {
         feedback: {
           message: text,
