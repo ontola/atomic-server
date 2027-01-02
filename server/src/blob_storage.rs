@@ -106,6 +106,7 @@ pub fn from_config(
     let bucket = env("ATOMIC_S3_BUCKET")
         .filter(|v| !v.trim().is_empty())
         .ok_or("ATOMIC_S3_BUCKET is required for S3 blob storage")?;
+    atomic_lib::client::install_default_crypto_provider();
     let mut builder = AmazonS3Builder::new().with_bucket_name(bucket);
     if let Some(v) = env("ATOMIC_S3_REGION") {
         builder = builder.with_region(v);
@@ -814,6 +815,18 @@ mod tests {
         assert!(from_config(|k| (k == "ATOMIC_BLOB_BACKEND").then(|| "s3".into())).is_err());
         assert!(from_config(|k| (k == "ATOMIC_BLOB_BACKEND").then(|| "typo".into())).is_err());
         assert!(from_config(|_| None).unwrap().is_none());
+    }
+
+    /// Building the S3 client panics without an installed crypto provider. On
+    /// its own this test fails without the install in `from_config`.
+    #[test]
+    fn s3_config_builds_a_client() {
+        let env = |key: &str| match key {
+            "ATOMIC_BLOB_BACKEND" => Some("s3".to_string()),
+            "ATOMIC_S3_BUCKET" => Some("bucket".to_string()),
+            _ => None,
+        };
+        assert!(from_config(env).unwrap().is_some());
     }
 
     #[tokio::test]

@@ -145,9 +145,11 @@ key needs the seed stored readable and wrapped by the device key
 
 ### 7. Transport and third parties
 
-- TLS: switch the rustls provider from `ring` to `aws-lc-rs` (already in the
-  lockfile at 1.17) to get the `X25519MLKEM768` group for outbound and for
-  self-hosted inbound. Verify what atomic.place and atomicdata.dev negotiate
+- TLS: switch the rustls provider from `ring` to `aws-lc-rs` to get the
+  `X25519MLKEM768` group for outbound and for self-hosted inbound. Since
+  January 2027 `aws-lc-rs` is not in the lockfile any more: two crypto
+  libraries in one app were only bigger. So switch everything at once, iroh
+  (`tls-aws-lc-rs`) included. Verify what atomic.place and atomicdata.dev negotiate
   today at the proxy.
 - Iroh: 1.7, in use since December, has the post-quantum key exchange in its
   default build. Still to do: a test that a connection between two of our nodes

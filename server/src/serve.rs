@@ -362,24 +362,16 @@ where
         env!("CARGO_PKG_VERSION")
     );
 
-    // rustls 0.23 will not choose a CryptoProvider for itself when more than
-    // one is compiled in, and both `ring` and `aws-lc-rs` reach us through the
-    // dependency graph regardless of our own features. Without an explicit
-    // choice, the first rustls call panics -- and the first rustls call is the
-    // ACME path, so a server whose certificates have expired does not fail to
-    // renew, it fails to BOOT. Staging died exactly this way (status 101 on
-    // every restart until systemd gave up).
+    // Before the first TLS use. reqwest has no crypto of its own and panics
+    // without an installed provider, and so does rustls when a build holds more
+    // than one. The first rustls call can be the ACME path, so a server whose
+    // certificates have expired does not fail to renew, it fails to BOOT.
+    // Staging died exactly this way (status 101 on every restart until systemd
+    // gave up).
     //
-    // Installed here rather than in bin.rs because the desktop app and the
+    // Also here and not only in bin.rs, because the desktop app and the
     // managed-node wrapper embed this function instead of going through main().
-    // Ignoring the error is intentional: it only reports that a provider was
-    // already installed, which is the outcome we want anyway.
-    #[cfg(feature = "rustls")]
-    {
-        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
+    atomic_lib::client::install_default_crypto_provider();
 
     // Sentry first, so the tracing layer below has a client to report to.
     // The guard is held until the end of this function; dropping it flushes.

@@ -10,6 +10,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - iPhone app: it starts again on iOS 27. Builds made with Xcode 27 closed right away, because iOS asks for the newer scene life cycle.
 - iPhone app: live sync with a server works. Its secure connection (`wss`) never opened, because `atomic_lib` found no certificates to trust on iOS.
 - Flutter app: a newer QR scanner for pairing devices (`mobile_scanner` 7). On iPhone it uses Apple's own barcode reader instead of Google's, so the app also builds for the iOS simulator on Apple silicon Macs.
+- `atomic_lib`, and everything built with it, contains one crypto library for HTTPS (ring) instead of two. That makes apps smaller. An app that builds its own `reqwest` client and counted on `atomic_lib` for the crypto now calls `client::install_default_crypto_provider()` at startup.
+- `atomic_lib`: an app that already runs an Iroh endpoint can sync over that one, next to its own protocols, so it needs only one: `sync::peer::start_with_endpoint`. Who may read and write is checked the same way. The endpoint stays the app's: `stop` ends the sync and leaves it open. `atomic_lib::iroh` is the version of Iroh that fits.
 
 ## [v0.42.8] - 2027-01-02
 

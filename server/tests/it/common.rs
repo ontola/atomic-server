@@ -68,6 +68,8 @@ fn spawn_server(
     let mut config = atomic_server::config::build_config(opts).expect("config failed");
     config.search_index_path = format!("./.temp/{unique}/search").into();
 
+    // The tests' own HTTP clients need it too, maybe before the server is up.
+    atomic_lib::client::install_default_crypto_provider();
     std::thread::spawn(move || {
         let rt = actix_web::rt::System::new();
         rt.block_on(async {

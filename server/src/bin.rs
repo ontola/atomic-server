@@ -58,6 +58,8 @@ async fn main() -> () {
 }
 
 async fn main_wrapped() -> errors::AtomicServerResult<()> {
+    // Before anything builds an HTTP client, which panics without it.
+    atomic_lib::client::install_default_crypto_provider();
     // Parse CLI commands, env vars
     let config = config::build_config(config::read_opts())
         .map_err(|e| format!("Initialization failed: {}", e))?;
