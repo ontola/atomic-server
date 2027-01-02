@@ -289,6 +289,7 @@ export class TrySteps {
     const savedNothing = tried === 'failed' && this.host.savedNothing();
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
+    const linksToGone = this.host.linksToGone();
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -311,6 +312,7 @@ export class TrySteps {
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
       ...(asksFor.length ? { asksUser: asksNote(asksFor) } : {}),
+      ...(linksToGone.length ? { linksToGone: goneNote(linksToGone) } : {}),
       ...(unsaved.length
         ? { notSaved: brief(unsavedNote(unsaved), NOTE_CHARS) }
         : {}),
@@ -431,7 +433,7 @@ const OTHER_NAMES = {
 
 /** A step by the names used here, where only one thing can be meant. */
 function named(given) {
-  const step = chosen({ ...given });
+  const step = chosen(withoutKind({ ...given }));
 
   for (const [name, others] of Object.entries(OTHER_NAMES))
     for (const other of others) {
@@ -454,6 +456,22 @@ function named(given) {
       ? { ...rest, see: text }
       : rest;
 }
+
+/** `{ "type": "select", "into": "Kind", "value": "Soup" }`, where `type` is the
+ *  kind of field. */
+function withoutKind(step) {
+  if (!KINDS.test(step.type) || step.into === undefined) return step;
+  const text = ['option', 'value', 'select', 'choose', 'text'].find(
+    each => step[each] !== undefined,
+  );
+  if (!text) return step;
+  const { [text]: type, ...rest } = step;
+
+  return { ...rest, type: String(type) };
+}
+
+const KINDS =
+  /^(select|dropdown|option|text|number|date|time|checkbox|input)$/i;
 
 /** `{ "select": "Kind", "option": "Soup" }`, which names the field first. */
 function chosen(step) {
@@ -548,6 +566,10 @@ export const brokenWithRows = message =>
 /** That a write went well here, and what comes before it for the user. */
 export const asksNote = tables =>
   `Writes to ${tables.map(name => `"${name}"`).join(', ')}, which is not the app's own. That works here as if the user said yes. For real Atomic asks them once whether the app may, the first time. Tell the user, and build no question for it.`;
+
+/** For an app that loses the guests of a table that it deletes. */
+const goneNote = tables =>
+  `Rows of ${tables.map(name => `"${name}"`).join(', ')} still link to a row that was deleted. Does the app still show them, and can they be given another? If not, let the app clear that column of theirs before it deletes the row.`;
 
 const WORDS = { add: 'adding', change: 'changing', delete: 'deleting' };
 

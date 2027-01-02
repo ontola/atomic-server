@@ -82,6 +82,7 @@ export interface CheckHost {
   changes: () => string[];
   usesOwn: () => boolean;
   savedNothing: () => boolean;
+  linksToGone: () => string[];
   made: () => Record<string, Record<string, unknown>>;
   seen: () => SeenRows[];
 }

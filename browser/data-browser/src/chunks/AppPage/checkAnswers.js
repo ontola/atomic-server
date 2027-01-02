@@ -130,6 +130,15 @@ export function propertyMistake(property) {
     : `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by the name of the column.`;
 }
 
+/** Why a number is out of the range of its column, or undefined when it is not. */
+const rangeMistake = (name, { minimum, maximum }, value) =>
+  typeof value !== 'number' || !(value < minimum || value > maximum)
+    ? undefined
+    : `"${name}" takes a number ${[
+        ...(minimum === undefined ? [] : [`of at least ${minimum}`]),
+        ...(maximum === undefined ? [] : [`of at most ${maximum}`]),
+      ].join(' and ')}, not ${value}`;
+
 /** Whether an app stopped on a text that it wants to be JSON, a date or a
  *  number: a made-up value may be one it never writes. Both checks use this. */
 export const isAboutExample = message =>
@@ -232,7 +241,10 @@ export function checkHost(known, { validate, changed } = {}) {
     return Array.from({ length: MADE_UP_ROWS }, (_, index) => {
       const nr = index + 1;
       const subject = madeUpSubject(table, nr);
-      const examples = columns.map(column => [column, exampleOf(column, nr)]);
+      const examples = columns.map(column => [
+        column,
+        exampleOf(column, nr, [rowClass]),
+      ]);
       resources.set(subject, {
         ...Object.fromEntries(
           examples.filter(([, value]) => value !== undefined),
@@ -253,7 +265,7 @@ export function checkHost(known, { validate, changed } = {}) {
   }
 
   /** A value a column takes, or none when that cannot be told. */
-  function exampleOf(column, nr) {
+  function exampleOf(column, nr, classes) {
     const definition = resources.get(column);
     const datatype = definition[`${PROPERTIES}datatype`];
     const [option] = selectColumn(column).options;
@@ -262,13 +274,18 @@ export function checkHost(known, { validate, changed } = {}) {
     );
     const linked = option?.subject ?? (other && madeUpSubject(other.table, nr));
     const day = Date.now() - nr * DAY;
+    const { minimum = -Infinity, maximum = Infinity } = rangeOf(
+      column,
+      classes,
+    );
+    const within = number => Math.max(minimum, Math.min(maximum, number));
     const value = {
       string: `Example ${nr}`,
       markdown: `Example ${nr}`,
       slug: `example-${nr}`,
       uri: `https://example.com/${nr}`,
-      integer: nr,
-      float: nr + 0.5,
+      integer: within(nr),
+      float: within(nr + 0.5),
       boolean: nr === 1,
       date: new Date(day).toISOString().slice(0, 10),
       timestamp: day,
@@ -337,6 +354,15 @@ export function checkHost(known, { validate, changed } = {}) {
     };
   };
 
+  /** The limits that the class of a row puts on a column. */
+  function rangeOf(property, classes = []) {
+    return (
+      classes
+        .map(each => resources.get(each)?.[CONSTRAINTS]?.[property])
+        .find(Boolean) ?? {}
+    );
+  }
+
   /** A select column as {@link selectMistake} takes it. */
   function selectColumn(property) {
     const definition = resources.get(property) ?? {};
@@ -362,8 +388,9 @@ export function checkHost(known, { validate, changed } = {}) {
     };
   }
 
-  /** The values of a write, each checked against its property. */
-  function values(given = {}) {
+  /** The values of a write, each checked against its property, and the limits
+   *  of `classes`. */
+  function values(given = {}, classes) {
     if (!isRecord(given)) invalid('propVals must be an object');
     const kept = {};
 
@@ -390,6 +417,12 @@ export function checkHost(known, { validate, changed } = {}) {
         );
       }
 
+      const tooFar = rangeMistake(
+        selectColumn(property).name,
+        rangeOf(property, classes),
+        value,
+      );
+      if (tooFar) invalid(tooFar);
       kept[property] = value;
     }
 
@@ -444,8 +477,9 @@ export function checkHost(known, { validate, changed } = {}) {
   function add(subject, parent, isA, propVals) {
     // Known means: the app, something of it, or made by it just now.
     find(parent);
+    const classes = [isA ?? []].flat();
     put(subject, {
-      ...values({ [IS_A]: [isA ?? []].flat(), ...propVals }),
+      ...values({ [IS_A]: classes, ...propVals }, classes),
       [PARENT]: parent,
       [CREATED_AT]: Date.now(),
     });
@@ -463,7 +497,7 @@ export function checkHost(known, { validate, changed } = {}) {
 
   function edit(subject, propVals, remove) {
     const before = find(subject);
-    const props = { ...before, ...values(propVals) };
+    const props = { ...before, ...values(propVals, before[IS_A]) };
     // The date it was made on is signed: an app does not change it.
     if (before[CREATED_AT]) props[CREATED_AT] = before[CREATED_AT];
     for (const property of remove) delete props[property];
@@ -584,7 +618,7 @@ export function checkHost(known, { validate, changed } = {}) {
             : undefined,
           value: row[property],
           example: resources.has(property)
-            ? exampleOf(property, 1)
+            ? exampleOf(property, 1, [rowClass])
             : type === 'string'
               ? 'Example'
               : undefined,
@@ -600,7 +634,12 @@ export function checkHost(known, { validate, changed } = {}) {
       select.options.length > 0
         ? select.options.map(({ subject }) => subject)
         : [...resources]
-            .filter(([, props]) => props[IS_A]?.includes(linked))
+            .filter(([subject, props]) =>
+              linked
+                ? props[IS_A]?.includes(linked)
+                : // The search box of the host finds everything then.
+                  subject.startsWith(MADE) || subject.startsWith(MADE_UP),
+            )
             .map(([subject]) => subject);
 
     return [...new Set([...offered, ...[value ?? []].flat()])].map(subject => ({
@@ -986,6 +1025,22 @@ export function checkHost(known, { validate, changed } = {}) {
           table: read(table).title,
           did: [...(seen.get(table) ?? [])],
         })),
+    /** Names of the tables with rows that still link to one that is gone. */
+    linksToGone: () => [
+      ...new Set(
+        [...resources.values()]
+          .filter(props =>
+            Object.entries(props).some(
+              ([property, value]) =>
+                property !== PARENT &&
+                [value].flat().some(each => removed.has(each)),
+            ),
+          )
+          .map(props => props[PARENT])
+          .filter(table => resources.has(table))
+          .map(table => read(table).title),
+      ),
+    ],
     /** What the app made or changed, and did not delete: values by subject. */
     made: () =>
       Object.fromEntries(
