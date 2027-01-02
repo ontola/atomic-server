@@ -150,6 +150,10 @@ pub use identifiers::{
     DID_AD_AGENT_PREFIX, DID_AD_BLOB_PREFIX, DID_AD_COMMIT_PREFIX, DID_AD_NODE_PREFIX,
     DID_AD_PREFIX,
 };
+/// The version of Iroh that the sync uses, for an app that hands over its own
+/// endpoint ([`sync::peer::start_with_endpoint`]).
+#[cfg(feature = "iroh")]
+pub use iroh;
 pub use resources::Resource;
 pub use store::Store;
 pub use storelike::Storelike;

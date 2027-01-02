@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `atomic_lib`, and everything built with it, contains one crypto library for HTTPS (ring) instead of two. That makes apps smaller. An app that builds its own `reqwest` client and counted on `atomic_lib` for the crypto now calls `client::install_default_crypto_provider()` at startup.
+- `atomic_lib`: an app that already runs an Iroh endpoint can sync over that one, next to its own protocols, so it needs only one: `sync::peer::start_with_endpoint`. Who may read and write is checked the same way. The endpoint stays the app's: `stop` ends the sync and leaves it open. `atomic_lib::iroh` is the version of Iroh that fits.
+
 ## [v0.42.8] - 2027-01-02
 
 v0.42.7 was not published. Its changes are in this version.
@@ -30,7 +33,6 @@ v0.42.7 was not published. Its changes are in this version.
 - Flutter app on Android: when your Wear OS watch doesn't have the tasks app yet, the My tasks page says so in one line. **Install** opens its Play Store page on the watch, so you don't have to look for it there. The cross hides the line for good.
 - Turning on Cloud Server for a drive that is on another server works. It ended with "drive not held here", and of a large drive only a part arrived. Your app now signs for the copy, so both servers need this version. The signature is good for that one drive, on that one server. `POST /replicate-drive` takes it as `auth`; see the [docs](docs/src/websockets.md#authentication).
 - Drives that disappeared from your list because an earlier version made your private drive again on another device come back by themselves in the web app. What you removed from the list or deleted stays away.
-- `atomic_lib`, and everything built with it, contains one crypto library for HTTPS (ring) instead of two. That makes apps smaller. An app that builds its own `reqwest` client and counted on `atomic_lib` for the crypto now calls `client::install_default_crypto_provider()` at startup.
 - Android: a device announces itself for your drives again, so your own devices find each other and signing in with your key brings your data to a new or reinstalled app. The announcement crashed silently on Android.
 - `atomic_lib` from crates.io compiles again in a new project, and so do `cargo install atomic-cli` and `cargo install atomic-server` without `--locked`; cargo combined two versions of Loro that do not fit.
 - When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. Commits that carry another date are still accepted. A row that already had another date shows the signed one at once, and moves to its place in such lists with its next edit. `atomic_lib`: `CommitBuilder::set_genesis_date`.

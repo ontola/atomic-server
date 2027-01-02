@@ -132,6 +132,10 @@ pub fn network_changed() {
 /// so that other peers can discover and connect to us immediately.
 /// After [`stop`] it opens a new endpoint under the same NodeID.
 ///
+/// An error after [`start_with_endpoint`]: this process then has the NodeID of
+/// the app's endpoint. An app with an Iroh endpoint of its own calls only that
+/// one.
+///
 /// For a server: its NodeID goes wherever its store goes. An app on somebody's
 /// own computer calls [`start_on`].
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
@@ -176,6 +180,9 @@ async fn open(
 )> {
     crate::client::install_default_crypto_provider();
     let _turn = LIFECYCLE.lock().await;
+    if APP_NODE.get().is_some() {
+        anyhow::bail!("This process syncs over the app's own Iroh endpoint");
+    }
     let secret_key =
         super::node_key::load(&store, machine, super::node_key::recently_published).await;
     // mDNS lookup is built here rather than handed to the builder, so
@@ -225,7 +232,7 @@ async fn open(
     // Keep router alive globally — dropping it stops incoming connections
     running().get_or_insert_with(|| Running {
         endpoint,
-        router: router.clone(),
+        host: Host::Own(router.clone()),
     });
 
     // The loops below outlive the endpoint: they use whichever one runs, so a
@@ -247,15 +254,20 @@ async fn open(
             Ok(None) => tracing::warn!("Iroh relay: none (direct connections only)"),
             Err(_) => tracing::warn!("Iroh relay: timed out after 10s (connections may fail)"),
         }
-        if first_start {
-            spawn_dialer(bg_store);
-        } else {
-            super::dial_gate::reset_unreachable_peers();
-            AUTO_CONNECT.send_modify(|_| {});
-        }
+        dial_known_peers(bg_store, first_start);
     };
 
     Ok((node_id, router, connect))
+}
+
+/// Starts the dialer, or wakes the one that an earlier start left.
+fn dial_known_peers(store: Db, first_start: bool) {
+    if first_start {
+        spawn_dialer(store);
+    } else {
+        super::dial_gate::reset_unreachable_peers();
+        AUTO_CONNECT.send_modify(|_| {});
+    }
 }
 
 /// The loops that keep this device connected to the peers it knows.
@@ -363,6 +375,173 @@ fn spawn_dialer(auto_store: Db) {
     });
 }
 
+/// [`start`] on an Iroh endpoint that the app already runs, so that it needs
+/// only one. Register the result on the app's own [`Router`]:
+///
+/// ```no_run
+/// # use atomic_lib::{iroh::{protocol::{ProtocolHandler, Router}, Endpoint}, Db};
+/// # async fn example(
+/// #     store: Db,
+/// #     endpoint: Endpoint,
+/// #     my_handler: impl ProtocolHandler,
+/// # ) -> anyhow::Result<()> {
+/// let protocols = atomic_lib::sync::peer::start_with_endpoint(store, endpoint.clone()).await?;
+/// let router = protocols
+///     .register(Router::builder(endpoint))
+///     .accept(b"my-app/1", my_handler)
+///     .spawn();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Who may read and write is checked by the same code as with [`start`]. What
+/// differs, because the endpoint belongs to the app:
+///
+/// - **Identity.** The NodeID is that of `endpoint`. The key in the store is
+///   neither read nor changed. A process has one NodeID, so another one than
+///   before is an error, and so is a peer that already runs.
+/// - **Finding devices.** Known devices are dialed at their last known address
+///   and through the address lookups of `endpoint`; none are added. The user
+///   data of `endpoint` stays the app's, so this device does not announce its
+///   drives on the local network, and [`super::local_directory::nearby`] finds
+///   nobody, unless the app hands its own mDNS lookup to
+///   [`super::local_directory::listen`].
+/// - **Relay.** This does not wait for one. A dial right after the endpoint was
+///   bound can fail; the reconnect loop tries again.
+/// - **Stopping.** [`stop`] leaves the endpoint and the router open. Call it
+///   before you close them.
+///
+/// The `iroh` of the app must be the same one as ours (1.7), or the types do
+/// not match; [`crate::iroh`] is that one.
+pub async fn start_with_endpoint(store: Db, endpoint: Endpoint) -> anyhow::Result<PeerProtocols> {
+    crate::client::install_default_crypto_provider();
+    let _turn = LIFECYCLE.lock().await;
+    if endpoint.is_closed() {
+        anyhow::bail!("This Iroh endpoint is closed");
+    }
+    // One that the app closed without a `stop` runs no more.
+    if self::endpoint().is_some_and(|e| !e.is_closed()) {
+        anyhow::bail!("Iroh sync already runs in this process, stop it first");
+    }
+    let node_id = endpoint.id();
+    let ours = NODE_ID.get_or_init(|| node_id.to_string());
+    if *ours != node_id.to_string() {
+        anyhow::bail!("This process already has NodeID {ours}, this endpoint has {node_id}");
+    }
+    APP_NODE.set(node_id).ok();
+    *running() = Some(Running {
+        endpoint,
+        host: Host::App {
+            store: Box::new(store.clone()),
+            links: Links::default(),
+        },
+    });
+    tracing::info!("Iroh sync on the app's endpoint, NodeID: {node_id}");
+    let first_start = first_start_of(&store);
+    if first_start {
+        start_live_sync(store.clone());
+    }
+    dial_known_peers(store, first_start);
+    Ok(PeerProtocols { _private: () })
+}
+
+/// The protocols of the sync, for the [`Router`] of an app. Only
+/// [`start_with_endpoint`] makes one.
+#[derive(Debug)]
+#[must_use = "without `register`, no other device can connect to this one"]
+pub struct PeerProtocols {
+    _private: (),
+}
+
+impl PeerProtocols {
+    /// Accept the sync and the app streams ([`super::app_stream`]) on `router`,
+    /// which must be for the endpoint given to [`start_with_endpoint`]: on
+    /// another one every connection is refused.
+    ///
+    /// The registration outlasts a [`stop`]. It refuses connections until the
+    /// next [`start_with_endpoint`] with this endpoint, and then serves the
+    /// store given there; the new [`PeerProtocols`] need not be registered.
+    pub fn register(self, router: iroh::protocol::RouterBuilder) -> iroh::protocol::RouterBuilder {
+        let node = router.endpoint().id();
+        router
+            .accept(
+                super::app_stream::APP_ALPN,
+                OnAppEndpoint::AppStream { node },
+            )
+            .accept(ATOMIC_ALPN, OnAppEndpoint::Sync { node })
+    }
+}
+
+/// Hands a connection on the app's router to the handler [`start`] registers,
+/// while the sync runs. `node` is the endpoint of that router.
+#[derive(Debug)]
+enum OnAppEndpoint {
+    Sync { node: NodeId },
+    AppStream { node: NodeId },
+}
+
+impl iroh::protocol::ProtocolHandler for OnAppEndpoint {
+    async fn accept(
+        &self,
+        connection: iroh::endpoint::Connection,
+    ) -> Result<(), iroh::protocol::AcceptError> {
+        let (Self::Sync { node } | Self::AppStream { node }) = self;
+        let Some(store) = admit_on_app_endpoint(*node, &connection) else {
+            connection.close(0u32.into(), b"stopped");
+            return Ok(());
+        };
+        let my_node_id = node.to_string();
+        match self {
+            Self::Sync { .. } => AtomicHandler { store, my_node_id }.accept(connection).await,
+            Self::AppStream { .. } => {
+                super::app_stream::AppHandler { store, my_node_id }
+                    .accept(connection)
+                    .await
+            }
+        }
+    }
+}
+
+/// The store to serve on an incoming connection, which [`stop`] then ends.
+/// `None` when the sync does not run on the app's endpoint `node` now.
+fn admit_on_app_endpoint(node: NodeId, connection: &iroh::endpoint::Connection) -> Option<Db> {
+    match running().as_ref() {
+        Some(Running {
+            endpoint,
+            host: Host::App { store, links },
+        }) if endpoint.id() == node && links.add(connection) => Some(Db::clone(store)),
+        _ => None,
+    }
+}
+
+/// Every dial of this crate to another device. On the app's endpoint [`stop`]
+/// must end the connection, and no new one may start after it.
+pub(super) async fn connect(
+    endpoint: &Endpoint,
+    target: impl Into<iroh::EndpointAddr>,
+    alpn: &[u8],
+) -> Result<iroh::endpoint::Connection, String> {
+    const STOPPED: &str = "Iroh is stopped on this device";
+    let links = if is_app_endpoint(endpoint) {
+        let running = running();
+        let Some(Host::App { links, .. }) = running.as_ref().map(|r| &r.host) else {
+            return Err(STOPPED.into());
+        };
+        Some(links.clone())
+    } else {
+        None
+    };
+    let connection = endpoint
+        .connect(target, alpn)
+        .await
+        .map_err(|e| e.to_string())?;
+    if links.is_some_and(|links| !links.add(&connection)) {
+        connection.close(0u32.into(), b"stopped");
+        return Err(STOPPED.into());
+    }
+    Ok(connection)
+}
+
 /// Wait until a home relay is connected, and return its url.
 async fn wait_for_relay(
     mut watcher: impl Watcher<Value = Vec<iroh::endpoint::RelayStatus>>,
@@ -438,8 +617,60 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
 /// The endpoint of this process while it runs.
 struct Running {
     endpoint: Endpoint,
-    /// Must be kept alive or incoming connections stop working.
-    router: Router,
+    host: Host,
+}
+
+/// Whose endpoint it is.
+enum Host {
+    /// Ours ([`start`]). The router must be kept alive or incoming connections
+    /// stop working.
+    Own(Router),
+    /// The app's ([`start_with_endpoint`]).
+    App { store: Box<Db>, links: Links },
+}
+
+/// The NodeID of the app's endpoint, once [`start_with_endpoint`] ran.
+static APP_NODE: OnceLock<NodeId> = OnceLock::new();
+
+/// Whether `endpoint` is the app's, which also runs the app's own protocols.
+pub(super) fn is_app_endpoint(endpoint: &Endpoint) -> bool {
+    APP_NODE.get() == Some(&endpoint.id())
+}
+
+/// Our connections on the app's endpoint, accepted and dialed, so that [`stop`]
+/// ends these and no others. Weak: a connection still closes by itself when its
+/// last user drops it. `None` once they were closed.
+#[derive(Clone)]
+struct Links(std::sync::Arc<Mutex<Option<Vec<iroh::endpoint::WeakConnectionHandle>>>>);
+
+impl Default for Links {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(Mutex::new(Some(Vec::new()))))
+    }
+}
+
+impl Links {
+    fn open(&self) -> std::sync::MutexGuard<'_, Option<Vec<iroh::endpoint::WeakConnectionHandle>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// False when it came too late: [`Links::close`] already ran.
+    fn add(&self, connection: &iroh::endpoint::Connection) -> bool {
+        let mut open = self.open();
+        let Some(open) = open.as_mut() else {
+            return false;
+        };
+        open.retain(|c| c.upgrade().is_some_and(|c| c.close_reason().is_none()));
+        open.push(connection.weak_handle());
+        true
+    }
+
+    fn close(&self) {
+        let open = self.open().take().unwrap_or_default();
+        for connection in open.iter().filter_map(|c| c.upgrade()) {
+            connection.close(0u32.into(), b"stopped");
+        }
+    }
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -452,8 +683,8 @@ fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The endpoint started by [`start`], for dialing out. `None` before the start
-/// and after [`stop`].
+/// The endpoint the sync runs on, for dialing out. `None` before the start and
+/// after [`stop`].
 pub fn endpoint() -> Option<Endpoint> {
     running().as_ref().map(|r| r.endpoint.clone())
 }
@@ -462,17 +693,25 @@ pub fn endpoint() -> Option<Endpoint> {
 /// nothing at all: no keepalives, relay pings or mDNS queries. For a phone in
 /// the background whose changes travel another way. The NodeID stays, and
 /// [`start`] opens a new endpoint under it.
+///
+/// An endpoint that came from the app ([`start_with_endpoint`]) stays open: only
+/// our connections on it end, and new ones are refused.
 pub async fn stop() {
     let _turn = LIFECYCLE.lock().await;
     let Some(old) = running().take() else {
         return;
     };
+    if let Host::App { links, .. } = &old.host {
+        links.close();
+    }
     for peer in live_peer_ids() {
         remove_live_peer_any(&peer);
     }
-    if let Err(e) = old.router.shutdown().await {
-        tracing::warn!("Iroh did not stop cleanly: {e}");
-        old.endpoint.close().await;
+    if let Host::Own(router) = &old.host {
+        if let Err(e) = router.shutdown().await {
+            tracing::warn!("Iroh did not stop cleanly: {e}");
+            old.endpoint.close().await;
+        }
     }
     tracing::info!("Iroh stopped");
 }
@@ -2795,7 +3034,7 @@ async fn dial_and_sync(
     // Dropped before `done`, also by a caller's timeout: a failed attempt.
     let progress = drive_sync::begin(drive, drive_sync::Party::device(&remote_key));
     let connected =
-        tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, ATOMIC_ALPN)).await;
+        tokio::time::timeout(CONNECT_TIMEOUT, connect(endpoint, dial, ATOMIC_ALPN)).await;
     drop(attempt);
     match &connected {
         Ok(Ok(_)) => DIAL_GATE.record_success(&remote_key),

@@ -108,7 +108,7 @@ pub async fn call_peer_using(
     let dial = super::peer::dial_target(store, node_id);
     let conn = tokio::time::timeout(
         CONNECT_TIMEOUT,
-        endpoint.connect(dial, super::peer::ATOMIC_ALPN),
+        super::peer::connect(endpoint, dial, super::peer::ATOMIC_ALPN),
     )
     .await
     .map_err(|_| "connect timed out".to_string())?
