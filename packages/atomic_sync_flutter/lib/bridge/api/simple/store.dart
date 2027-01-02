@@ -74,6 +74,10 @@ class BackgroundActivity {
   /// The last background failure, cleared by the next success.
   final String? lastError;
 
+  /// That failure is only about reaching the person's other devices, never
+  /// about edits that can't be sent.
+  final bool devicesOnly;
+
   /// Unix ms of the last success.
   final PlatformInt64? lastOkMs;
 
@@ -85,6 +89,7 @@ class BackgroundActivity {
     required this.total,
     required this.byKind,
     this.lastError,
+    required this.devicesOnly,
     this.lastOkMs,
     required this.drives,
   });
@@ -94,6 +99,7 @@ class BackgroundActivity {
       total.hashCode ^
       byKind.hashCode ^
       lastError.hashCode ^
+      devicesOnly.hashCode ^
       lastOkMs.hashCode ^
       drives.hashCode;
 
@@ -105,6 +111,7 @@ class BackgroundActivity {
           total == other.total &&
           byKind == other.byKind &&
           lastError == other.lastError &&
+          devicesOnly == other.devicesOnly &&
           lastOkMs == other.lastOkMs &&
           drives == other.drives;
 }

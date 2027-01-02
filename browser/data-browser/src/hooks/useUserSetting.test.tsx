@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   ready: true,
   remote: undefined as unknown,
   setRemote: vi.fn(),
+  save: vi.fn(async () => undefined),
   privateDrive: 'did:ad:home' as string | undefined,
 }));
 
@@ -16,7 +17,7 @@ vi.mock('@tomic/react', () => ({
     getResource: async () => ({
       get: () => mocks.remote,
       set: async (_: string, value: unknown) => mocks.setRemote(value),
-      save: async () => undefined,
+      save: () => mocks.save(),
     }),
   }),
   useResourceSnapshot: () => ({ resource: {}, ready: mocks.ready }),
@@ -33,6 +34,7 @@ beforeEach(() => {
   mocks.remote = undefined;
   mocks.privateDrive = 'did:ad:home';
   mocks.setRemote.mockReset();
+  mocks.save.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -92,6 +94,22 @@ it('does not migrate over a value the drive already has', () => {
   render();
 
   expect(mocks.setRemote).not.toHaveBeenCalled();
+});
+
+it('reports a choice that could not be saved, not a move at start', async () => {
+  mocks.save.mockRejectedValue(new Error('no answer'));
+  const onSaveError = vi.fn();
+  const open = (key: string) =>
+    renderHook(() => useUserSetting<boolean>('p:open', key, true, onSaveError));
+
+  window.localStorage.setItem('k.moved', 'false');
+  const moved = open('k.moved');
+  await vi.waitFor(() => expect(moved.result.current[2].error).toBeTruthy());
+  expect(onSaveError).not.toHaveBeenCalled();
+
+  const chosen = open('k.chosen');
+  act(() => chosen.result.current[1](false));
+  await vi.waitFor(() => expect(onSaveError).toHaveBeenCalledTimes(1));
 });
 
 describe('retryDriveRead', () => {

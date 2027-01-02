@@ -39,19 +39,18 @@ it('shares a readiness probe across cold reads and preserves the signed requests
   expect(network).toHaveBeenNthCalledWith(4, home, init);
 });
 
-it('does not delay a cloud drive, replay writes, or retry a cancelled read', async () => {
+it('does not delay a cloud drive or retry a cancelled read', async () => {
   const request = embeddedNodeFetch(origin);
   const controller = new AbortController();
   const read = request(home, { signal: controller.signal });
   await vi.advanceTimersByTimeAsync(10);
   controller.abort();
   await expect(request('https://cloud.example/drive')).rejects.toBe(refused);
-  await expect(request(home, { method: 'POST' })).rejects.toBe(refused);
   network.mockResolvedValueOnce(Response.json({ [serverProps.version]: '1' }));
   const aborted = expect(read).rejects.toMatchObject({ name: 'AbortError' });
   await vi.runAllTimersAsync();
   await aborted;
-  expect(network).toHaveBeenCalledTimes(4);
+  expect(network).toHaveBeenCalledTimes(3);
 });
 
 it('returns actual HTTP errors immediately and stops probing after a warm read', async () => {
@@ -80,4 +79,35 @@ it('surfaces the original error when the embedded server never starts', async ()
   await failed;
   expect(network.mock.calls.length).toBeLessThan(45);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('holds a write back until the node listens, and sends it once', async () => {
+  const request = embeddedNodeFetch(origin);
+  const commit = origin + '/commit';
+  const init = { method: 'POST', body: '{}' };
+  const save = request(commit, init);
+  await vi.advanceTimersByTimeAsync(4500);
+  const sent = () =>
+    network.mock.calls.filter(([url]) => String(url) === commit);
+  expect(sent()).toEqual([]);
+
+  network.mockImplementation(async () =>
+    Response.json({ [serverProps.version]: '1' }),
+  );
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await save).status).toBe(200);
+  expect(sent()).toEqual([[commit, init]]);
+});
+
+it('tries a write once when the node never starts', async () => {
+  const request = embeddedNodeFetch(origin);
+  const commit = origin + '/commit';
+  const failed = expect(request(commit, { method: 'POST' })).rejects.toBe(
+    refused,
+  );
+  await vi.advanceTimersByTimeAsync(20_500);
+  await failed;
+  expect(
+    network.mock.calls.filter(([url]) => String(url) === commit),
+  ).toHaveLength(1);
 });

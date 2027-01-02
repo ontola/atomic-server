@@ -130,6 +130,11 @@ export async function ollamaLimits(url: string, modelId: string) {
 const ONLY_THOUGHT =
   'You stopped after thinking: no answer and no tool call arrived, and your thoughts are not kept. Go on with the task now, or if it is done, say so to the user. Think briefly, and write code only in the tool call itself.';
 
+/** What a model is told when Ollama broke off its answer. Asked the same again,
+ *  it tends to write the same again. */
+const brokenOff = (error: string) =>
+  `Your last answer broke off and was not kept: the tool call in it could not be read (${error}). Nothing was done. Write that tool call again, whole, and close everything you open. Is it a long one? Then give the optional parts, like example rows and views, in a call of their own afterwards.`;
+
 type StreamPart =
   Awaited<
     ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
@@ -175,7 +180,7 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * A model of the Ollama at `url`, always run with the context it needs.
  *
  * Ollama breaks a step off when it can't read the tool call the model wrote.
- * That step is asked for once more, unless it called a tool already: then the
+ * That step is asked for once more, saying so ({@link brokenOff}), unless it called a tool already: then the
  * reply goes on from there by itself. A second time is an error, and so is the
  * first after a long wait: it may have been cut off for its length, and would
  * be again.
@@ -254,20 +259,16 @@ export function ollamaModel(
                   return;
                 }
 
+                const text = error ? brokenOff(error) : ONLY_THOUGHT;
                 error = undefined;
-                const again = onlyThought
-                  ? model.doStream({
-                      ...params,
-                      prompt: [
-                        ...params.prompt,
-                        {
-                          role: 'user',
-                          content: [{ type: 'text', text: ONLY_THOUGHT }],
-                        },
-                      ],
-                    })
-                  : doStream();
-                const reader = (await again).stream.getReader();
+                const again = await model.doStream({
+                  ...params,
+                  prompt: [
+                    ...params.prompt,
+                    { role: 'user', content: [{ type: 'text', text }] },
+                  ],
+                });
+                const reader = again.stream.getReader();
 
                 for (;;) {
                   const { done, value } = await reader.read();

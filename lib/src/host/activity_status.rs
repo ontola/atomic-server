@@ -70,12 +70,14 @@ struct Outcome {
     /// edits it could not send.
     undelivered: Option<String>,
     last_error: Option<String>,
+    devices_only: bool,
     last_ok_ms: Option<i64>,
 }
 
 static OUTCOME: Mutex<Outcome> = Mutex::new(Outcome {
     undelivered: None,
     last_error: None,
+    devices_only: false,
     last_ok_ms: None,
 });
 
@@ -100,8 +102,19 @@ impl Drop for Guard {
 
 /// A background task failed: shown while nothing runs.
 pub fn record_error(message: impl Into<String>) {
+    set_error(message.into(), false);
+}
+
+/// The person's other devices could not be found or reached. That need not be a
+/// problem: their data may be safe in another way ([`Status::devices_only`]).
+pub fn record_devices_error(message: impl Into<String>) {
+    set_error(message.into(), true);
+}
+
+fn set_error(message: String, devices_only: bool) {
     if let Ok(mut o) = OUTCOME.lock() {
-        o.last_error = Some(message.into());
+        o.last_error = Some(message);
+        o.devices_only = devices_only;
     }
 }
 
@@ -109,6 +122,7 @@ pub fn record_error(message: impl Into<String>) {
 pub fn record_ok() {
     if let Ok(mut o) = OUTCOME.lock() {
         o.last_error = None;
+        o.devices_only = false;
         o.last_ok_ms = Some(now_ms());
     }
 }
@@ -135,6 +149,9 @@ pub struct Status {
     /// Kinds with at least one task, by [`Kind::name`].
     pub by_kind: BTreeMap<String, u32>,
     pub last_error: Option<String>,
+    /// `last_error` is only about reaching the person's other devices
+    /// ([`record_devices_error`]), never about edits that can't be sent.
+    pub devices_only: bool,
     /// When a task last succeeded (ms since the epoch).
     pub last_ok_ms: Option<i64>,
 }
@@ -151,6 +168,7 @@ pub fn snapshot() -> Status {
     }
     if let Ok(o) = OUTCOME.lock() {
         status.last_error = o.undelivered.clone().or_else(|| o.last_error.clone());
+        status.devices_only = o.undelivered.is_none() && o.devices_only;
         status.last_ok_ms = o.last_ok_ms;
     }
     status
@@ -196,9 +214,25 @@ mod tests {
 
         record_error("offline");
         assert_eq!(snapshot().last_error.as_deref(), Some("offline"));
+        assert!(!snapshot().devices_only);
+        record_devices_error("no device answered");
+        let s = snapshot();
+        assert_eq!(s.last_error.as_deref(), Some("no device answered"));
+        assert!(s.devices_only);
+        // Edits that can't be sent are shown first, and are no device error.
+        set_undelivered(Some("1 change is waiting".into()));
+        let s = snapshot();
+        assert_eq!(s.last_error.as_deref(), Some("1 change is waiting"));
+        assert!(!s.devices_only);
+        set_undelivered(None);
+        assert!(snapshot().devices_only);
+        record_error("offline");
+        assert!(!snapshot().devices_only);
+        record_devices_error("no device answered");
         record_ok();
         let s = snapshot();
         assert_eq!(s.last_error, None);
+        assert!(!s.devices_only);
         assert!(s.last_ok_ms.is_some());
 
         set_undelivered(Some("1 change is waiting".into()));

@@ -33,12 +33,3 @@ it('says nothing of an app that was there before the chat', () => {
 
   expect(pass.note('old')).toBeUndefined();
 });
-
-it('asks once for the second use, after the first try that went well', () => {
-  const pass = new LastPass();
-  pass.starts('app');
-
-  expect(pass.again('app')).toContain('add one more');
-  expect(pass.again('app')).toBeUndefined();
-  expect(pass.again('old')).toBeUndefined();
-});

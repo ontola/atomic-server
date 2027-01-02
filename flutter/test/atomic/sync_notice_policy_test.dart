@@ -73,6 +73,19 @@ void main() {
     expect(p.failed(inForeground: true), isTrue);
   });
 
+  test('up to date in another way counts as a success', () {
+    final p = make();
+    now = now.add(const Duration(minutes: 30));
+    for (var i = 0; i < 5; i++) {
+      expect(p.failed(inForeground: true, synced: true), isFalse);
+    }
+    final out = <bool>[];
+    fail(p, 3, out);
+    now = now.add(const Duration(minutes: 10));
+    fail(p, 1, out);
+    expect(out, [false, false, false, true]);
+  });
+
   test('never in the background', () {
     final p = make();
     now = now.add(const Duration(minutes: 30));

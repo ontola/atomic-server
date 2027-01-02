@@ -370,11 +370,13 @@ pub(crate) async fn sync_now_report() -> Result<SyncConnectivityReport, String> 
         "Sync timed out. Check Wi‑Fi, keep the other device open, or pair with QR.".to_string()
     })
     .and_then(|r| r)
-    .inspect_err(|e| activity_status::record_error(e.clone()))?;
+    .inspect_err(|e| activity_status::record_devices_error(e.clone()))?;
     if report.live_peers > 0 || report.imported > 0 {
         activity_status::record_ok();
     } else if !report.message.starts_with("No other device found yet") {
-        activity_status::record_error(report.message.lines().next().unwrap_or("Sync failed"));
+        activity_status::record_devices_error(
+            report.message.lines().next().unwrap_or("Sync failed"),
+        );
     }
     Ok(report)
 }

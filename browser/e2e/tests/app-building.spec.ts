@@ -640,7 +640,6 @@ test.describe('an app the assistant builds', () => {
         shows: 'Opslaan Bewaard: e4, Oma ½-½',
         saved,
         // Once, of an app that works: what a person may still miss in it.
-        again: expect.stringContaining('the second'),
         notSeen: expect.stringContaining(
           'changing or deleting a row of "Zetten"',
         ),

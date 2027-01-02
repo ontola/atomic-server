@@ -34,6 +34,10 @@ export interface TryReport {
   savedNothing?: string;
   /** Something was not there that an earlier try may have saved. */
   startsEmpty?: string;
+  /** It showed its own stylesheet as text. */
+  showsStyles?: string;
+  /** Rows it saved that are nowhere on the screen. */
+  notShown?: string;
   /** It showed an id. */
   showsId?: string;
   note?: string;
