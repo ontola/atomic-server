@@ -79,6 +79,12 @@ url = "2"
 urlencoding = "2"
 ulid = "1.2.1"
 loro = "~1.18.0"
+# Nothing in the code uses these four. They keep Loro's crates on the same
+# version in a project without our lockfile. Bump them together with `loro`.
+loro-internal = "~1.18.0"
+loro-common = "~1.18.0"
+loro-delta = "~1.18.0"
+loro-kv-store = "~1.18.0"
 blake3 = "1.8.5"
 sha2 = "0.10"
 md-5 = "0.10"
