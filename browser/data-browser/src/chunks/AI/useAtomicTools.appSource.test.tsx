@@ -3,7 +3,7 @@
 import React from 'react';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { shortenSubject, Store, StoreContext } from '@tomic/react';
+import { core, shortenSubject, Store, StoreContext } from '@tomic/react';
 
 const app = vi.hoisted(() => ({ source: '', keep: undefined as unknown }));
 
@@ -51,10 +51,10 @@ const DONE = `atomic:Bd46gtN7${'y'.repeat(78)}`;
 
 /** Calls a tool that writes as the model does. */
 async function call(
-  name: 'UPDATE_APP' | 'CREATE_APP',
+  name: 'UPDATE_APP' | 'CREATE_APP' | 'ADD_TABLE_COLUMNS',
   input: object,
+  store = new Store({ connect: false }),
 ): Promise<{ error?: string }> {
-  const store = new Store({ connect: false });
   const { result } = renderHook(
     () => useAtomicMCPTools({ editModel: { id: 'm', provider: 'p' } as never }),
     {
@@ -115,4 +115,35 @@ it('keeps the key of a new app from before the app names it', async () => {
   });
   expect(error).toContain('Not made');
   expect(app.keep).toBeTypeOf('function');
+});
+
+it('refuses a second name in a table that is there, and adds nothing', async () => {
+  const store = new Store({ connect: false });
+  const resource = (values: Record<string, unknown>) => ({
+    get: (property: string) => values[property],
+  });
+  vi.spyOn(store, 'getResource').mockImplementation(
+    async subject =>
+      resource(
+        subject === 'atomic:table'
+          ? { [core.properties.classtype]: 'atomic:class' }
+          : {},
+      ) as never,
+  );
+  const makes = vi.spyOn(store, 'newResource');
+  const answer = await call(
+    'ADD_TABLE_COLUMNS',
+    {
+      table: 'atomic:table',
+      columns: [
+        { name: 'Bedrag', type: 'number' },
+        { name: 'Naam', type: 'text' },
+      ],
+    },
+    store,
+  );
+
+  expect(answer).toContain('Every row has a name already');
+  expect(answer).toContain('Nothing was added');
+  expect(makes).not.toHaveBeenCalled();
 });

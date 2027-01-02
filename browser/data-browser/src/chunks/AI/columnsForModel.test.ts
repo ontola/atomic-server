@@ -1,7 +1,7 @@
 // @wc-ignore-file
 import { expect, it } from 'vitest';
 import { core } from '@tomic/react';
-import { columnsForModel, isRowName } from './placeTable';
+import { columnsForModel, isRowName, withRowName } from './placeTable';
 
 it('describes the columns of a table as an app gets them', () => {
   expect(
@@ -36,4 +36,52 @@ it('takes a column "Naam" for the name that every row has', () => {
     Naam: core.properties.name,
     Score: 'atomic:score',
   });
+});
+
+it('makes no second name of a column "Naam", also for rows and views', () => {
+  const Naam = { name: 'Naam', type: 'text' };
+  const Kind = { name: 'Kind', type: 'select' };
+  const views = [
+    {
+      name: 'Naam',
+      columns: ['naam', 'Kind'],
+      sort: { column: 'Naam' },
+      filters: [{ column: 'Kind', value: 'Naam' }],
+    },
+  ];
+
+  expect(
+    withRowName({ columns: [Naam, Kind], rows: [{ naam: 'Oma' }], views }),
+  ).toEqual({
+    columns: [Kind],
+    rows: [{ name: 'Oma' }],
+    views: [
+      {
+        name: 'Naam',
+        columns: ['name', 'Kind'],
+        sort: { column: 'name' },
+        filters: [{ column: 'Kind', value: 'Naam' }],
+      },
+    ],
+  });
+
+  // It has both, so they are two things.
+  const both = { columns: [Naam], rows: [{ name: '1', Naam: 'Oma' }] };
+  expect(withRowName(both)).toBe(both);
+  const two = { columns: [Naam, { name: 'Name', type: 'text' }] };
+  expect(withRowName(two)).toBe(two);
+});
+
+it('says which links can go to anything', () => {
+  const made = { columns: {}, tags: {} };
+
+  expect(
+    columnsForModel(made, [
+      { name: 'Paid by', type: 'relation' },
+      { name: 'For', type: 'relation', targetClass: 'atomic:friend' },
+    ]).linksToAnything,
+  ).toMatch(/^"Paid by" can link to ANYTHING/);
+  expect(
+    columnsForModel(made, [{ name: 'Sum', type: 'number' }]),
+  ).not.toHaveProperty('linksToAnything');
 });

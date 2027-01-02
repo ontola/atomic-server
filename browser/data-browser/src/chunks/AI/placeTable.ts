@@ -104,6 +104,7 @@ async function isApp(store: Store, drive: string, subject: string) {
 interface AskedColumn {
   name: string;
   type?: string;
+  targetClass?: string;
 }
 
 /** Whether a column is the name that every row has already, also in Dutch,
@@ -123,11 +124,15 @@ export function columnsForModel(
 ): {
   columns: Record<string, string>;
   options?: Record<string, { title: string; subject: string }[]>;
+  linksToAnything?: string;
 } {
   const options = Object.entries(tags).map(([column, byTitle]) => [
     column,
     Object.entries(byTitle).map(([title, subject]) => ({ title, subject })),
   ]);
+  const loose = asked.filter(
+    ({ type, targetClass }) => type === 'relation' && !targetClass,
+  );
 
   return {
     columns: {
@@ -138,5 +143,69 @@ export function columnsForModel(
       ...columns,
     },
     ...(options.length > 0 ? { options: Object.fromEntries(options) } : {}),
+    ...(loose.length > 0
+      ? {
+          linksToAnything: `${loose.map(({ name }) => `"${name}"`).join(', ')} can link to ANYTHING in the drive, as no \`targetClass\` was given. Is it for the rows of one table? Make that table if it is not there, and then in \`sh\`, for each: set <subject of the column> classtype=<class of its rows>`,
+        }
+      : {}),
+  };
+}
+
+interface AskedTable<View> {
+  columns: (AskedColumn & Record<string, unknown>)[];
+  rows?: Record<string, unknown>[];
+  views?: View[];
+}
+
+/** What is not the name of a column in a view: its own name, and values. */
+const NO_COLUMN = ['name', 'label', 'value'];
+
+/** The same table without a second column for the name ({@link isRowName}).
+ *  What its rows and views say of that one is of the name. */
+export function withRowName<Table extends AskedTable<unknown>>(
+  table: Table,
+): Table {
+  const [only, ...more] = table.columns.filter(isRowName);
+  // With more of them, each is something else.
+  if (!only || more.length > 0) return table;
+  const isName = (text: unknown) =>
+    typeof text === 'string' &&
+    text.trim().toLowerCase() === only.name.trim().toLowerCase();
+
+  // A row that has both: then it is a column of its own.
+  if (
+    !/^name$/i.test(only.name.trim()) &&
+    table.rows?.some(row => 'name' in row && Object.keys(row).some(isName))
+  )
+    return table;
+
+  const inView = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(inView)
+      : typeof value === 'object' && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, each]) => [
+              key,
+              NO_COLUMN.includes(key) ? each : inView(each),
+            ]),
+          )
+        : isName(value)
+          ? 'name'
+          : value;
+
+  return {
+    ...table,
+    columns: table.columns.filter(column => column !== only),
+    ...(table.rows && {
+      rows: table.rows.map(row =>
+        Object.fromEntries(
+          Object.entries(row).map(([key, each]) => [
+            isName(key) ? 'name' : key,
+            each,
+          ]),
+        ),
+      ),
+    }),
+    ...(table.views && { views: table.views.map(inView) }),
   };
 }

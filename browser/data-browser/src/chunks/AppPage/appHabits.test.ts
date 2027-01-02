@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { core, urls } from '@tomic/react';
 import { formTexts } from './formTexts';
 import type { CheckedApp } from './checkBridge';
@@ -262,4 +262,201 @@ it.each([
 
   expect(report.steps.join('\n')).not.toMatch(/not done|NOT/);
   expect(report.tried).toBe('ok');
+});
+
+const seating = (): CheckedApp => {
+  const of = known();
+  const PEOPLE = { table: 'atomic:people', rowClass: 'atomic:person' };
+  of.data!.tables!.people = PEOPLE;
+  of.resources[PEOPLE.table] = {
+    [name]: 'Mensen',
+    [classtype]: PEOPLE.rowClass,
+  };
+  of.resources[PEOPLE.rowClass] = {
+    [name]: 'Mens',
+    // Made before the table of plants, so it links to anything.
+    [recommends]: [name, 'atomic:plant-of'],
+  };
+  of.resources['atomic:plant-of'] = column('Plant', urls.datatypes.atomicUrl);
+  of.resources[PLANTS.rowClass][core.properties.constraints] = {
+    'atomic:every': { minimum: 1, maximum: 31 },
+  };
+
+  return of;
+};
+
+it('refuses a number out of the range of its column, as Atomic does', async () => {
+  const report = await tryView(
+    seating(),
+    (async ({ root, store }: any) => {
+      for (const every of [0, 32, 31])
+        await store
+          .newResource({
+            parent: PLANTS.table,
+            isA: [PLANTS.rowClass],
+            propVals: { [name]: 'Varen', 'atomic:every': every },
+          })
+          .then(
+            (row: any) => root.append(`saved ${row.get('atomic:every')}. `),
+            (e: Error) => root.append(`${e.message}. `),
+          );
+    }) as View,
+    [{ see: 'saved 31' }],
+  );
+
+  expect(report.shows).toContain(
+    'takes a number of at least 1 and of at most 31, not 0',
+  );
+  expect(report.shows).toContain('not 32');
+  expect(report.shows).not.toMatch(/saved (0|32)/);
+});
+
+it('offers the rows for a link to anything, and says what links to a deleted one', async () => {
+  const report = await tryView(
+    seating(),
+    (async ({ root, store }: any) => {
+      const { tables } = await store.getData();
+
+      for (const each of [tables.plants, tables.people]) {
+        const place = root.appendChild(document.createElement('div'));
+        await store.ui.list({ root: place, ...each });
+      }
+    }) as View,
+    [
+      { press: 'Add Plant' },
+      { type: 'Varen', into: 'Name' },
+      { press: 'Save' },
+      { press: 'Add Mens' },
+      { type: 'Oma', into: 'Name' },
+      { type: 'Varen', into: 'Plant' },
+      { press: 'Save' },
+      { see: 'Oma' },
+      { press: 'Delete Varen' },
+    ],
+  );
+
+  expect(report.steps.join('\n')).not.toMatch(/not done|NOT/);
+  expect(report.linksToGone).toContain(
+    'Rows of "Mensen" still link to a row that was deleted.',
+  );
+});
+
+it('finds the table of a class that is given alone', async () => {
+  const report = await tryApp(
+    async ({ root, store }) => {
+      const { rowClass } = PLANTS;
+      await store.newResource({
+        parent: PLANTS.table,
+        propVals: { [name]: 'Varen' },
+        isA: [rowClass],
+      });
+      const rows = await store.getRows({ rowClass });
+      root.append(`${rows.length} rij. `);
+      await store
+        .getRows({ rowClass: 'atomic:kind' })
+        .catch((e: Error) => root.append(e.message));
+    },
+    [{ see: '1 rij' }, { see: 'getRows takes `{ table, rowClass }`' }],
+  );
+
+  expect(report.tried).toBe('ok');
+});
+
+it('shows a row by its values when `render` returns nothing, and says so', async () => {
+  const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  const report = await tryApp(
+    async ({ root, store }) => {
+      await store.newResource({
+        parent: PLANTS.table,
+        isA: [PLANTS.rowClass],
+        propVals: { [name]: 'Varen', 'atomic:every': 3 },
+      });
+      await store.ui.list({ root, render: () => null });
+    },
+    [{ see: 'Varen' }],
+  );
+
+  expect(report.tried).toBe('ok');
+  expect(log.mock.calls.flat().join()).toContain('`render` returned nothing');
+  log.mockRestore();
+});
+
+it.each([
+  [false, true],
+  [true, false],
+])(
+  'says when a field goes away while somebody types in it (focused again: %s)',
+  async (focuses, isSaid) => {
+    const report = await tryApp(
+      async ({ root }) => {
+        let people = '4';
+
+        const draw = () => {
+          root.innerHTML = `<input aria-label="Personen" value="${people}"><p>Voor ${people}</p>`;
+          const input = root.querySelector('input')!;
+
+          input.oninput = () => {
+            people = input.value;
+            // As after a question to the store.
+            void Promise.resolve().then(() => {
+              draw();
+              if (focuses) root.querySelector('input')!.focus();
+            });
+          };
+        };
+
+        draw();
+      },
+      [{ type: '12', into: 'Personen' }, { see: 'Voor 12' }],
+    );
+
+    expect(report.tried).toBe('ok');
+    expect(report.steps[0].includes('ONE character')).toBe(isSaid);
+  },
+);
+
+it('leaves an app that goes on once the whole answer is there', async () => {
+  const report = await tryApp(
+    async ({ root }) => {
+      root.innerHTML = '<input aria-label="3 x 4">';
+      const input = root.querySelector('input')!;
+
+      input.oninput = () => {
+        if (input.value === '12') root.textContent = 'Goed!';
+      };
+    },
+    [{ type: '12', into: '3 x 4' }, { see: 'Goed!' }],
+  );
+
+  expect(report.steps).toEqual([
+    '1. type "12" into "3 x 4": done',
+    '2. see "Goed!": there',
+  ]);
+});
+
+it('goes on in the same one of two fields when the app draws them again', async () => {
+  const report = await tryApp(
+    async ({ root }) => {
+      const given = ['', ''];
+
+      const draw = () => {
+        root.innerHTML = given
+          .map(value => `<input aria-label="Aantal" value="${value}">`)
+          .join('');
+        root.append(`Samen: ${given.join(' en ')}`);
+        root.querySelectorAll('input').forEach((input, i) => {
+          input.oninput = () => {
+            given[i] = input.value;
+            draw();
+          };
+        });
+      };
+
+      draw();
+    },
+    [{ type: '12', into: 'Aantal (2)' }, { see: 'Samen: en 12' }],
+  );
+
+  expect(report.steps[0]).toContain('ONE character');
+  expect(report.steps[1]).toBe('2. see "Samen: en 12": there');
 });
