@@ -73,9 +73,18 @@ class BackgroundState {
     return lines.isEmpty ? null : lines.join(' · ');
   }
 
-  /// The same without [lastError].
-  BackgroundState get withoutError => BackgroundState(
-      total: total, byKind: byKind, lastOkMs: lastOkMs, drives: drives);
+  /// The same with other [drives], and without [lastError] when [error] is
+  /// false.
+  BackgroundState adjusted(
+          {bool error = true, List<DriveSyncStatus>? drives}) =>
+      BackgroundState(
+        total: total,
+        byKind: byKind,
+        lastError: error ? lastError : null,
+        devicesOnly: error && devicesOnly,
+        lastOkMs: lastOkMs,
+        drives: drives ?? this.drives,
+      );
 
   BackgroundState plus(Map<String, int> dart) {
     if (dart.isEmpty) return this;

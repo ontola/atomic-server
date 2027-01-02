@@ -1,8 +1,8 @@
 ## Unreleased
 
 * `BackgroundState.devicesOnly` tells that `lastError` is only about reaching the
-  person's other devices. `withoutError` leaves it out, for a host that keeps the
-  data safe in another way.
+  person's other devices. `adjusted` gives the same state without the error or
+  with other `drives`, for a host that keeps the data safe in another way.
 * The drive list has a folded "Removed from your list" with "Put back" per drive,
   when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * `AssistantApi.openNotification` is called when the person opens a notification,

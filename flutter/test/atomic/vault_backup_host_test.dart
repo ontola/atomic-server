@@ -351,6 +351,71 @@ void main() {
       native = const BackgroundState(lastError: '1 change is waiting');
       expect(await problem(), isTrue);
     });
+
+    group('the row of a drive', () {
+      DriveSyncStatus row(DriveSyncState state, {String of = drive}) =>
+          DriveSyncStatus(
+              drive: of, state: state, lastOkMs: 1, retrying: true);
+
+      DriveSyncStatus backedUp(String of) => DriveSyncStatus(
+          drive: of,
+          state: DriveSyncState.done,
+          otherSide: 'Cloud Vault',
+          lastOkMs: DateTime(2027).millisecondsSinceEpoch);
+
+      Future<List<DriveSyncStatus>> rows(List<DriveSyncStatus> drives) async {
+        await settle();
+        native = BackgroundState(drives: drives);
+        activity.poll();
+        return activity.value.drives;
+      }
+
+      test('tells of the backup when no other device was found', () async {
+        final gone = row(DriveSyncState.unreachable);
+        say(VaultBackupState.backedUp);
+        expect(await rows([gone]), [backedUp(drive)]);
+        say(VaultBackupState.busy);
+        expect(await rows([gone]), [backedUp(drive)]);
+      });
+
+      test('also of a drive that is not in use, in either spelling', () async {
+        for (final (vault, here) in [
+          ('did:ad:other', 'atomic:other?drive=x'),
+          ('atomic:other', 'did:ad:other'),
+        ]) {
+          say(VaultBackupState.backedUp, of: vault);
+          final mine = row(DriveSyncState.unreachable);
+          expect(
+              await rows([mine, row(DriveSyncState.unreachable, of: here)]),
+              [mine, backedUp(here)]);
+        }
+      });
+
+      test('keeps its warning without a good backup', () async {
+        final gone = [row(DriveSyncState.unreachable)];
+        for (final state in VaultBackupState.values) {
+          if (state == VaultBackupState.backedUp ||
+              state == VaultBackupState.busy) {
+            continue;
+          }
+          say(VaultBackupState.backedUp);
+          say(state);
+          expect(await rows(gone), gone, reason: state.name);
+        }
+        say(VaultBackupState.backedUp, message: 'A part could not be read');
+        expect(await rows(gone), gone);
+      });
+
+      test('keeps every other state', () async {
+        say(VaultBackupState.backedUp);
+        await settle();
+        for (final state in DriveSyncState.values) {
+          if (state == DriveSyncState.unreachable) continue;
+          native = BackgroundState(drives: [row(state)]);
+          expect(host.shown(native, drive), same(native), reason: state.name);
+        }
+      });
+    });
   });
 
   test('files go on wifi only, until the person changes that', () async {
