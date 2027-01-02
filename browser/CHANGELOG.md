@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.42.8] - 2027-01-02
+
+v0.42.7 was not published. Its changes are in this version.
+
 - Desktop app: opening the app no longer says "The server disconnected before confirming this save". What the app saves by itself at start now waits until its own server runs. Before, it could also make your personal drive again and put this computer's choice of sidebar panels over the one you saved.
 - The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
 - Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
@@ -26,9 +30,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - For app authors: an app declares its tables in a manifest next to its module, which the catalog entry links to with `app-manifest` and `app-manifest-integrity`. Each table names a published class, so rows have the same types in every drive. `app-schema` in the entry, which made types in each drive, is no longer read. See `docs/src/plugins/publishing-apps.md`.
 - Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event with a `feedback` tag, each as its own issue titled only with where it was written, and no longer carries the address of the page you were on as its request URL.
 - `@tomic/lib`: `createApp` and `createLocalFirstApp` take a `manifest` (`AppManifest`) instead of `rowSchema`. A `CatalogApp` has `manifest` instead of `rowSchema` too.
-
-## [v0.42.7] - 2026-12-30
-
 - Making a drive or accepting an invite in a browser that does not have your private drive yet, or while you are offline, no longer hides the drives you already had, and the new drive always gets on your list. `@tomic/lib`: `store.ensurePrivateDrive` and `store.createDrive` need no private drive that was loaded first.
 - Going back after making a drive on the **New drive** page no longer makes another empty drive. Back now goes to where you were before.
 - Dragging an item onto the name of an open folder in the sidebar puts it in that folder. It often landed above the folder instead.
@@ -48,7 +49,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Flutter app: the message box no longer fills half the screen when you open a comment from a system notification.
 - Flutter app: a direct message that you open from a system notification has the name of the sender above it, no longer "Conversation".
 - A comment or chat message that you open from a notification or My tasks stays in view, also when it is an older one. The list went back to the newest message.
-- Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - You can move a drive with an app in it from your device to a server or to Cloud Server. It stopped with "The server is still missing 1 item(s)", and the drive stayed on your device only.
 - An app you just made can save right away, also when you reload the page before the server is done setting it up. Now and then such an app could not save anything, and said that the server holds no key for it.
 - A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.

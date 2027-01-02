@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.8] - 2027-01-02
+
+v0.42.7 was not published. Its changes are in this version.
+
 - Trying an app (`app try` over MCP) says when the app shows its stylesheet as text, when a list has nothing to choose from, and when something it saved is not on the screen. An app that shows an id instead of a name fails the try. An app can write and read the name of a row as `name`.
 - Checking and trying an app (also `app try` over MCP) refuses a number outside the range of its column, offers rows for a link without a class, and says when rows still link to a deleted one or a field goes away while somebody types.
 - Trying an app (`app try` over MCP): a field that is not there says which buttons may open its form, a label that occurs twice says how to reach the second, and `"type": "select"` with a `value` picks that value.
@@ -36,9 +40,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: after signing in on a new device, your drives come back from Cloud Vault. Before, the app only looked for them on your other devices and on servers, and stopped at "Couldn't reach your devices" when none was on. Your other drives, and files, wait for wifi unless you turned that setting off.
 - Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event, so if you set `SENTRY_DSN_BROWSER` on your own server, it shows up between your issues instead of under User Feedback.
 - Flutter app: Cloud Vault can be turned on right after you made an account in the app. It said "This account belongs to another identity".
-
-## [v0.42.7] - 2026-12-30
-
 - Your list of drives, and the name and sharing of your private drive, are no longer lost now and then when you make something on a device that does not have your private drive yet, such as a phone or browser you just signed in on.
 - Going back after making a new drive no longer makes another empty drive, in the Flutter app and in the browser. Back now goes to where you were before.
 - "Buy AI credits" and "Get more credits" open the AI credits tab of your atomic.place account, in the Flutter app too.
@@ -53,7 +54,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.
 - When someone shares a drive or page with you by your Atomic ID, you get a notification: "Joep shared Household with you", also on your phone. Opening it adds it to your drives and to **Shared with me**. Until then nothing is added, so a stranger cannot fill your lists.
 - Servers answer `GET /shared-with-me` with what others shared with the signed-in Agent, and wake their phone for it. See the [docs](docs/src/atomicserver/API.md).
-- Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.
 - A page of another drive than the selected one now shows changes live, such as new comments in its Comments panel. They only appeared after you pressed Set Drive.
@@ -138,6 +138,16 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 Merged pull requests:
 
+- Batch 49: faster server start, drive rows with Cloud Vault, reports to GlitchTip, atomic_lib compiles in new projects #3457
+- Batch 48: desktop start, sync notice and building apps #3454
+- Batch 45: checking and trying apps #3448
+- Batch 44: faster full CI runs #3443
+- Batch 43: language choice and install row for the watch #3440
+- Batch 42: drop unused TLS and relay packages #3438
+- Batch 41: Android devices announce themselves again #3436
+- Batch 40: due date field, shared Cloud Vault client, local create benchmark #3434
+- Batch 39: Flutter sign-in step by step, drives back from Cloud Vault on a new device #3430
+- Batches 37 and 38: hidden drives come back, copy a drive to Cloud Server, shared empty document body, apps with several tables #3425
 - Batch 36: keep your drive list, offline deletes, the local database between tabs, Markdown fields in Safari #3409
 - Batch 34 and 35: edit invites, shared pages, calendar dates, names of new drives #3407
 - Batch 33: new drive and going back, two web app errors #3400
