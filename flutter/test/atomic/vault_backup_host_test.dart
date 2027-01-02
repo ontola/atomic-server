@@ -353,9 +353,14 @@ void main() {
     });
 
     group('the row of a drive', () {
-      DriveSyncStatus row(DriveSyncState state, {String of = drive}) =>
+      DriveSyncStatus row(DriveSyncState state,
+              {String of = drive, bool devicesOnly = true}) =>
           DriveSyncStatus(
-              drive: of, state: state, lastOkMs: 1, retrying: true);
+              drive: of,
+              state: state,
+              lastOkMs: 1,
+              retrying: true,
+              devicesOnly: devicesOnly);
 
       DriveSyncStatus backedUp(String of) => DriveSyncStatus(
           drive: of,
@@ -403,6 +408,12 @@ void main() {
           expect(await rows(gone), gone, reason: state.name);
         }
         say(VaultBackupState.backedUp, message: 'A part could not be read');
+        expect(await rows(gone), gone);
+      });
+
+      test('keeps its warning when a server could not be reached', () async {
+        final gone = [row(DriveSyncState.unreachable, devicesOnly: false)];
+        say(VaultBackupState.backedUp);
         expect(await rows(gone), gone);
       });
 

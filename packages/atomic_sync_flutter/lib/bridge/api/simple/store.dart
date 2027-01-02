@@ -144,6 +144,10 @@ class DriveSyncStatus {
   /// With `not_taken`: connecting to that device yourself gets its changes.
   final bool connectToGet;
 
+  /// With `unreachable`: nothing but the person's other devices could not be
+  /// reached, never a server and never one that stopped halfway.
+  final bool devicesOnly;
+
   const DriveSyncStatus({
     required this.drive,
     required this.state,
@@ -154,6 +158,7 @@ class DriveSyncStatus {
     this.lastOkMs,
     required this.retrying,
     required this.connectToGet,
+    required this.devicesOnly,
   });
 
   @override
@@ -166,7 +171,8 @@ class DriveSyncStatus {
       expected.hashCode ^
       lastOkMs.hashCode ^
       retrying.hashCode ^
-      connectToGet.hashCode;
+      connectToGet.hashCode ^
+      devicesOnly.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -181,5 +187,6 @@ class DriveSyncStatus {
           expected == other.expected &&
           lastOkMs == other.lastOkMs &&
           retrying == other.retrying &&
-          connectToGet == other.connectToGet;
+          connectToGet == other.connectToGet &&
+          devicesOnly == other.devicesOnly;
 }

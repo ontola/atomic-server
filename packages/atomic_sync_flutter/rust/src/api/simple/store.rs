@@ -181,6 +181,9 @@ pub struct DriveSyncStatus {
     pub retrying: bool,
     /// With `not_taken`: connecting to that device yourself gets its changes.
     pub connect_to_get: bool,
+    /// With `unreachable`: nothing but the person's other devices could not be
+    /// reached, never a server and never one that stopped halfway.
+    pub devices_only: bool,
 }
 
 fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
@@ -237,6 +240,7 @@ fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
             last_ok_ms: s.last_ok_ms,
             retrying: s.retrying,
             connect_to_get: s.connect_to_get,
+            devices_only: s.devices_only,
         })
         .collect()
 }

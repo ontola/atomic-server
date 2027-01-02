@@ -367,14 +367,14 @@ async fn a_dial_that_fails_shows_on_its_drive() {
     let status = || {
         let drives = background_activity().drives;
         let status = drives.into_iter().find(|d| d.drive == drive);
-        status.map(|d| (d.state, d.other_side, d.retrying))
+        status.map(|d| (d.state, d.other_side, d.retrying, d.devices_only))
     };
 
     let dial = drive_sync::begin(drive, drive_sync::Party::device(&node));
-    assert_eq!(status(), Some(("connecting".to_string(), None, false)));
+    assert_eq!(status(), Some(("connecting".to_string(), None, false, false)));
 
     drop(dial);
-    assert_eq!(status(), Some(("unreachable".to_string(), None, true)));
+    assert_eq!(status(), Some(("unreachable".to_string(), None, true, true)));
 
     remove_known_peer(node);
     assert_eq!(status(), None, "a forgotten device leaves no status");

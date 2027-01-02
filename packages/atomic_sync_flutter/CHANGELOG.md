@@ -2,6 +2,8 @@
 
 * The bridge's `backgroundActivity()` has `devicesOnly`: `lastError` is only about
   reaching the person's other devices, never about edits that can't be sent.
+  `DriveSyncStatus.devicesOnly` tells of an `unreachable` drive that no server and
+  no exchange that stopped halfway is among what failed.
 * `VaultBackup(madeHere: ...)` and `setMadeHere(drive, true)`, next to
   `startOnlyWhenAsked`: a drive that was just made in the app is backed up without
   asking when the private drive is.

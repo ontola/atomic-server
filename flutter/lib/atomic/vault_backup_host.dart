@@ -218,7 +218,7 @@ class VaultBackupHost {
       _upToDate.containsKey(AtomicClient.driveKey(drive));
 
   /// [state] as the app shows it: without an error that is no problem, and with
-  /// the backup for each drive that only could not reach its other side.
+  /// the backup for each drive that only could not reach other devices.
   BackgroundState shown(BackgroundState state, String? drive) {
     final error = !makesUpFor(state, drive);
     final drives = [for (final s in state.drives) _orBackup(s)];
@@ -229,8 +229,11 @@ class VaultBackupHost {
 
   DriveSyncStatus _orBackup(DriveSyncStatus s) {
     final name = AtomicClient.driveKey(s.drive);
-    // After any other failure the other side may have what is not here.
-    if (s.state != DriveSyncState.unreachable || !_upToDate.containsKey(name)) {
+    // After any other failure the other side may have what is not here, such as
+    // a server with changes made on the web.
+    if (s.state != DriveSyncState.unreachable ||
+        !s.devicesOnly ||
+        !_upToDate.containsKey(name)) {
       return s;
     }
     return DriveSyncStatus(
