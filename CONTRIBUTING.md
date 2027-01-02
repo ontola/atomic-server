@@ -671,6 +671,8 @@ Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNR
    it followed `develop`. The tag marks which build goes to the App Store and
    Play production, which is still done by hand. Publish crates or npm by hand
    only when CI failed (see [Publishing manually](#publishing-manually---doing-the-cis-work)).
+   Before publishing crates, CI runs `scripts/check-fresh-crate.sh`, which
+   checks that `atomic_lib` compiles in a new project without our lockfile.
 
 The following should be triggered automatically:
 
