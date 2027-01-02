@@ -1,10 +1,12 @@
 import { asError } from './error.js';
+import { MAX_AGENT_LOG_FRAME, Tag } from './ws-v2.js';
 
 /** The largest frame, both ways. As in `lib/src/sync/webrtc/framing.rs`. */
 const MAX_FRAME = 16 * 1024 * 1024;
 
 /** The largest frame a peer has to send before it is authenticated (its
- * `AUTH`). As in `framing.rs`. */
+ * `AUTH`). One key log (`AGENT_LOG`), which can be needed to check that `AUTH`,
+ * may be larger. As in `framing.rs`. */
 const MAX_FRAME_BEFORE_AUTH = 8192;
 
 /** How many of the largest frames may wait to be handled. A page cannot leave
@@ -27,6 +29,8 @@ export class WebRtcTransport {
   /** Bytes still to come of a frame that is left out. */
   private skipping = 0;
   private authenticated = false;
+  /** Bytes of the key log that came before authentication. */
+  private earlyLog = 0;
   private ended = false;
   private failure?: Error;
   private sending: Promise<void> = Promise.resolve();
@@ -181,15 +185,27 @@ export class WebRtcTransport {
 
   /** Whether to take in a frame of `length` bytes. One that is left out after
    * authentication is made up for by the next reconcile. */
-  private admits(length: number): boolean {
+  private admits(length: number, tag: number | undefined): boolean {
     if (!length) throw new Error('Invalid Atomic frame size');
     const waiting = length + this.queuedBytes;
 
     if (!this.authenticated) {
       const maxFrame = Math.min(this.maxFrameBytes, MAX_FRAME_BEFORE_AUTH);
-      if (length > maxFrame) throw new Error('Invalid Atomic frame size');
+
+      if (length > maxFrame) {
+        if (
+          tag !== Tag.AGENT_LOG ||
+          this.earlyLog ||
+          length > MAX_AGENT_LOG_FRAME
+        )
+          throw new Error('Invalid Atomic frame size');
+        this.earlyLog = length;
+
+        return true;
+      }
+
       if (
-        waiting >
+        waiting - this.earlyLog >
         Math.min(this.maxWaitingBytes, FRAMES_WAITING * MAX_FRAME_BEFORE_AUTH)
       )
         throw new Error('Atomic receive queue full');
@@ -221,7 +237,7 @@ export class WebRtcTransport {
         if (bytes.length < 4) throw new Error('Missing Atomic frame length');
         const length = new DataView(bytes.buffer).getUint32(0);
 
-        if (!this.admits(length)) {
+        if (!this.admits(length, bytes[4])) {
           if (bytes.length - 4 > length)
             throw new Error('Atomic frame overflow');
           this.warnSkipped('left out', length);

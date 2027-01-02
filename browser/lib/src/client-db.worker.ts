@@ -246,6 +246,7 @@ export interface ClientDbRpc {
   sh: [ClientDbShellRun, string];
   driveSchemaFrames: [{ drive: string }, Uint8Array[]];
   cacheDriveSchema: [{ payload: Uint8Array }, void];
+  receiveAgentLog: [{ payload: Uint8Array }, void];
   cachedPropertyIdentity: [
     { subject: string },
     { ontology: string; shortname: string; datatype: string } | null,
@@ -770,6 +771,9 @@ const handlers: Handlers = {
   cacheDriveSchema: m => {
     db!.cacheDriveSchema?.(m.payload);
     dirty = true;
+  },
+  receiveAgentLog: async m => {
+    await db!.receiveAgentLog?.(m.payload);
   },
   cachedPropertyIdentity: m => db!.cachedPropertyIdentity?.(m.subject) ?? null,
   getVersionVectorsForSubjects: m =>

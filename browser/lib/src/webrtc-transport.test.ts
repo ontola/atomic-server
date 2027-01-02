@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { WebRtcTransport } from './webrtc-transport.js';
+import { Tag } from './ws-v2.js';
 class Channel extends EventTarget {
   ordered = true;
   maxRetransmits = null;
@@ -169,6 +170,17 @@ it('takes no more than an AUTH until the peer is authenticated', async () => {
   const other = pair();
   arrive(other.b, new Uint8Array(8193));
   await expect(other.receiver.recv()).rejects.toThrow('size');
+
+  // One key log may come first, the AUTH can need it.
+  const withLog = pair();
+  const log = new Uint8Array(40_000);
+  log[0] = Tag.AGENT_LOG;
+  arrive(withLog.b, log);
+  arrive(withLog.b, new Uint8Array(100));
+  expect(await withLog.receiver.recv()).toHaveLength(40_000);
+  expect(await withLog.receiver.recv()).toHaveLength(100);
+  arrive(withLog.b, log);
+  await expect(withLog.receiver.recv()).rejects.toThrow('size');
 
   // Nor many small ones that nobody handles.
   const flood = pair();

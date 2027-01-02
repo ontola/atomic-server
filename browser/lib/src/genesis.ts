@@ -23,6 +23,9 @@ hashes.sha512 = sha512;
 
 export const GENESIS_VERSION_V1 = 0x01;
 export const GENESIS_VERSION_V2 = 0x02;
+/** As v2, with the 32 bytes of the creator's agent id after the signing key:
+ *  for an agent that replaced its key. Experimental, and only read here. */
+export const GENESIS_VERSION_V3 = 0x03;
 export const GENESIS_VERSION = GENESIS_VERSION_V2;
 
 /** Purpose string for the per-agent personal drive singleton. Version the
@@ -65,6 +68,10 @@ export interface GenesisCert {
   version?: number;
   /** Ed25519 public key of the creating agent (raw 32 bytes). */
   signerPubkey: Uint8Array;
+  /** v3 only: the key in the id of the agent that the certificate says made it.
+   *  Whether `signerPubkey` is or was a key of that agent is in its key log,
+   *  which only the server and the local database read. */
+  agent?: Uint8Array;
   /** Creation time, Unix milliseconds. */
   createdAt: number;
   /** CSPRNG uniqueness salt (16 bytes) — guarantees a distinct DID even for the
@@ -84,6 +91,10 @@ export interface GenesisCert {
 /** Serialize to the canonical v1 binary layout (little-endian integers). These
  *  bytes are exactly what gets signed/verified. */
 export function encodeGenesisCert(cert: GenesisCert): Uint8Array {
+  if (cert.agent) {
+    throw new Error('genesis certificates v3 can only be read');
+  }
+
   if (cert.signerPubkey.length !== 32) {
     throw new Error('genesis signerPubkey must be 32 bytes');
   }
@@ -165,7 +176,7 @@ export function decodeGenesisCert(bytes: Uint8Array): GenesisCert {
   need(2);
   const version = bytes[o++];
 
-  if (version !== GENESIS_VERSION_V1 && version !== GENESIS_VERSION_V2) {
+  if (version < GENESIS_VERSION_V1 || version > GENESIS_VERSION_V3) {
     throw new Error(`Unsupported genesis certificate version ${version}`);
   }
 
@@ -174,6 +185,14 @@ export function decodeGenesisCert(bytes: Uint8Array): GenesisCert {
   need(32);
   const signerPubkey = bytes.slice(o, o + 32);
   o += 32;
+
+  let agent: Uint8Array | undefined;
+
+  if (version === GENESIS_VERSION_V3) {
+    need(32);
+    agent = bytes.slice(o, o + 32);
+    o += 32;
+  }
 
   need(8);
   const createdAt = Number(view.getBigInt64(o, true));
@@ -211,12 +230,22 @@ export function decodeGenesisCert(bytes: Uint8Array): GenesisCert {
     throw new Error('Genesis certificate has trailing bytes');
   }
 
-  return { version, signerPubkey, createdAt, nonce, stateHash, parent, drive };
+  return {
+    version,
+    signerPubkey,
+    ...(agent && { agent }),
+    createdAt,
+    nonce,
+    stateHash,
+    parent,
+    drive,
+  };
 }
 
-/** The signing agent's identifier (`atomic:agent:<pubkey>`). */
+/** The identifier of the agent that made it (`atomic:agent:<pubkey>`). In a v3
+ *  certificate that is a claim, which {@link verifyGenesisCert} cannot check. */
 export function genesisSignerDid(cert: GenesisCert): string {
-  return agentSubject(encodeB64Url(cert.signerPubkey));
+  return agentSubject(encodeB64Url(cert.agent ?? cert.signerPubkey));
 }
 
 /** The resource subject implied by a signature. */
@@ -255,11 +284,14 @@ export const AGENT_VAULT_PROOF_MESSAGE: Uint8Array = new TextEncoder().encode(
 
 /** Verify a base64 `signature` against the certificate's signer pubkey. The
  *  caller separately confirms `subjectForSignature(signature)` equals the
- *  resource subject, and that the signer matches `createdBy`. */
+ *  resource subject, and that the signer matches `createdBy`. `false` for v3:
+ *  that its key belongs to the agent it names cannot be checked here. */
 export async function verifyGenesisCert(
   cert: GenesisCert,
   signature: string,
 ): Promise<boolean> {
+  if (cert.agent) return false;
+
   return verify(
     decodeB64(signature),
     encodeGenesisCert(cert),

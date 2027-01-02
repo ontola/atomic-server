@@ -1422,6 +1422,24 @@ describe('WSClient drive sync probe', () => {
     client.close();
   });
 
+  it.for([true, false])(
+    'hands a key log to the local database only when told to: %s',
+    async (acceptAgentLogs, { expect }) => {
+      const { client, socket, store } = await connectedClient();
+      const db = { receiveAgentLog: vi.fn(async () => {}) };
+      vi.spyOn(store, 'getClientDb').mockReturnValue(
+        db as unknown as ClientDbWorker,
+      );
+      const frame = Uint8Array.of(Tag.AGENT_LOG, 0, 0, 1);
+      Object.assign(store, { acceptAgentLogs });
+      socket.receive(frame);
+      expect(db.receiveAgentLog.mock.calls).toEqual(
+        acceptAgentLogs ? [[frame.subarray(1)]] : [],
+      );
+      client.close();
+    },
+  );
+
   it('probes with a binary SYNC and sends the full state on SYNC_RESEND', async ({
     expect,
   }) => {

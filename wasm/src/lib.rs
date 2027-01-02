@@ -1185,6 +1185,20 @@ impl ClientDb {
         atomic_lib::sync::schema::receive(self.db(), payload);
     }
 
+    /// Keep a received `AGENT_LOG` payload (after the tag), a key log that came
+    /// from the server of a drive. It is verified first, and only extends what is
+    /// held. Experimental, and off until then: the app calls this only when it was
+    /// told to accept key logs, and from then on this database does.
+    #[wasm_bindgen(js_name = "receiveAgentLog")]
+    pub async fn receive_agent_log(&self, payload: Vec<u8>) {
+        let db = self.db().clone();
+        db.set_accept_agent_logs(true);
+        let server = atomic_lib::agents::ForAgent::Sudo;
+        atomic_lib::sync::agent_logs::SessionLogs::default()
+            .receive(&db, &payload, &server, false)
+            .await;
+    }
+
     #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
     pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
         let identity = self

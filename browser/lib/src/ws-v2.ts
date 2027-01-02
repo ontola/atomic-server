@@ -57,6 +57,9 @@ export const Tag = {
    *  `SYNC`. The positive answer is `SYNC_OK`. */
   SYNC_RESEND: 0x38,
   DRIVE_SCHEMA: 0x39,
+  /** Either way: `[0x3A] [drive_len: u16] [drive] [log]`, the key log of one
+   *  agent. Experimental. Only the local database (WASM) reads it. */
+  AGENT_LOG: 0x3a,
 } as const;
 
 // ---- UPDATE flags ----
@@ -213,6 +216,8 @@ export type ServerCapability =
    *  HELLO lists `commit-pace`, and may refuse commits with `BUSY`. */
   | 'drive-schema'
   | 'commit-pace'
+  /** Takes the key logs of agents (`AGENT_LOG`). Experimental. */
+  | 'agent-log'
   /** Reads an envelope reference in a `SYNC_PUSH`: the commit JSON-AD with
    *  `loroUpdateSpan` in place of `loroUpdate`, which the receiver exports
    *  again from the Loro history in the same push. */
@@ -231,6 +236,14 @@ export const CLIENT_CAPABILITIES: readonly string[] = [
   // creations from before they signed an update are snapshots.
   'envelope-refs/loro-1.18',
 ];
+
+/** Takes `AGENT_LOG`. Listed only by a store that was told to accept key logs,
+ *  and so by such a server. */
+export const CAP_AGENT_LOG = 'agent-log';
+
+/** The largest `AGENT_LOG`: 64 replaced keys and the name of a drive (mirrors
+ *  `protocol::MAX_AGENT_LOG_FRAME`). */
+export const MAX_AGENT_LOG_FRAME = 177 + 64 * 5422 + 1024;
 
 /** What this client calls itself in its `HELLO`. Display only. */
 export const CLIENT_HELLO_NAME = '@tomic/lib browser';
@@ -1034,6 +1047,7 @@ const TAG_NAMES: Record<number, string> = {
   [Tag.CHALLENGE]: 'CHALLENGE',
   [Tag.SYNC_RESEND]: 'SYNC_RESEND',
   [Tag.DRIVE_SCHEMA]: 'DRIVE_SCHEMA',
+  [Tag.AGENT_LOG]: 'AGENT_LOG',
 };
 
 /**

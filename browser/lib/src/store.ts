@@ -447,6 +447,12 @@ export interface StoreOpts {
    * that meant to persist cannot report a save it would lose.
    */
   inMemory?: boolean;
+  /**
+   * EXPERIMENTAL: take the key logs of agents that a server sends, so that the
+   * local database knows which keys were replaced. Off by default; the format
+   * can still change.
+   */
+  acceptAgentLogs?: boolean;
 }
 
 export interface StoreSyncStatus {
@@ -1340,6 +1346,8 @@ export class Store {
   public readonly noServer: boolean;
   /** See {@link StoreOpts.inMemory}. */
   public readonly inMemory: boolean;
+  /** See {@link StoreOpts.acceptAgentLogs}. */
+  public readonly acceptAgentLogs: boolean;
   private readonly runsServer: (url: string) => boolean;
 
   /** Whether this Store has a server of its own: a `serverUrl`, and not `noServer`. */
@@ -1374,6 +1382,7 @@ export class Store {
     this.commitTransport = opts.commitTransport;
     this.noServer = opts.noServer ?? false;
     this.inMemory = opts.inMemory ?? false;
+    this.acceptAgentLogs = opts.acceptAgentLogs ?? false;
     this.runsServer = opts.runsServer ?? (() => true);
     initOntologies();
     this._resources = new Map();

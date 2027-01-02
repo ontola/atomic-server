@@ -409,6 +409,7 @@ const REPEATABLE_RPC_TYPES = new Set([
   'getDriveSubjects',
   'driveSchemaFrames',
   'cacheDriveSchema',
+  'receiveAgentLog',
   'cachedPropertyIdentity',
   'indexPendingSearch',
   'getVersionVectorsForSubjects',
@@ -1973,6 +1974,11 @@ export class ClientDbWorker {
 
   cacheDriveSchema(payload: Uint8Array) {
     return this.call('cacheDriveSchema', { payload });
+  }
+
+  /** Verify and keep the key log of an agent, from an `AGENT_LOG` frame. */
+  receiveAgentLog(payload: Uint8Array) {
+    return this.call('receiveAgentLog', { payload });
   }
 
   cachedPropertyIdentity(subject: string) {
