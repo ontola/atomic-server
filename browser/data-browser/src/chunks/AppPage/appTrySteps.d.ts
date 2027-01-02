@@ -36,6 +36,8 @@ export interface TryReport {
   startsEmpty?: string;
   /** It showed its own stylesheet as text. */
   showsStyles?: string;
+  /** Rows it saved that are nowhere on the screen. */
+  notShown?: string;
   /** It showed an id. */
   showsId?: string;
   note?: string;

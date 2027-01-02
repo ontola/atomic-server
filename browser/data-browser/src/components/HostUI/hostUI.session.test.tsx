@@ -13,7 +13,11 @@ import { forwardViewKey, useHostUI } from './hostUI';
 import { FrameBridge } from '../../helpers/extensions/FrameBridge';
 import { viewSession } from '../../helpers/extensions/viewSession';
 
-const effects = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
+const effects = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  download: vi.fn(),
+  menu: vi.fn(),
+}));
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   useStore: () => ({}),
@@ -26,7 +30,9 @@ vi.mock('@hooks/useNavigateWithTransition', () => ({
 }));
 vi.mock(
   '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext',
-  () => ({ useResourceContextMenu: () => ({ openResourceMenu: vi.fn() }) }),
+  () => ({
+    useResourceContextMenu: () => ({ openResourceMenu: effects.menu }),
+  }),
 );
 vi.mock('@components/Share/ShareDialog', () => ({
   OpenShareDialog: () => null,
@@ -148,4 +154,38 @@ it('hears from a frame that somebody is using it, which keeps them present', () 
     true,
   );
   expect(heard).toHaveBeenCalledOnce();
+});
+
+it('opens the menu of a resource where the app asks for it', () => {
+  // As the real one does with its event.
+  effects.menu.mockImplementation((_, event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  const frame = { current: document.createElement('iframe') };
+  const { result } = renderHook(() =>
+    useHostUI({
+      writeRoot: 'atomic:app',
+      app: 'atomic:app',
+      appTitle: 'Example app',
+      mayWriteUnder: async () => true,
+      requireRead: async () => undefined,
+      frame,
+    }),
+  );
+  const reply = vi.fn();
+  const subject = `atomic:${'x'.repeat(86)}`;
+  act(() =>
+    result.current.handle(
+      { id: 1, op: 'resourceMenu', subject, at: { x: 3, y: 4 } } as never,
+      reply,
+      () => true,
+    ),
+  );
+
+  const [[opened, { clientX, clientY }]] = effects.menu.mock.calls;
+  expect([opened, clientX, clientY]).toEqual([subject, 3, 4]);
+  expect(reply).toHaveBeenCalledWith(
+    expect.not.objectContaining({ error: expect.anything() }),
+  );
 });

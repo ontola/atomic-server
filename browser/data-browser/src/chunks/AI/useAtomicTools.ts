@@ -1509,12 +1509,10 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             if (report.tried === 'ok') {
               failedTries.passed(app);
               const notSeen = lastPass.note(app);
-              const again = lastPass.again(app);
 
               return {
                 ...report,
                 ...(notSeen ? { notSeen } : {}),
-                ...(again ? { again } : {}),
               };
             }
 

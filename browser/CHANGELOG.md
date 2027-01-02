@@ -5,11 +5,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
+- Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
 - Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
 - `@tomic/lib`: `expandSubject` and `tryExpandRef` take a whole subject with a `#` in front of it.
 - Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
 - The assistant making a table takes a column "Naam" for the name of a row, says which links can go to anything, and says when an app declares a function twice.
-- The assistant building apps is asked to try the second use of an app too, such as undoing or changing something, and may send its steps and edits as text.
+- The assistant building apps may send its steps and edits as text.
 - Lines that Atomic posts in a chat by itself, such as "Started the meeting." and "Started recording.", now always appear in the order they happened.
 - The due date field of a task in Safari no longer saves a year you are still typing: "20" and Enter used to give the task the year 0020. Enter now keeps the field open, and leaving it keeps the old date. A day picked in a calendar you opened with the space bar is saved right away, and a due date in another year shows that year ("Due 31 Mar 2028") wherever a due date is shown, such as on an assigned comment and in My tasks.
 - Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body (a seed, like the private drive's lists), and what each types shows in it. This also holds for an edit by the AI to a document that is not open.

@@ -282,6 +282,8 @@ export class TrySteps {
   #report(steps, last) {
     const showsStyles = SHOWN_STYLES.test(last?.text ?? '');
     if (showsStyles) this.#isWrong = true;
+    if (this.#id)
+      this.#blames(!this.frame.limited(), 'Whether it shows that id for real.');
     const tried = this.#isWrong
       ? 'failed'
       : this.#couldNotTell.size > 0
@@ -292,6 +294,10 @@ export class TrySteps {
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
     const linksToGone = this.host.linksToGone();
+    const notShown =
+      tried === 'failed' && (this.#missesText || this.#missesThing)
+        ? this.#notShown(last)
+        : [];
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -311,6 +317,7 @@ export class TrySteps {
         : savedNothing && this.#missesThing
           ? { startsEmpty: STARTS_EMPTY }
           : {}),
+      ...(notShown.length ? { notShown: notShownNote(notShown) } : {}),
       ...(this.#id ? { showsId: idNote(this.#id) } : {}),
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
@@ -330,6 +337,16 @@ export class TrySteps {
         : {}),
       ...(tried === 'failed' ? { next: this.words.next } : {}),
     };
+  }
+
+  /** The names of rows it saved that are nowhere on the screen. */
+  #notShown(last) {
+    if (!last || last.canvas) return [];
+    const shown = [last.text, last.inFields, last.inLabels].join(' ');
+
+    return Object.values(this.host.made())
+      .map(row => row[NAME])
+      .filter(name => typeof name === 'string' && name && !has(shown, name));
   }
 
   /** Undefined when it is stopped first. */
@@ -581,6 +598,15 @@ export const madeUpNote = tables =>
 /** An app that opens as long as it is empty. */
 export const brokenWithRows = message =>
   `With rows in its tables the app does NOT work. ${message}\nThe rows are made up from the columns ("Example 1", 1, a date). Fix this, unless the app itself always writes something else in that column.`;
+
+/** For an app that compares what a row links to with the name of it. */
+const notShownNote = names =>
+  `Saved, but not on the screen at the end: ${names
+    .slice(0, 3)
+    .map(name => `"${brief(name, 40)}"`)
+    .join(
+      ', ',
+    )}. Should it be? Then look at what the app filters or groups by. row.get(column) of a select or a link gives the subject of the option or row, a text: compare it with a \`.subject\`, and take its name from row.text(column).`;
 
 /** That a write went well here, and what comes before it for the user. */
 export const asksNote = tables =>
