@@ -589,7 +589,7 @@ export const unsavedNote = what =>
 
 /** For an app that shows the value of a column as it is stored. */
 export const idNote = id =>
-  `The app shows an id, "${brief(id, 40)}", where a person needs a name. For what a column has, use row.text(column) instead of row.get(column).`;
+  `The app shows an id, "${brief(id, 40)}", where a person needs a name. For what a column has, use row.text(column) instead of row.get(column). Otherwise leave it out.`;
 
 /** What a model has to know about rows that nobody typed. */
 export const madeUpNote = tables =>

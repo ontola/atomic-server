@@ -180,10 +180,10 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * A model of the Ollama at `url`, always run with the context it needs.
  *
  * Ollama breaks a step off when it can't read the tool call the model wrote.
- * That step is asked for once more, saying so ({@link brokenOff}), unless it called a tool already: then the
- * reply goes on from there by itself. A second time is an error, and so is the
- * first after a long wait: it may have been cut off for its length, and would
- * be again.
+ * That step is asked for once more, saying so ({@link brokenOff}), unless it
+ * called a tool already: then the reply goes on from there by itself. A second
+ * time is an error, and so is the first after a long wait: it may have been cut
+ * off for its length, and would be again.
  *
  * A step in which it only thought is asked for once more too, however long it
  * took, and says so ({@link ONLY_THOUGHT}). Not when its thoughts were cut off

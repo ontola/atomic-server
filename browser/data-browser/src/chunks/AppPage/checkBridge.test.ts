@@ -331,6 +331,11 @@ describe('the store an app has while it is checked', () => {
     );
 
     expect(names.sort()).toEqual(['Spel 2', 'Spel 3']);
+
+    await store.apply([
+      { op: 'remove', subject: row.subject, properties: ['name'] },
+    ]);
+    expect((await store.getResource(row.subject)).get(name)).toBeUndefined();
   });
 });
 

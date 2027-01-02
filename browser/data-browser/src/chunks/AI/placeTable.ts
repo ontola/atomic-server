@@ -238,7 +238,12 @@ export async function withTargets<Column extends AskedColumn>(
       if (typeof ofTable === 'string')
         return { ...column, targetClass: ofTable };
 
-      if (!target || target.error || !target.hasClasses(core.classes.class))
+      if (target?.error)
+        throw new Error(
+          `The targetClass of column "${column.name}" could not be read: ${target.error.message}. It may be there all the same, so make no second one. Try again.`,
+        );
+
+      if (!target?.hasClasses(core.classes.class))
         throw new Error(
           `"${column.targetClass}", the targetClass of column "${column.name}", is not a class. Give the \`class\` that create_table returned for the table it links to. Is that table not there yet? Make it first.`,
         );

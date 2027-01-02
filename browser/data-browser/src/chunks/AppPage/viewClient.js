@@ -1733,9 +1733,13 @@ export const store = {
   async apply(intents) {
     if (!Array.isArray(intents)) return send('apply', { intents });
     intents = intents.map((given, nth) => {
-      const intent = given?.set
-        ? { ...given, set: knownVals(given.set) }
-        : given;
+      const intent = {
+        ...given,
+        ...(given?.set ? { set: knownVals(given.set) } : {}),
+        ...(Array.isArray(given?.properties)
+          ? { properties: given.properties.map(meant) }
+          : {}),
+      };
       if (intent?.op !== 'create') return intent;
       const parent = subjectOf(intent.parent);
 
