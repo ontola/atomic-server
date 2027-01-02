@@ -240,7 +240,7 @@ it('types into a field by its label, placeholder or the text before it', async (
     );
   const { take } = driver();
   await take({ type: 'Oma', into: 'Naam' });
-  expect(heard).toEqual(['input Oma', 'change Oma']);
+  expect(heard).toEqual(['input O', 'input Oma', 'change Oma']);
   await take({ type: '12.5', into: 'Bedrag' });
   await take({ type: 'drinken', into: 'Soort' });
   const went = await take({ press: 'Betaald' });

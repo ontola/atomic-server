@@ -414,3 +414,49 @@ it.each([
     expect(report.steps[0].includes('ONE character')).toBe(isSaid);
   },
 );
+
+it('leaves an app that goes on once the whole answer is there', async () => {
+  const report = await tryApp(
+    async ({ root }) => {
+      root.innerHTML = '<input aria-label="3 x 4">';
+      const input = root.querySelector('input')!;
+
+      input.oninput = () => {
+        if (input.value === '12') root.textContent = 'Goed!';
+      };
+    },
+    [{ type: '12', into: '3 x 4' }, { see: 'Goed!' }],
+  );
+
+  expect(report.steps).toEqual([
+    '1. type "12" into "3 x 4": done',
+    '2. see "Goed!": there',
+  ]);
+});
+
+it('goes on in the same one of two fields when the app draws them again', async () => {
+  const report = await tryApp(
+    async ({ root }) => {
+      const given = ['', ''];
+
+      const draw = () => {
+        root.innerHTML = given
+          .map(value => `<input aria-label="Aantal" value="${value}">`)
+          .join('');
+        root.append(`Samen: ${given.join(' en ')}`);
+        root.querySelectorAll('input').forEach((input, i) => {
+          input.oninput = () => {
+            given[i] = input.value;
+            draw();
+          };
+        });
+      };
+
+      draw();
+    },
+    [{ type: '12', into: 'Aantal (2)' }, { see: 'Samen: en 12' }],
+  );
+
+  expect(report.steps[0]).toContain('ONE character');
+  expect(report.steps[1]).toBe('2. see "Samen: en 12": there');
+});

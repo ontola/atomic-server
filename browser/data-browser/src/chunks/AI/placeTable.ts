@@ -157,56 +157,55 @@ interface AskedTable<View> {
   views?: View[];
 }
 
+/** What is not the name of a column in a view: its own name, and values. */
+const NO_COLUMN = ['name', 'label', 'value'];
+
 /** The same table without a second column for the name ({@link isRowName}).
  *  What its rows and views say of that one is of the name. */
 export function withRowName<Table extends AskedTable<unknown>>(
   table: Table,
 ): Table {
-  const { rows = [] } = table;
-  const names = table.columns
-    .filter(isRowName)
-    .map(({ name }) => name)
-    // A row that has both: then it is a column of its own.
-    .filter(
-      name =>
-        name === 'name' || !rows.some(row => name in row && 'name' in row),
-    );
-  if (names.length === 0) return table;
+  const [only, ...more] = table.columns.filter(isRowName);
+  // With more of them, each is something else.
+  if (!only || more.length > 0) return table;
+  const isName = (text: unknown) =>
+    typeof text === 'string' &&
+    text.trim().toLowerCase() === only.name.trim().toLowerCase();
 
-  const renamed = (value: unknown): unknown =>
+  // A row that has both: then it is a column of its own.
+  if (
+    !/^name$/i.test(only.name.trim()) &&
+    table.rows?.some(row => 'name' in row && Object.keys(row).some(isName))
+  )
+    return table;
+
+  const inView = (value: unknown): unknown =>
     Array.isArray(value)
-      ? value.map(renamed)
+      ? value.map(inView)
       : typeof value === 'object' && value !== null
         ? Object.fromEntries(
-            Object.entries(value).map(([key, each]) => [key, renamed(each)]),
+            Object.entries(value).map(([key, each]) => [
+              key,
+              NO_COLUMN.includes(key) ? each : inView(each),
+            ]),
           )
-        : names.includes(value as string)
+        : isName(value)
           ? 'name'
           : value;
 
   return {
     ...table,
-    columns: table.columns.filter(({ name }) => !names.includes(name)),
-    ...(table.rows
-      ? {
-          rows: rows.map(row =>
-            Object.fromEntries(
-              Object.entries(row).map(([key, each]) => [
-                names.includes(key) ? 'name' : key,
-                each,
-              ]),
-            ),
-          ),
-        }
-      : {}),
-    ...(table.views
-      ? {
-          views: table.views.map(view => ({
-            ...(renamed(view) as object),
-            // What somebody calls the view itself.
-            name: (view as { name?: string }).name,
-          })),
-        }
-      : {}),
+    columns: table.columns.filter(column => column !== only),
+    ...(table.rows && {
+      rows: table.rows.map(row =>
+        Object.fromEntries(
+          Object.entries(row).map(([key, each]) => [
+            isName(key) ? 'name' : key,
+            each,
+          ]),
+        ),
+      ),
+    }),
+    ...(table.views && { views: table.views.map(inView) }),
   };
 }

@@ -617,7 +617,8 @@ function stepTaker(settle, wait) {
   }
 
   async function typeInto(text, into) {
-    const { element, name, note } = findField(into);
+    const { element: found, name, note } = findField(into);
+    let element = found;
     if (element.matches(':disabled') || element.readOnly)
       throw new Missing(`the field "${name}" is there, but it is disabled`);
     if (field?.element !== element) leaveField();
@@ -634,6 +635,20 @@ function stepTaker(settle, wait) {
     if (element.type === 'file')
       throw new Cannot('this check has no files to choose', true);
 
+    const redrawn = await typeFirst(element, text);
+
+    // Drawn again. A good app puts the cursor back in the new one.
+    if (!element.isConnected) {
+      const cursor = document.activeElement;
+      const again = cursor?.matches(FIELDS)
+        ? { element: cursor }
+        : pick(into ?? name, fields());
+      if (!again) return [note, redrawn].filter(Boolean).join('; ');
+      element = again.element;
+      field = { element, name };
+      focusEvents(element, 'focus');
+    }
+
     if (element.tagName === 'SELECT') choose(element, text);
     else if (element.isContentEditable) element.textContent = text;
     else {
@@ -645,6 +660,13 @@ function stepTaker(settle, wait) {
         );
     }
 
+    typed(element, text);
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+
+    return [note, redrawn].filter(Boolean).join('; ') || undefined;
+  }
+
+  function typed(element, text) {
     element.dispatchEvent(
       new InputEvent('input', {
         bubbles: true,
@@ -653,21 +675,31 @@ function stepTaker(settle, wait) {
       }),
     );
     element.dispatchEvent(keyEvent('keyup', text.slice(-1)));
-    // Here all of it goes in at once. A person types one character, and then
-    // the field is gone.
-    if (element.tagName !== 'SELECT' && text.length > 1) await settle();
-    const isGone =
-      !element.isConnected && !document.activeElement?.matches(FIELDS);
-    element.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
-    return isGone
-      ? [
-          note,
-          'the app draws this field again while somebody types in it, so a person can type ONE character and then has to click it again. Draw again on `change`, or only what is around the field',
-        ]
-          .filter(Boolean)
-          .join('; ')
-      : note;
+  /** The first character by itself, as a person types it. Says so when the
+   *  field does not outlive that. The rest goes in at once. */
+  async function typeFirst(element, text) {
+    const takesKeys =
+      element.tagName === 'TEXTAREA' ||
+      /^(text|search|number|tel|url|email|password)$/.test(element.type);
+    if (!takesKeys || text.length < 2) return undefined;
+    const before = element.value;
+    element.value = text[0];
+
+    // No number yet, such as the minus of -5.
+    if (!element.value) {
+      element.value = before;
+
+      return undefined;
+    }
+
+    typed(element, text[0]);
+    await settle();
+    if (element.isConnected || document.activeElement?.matches(FIELDS))
+      return undefined;
+
+    return 'the app takes this field away at the first character, so a person can type ONE character and then has to click it again. Draw again on `change`, or only what is around the field';
   }
 
   /** An option, in the only list that has it. A list can be made of buttons. */

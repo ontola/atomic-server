@@ -192,7 +192,6 @@ const PLUGIN_GUIDE = pluginGuide.replace(/^# .*\n+/, '').trim();
 const PARENT_OF_TABLE =
   'Subject of the app, folder or drive to create it in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, else to the drive.';
 
-/** One column of a table, in the compact vocabulary `create_table` uses. */
 /** A list that a smaller model may send as the JSON of it. */
 const listOf = <T extends z.ZodType>(item: T) =>
   z.preprocess(given => {
@@ -205,6 +204,7 @@ const listOf = <T extends z.ZodType>(item: T) =>
     }
   }, z.array(item));
 
+/** One column of a table, in the compact vocabulary `create_table` uses. */
 const columnSchema = z.object({
   name: z.string(),
   type: z
@@ -1031,6 +1031,10 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               if (existing.byName[column.name.toLowerCase()]) {
                 return `Error adding columns: Error: The table already has a column called "${column.name}".`;
               }
+
+              if (isRowName(column)) {
+                return `Error adding columns: Error: Every row has a name already, \`name\`. Use that instead of "${column.name}", or call the column what it is the name of, like "Customer". Nothing was added.`;
+              }
             }
 
             const views = viewRefs
@@ -1042,7 +1046,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             const result = await addTableColumns(store, {
               table,
               tableClass,
-              columns: columns.filter(column => !isRowName(column)),
+              columns,
               views,
             });
 

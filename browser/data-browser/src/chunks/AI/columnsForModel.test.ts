@@ -42,22 +42,34 @@ it('makes no second name of a column "Naam", also for rows and views', () => {
   const Naam = { name: 'Naam', type: 'text' };
   const Kind = { name: 'Kind', type: 'select' };
   const views = [
-    { name: 'Naam', columns: ['Naam', 'Kind'], sort: { column: 'Naam' } },
+    {
+      name: 'Naam',
+      columns: ['naam', 'Kind'],
+      sort: { column: 'Naam' },
+      filters: [{ column: 'Kind', value: 'Naam' }],
+    },
   ];
 
   expect(
-    withRowName({ columns: [Naam, Kind], rows: [{ Naam: 'Oma' }], views }),
+    withRowName({ columns: [Naam, Kind], rows: [{ naam: 'Oma' }], views }),
   ).toEqual({
     columns: [Kind],
     rows: [{ name: 'Oma' }],
     views: [
-      { name: 'Naam', columns: ['name', 'Kind'], sort: { column: 'name' } },
+      {
+        name: 'Naam',
+        columns: ['name', 'Kind'],
+        sort: { column: 'name' },
+        filters: [{ column: 'Kind', value: 'Naam' }],
+      },
     ],
   });
 
   // It has both, so they are two things.
   const both = { columns: [Naam], rows: [{ name: '1', Naam: 'Oma' }] };
   expect(withRowName(both)).toBe(both);
+  const two = { columns: [Naam, { name: 'Name', type: 'text' }] };
+  expect(withRowName(two)).toBe(two);
 });
 
 it('says which links can go to anything', () => {
