@@ -114,6 +114,15 @@ void main() {
     expect(_opacity(tester), 0);
   });
 
+  test('an error about other devices stays one next to other work', () {
+    const state = BackgroundState(lastError: 'No answer', devicesOnly: true);
+    final both = state.plus(const {'pictures': 1});
+    expect((both.lastError, both.devicesOnly), ('No answer', true));
+    expect(state, isNot(const BackgroundState(lastError: 'No answer')));
+    expect(state.adjusted(error: false), BackgroundState.idle);
+    expect(both.adjusted(error: false), _busy({'pictures': 1}));
+  });
+
   testWidgets('an error with nothing running shows a static amber icon',
       (tester) async {
     host = const BackgroundState(lastError: 'Sync timed out');

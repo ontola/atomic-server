@@ -1,6 +1,11 @@
 // @wc-ignore-file
 import { CollectionBuilder, core, dataBrowser, type Store } from '@tomic/react';
-import { addAppTable, findSchema, pluginSchema } from '@tomic/lib';
+import {
+  addAppTable,
+  expandSubject,
+  findSchema,
+  pluginSchema,
+} from '@tomic/lib';
 import type { BuildTableResult } from '@tomic/table-page/TablePage/createTableFromSpec';
 import { describeTable } from '@tomic/table-page/TablePage/tableOps';
 import type { ChatWork } from './chatWork';
@@ -104,6 +109,7 @@ async function isApp(store: Store, drive: string, subject: string) {
 interface AskedColumn {
   name: string;
   type?: string;
+  targetClass?: string;
 }
 
 /** Whether a column is the name that every row has already, also in Dutch,
@@ -123,11 +129,15 @@ export function columnsForModel(
 ): {
   columns: Record<string, string>;
   options?: Record<string, { title: string; subject: string }[]>;
+  linksToAnything?: string;
 } {
   const options = Object.entries(tags).map(([column, byTitle]) => [
     column,
     Object.entries(byTitle).map(([title, subject]) => ({ title, subject })),
   ]);
+  const loose = asked.filter(
+    ({ type, targetClass }) => type === 'relation' && !targetClass,
+  );
 
   return {
     columns: {
@@ -138,5 +148,102 @@ export function columnsForModel(
       ...columns,
     },
     ...(options.length > 0 ? { options: Object.fromEntries(options) } : {}),
+    ...(loose.length > 0
+      ? {
+          linksToAnything: `${loose.map(({ name }) => `"${name}"`).join(', ')} can link to ANYTHING in the drive, as no \`targetClass\` was given. Is it for the rows of one table? Make that table if it is not there, and then in \`sh\`, for each: set <subject of the column> classtype=<class of its rows>`,
+        }
+      : {}),
   };
+}
+
+interface AskedTable<View> {
+  columns: (AskedColumn & Record<string, unknown>)[];
+  rows?: Record<string, unknown>[];
+  views?: View[];
+}
+
+/** What is not the name of a column in a view: its own name, and values. */
+const NO_COLUMN = ['name', 'label', 'value'];
+
+/** The same table without a second column for the name ({@link isRowName}).
+ *  What its rows and views say of that one is of the name. */
+export function withRowName<Table extends AskedTable<unknown>>(
+  table: Table,
+): Table {
+  const [only, ...more] = table.columns.filter(isRowName);
+  // With more of them, each is something else.
+  if (!only || more.length > 0) return table;
+  const isName = (text: unknown) =>
+    typeof text === 'string' &&
+    text.trim().toLowerCase() === only.name.trim().toLowerCase();
+
+  // A row that has both: then it is a column of its own.
+  if (
+    !/^name$/i.test(only.name.trim()) &&
+    table.rows?.some(row => 'name' in row && Object.keys(row).some(isName))
+  )
+    return table;
+
+  const inView = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(inView)
+      : typeof value === 'object' && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, each]) => [
+              key,
+              NO_COLUMN.includes(key) ? each : inView(each),
+            ]),
+          )
+        : isName(value)
+          ? 'name'
+          : value;
+
+  return {
+    ...table,
+    columns: table.columns.filter(column => column !== only),
+    ...(table.rows && {
+      rows: table.rows.map(row =>
+        Object.fromEntries(
+          Object.entries(row).map(([key, each]) => [
+            isName(key) ? 'name' : key,
+            each,
+          ]),
+        ),
+      ),
+    }),
+    ...(table.views && { views: table.views.map(inView) }),
+  };
+}
+
+/**
+ * The columns with the class that each relation links to as a subject. Also for
+ * a model that gave the table instead. Throws when there is no such class: the
+ * column would offer no rows at all, and nothing says why.
+ */
+export async function withTargets<Column extends AskedColumn>(
+  store: Store,
+  columns: Column[],
+): Promise<Column[]> {
+  return Promise.all(
+    columns.map(async column => {
+      if (column.type !== 'relation' || !column.targetClass) return column;
+      const subject = expandSubject(column.targetClass);
+      // Of a shared ontology, which need not be reachable now.
+      if (/^https?:/.test(subject)) return { ...column, targetClass: subject };
+
+      const target = /^(atomic|did):/.test(subject)
+        ? await store.getResource(subject)
+        : undefined;
+      const ofTable = target?.get(core.properties.classtype);
+      if (typeof ofTable === 'string')
+        return { ...column, targetClass: ofTable };
+
+      if (!target || target.error || !target.hasClasses(core.classes.class))
+        throw new Error(
+          `"${column.targetClass}", the targetClass of column "${column.name}", is not a class. Give the \`class\` that create_table returned for the table it links to. Is that table not there yet? Make it first.`,
+        );
+
+      return { ...column, targetClass: subject };
+    }),
+  );
 }

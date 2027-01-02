@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.7"
+version = "0.42.8"
 dependencies = [
  "anyhow",
  "argon2",
@@ -360,6 +360,10 @@ dependencies = [
  "jaq-std",
  "js-sys",
  "loro",
+ "loro-common",
+ "loro-delta",
+ "loro-internal",
+ "loro-kv-store",
  "md-5 0.10.6",
  "miniz_oxide",
  "pkarr",

@@ -25,6 +25,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:atomic_chat/atomic_chat.dart' show BackgroundState;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show
         VaultBackup,
@@ -38,6 +39,8 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
     show privateDriveSubject;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show DriveSyncState, DriveSyncStatus;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -183,6 +186,63 @@ class VaultBackupHost {
 
   static Future<String> _classes(String subject) => AtomicClient.getProperty(
       subject, 'https://atomicdata.dev/properties/isA');
+
+  /// The drives, as [AtomicClient.driveKey] names them, that were up to date in
+  /// Cloud Vault after the last pass, and when that backup was made. A pass that
+  /// is going on changes nothing.
+  final _upToDate = <String, DateTime?>{};
+
+  void _backupChanged(VaultBackupStatus status) {
+    final drives = {
+      for (final MapEntry(:key, :value) in status.drives.entries)
+        AtomicClient.driveKey(key): value,
+    };
+    _upToDate.removeWhere((name, _) => !drives.containsKey(name));
+    drives.forEach((name, of) {
+      if (of.state == VaultBackupState.busy) return;
+      // With a message, what other devices sent could not (all) be read.
+      if (of.state == VaultBackupState.backedUp && of.message == null) {
+        _upToDate[name] = of.at;
+      } else {
+        _upToDate.remove(name);
+      }
+    });
+  }
+
+  /// Whether the error of [state] is no problem: only the person's other devices
+  /// could not be reached, and Cloud Vault keeps [drive], the one in use, up to
+  /// date.
+  bool makesUpFor(BackgroundState state, String? drive) =>
+      state.devicesOnly &&
+      drive != null &&
+      _upToDate.containsKey(AtomicClient.driveKey(drive));
+
+  /// [state] as the app shows it: without an error that is no problem, and with
+  /// the backup for each drive that only could not reach other devices.
+  BackgroundState shown(BackgroundState state, String? drive) {
+    final error = !makesUpFor(state, drive);
+    final drives = [for (final s in state.drives) _orBackup(s)];
+    return error && listEquals(drives, state.drives)
+        ? state
+        : state.adjusted(error: error, drives: drives);
+  }
+
+  DriveSyncStatus _orBackup(DriveSyncStatus s) {
+    final name = AtomicClient.driveKey(s.drive);
+    // After any other failure the other side may have what is not here, such as
+    // a server with changes made on the web.
+    if (s.state != DriveSyncState.unreachable ||
+        !s.devicesOnly ||
+        !_upToDate.containsKey(name)) {
+      return s;
+    }
+    return DriveSyncStatus(
+      drive: s.drive,
+      state: DriveSyncState.done,
+      otherSide: 'Cloud Vault',
+      lastOkMs: _upToDate[name]?.millisecondsSinceEpoch,
+    );
+  }
 
   String? _runsAs;
   Timer? _soon;
@@ -405,6 +465,7 @@ class VaultBackupHost {
     final service = await _open(agent.secret, _maySendFiles);
     _runsAs = agent.subject;
     _watching = service.watch.listen((status) {
+      _backupChanged(status);
       if (status.state == VaultBackupState.signedOut) unawaited(_renew());
     });
     AccountStore.sessionChanges.addListener(_sessionChanged);
@@ -422,6 +483,7 @@ class VaultBackupHost {
     _service.value = null;
     unawaited(_watching?.cancel());
     _watching = null;
+    _upToDate.clear();
     await service.dispose();
   }
 

@@ -5,6 +5,7 @@
 // records URLs by itself (navigation, fetch and XHR breadcrumbs, the page URL
 // of an event), so every report passes through here on its way out.
 import type { Breadcrumb, BrowserOptions, Event } from '@sentry/react';
+import { isFeedbackEvent } from './feedback';
 
 export const REDACTED = '[redacted]';
 
@@ -122,7 +123,10 @@ export const scrubbingOptions: Required<
     'beforeBreadcrumb' | 'beforeSend' | 'beforeSendTransaction'
   >
 > = {
-  beforeBreadcrumb: breadcrumb => scrubBreadcrumb(breadcrumb),
+  // The SDK leaves a breadcrumb with the message of every event it sends. What a
+  // person wrote as feedback must not travel along with later error reports.
+  beforeBreadcrumb: (breadcrumb, hint) =>
+    isFeedbackEvent(hint?.event) ? null : scrubBreadcrumb(breadcrumb),
   beforeSend: event => scrubEvent(event),
   // Tracing is off (`tracesSampleRate: 0`); should it be turned on, span and
   // transaction names and their URL attributes take the same route.

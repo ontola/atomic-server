@@ -616,8 +616,9 @@ function stepTaker(settle, wait) {
     return note;
   }
 
-  function typeInto(text, into) {
-    const { element, name, note } = findField(into);
+  async function typeInto(text, into) {
+    const { element: found, name, note } = findField(into);
+    let element = found;
     if (element.matches(':disabled') || element.readOnly)
       throw new Missing(`the field "${name}" is there, but it is disabled`);
     if (field?.element !== element) leaveField();
@@ -634,6 +635,20 @@ function stepTaker(settle, wait) {
     if (element.type === 'file')
       throw new Cannot('this check has no files to choose', true);
 
+    const redrawn = await typeFirst(element, text);
+
+    // Drawn again. A good app puts the cursor back in the new one.
+    if (!element.isConnected) {
+      const cursor = document.activeElement;
+      const again = cursor?.matches(FIELDS)
+        ? { element: cursor }
+        : pick(into ?? name, fields());
+      if (!again) return [note, redrawn].filter(Boolean).join('; ');
+      element = again.element;
+      field = { element, name };
+      focusEvents(element, 'focus');
+    }
+
     if (element.tagName === 'SELECT') choose(element, text);
     else if (element.isContentEditable) element.textContent = text;
     else {
@@ -645,6 +660,13 @@ function stepTaker(settle, wait) {
         );
     }
 
+    typed(element, text);
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+
+    return [note, redrawn].filter(Boolean).join('; ') || undefined;
+  }
+
+  function typed(element, text) {
     element.dispatchEvent(
       new InputEvent('input', {
         bubbles: true,
@@ -653,9 +675,31 @@ function stepTaker(settle, wait) {
       }),
     );
     element.dispatchEvent(keyEvent('keyup', text.slice(-1)));
-    element.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
-    return note;
+  /** The first character by itself, as a person types it. Says so when the
+   *  field does not outlive that. The rest goes in at once. */
+  async function typeFirst(element, text) {
+    const takesKeys =
+      element.tagName === 'TEXTAREA' ||
+      /^(text|search|number|tel|url|email|password)$/.test(element.type);
+    if (!takesKeys || text.length < 2) return undefined;
+    const before = element.value;
+    element.value = text[0];
+
+    // No number yet, such as the minus of -5.
+    if (!element.value) {
+      element.value = before;
+
+      return undefined;
+    }
+
+    typed(element, text[0]);
+    await settle();
+    if (element.isConnected || document.activeElement?.matches(FIELDS))
+      return undefined;
+
+    return 'the app takes this field away at the first character, so a person can type ONE character and then has to click it again. Draw again on `change`, or only what is around the field';
   }
 
   /** An option, in the only list that has it. A list can be made of buttons. */
@@ -780,9 +824,9 @@ function stepTaker(settle, wait) {
         step.press !== undefined
           ? press(step.press)
           : step.select !== undefined
-            ? selectOption(step.select)
+            ? await selectOption(step.select)
             : step.type !== undefined
-              ? typeInto(step.type, step.into)
+              ? await typeInto(step.type, step.into)
               : step.key !== undefined
                 ? pressKey(step.key)
                 : step.drag !== undefined
@@ -822,12 +866,12 @@ const optionOf = (select, text) =>
 function choose(select, text) {
   const options = [...select.options];
   const option = optionOf(select, text);
+  const names = options.map(each => clean(each.text)).filter(Boolean);
   if (!option)
     throw new Cannot(
-      `there is no option "${text}" in that list. ${listed(
-        'It has',
-        options.map(each => clean(each.text)),
-      )}`,
+      names.length > 0
+        ? `there is no option "${text}" in that list. ${listed('It has', names)}`
+        : `there is no option "${text}" in that list: it has nothing to choose from. Should it have the rows of a table? Then look whether those rows are there by now, whether the app reads them from that table, and whether it draws the list again after one was added`,
     );
   if (select.multiple) option.selected = true;
   else select.value = option.value;
@@ -917,7 +961,7 @@ function pick(wanted, named) {
           ...found[n - 1],
           note:
             found.length > 1 && nth === '1'
-              ? `the first of ${found.length} with this label`
+              ? `the first of ${found.length} with this label; "${label} (2)" is the second`
               : undefined,
         };
 
@@ -1041,8 +1085,17 @@ function findField(into) {
     `${into === undefined ? 'say with `into` which field' : `there is no field "${into}"`}. ${listed(
       'The fields:',
       all.map(each => each.label),
-    )}`,
+    )}${into === undefined ? '' : `. ${notOpenYet()}`}`,
   );
+}
+
+/** A model types into a form before it opens it. */
+function notOpenYet() {
+  const buttons = [...within().querySelectorAll(BUTTONS)]
+    .filter(each => isShown(each) && isUsable(each))
+    .map(labelOf);
+
+  return `Does a button open the form it is in? Press that first. ${listed('The buttons:', buttons)}`;
 }
 
 function textWithoutFields(label) {

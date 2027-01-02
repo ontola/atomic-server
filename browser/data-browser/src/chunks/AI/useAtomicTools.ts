@@ -31,6 +31,8 @@ import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { FailedTries } from './failedTries';
 import { LastPass } from '@chunks/AppPage/lastPass';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
+import { declaredTwice } from '@chunks/AppPage/declaredTwice';
+import { silentCatches } from '@chunks/AppPage/silentCatch';
 import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
@@ -103,7 +105,13 @@ import pluginGuide from './skills/plugins/SKILL.md?raw';
 import { codeContext } from './codeMode';
 import { deleteForAssistant, mayRemoveForGood } from './deleteForAssistant';
 import { MadeInChat } from './madeInChat';
-import { columnsForModel, isRowName, placeTable } from './placeTable';
+import {
+  columnsForModel,
+  isRowName,
+  placeTable,
+  withRowName,
+  withTargets,
+} from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
 export const TOOL_NAMES = {
@@ -185,6 +193,18 @@ const PLUGIN_GUIDE = pluginGuide.replace(/^# .*\n+/, '').trim();
 
 const PARENT_OF_TABLE =
   'Subject of the app, folder or drive to create it in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, else to the drive.';
+
+/** A list that a smaller model may send as the JSON of it. */
+const listOf = <T extends z.ZodType>(item: T) =>
+  z.preprocess(given => {
+    if (typeof given !== 'string') return given;
+
+    try {
+      return JSON.parse(given) as unknown;
+    } catch {
+      return given;
+    }
+  }, z.array(item));
 
 /** One column of a table, in the compact vocabulary `create_table` uses. */
 const columnSchema = z.object({
@@ -641,7 +661,23 @@ export function useAtomicMCPTools({
 
     if (report.ran === 'ok') announceCheckedApp(app);
 
-    return report;
+    const { source } = await describeApp(store, drive, app);
+    const twice = declaredTwice(source ?? '');
+    const silent = silentCatches(source ?? '');
+
+    return {
+      ...report,
+      ...(twice.length > 0
+        ? {
+            declaredTwice: `The code has more than one \`function ${twice.join('`, `function ')}\` in the same place. Only the last one runs, without an error. Remove the others.`,
+          }
+        : {}),
+      ...(silent.length > 0
+        ? {
+            silentCatch: `On line ${silent.join(', ')} the code catches the error of a write and does nothing with it, so nobody hears that nothing was saved. Show it: \`store.ui.toast(e.message, { kind: 'error' })\`.`,
+          }
+        : {}),
+    };
   };
 
   /** Rows in a table while the assistant is making an app may be there to try
@@ -1003,6 +1039,10 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               if (existing.byName[column.name.toLowerCase()]) {
                 return `Error adding columns: Error: The table already has a column called "${column.name}".`;
               }
+
+              if (isRowName(column)) {
+                return `Error adding columns: Error: Every row has a name already, \`name\`. Use that instead of "${column.name}", or call the column what it is the name of, like "Customer". Nothing was added.`;
+              }
             }
 
             const views = viewRefs
@@ -1014,12 +1054,12 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             const result = await addTableColumns(store, {
               table,
               tableClass,
-              columns,
+              columns: await withTargets(store, columns),
               views,
             });
 
             return shortenRefsDeep({
-              ...columnsForModel(result),
+              ...columnsForModel(result, columns),
             });
           } catch (err) {
             return `Error adding columns: ${err}`;
@@ -1307,11 +1347,16 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               keyProblem = (e as Error).message;
             }
 
-            const fields = await addTableColumns(store, {
-              table: await store.getResource(created.data),
-              tableClass: await store.getResource(created.rowClass),
-              columns: (columns ?? []).filter(column => !isRowName(column)),
-            }).then(
+            const addColumns = async () =>
+              addTableColumns(store, {
+                table: await store.getResource(created.data),
+                tableClass: await store.getResource(created.rowClass),
+                columns: await withTargets(
+                  store,
+                  (columns ?? []).filter(column => !isRowName(column)),
+                ),
+              });
+            const fields = await addColumns().then(
               added => columnsForModel(added, columns),
               e => ({
                 // The app is there, so what failed is a thing to repair.
@@ -1359,8 +1404,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             .describe(
               'The complete module, exporting `view({root, store})`. Not together with `edits`.',
             ),
-          edits: z
-            .array(z.object({ old: z.string(), new: z.string() }))
+          edits: listOf(z.object({ old: z.string(), new: z.string() }))
             .optional()
             .describe(
               'Replacements in the current source, applied in order, all or none. `old` is copied exactly and occurs once.',
@@ -1416,40 +1460,38 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
           'Use an app as a person would, without the user\'s data or rows of an earlier try. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app.'),
-          steps: z
-            .array(
-              // Loose: `appTrySteps.js` knows what a model means with "click".
-              z.looseObject({
-                press: z
-                  .string()
-                  .optional()
-                  .describe('Label of a button; "Save (2)" is the second.'),
-                type: z.coerce.string().optional(),
-                // With `"type": "text"`: a model means the kind of field.
-                text: z.coerce.string().optional(),
-                into: z
-                  .string()
-                  .optional()
-                  .describe('With `type`: label of the field.'),
-                key: z.string().optional().describe('Like "Enter" or "a".'),
-                drag: z
-                  .string()
-                  .optional()
-                  .describe('What to drag; "canvas" for a stroke on it.'),
-                to: z.string().optional().describe('With `drag`: onto what.'),
-                wait: z.coerce
-                  .number()
-                  .min(0)
-                  .optional()
-                  .describe('Seconds to skip, for a timer.'),
-                see: z.coerce
-                  .string()
-                  .optional()
-                  .describe('Text that must be there.'),
-                reopen: z.boolean().optional().describe('Open it again.'),
-              }),
-            )
-            .describe('In order, one action each, at most 40.'),
+          steps: listOf(
+            // Loose: `appTrySteps.js` knows what a model means with "click".
+            z.looseObject({
+              press: z
+                .string()
+                .optional()
+                .describe('Label of a button; "Save (2)" is the second.'),
+              type: z.coerce.string().optional(),
+              // With `"type": "text"`: a model means the kind of field.
+              text: z.coerce.string().optional(),
+              into: z
+                .string()
+                .optional()
+                .describe('With `type`: label of the field.'),
+              key: z.string().optional().describe('Like "Enter" or "a".'),
+              drag: z
+                .string()
+                .optional()
+                .describe('What to drag; "canvas" for a stroke on it.'),
+              to: z.string().optional().describe('With `drag`: onto what.'),
+              wait: z.coerce
+                .number()
+                .min(0)
+                .optional()
+                .describe('Seconds to skip, for a timer.'),
+              see: z.coerce
+                .string()
+                .optional()
+                .describe('Text that must be there.'),
+              reopen: z.boolean().optional().describe('Open it again.'),
+            }),
+          ).describe('In order, one action each, at most 40.'),
         }),
         execute: async ({ app: reference, steps }, { abortSignal }) => {
           try {
@@ -1468,7 +1510,10 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               failedTries.passed(app);
               const notSeen = lastPass.note(app);
 
-              return { ...report, ...(notSeen ? { notSeen } : {}) };
+              return {
+                ...report,
+                ...(notSeen ? { notSeen } : {}),
+              };
             }
 
             if (report.tried !== 'failed') return { ...report };
@@ -2035,8 +2080,10 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             },
           },
         ),
-        execute: async ({ name, parent, columns, views, rows }) => {
+        execute: async ({ name, parent, ...given }) => {
           try {
+            const { columns: asked, views, rows } = withRowName(given);
+            const columns = await withTargets(store, asked);
             const { built: result, ...placed } = await newTable(
               name,
               parent,
@@ -2064,7 +2111,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             return shortenRefsDeep({
               ...placed,
               class: result.classSubject,
-              ...columnsForModel(result),
+              ...columnsForModel(result, given.columns),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),

@@ -111,6 +111,9 @@ pub struct Status {
     /// Only for [`State::NotTaken`]: connecting to that device yourself gets
     /// the changes.
     pub connect_to_get: bool,
+    /// Only for [`State::Unreachable`]: nothing but the person's other devices
+    /// could not be reached, never a server and never one that stopped halfway.
+    pub devices_only: bool,
 }
 
 impl Status {
@@ -127,6 +130,7 @@ impl Status {
             last_ok_ms: None,
             retrying: false,
             connect_to_get: false,
+            devices_only: false,
         }
     }
 }
@@ -416,6 +420,7 @@ fn status(drive: &Drive, now: i64, known: impl Fn(&Party) -> Known) -> Option<St
         last_ok_ms,
         retrying: false,
         connect_to_get: false,
+        devices_only: false,
     };
     let stalled = |r: &&Active| now - r.touched > STALLED_MS;
 
@@ -464,18 +469,25 @@ fn status(drive: &Drive, now: i64, known: impl Fn(&Party) -> Known) -> Option<St
             failures.insert(run.party.clone(), failure);
         }
     }
-    // A device with a name says more than one that only announced itself.
-    let failed = failures
-        .iter()
-        .max_by_key(|(party, f)| (f.name.is_some() || known(party).name.is_some(), f.at));
+    // A server first: other people's changes may wait there. A device with a
+    // name says more than one that only announced itself.
+    let failed = failures.iter().max_by_key(|(party, f)| {
+        let named = f.name.is_some() || known(party).name.is_some();
+        (party.kind == Kind::Server, named, f.at)
+    });
     if let Some((party, failure)) = failed {
         let state = if failure.connected {
             State::Stopped
         } else {
             State::Unreachable
         };
+        // Of all of them, not only the one that is told.
+        let devices_only = failures
+            .iter()
+            .all(|(party, f)| party.kind == Kind::Device && !f.connected);
         return Some(Status {
             retrying: failure.retrying,
+            devices_only,
             ..base(state, party, &failure.name)
         });
     }
@@ -961,6 +973,42 @@ mod tests {
         }
         let s = r.snapshot(10, &know(&mac, false, "MacBook")).pop().unwrap();
         assert_eq!((s.party, s.name.as_deref()), (Some(mac), Some("MacBook")));
+    }
+
+    #[test]
+    fn devices_only_counts_every_side_that_failed() {
+        let (mac, old) = (Party::device("mac"), Party::device("old"));
+        let server = Party::server("https://a.example");
+        // Each side, whether it connected, and whether its attempt ended.
+        let seen = |sides: &[(&Party, bool, bool)]| {
+            let mut r = Registry::default();
+            for (party, connected, ended) in sides {
+                let id = r.begin(DRIVE, (*party).clone(), 0);
+                r.run(id).unwrap().connected = *connected;
+                if *ended {
+                    r.end(id, false, 1);
+                }
+            }
+            let known = know(&mac, false, "MacBook");
+            let s = r.snapshot(STALLED_MS + 1, &known).pop().unwrap();
+            (s.state, s.party.unwrap(), s.devices_only)
+        };
+        let away = |party: &Party, only| (State::Unreachable, party.clone(), only);
+
+        assert_eq!(seen(&[(&mac, false, true)]), away(&mac, true));
+        assert_eq!(seen(&[(&mac, false, false)]), away(&mac, true), "stalled");
+        let both = [(&mac, false, true), (&old, false, true)];
+        assert_eq!(seen(&both), away(&mac, true));
+        assert_eq!(seen(&[(&server, false, true)]), away(&server, false));
+        for ended in [true, false] {
+            // The server is the one that is told, although the device has a name.
+            let with_server = [(&server, false, ended), (&mac, false, true)];
+            assert_eq!(seen(&with_server), away(&server, false));
+            let with_stopped = [(&mac, false, true), (&old, true, ended)];
+            assert_eq!(seen(&with_stopped), away(&mac, false));
+        }
+        let (state, _, only) = seen(&[(&mac, true, true)]);
+        assert_eq!((state, only), (State::Stopped, false));
     }
 
     #[test]

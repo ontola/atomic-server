@@ -130,10 +130,10 @@ export default function ReportAIChatDialog({
             <p>
               Pressing Send report shares the reviewed chat text, error
               messages, and your optional description and email with the Atomic
-              team through Sentry. Attachments, tool payloads, and reasoning are
-              excluded. Technical details about your setup (app version, server
-              address and status) are attached. Remove private information
-              before sending.
+              team. Attachments, tool payloads, and reasoning are excluded.
+              Technical details about your setup (app version, server address
+              and status) are attached. Remove private information before
+              sending.
             </p>
             {loading ? (
               <p role='status'>Preparing chat transcript…</p>

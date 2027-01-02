@@ -151,6 +151,9 @@ pub struct BackgroundActivity {
     pub by_kind: std::collections::HashMap<String, u32>,
     /// The last background failure, cleared by the next success.
     pub last_error: Option<String>,
+    /// That failure is only about reaching the person's other devices, never
+    /// about edits that can't be sent.
+    pub devices_only: bool,
     /// Unix ms of the last success.
     pub last_ok_ms: Option<i64>,
     /// How each drive stands that syncs, synced since the app started, or is
@@ -178,6 +181,9 @@ pub struct DriveSyncStatus {
     pub retrying: bool,
     /// With `not_taken`: connecting to that device yourself gets its changes.
     pub connect_to_get: bool,
+    /// With `unreachable`: nothing but the person's other devices could not be
+    /// reached, never a server and never one that stopped halfway.
+    pub devices_only: bool,
 }
 
 fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
@@ -234,6 +240,7 @@ fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
             last_ok_ms: s.last_ok_ms,
             retrying: s.retrying,
             connect_to_get: s.connect_to_get,
+            devices_only: s.devices_only,
         })
         .collect()
 }
@@ -245,6 +252,7 @@ pub fn background_activity() -> BackgroundActivity {
         total: s.total,
         by_kind: s.by_kind.into_iter().collect(),
         last_error: s.last_error,
+        devices_only: s.devices_only,
         last_ok_ms: s.last_ok_ms,
         drives: drive_sync_statuses(),
     }

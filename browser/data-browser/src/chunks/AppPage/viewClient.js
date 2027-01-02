@@ -657,11 +657,21 @@ function notAProperty(property, verb) {
   return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
 }
 
-function refuseUnknown(propVals) {
-  for (const property of Object.keys(propVals ?? {})) {
-    const mistake = notAProperty(property, 'set');
-    if (mistake) throw refusal('a write', mistake);
-  }
+/** `name` is the one column that every row has, so it needs no looking up. */
+const meant = property =>
+  property === 'name' ? `${PROPERTIES}name` : property;
+
+/** The values to write by property. Refuses what is no property. */
+function knownVals(propVals) {
+  return Object.fromEntries(
+    Object.entries(propVals ?? {}).map(([given, value]) => {
+      const property = meant(given);
+      const mistake = notAProperty(property, 'set');
+      if (mistake) throw refusal('a write', mistake);
+
+      return [property, value];
+    }),
+  );
 }
 
 /**
@@ -694,6 +704,10 @@ function rowClassOf(table) {
   const rowClass = rowClasses.get(table);
   if (rowClass) return rowClass;
 
+  return noTable();
+}
+
+function noTable() {
   throw refusal(
     'store.getRows',
     'store.getRows takes `{ table, rowClass }`, two subjects, as store.getData() has them: `store.getRows(await store.getData())`, or one of its `tables`.',
@@ -716,6 +730,17 @@ async function noteRowAsTable(table, rowClass) {
     `store.getRows: ${table} is a row, not a table, and there are no rows under it. The table it is in is ${parent}.`,
   );
 }
+
+/** For a row that would be empty, next to its buttons. */
+function noteNothingDrawn() {
+  const message =
+    'store.ui.list: `render` returned nothing, so the row shows its name and values. Return what to show: an element, a text or a list of those.';
+  if (logged.has(message)) return;
+  logged.add(message);
+  console.error(message);
+}
+
+const isThere = each => each !== undefined && each !== null;
 
 /** What a new resource is. In a table without saying so it is a row of it: as
  *  anything else no list of rows would ever have it. */
@@ -780,7 +805,8 @@ function makeResource(subject, propVals, title = subject) {
     get props() {
       return { ...props };
     },
-    get(property) {
+    get(given) {
+      const property = meant(given);
       const mistake = notAProperty(property, 'read');
       // An app in use goes on without a column that someone deleted. In a
       // check it is a mistake that nothing on the screen would show.
@@ -796,9 +822,9 @@ function makeResource(subject, propVals, title = subject) {
     },
     /** The value of a column as a person reads it: the name of an option or of
      *  a linked row, a date or a number in their language. `''` for none. */
-    text: property => textOf(resource.get(property), property),
-    set(property, value) {
-      refuseUnknown({ [property]: value });
+    text: property => textOf(resource.get(property), meant(property)),
+    set(given, value) {
+      const [[property]] = Object.entries(knownVals({ [given]: value }));
       props[property] = fit(property, value);
       changed.add(property);
       removed.delete(property);
@@ -806,7 +832,8 @@ function makeResource(subject, propVals, title = subject) {
 
       return this;
     },
-    remove(property) {
+    remove(given) {
+      const property = meant(given);
       delete props[property];
       changed.delete(property);
       removed.add(property);
@@ -1145,7 +1172,7 @@ async function showRows({
 } = {}) {
   if (!(root instanceof Element))
     throw new Error('store.ui.list needs `root`, the element to draw it in.');
-  refuseUnknown(propVals);
+  propVals = knownVals(propVals);
   for (const [property, value] of Object.entries(propVals))
     refuseUndefined('store.ui.list', { property, value });
   if (!table) ({ table, rowClass } = await store.getData());
@@ -1206,11 +1233,14 @@ async function showRows({
   };
 
   const drawRow = async row => {
-    const content = render ? await render(row) : nameAndValues(row, columns);
+    const drawn = render ? [await render(row)].flat(2) : [];
+    const isEmpty = drawn.every(each => each === undefined || each === null);
+    if (render && isEmpty) noteNothingDrawn();
+    const content = isEmpty ? nameAndValues(row, columns) : drawn;
     const item = element(
       'li',
       '',
-      element('div', 'atomic-list-row', ...[content ?? []].flat()),
+      element('div', 'atomic-list-row', ...content.filter(isThere)),
       iconButton(1, row, PENCIL, async () => {
         if (await store.ui.form({ subject: row.subject })) await refresh();
       }),
@@ -1643,8 +1673,12 @@ export const store = {
   /** Every row of a table, given as `getData()` names it, without its views. */
   async getRows(of) {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
-    const table = subjectOf(of?.table ?? of);
-    const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
+    const givenClass = subjectOf(of?.rowClass);
+    const table =
+      givenClass && !of.table
+        ? ((await tableOf(givenClass)) ?? noTable())
+        : subjectOf(of?.table ?? of);
+    const rowClass = givenClass ?? rowClassOf(table);
     const isNew = !rowClasses.has(table);
     if (isNew) rowClasses.set(table, rowClass);
     const rows = [];
@@ -1674,7 +1708,7 @@ export const store = {
    * `getData()` is a row of it: it gets the class of those.
    */
   async newResource({ parent: given, isA: classes, propVals = {} } = {}) {
-    refuseUnknown(propVals);
+    propVals = knownVals(propVals);
     const parent = subjectOf(given);
     const isA = classesOfNew(parent, classes);
     await learn(isA);
@@ -1697,10 +1731,11 @@ export const store = {
    * ones before it. Resolves to `{ subjects }`, the new subjects by `localId`.
    */
   async apply(intents) {
-    for (const intent of Array.isArray(intents) ? intents : [])
-      refuseUnknown(intent?.set);
     if (!Array.isArray(intents)) return send('apply', { intents });
-    intents = intents.map((intent, nth) => {
+    intents = intents.map((given, nth) => {
+      const intent = given?.set
+        ? { ...given, set: knownVals(given.set) }
+        : given;
       if (intent?.op !== 'create') return intent;
       const parent = subjectOf(intent.parent);
 

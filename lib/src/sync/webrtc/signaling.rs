@@ -144,12 +144,6 @@ impl Room {
     ) -> Result<(), String> {
         const GONE: &str = "Discovery unavailable";
         crate::client::install_default_crypto_provider();
-        #[cfg(target_os = "android")]
-        let tls = Some(tokio_tungstenite::Connector::Rustls(
-            crate::client::tls::client_config(),
-        ));
-        #[cfg(not(target_os = "android"))]
-        let tls = None;
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE))
             .max_frame_size(Some(MAX_MESSAGE));
@@ -157,7 +151,7 @@ impl Room {
             self.url.as_str(),
             Some(config),
             false,
-            tls,
+            crate::client::tls::ws_connector(),
         );
         let mut socket = match tokio::time::timeout(CONNECT, connecting).await {
             Ok(Ok((socket, _))) => socket,

@@ -185,7 +185,7 @@ it('presses by label, also what is no button, and the second one of a name', asy
   const { take } = driver();
 
   expect(await take({ press: 'opslaan' })).toMatchObject({
-    note: 'the first of 2 with this label',
+    note: 'the first of 2 with this label; "opslaan (2)" is the second',
   });
   expect((await take({ press: 'Opslaan (2)' })).problem).toBeUndefined();
   expect((await take({ press: 'Tafel 1' })).problem).toBeUndefined();
@@ -240,7 +240,7 @@ it('types into a field by its label, placeholder or the text before it', async (
     );
   const { take } = driver();
   await take({ type: 'Oma', into: 'Naam' });
-  expect(heard).toEqual(['input Oma', 'change Oma']);
+  expect(heard).toEqual(['input O', 'input Oma', 'change Oma']);
   await take({ type: '12.5', into: 'Bedrag' });
   await take({ type: 'drinken', into: 'Soort' });
   const went = await take({ press: 'Betaald' });
@@ -253,8 +253,10 @@ it('types into a field by its label, placeholder or the text before it', async (
   expect((await take({ type: 'x', into: 'Soort' })).problem).toContain(
     'It has "Eten", "Drinken"',
   );
-  expect((await take({ type: 'x', into: 'Datum' })).problem).toBe(
-    'there is no field "Datum". The fields: "Naam", "Bedrag", "Soort", "Betaald"',
+  expect((await take({ type: 'x', into: 'Datum' })).problem).toEqual(
+    expect.stringContaining(
+      'there is no field "Datum". The fields: "Naam", "Bedrag", "Soort", "Betaald". Does a button open the form it is in? Press that first. The buttons:',
+    ),
   );
 });
 

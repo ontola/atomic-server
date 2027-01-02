@@ -16,7 +16,10 @@ export class LastPass {
 
   /** From its making on: an app from before is not half done. */
   public starts(app: string): void {
-    this.apps.set(app, { did: new Map(), told: '' });
+    this.apps.set(app, {
+      did: new Map(),
+      told: '',
+    });
   }
 
   public saw(app: string, seen: SeenRows[] = []): void {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -9,12 +10,18 @@ import 'package:http/testing.dart';
 void main() {
   test('an unreachable provider says whether it timed out or failed to connect',
       () {
+    final logged = <String?>[];
+    final print = debugPrint;
+    debugPrint = (message, {wrapWidth}) => logged.add(message);
+    addTearDown(() => debugPrint = print);
     expect(AtomicAccountClient.unreachable(TimeoutException('x')),
         'The account provider took too long to answer');
     expect(
         AtomicAccountClient.unreachable(
             const SocketException('https://p/?device_code=secret')),
-        'Could not reach the account provider (SocketException)');
+        'Could not reach the account provider');
+    // The kind is for the log; the exception's own text is nowhere.
+    expect(logged, ['Could not reach the account provider: SocketException']);
   });
 
   final fixture =

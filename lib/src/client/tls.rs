@@ -1,15 +1,14 @@
 //! Explicit TLS configuration for the WebSocket client.
 //!
-//! On Android, `tokio_tungstenite::connect_async` cannot build a working TLS
-//! config by itself: no default rustls `CryptoProvider` is installed and the
-//! platform verifier needs JNI initialisation. So the config is built here from
-//! an explicit ring provider and an explicit root store.
+//! On Android and iOS, `tokio_tungstenite::connect_async` cannot build a working
+//! TLS config by itself: it asks `rustls-native-certs` for the trust roots, which
+//! finds none there. So the config is built here from an explicit ring provider
+//! and an explicit root store.
 
-use std::sync::Arc;
-#[cfg(target_os = "android")]
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rustls::{ClientConfig, RootCertStore};
+use tokio_tungstenite::Connector;
 
 /// See [`super::install_default_crypto_provider`].
 pub(crate) fn install_default_provider() {
@@ -25,8 +24,8 @@ pub(crate) fn install_default_provider() {
 /// Trust roots: the bundled Mozilla set, plus the system's CA certificates on
 /// Android. The bundled set is always added, so an empty or unreadable system
 /// store still yields a working client. Unparsable system certificates are
-/// skipped.
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+/// skipped. iOS gives apps no list of its roots, so a certificate authority
+/// that someone installed on an iPhone is not trusted here.
 pub(crate) fn root_store() -> RootCertStore {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -39,7 +38,6 @@ pub(crate) fn root_store() -> RootCertStore {
 
 /// A client config using the ring provider explicitly (never the process
 /// default) and [`root_store`].
-#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 #[allow(deprecated)] // ring provider, see install_default above
 pub(crate) fn build_client_config() -> Result<ClientConfig, rustls::Error> {
     Ok(
@@ -50,9 +48,14 @@ pub(crate) fn build_client_config() -> Result<ClientConfig, rustls::Error> {
     )
 }
 
+/// How a WebSocket connects over TLS: with our own config on a phone, and with
+/// what `tokio_tungstenite` builds from the system's roots elsewhere (`None`).
+pub(crate) fn ws_connector() -> Option<Connector> {
+    cfg!(any(target_os = "android", target_os = "ios")).then(|| Connector::Rustls(client_config()))
+}
+
 /// The shared, lazily built client config.
-#[cfg(target_os = "android")]
-pub(crate) fn client_config() -> Arc<ClientConfig> {
+fn client_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {

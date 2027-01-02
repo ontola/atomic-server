@@ -500,6 +500,10 @@ describe('AppTry', () => {
       { click: 'New' },
       { select: 'Soup', into: 'Kind' },
       { type: 'text', text: 'Oma' },
+      { type: 'select', into: 'Kind', value: 'Fish' },
+      { type: 'select', into: 'Search' },
+      { select: { label: 'Kind', value: 'Rice' } },
+      { type: 'select', into: 'Kind', to: 'Nuts' },
       { reopen: false },
       { reload: true },
       { text: 'Oma' },
@@ -516,13 +520,27 @@ describe('AppTry', () => {
         { press: 'New' },
         { type: 'Soup', into: 'Kind' },
         { type: 'Oma' },
+        { type: 'Fish', into: 'Kind' },
+        { type: 'select', into: 'Search' },
+        { type: 'Rice', into: 'Kind' },
+        { type: 'Nuts', into: 'Kind' },
       ]),
     );
-    expect(report.steps.slice(3)).toEqual([
-      '4. nothing: it says nothing to do, so it was skipped',
-      '5. reopen: done',
-      '6. see "Oma": there',
+    expect(report.steps.slice(7)).toEqual([
+      '8. nothing: it says nothing to do, so it was skipped',
+      '9. reopen: done',
+      '10. see "Oma": there',
     ]);
+  });
+
+  it.each([
+    ['.app { color: red; }\nbutton:hover { border: 0 } Save', 'failed'],
+    ['Use { name: value } or {a: 1} in a template', 'ok'],
+  ])('says when it shows its stylesheet as text: %s', async (text, tried) => {
+    const report = await trying([{ press: 'Save' }], () => ({ text })).run;
+
+    expect(report.tried).toBe(tried);
+    expect('showsStyles' in report).toBe(tried === 'failed');
   });
 });
 

@@ -5,12 +5,10 @@ import UserNotifications
 import workmanager_apple
 
 @UIApplicationMain
-@objc class AppDelegate: FlutterAppDelegate {
-  /// The Universal Link the app was opened with, until Dart asks for it.
-  private var initialLink: String?
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var linkChannel: FlutterMethodChannel?
   private var liveAudio: LiveAudio?
-  private let networkMonitor = NWPathMonitor()
+  private var networkMonitor: NWPathMonitor?
   /// Mobile data, a hotspot or Low Data Mode. Nil until iOS told.
   private var metered: Bool?
 
@@ -18,7 +16,6 @@ import workmanager_apple
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
     // Taps on a notification (lib/atomic/notifications.dart).
     UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     // Background sync (lib/atomic/background_sync.dart): the plugins the
@@ -30,70 +27,83 @@ import workmanager_apple
     }
     WorkmanagerPlugin.registerPeriodicTask(
       withIdentifier: "io.ontola.atomic.background-sync", earliestBeginInSeconds: NSNumber(value: 15 * 60))
-    // iOS can launch the app in the background, for its refresh task: `main`
-    // runs then too, and is not a start to time (lib/atomic/startup_timings.dart).
-    let inFront = application.applicationState != .background
-    if let controller = window?.rootViewController as? FlutterViewController {
-      FlutterMethodChannel(
-        name: "app.atomicdata.app/startup", binaryMessenger: controller.binaryMessenger
-      ).setMethodCallHandler { call, result in
-        if call.method == "coldStart" {
-          result(inFront)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-      // Same channel as Android's MainActivity: Dart's `_handleDeepLink`.
-      let channel = FlutterMethodChannel(
-        name: "app.atomicdata.app/deeplink", binaryMessenger: controller.binaryMessenger)
-      channel.setMethodCallHandler { [weak self] call, result in
-        if call.method == "getInitialLink" {
-          result(self?.initialLink)
-          self?.initialLink = nil
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-      linkChannel = channel
-      liveAudio = LiveAudio(messenger: controller.binaryMessenger)
-      // As in Android's MainActivity (lib/atomic/network_meter.dart).
-      let network = FlutterMethodChannel(
-        name: "app.atomicdata.app/network", binaryMessenger: controller.binaryMessenger)
-      network.setMethodCallHandler { [weak self] call, result in
-        if call.method == "isMetered" {
-          result(self?.metered)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-      networkMonitor.pathUpdateHandler = { [weak self] path in
-        let now = path.status == .satisfied ? path.isExpensive || path.isConstrained : nil
-        guard let self = self, now != self.metered else { return }
-        self.metered = now
-        network.invokeMethod("changed", arguments: nil)
-      }
-      networkMonitor.start(queue: .main)
-    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  /// A Universal Link (the mailed sign-in link, https://atomic.place/signin).
-  override func application(
-    _ application: UIApplication,
-    continue userActivity: NSUserActivity,
-    restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void
-  ) -> Bool {
-    if userActivity.activityType == NSUserActivityTypeBrowsingWeb,
-      let link = userActivity.webpageURL?.absoluteString
-    {
-      if let channel = linkChannel {
-        channel.invokeMethod("onNewLink", arguments: link)
+  /// The storyboard made the Flutter view and its engine. That is when the
+  /// scene connects, after the launch above; `main` has not run yet.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+
+    // iOS can connect the scene in the background: `main` runs then too, and
+    // is not a start to time (lib/atomic/startup_timings.dart).
+    FlutterMethodChannel(
+      name: "app.atomicdata.app/startup", binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      if call.method == "coldStart" {
+        result(UIApplication.shared.connectedScenes.contains { $0.activationState != .background })
       } else {
-        initialLink = link
+        result(FlutterMethodNotImplemented)
       }
-      return true
     }
-    return super.application(
-      application, continue: userActivity, restorationHandler: restorationHandler)
+
+    // Same channel as Android's MainActivity: Dart's `_handleDeepLink`. Its
+    // `getInitialLink` has no answer here: `openLink` also brings the link the
+    // app was started with.
+    linkChannel = FlutterMethodChannel(
+      name: "app.atomicdata.app/deeplink", binaryMessenger: messenger)
+
+    liveAudio = LiveAudio(messenger: messenger)
+
+    // As in Android's MainActivity (lib/atomic/network_meter.dart).
+    let network = FlutterMethodChannel(
+      name: "app.atomicdata.app/network", binaryMessenger: messenger)
+    network.setMethodCallHandler { [weak self] call, result in
+      if call.method == "isMetered" {
+        result(self?.metered)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    networkMonitor?.cancel()
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { [weak self] path in
+      let now = path.status == .satisfied ? path.isExpensive || path.isConstrained : nil
+      guard let self = self, now != self.metered else { return }
+      self.metered = now
+      network.invokeMethod("changed", arguments: nil)
+    }
+    monitor.start(queue: .main)
+    networkMonitor = monitor
+  }
+
+  /// A Universal Link (the mailed sign-in link, https://atomic.place/signin).
+  /// Flutter keeps the message until Dart listens, so this also works for the
+  /// link the app was started with.
+  fileprivate func openLink(_ activity: NSUserActivity) {
+    guard activity.activityType == NSUserActivityTypeBrowsingWeb,
+      let link = activity.webpageURL?.absoluteString
+    else { return }
+    linkChannel?.invokeMethod("onNewLink", arguments: link)
+  }
+}
+
+/// Named in Info.plist (UIApplicationSceneManifest). iOS gives links to the
+/// scene, not to the app delegate.
+class SceneDelegate: FlutterSceneDelegate {
+  private var app: AppDelegate? { UIApplication.shared.delegate as? AppDelegate }
+
+  override func scene(
+    _ scene: UIScene, willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    super.scene(scene, willConnectTo: session, options: connectionOptions)
+    connectionOptions.userActivities.forEach { app?.openLink($0) }
+  }
+
+  override func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    super.scene(scene, continue: userActivity)
+    app?.openLink(userActivity)
   }
 }

@@ -145,6 +145,35 @@ pub async fn start_on(
     store: Db,
     machine: Option<super::machine::Fingerprint>,
 ) -> anyhow::Result<(NodeId, Router)> {
+    let (node_id, router, connect) = open(store, machine).await?;
+    // Spawned, so a caller that gives up waiting does not lose the dialer.
+    let _ = tokio::spawn(connect).await;
+    Ok((node_id, router))
+}
+
+/// [`start_on`] that returns as soon as the endpoint is open and accepts
+/// connections. The relay follows in the background: finding the nearest one
+/// takes seconds, and offline it takes the full ten, while a server has
+/// clients on its own computer waiting for it.
+pub async fn start_in_background(
+    store: Db,
+    machine: Option<super::machine::Fingerprint>,
+) -> anyhow::Result<(NodeId, Router)> {
+    let (node_id, router, connect) = open(store, machine).await?;
+    tokio::spawn(connect);
+    Ok((node_id, router))
+}
+
+/// Opens the endpoint and accepts connections on it. The returned future waits
+/// for the relay and then starts dialing known peers.
+async fn open(
+    store: Db,
+    machine: Option<super::machine::Fingerprint>,
+) -> anyhow::Result<(
+    NodeId,
+    Router,
+    impl std::future::Future<Output = ()> + Send + 'static,
+)> {
     crate::client::install_default_crypto_provider();
     let _turn = LIFECYCLE.lock().await;
     let secret_key =
@@ -173,16 +202,7 @@ pub async fn start_on(
     super::local_directory::listen(&mdns);
     super::local_directory::advertise_on(&endpoint, &super::local_directory::advertised_drives());
 
-    // Wait for relay connection so the n0 address lookup can find us
     let relay = endpoint.home_relay_status();
-    tracing::info!("Iroh NodeID: {node_id}, waiting for relay...");
-    let relay_url =
-        tokio::time::timeout(std::time::Duration::from_secs(10), wait_for_relay(relay)).await;
-    match relay_url {
-        Ok(Some(url)) => tracing::info!("Iroh relay connected: {url}"),
-        Ok(None) => tracing::warn!("Iroh relay: none (direct connections only)"),
-        Err(_) => tracing::warn!("Iroh relay: timed out after 10s (connections may fail)"),
-    }
 
     let bg_store = store.clone();
     let router = Router::builder(endpoint.clone())
@@ -210,15 +230,36 @@ pub async fn start_on(
 
     // The loops below outlive the endpoint: they use whichever one runs, so a
     // start after a `stop` wakes the dialer and must not add a second set.
-    if !first_start_of(&bg_store) {
-        super::dial_gate::reset_unreachable_peers();
-        AUTO_CONNECT.send_modify(|_| {});
-        return Ok((node_id, router));
+    let first_start = first_start_of(&bg_store);
+    if first_start {
+        // Watches for local changes, pushes to connected peers. Peers can
+        // connect from here on, so this does not wait for the relay.
+        start_live_sync(bg_store.clone());
     }
 
-    // Start live sync — watches for local changes, pushes to connected peers
-    start_live_sync(bg_store.clone());
+    let connect = async move {
+        // Wait for relay connection so the n0 address lookup can find us
+        tracing::info!("Iroh NodeID: {node_id}, waiting for relay...");
+        let relay_url =
+            tokio::time::timeout(std::time::Duration::from_secs(10), wait_for_relay(relay)).await;
+        match relay_url {
+            Ok(Some(url)) => tracing::info!("Iroh relay connected: {url}"),
+            Ok(None) => tracing::warn!("Iroh relay: none (direct connections only)"),
+            Err(_) => tracing::warn!("Iroh relay: timed out after 10s (connections may fail)"),
+        }
+        if first_start {
+            spawn_dialer(bg_store);
+        } else {
+            super::dial_gate::reset_unreachable_peers();
+            AUTO_CONNECT.send_modify(|_| {});
+        }
+    };
 
+    Ok((node_id, router, connect))
+}
+
+/// The loops that keep this device connected to the peers it knows.
+fn spawn_dialer(auto_store: Db) {
     tokio::spawn(async {
         loop {
             NETWORK_CHANGED.notified().await;
@@ -229,7 +270,6 @@ pub async fn start_on(
     });
 
     // Auto-connect to known peers in background, retry until connected
-    let auto_store = bg_store;
     tokio::spawn(async move {
         let my_id = normalize_node_id(get_node_id().unwrap_or_default());
 
@@ -321,8 +361,6 @@ pub async fn start_on(
             delay = if all_connected { 30 } else { 5 };
         }
     });
-
-    Ok((node_id, router))
 }
 
 /// Wait until a home relay is connected, and return its url.

@@ -74,6 +74,10 @@ class BackgroundActivity {
   /// The last background failure, cleared by the next success.
   final String? lastError;
 
+  /// That failure is only about reaching the person's other devices, never
+  /// about edits that can't be sent.
+  final bool devicesOnly;
+
   /// Unix ms of the last success.
   final PlatformInt64? lastOkMs;
 
@@ -85,6 +89,7 @@ class BackgroundActivity {
     required this.total,
     required this.byKind,
     this.lastError,
+    required this.devicesOnly,
     this.lastOkMs,
     required this.drives,
   });
@@ -94,6 +99,7 @@ class BackgroundActivity {
       total.hashCode ^
       byKind.hashCode ^
       lastError.hashCode ^
+      devicesOnly.hashCode ^
       lastOkMs.hashCode ^
       drives.hashCode;
 
@@ -105,6 +111,7 @@ class BackgroundActivity {
           total == other.total &&
           byKind == other.byKind &&
           lastError == other.lastError &&
+          devicesOnly == other.devicesOnly &&
           lastOkMs == other.lastOkMs &&
           drives == other.drives;
 }
@@ -137,6 +144,10 @@ class DriveSyncStatus {
   /// With `not_taken`: connecting to that device yourself gets its changes.
   final bool connectToGet;
 
+  /// With `unreachable`: nothing but the person's other devices could not be
+  /// reached, never a server and never one that stopped halfway.
+  final bool devicesOnly;
+
   const DriveSyncStatus({
     required this.drive,
     required this.state,
@@ -147,6 +158,7 @@ class DriveSyncStatus {
     this.lastOkMs,
     required this.retrying,
     required this.connectToGet,
+    required this.devicesOnly,
   });
 
   @override
@@ -159,7 +171,8 @@ class DriveSyncStatus {
       expected.hashCode ^
       lastOkMs.hashCode ^
       retrying.hashCode ^
-      connectToGet.hashCode;
+      connectToGet.hashCode ^
+      devicesOnly.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -174,5 +187,6 @@ class DriveSyncStatus {
           expected == other.expected &&
           lastOkMs == other.lastOkMs &&
           retrying == other.retrying &&
-          connectToGet == other.connectToGet;
+          connectToGet == other.connectToGet &&
+          devicesOnly == other.devicesOnly;
 }

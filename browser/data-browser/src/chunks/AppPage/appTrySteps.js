@@ -280,6 +280,10 @@ export class TrySteps {
   }
 
   #report(steps, last) {
+    const showsStyles = SHOWN_STYLES.test(last?.text ?? '');
+    if (showsStyles) this.#isWrong = true;
+    if (this.#id)
+      this.#blames(!this.frame.limited(), 'Whether it shows that id for real.');
     const tried = this.#isWrong
       ? 'failed'
       : this.#couldNotTell.size > 0
@@ -289,6 +293,11 @@ export class TrySteps {
     const savedNothing = tried === 'failed' && this.host.savedNothing();
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
+    const linksToGone = this.host.linksToGone();
+    const notShown =
+      tried === 'failed' && (this.#missesText || this.#missesThing)
+        ? this.#notShown(last)
+        : [];
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -300,6 +309,7 @@ export class TrySteps {
       tried,
       steps,
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
+      ...(showsStyles ? { showsStyles: STYLES } : {}),
       saved: savedIn(this.known, this.host.made()),
       seen: this.host.seen(),
       ...(savedNothing && this.#missesText
@@ -307,10 +317,12 @@ export class TrySteps {
         : savedNothing && this.#missesThing
           ? { startsEmpty: STARTS_EMPTY }
           : {}),
+      ...(notShown.length ? { notShown: notShownNote(notShown) } : {}),
       ...(this.#id ? { showsId: idNote(this.#id) } : {}),
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
       ...(asksFor.length ? { asksUser: asksNote(asksFor) } : {}),
+      ...(linksToGone.length ? { linksToGone: goneNote(linksToGone) } : {}),
       ...(unsaved.length
         ? { notSaved: brief(unsavedNote(unsaved), NOTE_CHARS) }
         : {}),
@@ -325,6 +337,16 @@ export class TrySteps {
         : {}),
       ...(tried === 'failed' ? { next: this.words.next } : {}),
     };
+  }
+
+  /** The names of rows it saved that are nowhere on the screen. */
+  #notShown(last) {
+    if (!last || last.canvas) return [];
+    const shown = [last.text, last.inFields, last.inLabels].join(' ');
+
+    return Object.values(this.host.made())
+      .map(row => row[NAME])
+      .filter(name => typeof name === 'string' && name && !has(shown, name));
   }
 
   /** Undefined when it is stopped first. */
@@ -431,7 +453,7 @@ const OTHER_NAMES = {
 
 /** A step by the names used here, where only one thing can be meant. */
 function named(given) {
-  const step = chosen({ ...given });
+  const step = chosen(withoutKind(flat(given)));
 
   for (const [name, others] of Object.entries(OTHER_NAMES))
     for (const other of others) {
@@ -454,6 +476,38 @@ function named(given) {
       ? { ...rest, see: text }
       : rest;
 }
+
+/** `{ "select": { "into": "Kind", "option": "Soup" } }`: one step in another. */
+function flat(given) {
+  const step = { ...given };
+
+  for (const verb of ['type', 'fill', 'enter', 'select', 'choose']) {
+    const inner = step[verb];
+    if (typeof inner !== 'object' || inner === null) continue;
+    delete step[verb];
+    const { field, list, label, from, ...rest } = inner;
+    const into = rest.into ?? field ?? list ?? label ?? from;
+    Object.assign(step, rest, into === undefined ? {} : { into });
+  }
+
+  return step;
+}
+
+/** `{ "type": "select", "into": "Kind", "value": "Soup" }`, where `type` is the
+ *  kind of field. */
+function withoutKind(step) {
+  if (!KINDS.test(step.type) || step.into === undefined) return step;
+  const text = ['option', 'value', 'select', 'choose', 'text', 'to'].find(
+    each => step[each] !== undefined,
+  );
+  if (!text) return step;
+  const { [text]: type, ...rest } = step;
+
+  return { ...rest, type: String(type) };
+}
+
+const KINDS =
+  /^(select|dropdown|option|text|number|date|time|checkbox|input)$/i;
 
 /** `{ "select": "Kind", "option": "Soup" }`, which names the field first. */
 function chosen(step) {
@@ -545,9 +599,29 @@ export const madeUpNote = tables =>
 export const brokenWithRows = message =>
   `With rows in its tables the app does NOT work. ${message}\nThe rows are made up from the columns ("Example 1", 1, a date). Fix this, unless the app itself always writes something else in that column.`;
 
+/** For an app that compares what a row links to with the name of it. */
+const notShownNote = names =>
+  `Saved, but not on the screen at the end: ${names
+    .slice(0, 3)
+    .map(name => `"${brief(name, 40)}"`)
+    .join(
+      ', ',
+    )}. Should it be? Then look at what the app filters or groups by. row.get(column) of a select or a link gives the subject of the option or row, a text: compare it with a \`.subject\`, and take its name from row.text(column).`;
+
 /** That a write went well here, and what comes before it for the user. */
 export const asksNote = tables =>
   `Writes to ${tables.map(name => `"${name}"`).join(', ')}, which is not the app's own. That works here as if the user said yes. For real Atomic asks them once whether the app may, the first time. Tell the user, and build no question for it.`;
+
+/** Two rules of a stylesheet, one after the other. */
+const SHOWN_STYLES =
+  /(?:\{[^{}]*\b(?:color|background|margin|padding|border|display|font|width|height)[a-z-]*\s*:[^{}]+\}[^{}]{0,200}){2}/i;
+
+const STYLES =
+  'The app shows its stylesheet as text, where a person reads it, and nothing is styled. Put it between `<style>` and `</style>`.';
+
+/** For an app that loses the guests of a table that it deletes. */
+const goneNote = tables =>
+  `Rows of ${tables.map(name => `"${name}"`).join(', ')} still link to a row that was deleted. Does the app still show them, and can they be given another? If not, let the app clear that column of theirs before it deletes the row.`;
 
 const WORDS = { add: 'adding', change: 'changing', delete: 'deleting' };
 

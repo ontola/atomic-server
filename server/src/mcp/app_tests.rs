@@ -782,6 +782,7 @@ async fn a_ready_made_list_is_used_as_a_person_does() {
         json!([{"press": "Swap"}]),
     )
     .await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
     assert!(
         report["showsId"]
             .as_str()

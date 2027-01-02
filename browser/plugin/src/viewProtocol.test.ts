@@ -536,7 +536,12 @@ it('reads many resources in one round trip, with errors in place', async () => {
     version: 1,
     id: ask.id,
     result: [
-      { subject: 'did:ad:a', title: 'A', props: { name: 'A' }, loading: false },
+      {
+        subject: 'did:ad:a',
+        title: 'A',
+        props: { 'https://atomicdata.dev/properties/name': 'A' },
+        loading: false,
+      },
       { subject: 'did:ad:secret', error: 'Unauthorized' },
     ],
   });
