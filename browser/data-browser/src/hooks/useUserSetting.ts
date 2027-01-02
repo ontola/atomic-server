@@ -105,7 +105,8 @@ export type UserSettingStatus = {
  * the last value. A local value found while the drive has none is moved onto it
  * once the drive is readable, so existing devices keep their choice.
  *
- * `onSaveError` hears once about each write that failed.
+ * `onSaveError` hears once about each write that failed, except that move:
+ * nobody asked for it, and it is tried again at the next start.
  */
 export function useUserSetting<T extends SettingValue>(
   prop: string,
@@ -142,6 +143,7 @@ export function useUserSetting<T extends SettingValue>(
       writes: readUnsaved(localKey).writes + 1,
       error: undefined,
     });
+    const chosen = readUnsaved(localKey).updates.length > 0;
 
     try {
       const resource = await store.getResource(privateDrive!);
@@ -169,7 +171,7 @@ export function useUserSetting<T extends SettingValue>(
     } catch (error) {
       // The choice stays applied here; only saving failed.
       patchUnsaved(localKey, { error: String(error) });
-      onSaveError?.(error);
+      if (chosen) onSaveError?.(error);
     } finally {
       patchUnsaved(localKey, { writes: readUnsaved(localKey).writes - 1 });
     }
