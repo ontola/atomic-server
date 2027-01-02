@@ -866,12 +866,12 @@ const optionOf = (select, text) =>
 function choose(select, text) {
   const options = [...select.options];
   const option = optionOf(select, text);
+  const names = options.map(each => clean(each.text)).filter(Boolean);
   if (!option)
     throw new Cannot(
-      `there is no option "${text}" in that list. ${listed(
-        'It has',
-        options.map(each => clean(each.text)),
-      )}`,
+      names.length > 0
+        ? `there is no option "${text}" in that list. ${listed('It has', names)}`
+        : `there is no option "${text}" in that list: it has nothing to choose from. Should it have the rows of a table? Then look whether those rows are there by now, whether the app reads them from that table, and whether it draws the list again after one was added`,
     );
   if (select.multiple) option.selected = true;
   else select.value = option.value;

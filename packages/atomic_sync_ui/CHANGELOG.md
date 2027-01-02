@@ -1,5 +1,7 @@
 ## Unreleased
 
+* **Changed:** `AtomicAccountClient.unreachable` no longer puts the exception's
+  class name in its message. It goes to the debug log.
 * `DriveSyncStatus.source` (`DriveSource`): a drive that is not on the device yet
   can say that it comes from Cloud Vault, at once or on wifi. Without it the text
   is as before. `withSource` sets it.

@@ -7,9 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event, so if you set `SENTRY_DSN_BROWSER` on your own server, it shows up between your issues instead of under User Feedback.
+- Trying an app (`app try` over MCP) says when the app shows its stylesheet as text, when a list has nothing to choose from, and when something it saved is not on the screen. An app that shows an id instead of a name fails the try. An app can write and read the name of a row as `name`.
 - Checking and trying an app (also `app try` over MCP) refuses a number outside the range of its column, offers rows for a link without a class, and says when rows still link to a deleted one or a field goes away while somebody types.
 - Trying an app (`app try` over MCP): a field that is not there says which buttons may open its form, a label that occurs twice says how to reach the second, and `"type": "select"` with a `value` picks that value.
+- Flutter app: no more "sync problem" on your avatar and the User page, and no message about it, when none of your other devices answers while the drive you use is up to date in Cloud Vault, such as after signing in on a new phone. Changes that can't be sent still show. Without a connection, "Could not reach the account provider" no longer ends with a technical name.
 - Wear OS tasks app: "Speak in", at the bottom of the list, sets the language in which you say a new task, for a watch that is set to another language than the one you speak.
 - Flutter app on Android: the User page has an **Install on watch** row under **This device** while your Wear OS watch doesn't have the tasks app, also after you closed the line about it on My tasks.
 - Rust library and Flutter package, shared vault (experiment): a writer whose right to write the drive is taken away is out at the owner's next sync, on any of the owner's devices, before there is a new key. A copied or restored database keeps every edit, and an interrupted upload is finished without a new pairing. Who takes part follows the drive's own list of writers, and what a failed sync left behind goes along with the next one.
@@ -31,6 +32,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: signing in shows one step at a time. First your email address or your browser, with another device (QR code) and your secret key under "More options". The browser opens right away, and the app tells you when it could not. You can now also sign in with the code from an email where you link your account on the Sync page.
 - Flutter app: your account at the top of the Sync page is one list, with your secret key and signing out in it. Tap your name to edit your profile.
 - Flutter app: after signing in on a new device, your drives come back from Cloud Vault. Before, the app only looked for them on your other devices and on servers, and stopped at "Couldn't reach your devices" when none was on. Your other drives, and files, wait for wifi unless you turned that setting off.
+- Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event, so if you set `SENTRY_DSN_BROWSER` on your own server, it shows up between your issues instead of under User Feedback.
 - Flutter app: Cloud Vault can be turned on right after you made an account in the app. It said "This account belongs to another identity".
 
 ## [v0.42.7] - 2026-12-30

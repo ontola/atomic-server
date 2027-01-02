@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import '../strings.dart' show Translate, tEn;
 import 'identity_handback.dart';
@@ -335,10 +336,14 @@ class AtomicAccountClient {
 
   /// Why a request got no answer, without the exception's text (it can
   /// carry the polling URL with its device_code): it took too long, or the
-  /// connection failed (offline, DNS, TLS), named by the exception's kind.
-  static String unreachable(Object error) => error is TimeoutException
-      ? 'The account provider took too long to answer'
-      : 'Could not reach the account provider (${error.runtimeType})';
+  /// connection failed (offline, DNS, TLS). The log names the exception's kind.
+  static String unreachable(Object error) {
+    if (error is TimeoutException) {
+      return 'The account provider took too long to answer';
+    }
+    debugPrint('Could not reach the account provider: ${error.runtimeType}');
+    return 'Could not reach the account provider';
+  }
 
   Future<http.Response> _request(String method, String path,
       {Map<String, dynamic>? body,

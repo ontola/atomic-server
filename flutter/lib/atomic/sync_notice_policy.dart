@@ -41,8 +41,14 @@ class SyncNoticePolicy {
     _lastSuccess = _now();
   }
 
-  /// A sync failed. True when the notice should be raised now.
-  bool failed({required bool inForeground}) {
+  /// A sync failed. True when the notice should be raised now. With [synced]
+  /// the drive in use is up to date in another way, which is as good as a
+  /// success.
+  bool failed({required bool inForeground, bool synced = false}) {
+    if (synced) {
+      succeeded();
+      return false;
+    }
     _failures++;
     if (!inForeground || _shownThisSession) return false;
     if (_failures < minFailures) return false;

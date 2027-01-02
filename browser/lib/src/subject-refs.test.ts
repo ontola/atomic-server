@@ -48,6 +48,13 @@ describe('expansion', () => {
     );
   });
 
+  it('takes a whole subject with a # in front for that subject', () => {
+    for (const subject of [DID_A, 'https://example.com/x']) {
+      expect(expandSubject(`#${subject}`)).toBe(subject);
+      expect(tryExpandRef(`#${subject}`)).toBe(subject);
+    }
+  });
+
   it('throws on unknown refs with a recovery hint', () => {
     expect(() => expandSubject('#zzzzzzzz')).toThrow(/older session/);
   });

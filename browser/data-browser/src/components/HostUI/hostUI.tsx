@@ -699,11 +699,9 @@ function frameRect(frame: React.RefObject<HTMLIFrameElement | null>) {
   return rect;
 }
 
-/** `openResourceMenu` reads only the pointer position off its event. */
-function pointerAt(point: Point): React.MouseEvent {
-  return {
-    clientX: point.x,
-    clientY: point.y,
-    preventDefault: () => undefined,
-  } as React.MouseEvent;
-}
+/** A real event, as `openResourceMenu` stops it. */
+const pointerAt = ({ x, y }: Point) =>
+  new MouseEvent('contextmenu', {
+    clientX: x,
+    clientY: y,
+  }) as unknown as React.MouseEvent;

@@ -2,6 +2,9 @@
 
 * The feedback and report dialogs say that the app version and platform are sent
   along.
+* `BackgroundState.devicesOnly` tells that `lastError` is only about reaching the
+  person's other devices. `withoutError` leaves it out, for a host that keeps the
+  data safe in another way.
 * The drive list has a folded "Removed from your list" with "Put back" per drive,
   when the host implements `AssistantApi.removedDrives` and `putBackDrive`.
 * `AssistantApi.openNotification` is called when the person opens a notification,

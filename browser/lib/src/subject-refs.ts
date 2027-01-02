@@ -26,6 +26,9 @@ function bodyOf(subject: string): string {
 
 const REF_PATTERN = /^#([A-Za-z0-9_-]{8,})$/;
 
+/** A whole subject that a model wrote like a ref, with a # in front. */
+const MARKED = /^#(?=atomic:|did:ad:|https?:\/\/)/;
+
 /** ref body → full subject */
 const registry = new Map<string, string>();
 const STORAGE_KEY = 'atomic.ai.subject-refs.v1';
@@ -89,6 +92,7 @@ export const shortenSubject = (subject: string): string => {
 
 /** Expands a ref if it is one AND is known; otherwise returns undefined. */
 export const tryExpandRef = (value: string): string | undefined => {
+  if (MARKED.test(value)) return value.replace(MARKED, '');
   const match = REF_PATTERN.exec(value);
 
   return match ? registry.get(match[1]) : undefined;
@@ -102,7 +106,7 @@ export const expandSubject = (value: string): string => {
   const match = REF_PATTERN.exec(value);
 
   if (!match) {
-    return value;
+    return value.replace(MARKED, '');
   }
 
   const subject = registry.get(match[1]);

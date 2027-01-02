@@ -460,3 +460,29 @@ it('goes on in the same one of two fields when the app draws them again', async 
   expect(report.steps[0]).toContain('ONE character');
   expect(report.steps[1]).toBe('2. see "Samen: en 12": there');
 });
+
+it('says that a row was saved and is not on the screen', async () => {
+  const report = await tryApp(
+    async ({ root, store }) => {
+      root.innerHTML = '<button>Voeg toe</button><ul></ul>';
+
+      root.querySelector('button')!.onclick = async () => {
+        await store.newResource({
+          parent: PLANTS.table,
+          isA: [PLANTS.rowClass],
+          propVals: { [name]: 'Varen', 'atomic:kind': 'atomic:indoor' },
+        });
+        const rows = await store.getRows(PLANTS);
+        // The option it has is a subject, not this name.
+        root.querySelector('ul')!.textContent = rows
+          .filter((row: any) => row.get('atomic:kind') === 'Binnen')
+          .map((row: any) => row.title)
+          .join();
+      };
+    },
+    [{ press: 'Voeg toe' }, { press: 'Varen' }],
+  );
+
+  expect(report.tried).toBe('failed');
+  expect(report.notShown).toContain('not on the screen at the end: "Varen"');
+});

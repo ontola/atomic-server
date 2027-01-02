@@ -4,10 +4,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event with a `feedback` tag, each as its own issue titled only with where it was written, and no longer carries the address of the page you were on as its request URL.
+- Desktop app: opening the app no longer says "The server disconnected before confirming this save". What the app saves by itself at start now waits until its own server runs. Before, it could also make your personal drive again and put this computer's choice of sidebar panels over the one you saved.
+- The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
+- Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
+- Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
+- `@tomic/lib`: `expandSubject` and `tryExpandRef` take a whole subject with a `#` in front of it.
 - Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
 - The assistant making a table takes a column "Naam" for the name of a row, says which links can go to anything, and says when an app declares a function twice.
-- The assistant building apps is asked to try the second use of an app too, such as undoing or changing something, and may send its steps and edits as text.
+- The assistant building apps may send its steps and edits as text.
 - Lines that Atomic posts in a chat by itself, such as "Started the meeting." and "Started recording.", now always appear in the order they happened.
 - The due date field of a task in Safari no longer saves a year you are still typing: "20" and Enter used to give the task the year 0020. Enter now keeps the field open, and leaving it keeps the old date. A day picked in a calendar you opened with the space bar is saved right away, and a due date in another year shows that year ("Due 31 Mar 2028") wherever a due date is shown, such as on an assigned comment and in My tasks.
 - Two people, or two devices, who open the same new, empty document before either has the other's body no longer hide each other's text. Each made a body of its own and after syncing only one showed; now both make the same empty body (a seed, like the private drive's lists), and what each types shows in it. This also holds for an edit by the AI to a document that is not open.
@@ -20,6 +24,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When something was made (`createdAt`) can no longer be changed by an app: the date in the signed genesis certificate always wins, in the resource and in lists sorted by it. `@tomic/lib`: `store.newResource` takes a `createdAt` for that certificate; setting the property has no effect on a resource that has one.
 - An app in a marketplace can have several tables, such as tasks, lists and workspaces. Installing it makes them under the app, and updating it adds the ones a new version needs. Your rows and your own columns stay. It works in a drive without a server too. [#3362](https://github.com/ontola/atomic-server/issues/3362)
 - For app authors: an app declares its tables in a manifest next to its module, which the catalog entry links to with `app-manifest` and `app-manifest-integrity`. Each table names a published class, so rows have the same types in every drive. `app-schema` in the entry, which made types in each drive, is no longer read. See `docs/src/plugins/publishing-apps.md`.
+- Error reports and feedback from the atomic.place apps go to our own GlitchTip server in Germany instead of Sentry. Feedback now arrives as an ordinary event with a `feedback` tag, each as its own issue titled only with where it was written, and no longer carries the address of the page you were on as its request URL.
 - `@tomic/lib`: `createApp` and `createLocalFirstApp` take a `manifest` (`AppManifest`) instead of `rowSchema`. A `CatalogApp` has `manifest` instead of `rowSchema` too.
 
 ## [v0.42.7] - 2026-12-30
