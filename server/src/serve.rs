@@ -326,6 +326,7 @@ pub async fn serve(config: crate::config::Config) -> AtomicServerResult<()> {
 
 /// Like [`serve`], but invokes `on_ready(&AppState)` once the store, indexes and
 /// transports are up but before the HTTP server begins accepting connections.
+/// The Iroh relay may still be connecting then.
 /// Embedders (e.g. a managed-node wrapper) use this to install a sync policy and
 /// spawn background tasks without forking the server. Self-hosted use goes
 /// through [`serve`] with a no-op hook.
@@ -445,10 +446,13 @@ where
     // The NodeID to announce through pkarr, set once Iroh is up.
     let mut pkarr_node_id: Option<String> = None;
 
-    // Start Iroh peer-to-peer transport
+    // Start Iroh peer-to-peer transport. The relay connects in the background:
+    // HTTP does not need it, and the desktop app's window waits for HTTP.
     let _iroh_router = {
         let store = appstate.store.clone();
-        match atomic_lib::sync::peer::start_on(store.clone(), appstate.config.machine).await {
+        match atomic_lib::sync::peer::start_in_background(store.clone(), appstate.config.machine)
+            .await
+        {
             Ok((node_id, router)) => {
                 tracing::info!(
                     "Iroh transport ready as \"{}\". Connect with: {}",
