@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createOllama } from 'ollama-ai-provider-v2';
 import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
+import { brokenOff, ONLY_THOUGHT } from './ollamaHints';
 import { useAISettings } from '@components/AI/AISettingsContext';
 
 type OllamaShowResponse = {
@@ -122,19 +123,6 @@ export async function ollamaLimits(url: string, modelId: string) {
   return { context: limits.num_ctx, answer: limits.num_predict };
 }
 
-/**
- * What a model is told that ended its answer after only thinking. A small one
- * can write a whole app in its thoughts, and stop there: nobody sees that, and
- * the reply looked finished with nothing in it.
- */
-const ONLY_THOUGHT =
-  'You stopped after thinking: no answer and no tool call arrived, and your thoughts are not kept. Go on with the task now, or if it is done, say so to the user. Think briefly, and write code only in the tool call itself.';
-
-/** What a model is told when Ollama broke off its answer. Asked the same again,
- *  it tends to write the same again. */
-const brokenOff = (error: string) =>
-  `Your last answer broke off and was not kept: the tool call in it could not be read (${error}). Nothing was done. Write that tool call again, whole, and close everything you open. Is it a long one? Then give the optional parts, like example rows and views, in a call of their own afterwards.`;
-
 type StreamPart =
   Awaited<
     ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
@@ -180,10 +168,10 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * A model of the Ollama at `url`, always run with the context it needs.
  *
  * Ollama breaks a step off when it can't read the tool call the model wrote.
- * That step is asked for once more, saying so ({@link brokenOff}), unless it called a tool already: then the
- * reply goes on from there by itself. A second time is an error, and so is the
- * first after a long wait: it may have been cut off for its length, and would
- * be again.
+ * That step is asked for once more, saying so ({@link brokenOff}), unless it
+ * called a tool already: then the reply goes on from there by itself. A second
+ * time is an error, and so is the first after a long wait: it may have been cut
+ * off for its length, and would be again.
  *
  * A step in which it only thought is asked for once more too, however long it
  * took, and says so ({@link ONLY_THOUGHT}). Not when its thoughts were cut off

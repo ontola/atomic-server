@@ -69,6 +69,8 @@ export class TrySteps {
   #missesText = false;
   /** Whether something that a step needs was not there. */
   #missesThing = false;
+  /** What it looked for, or wanted to use, and did not find. */
+  #missed = [];
   /** The first id that was shown. */
   #id;
   #looks = 0;
@@ -216,6 +218,7 @@ export class TrySteps {
     }
 
     this.#missesThing ||= !!now?.missing;
+    if (now?.missing) this.#missed.push(Object.values(step).join(' '));
     this.#blames(
       now && !now.unsure && !this.frame.limited(),
       'A step this check could not do.',
@@ -257,7 +260,12 @@ export class TrySteps {
       ? 'Whether a text would be there with what the app asked for and this check does not have.'
       : this.frame.doubt?.(wanted, false);
     this.#blames(!doubt, doubt);
-    if (!doubt) this.#missesThing = true;
+
+    if (!doubt) {
+      this.#missesThing = true;
+      this.#missed.push(wanted);
+    }
+
     if (!doubt && this.#wasUsed) this.#missesText = true;
 
     return {
@@ -294,10 +302,7 @@ export class TrySteps {
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
     const linksToGone = this.host.linksToGone();
-    const notShown =
-      tried === 'failed' && (this.#missesText || this.#missesThing)
-        ? this.#notShown(last)
-        : [];
+    const notShown = tried === 'failed' ? this.#notShown(last) : [];
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -339,14 +344,21 @@ export class TrySteps {
     };
   }
 
-  /** The names of rows it saved that are nowhere on the screen. */
+  /** The names of rows it saved that a step looked for, and that are nowhere
+   *  on the screen. Of another row: it may be on another screen of the app. */
   #notShown(last) {
     if (!last || last.canvas) return [];
     const shown = [last.text, last.inFields, last.inLabels].join(' ');
 
     return Object.values(this.host.made())
       .map(row => row[NAME])
-      .filter(name => typeof name === 'string' && name && !has(shown, name));
+      .filter(
+        name =>
+          typeof name === 'string' &&
+          name &&
+          this.#missed.some(each => has(each, name)) &&
+          !has(shown, name),
+      );
   }
 
   /** Undefined when it is stopped first. */
@@ -589,7 +601,7 @@ export const unsavedNote = what =>
 
 /** For an app that shows the value of a column as it is stored. */
 export const idNote = id =>
-  `The app shows an id, "${brief(id, 40)}", where a person needs a name. For what a column has, use row.text(column) instead of row.get(column).`;
+  `The app shows an id, "${brief(id, 40)}", where a person needs a name. For what a column has, use row.text(column) instead of row.get(column). Otherwise leave it out.`;
 
 /** What a model has to know about rows that nobody typed. */
 export const madeUpNote = tables =>

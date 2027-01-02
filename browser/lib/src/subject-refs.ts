@@ -90,12 +90,28 @@ export const shortenSubject = (subject: string): string => {
   return `#${key}`;
 };
 
+/** The length of an identifier body: a signature of 64 bytes in base64url. */
+const WHOLE_BODY = 86;
+
+/** The subject of a ref body. A model also writes more of the id than it was
+ *  given, up to all of it, as it read the whole subject elsewhere. */
+function subjectOf(ref: string): string | undefined {
+  const known = registry.get(ref);
+  if (known) return known;
+  const longer = new Set(
+    [...registry.values()].filter(subject => bodyOf(subject).startsWith(ref)),
+  );
+  if (longer.size === 1) return [...longer][0];
+
+  return ref.length === WHOLE_BODY ? `atomic:${ref}` : undefined;
+}
+
 /** Expands a ref if it is one AND is known; otherwise returns undefined. */
 export const tryExpandRef = (value: string): string | undefined => {
   if (MARKED.test(value)) return value.replace(MARKED, '');
   const match = REF_PATTERN.exec(value);
 
-  return match ? registry.get(match[1]) : undefined;
+  return match ? subjectOf(match[1]) : undefined;
 };
 
 /**
@@ -103,21 +119,16 @@ export const tryExpandRef = (value: string): string | undefined => {
  * (full subjects); unknown refs throw with a recovery hint for the model.
  */
 export const expandSubject = (value: string): string => {
-  const match = REF_PATTERN.exec(value);
+  const subject = tryExpandRef(value);
+  if (subject) return subject;
 
-  if (!match) {
-    return value.replace(MARKED, '');
-  }
-
-  const subject = registry.get(match[1]);
-
-  if (!subject) {
+  if (REF_PATTERN.test(value)) {
     throw new Error(
       `Unknown ref "${value}" — it may come from an older session. Find the resource again (search or drive tree) and use the ref or subject from that result.`,
     );
   }
 
-  return subject;
+  return value;
 };
 
 /**

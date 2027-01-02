@@ -55,6 +55,18 @@ describe('expansion', () => {
     }
   });
 
+  it('takes the id of a subject with a # in front for that subject', () => {
+    const body = `${'Zz9'.repeat(28)}Qw`;
+    expect(body).toHaveLength(86);
+    // Not given out before, but nothing else can be meant.
+    expect(expandSubject(`#${body}`)).toBe(`atomic:${body}`);
+
+    shortenSubject(`did:ad:${body}`);
+    expect(expandSubject(`#${body}`)).toBe(`did:ad:${body}`);
+    expect(tryExpandRef(`#${body.slice(0, 20)}`)).toBe(`did:ad:${body}`);
+    expect(() => expandSubject(`#${body.slice(0, 20)}x`)).toThrow(/older/);
+  });
+
   it('throws on unknown refs with a recovery hint', () => {
     expect(() => expandSubject('#zzzzzzzz')).toThrow(/older session/);
   });

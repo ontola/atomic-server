@@ -310,6 +310,16 @@ describe('the store an app has while it is checked', () => {
     expect(await store.getRows(MOVES)).toEqual([]);
   });
 
+  it('takes a whole row where its subject is meant', async () => {
+    const row = await store.newResource({
+      parent: MOVES.table,
+      isA: [MOVES.rowClass],
+      propVals: { name: 'Spel 1' },
+    });
+
+    expect((await store.getResource(row)).subject).toBe(row.subject);
+  });
+
   it('knows the name of a row by `name`, to write and to read', async () => {
     const row = await store.newResource({
       parent: MOVES.table,
@@ -331,6 +341,11 @@ describe('the store an app has while it is checked', () => {
     );
 
     expect(names.sort()).toEqual(['Spel 2', 'Spel 3']);
+
+    await store.apply([
+      { op: 'remove', subject: row.subject, properties: ['name'] },
+    ]);
+    expect((await store.getResource(row.subject)).get(name)).toBeUndefined();
   });
 });
 

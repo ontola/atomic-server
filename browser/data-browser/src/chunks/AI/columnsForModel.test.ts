@@ -120,7 +120,11 @@ it('links a relation to a class, also when it was given the table', async () => 
     link('https://example.com/person'),
   ]);
 
-  for (const wrong of ['atomic:gone', 'atomic:row', 'Vrienden'])
+  await expect(withTargets(store, [link('atomic:gone')])).rejects.toThrow(
+    'could not be read: not found',
+  );
+
+  for (const wrong of ['atomic:row', 'Vrienden'])
     await expect(withTargets(store, [link(wrong)])).rejects.toThrow(
       `"${wrong}", the targetClass of column "Wie", is not a class`,
     );

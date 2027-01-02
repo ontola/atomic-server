@@ -12,6 +12,9 @@ v0.42.7 was not published. Its changes are in this version.
 - The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
 - Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
 - Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
+- A local model hears why Ollama broke off its answer. In the built app that message arrived empty.
+- Apps: `store.getResource`, `store.subscribe` and `store.files.read` take a whole row too, where they wanted its subject.
+- The assistant understands the whole id of a resource with a `#` in front of it, without `atomic:`.
 - `@tomic/lib`: `expandSubject` and `tryExpandRef` take a whole subject with a `#` in front of it.
 - Apps: `store.getRows({ rowClass })` finds the table, and `store.ui.list` shows a row's values when `render` returns nothing.
 - The assistant making a table takes a column "Naam" for the name of a row, says which links can go to anything, and says when an app declares a function twice.

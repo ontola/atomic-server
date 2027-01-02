@@ -485,4 +485,21 @@ it('says that a row was saved and is not on the screen', async () => {
 
   expect(report.tried).toBe('failed');
   expect(report.notShown).toContain('not on the screen at the end: "Varen"');
+
+  const other = await tryApp(
+    async ({ root, store }) => {
+      root.innerHTML = '<button>Voeg toe</button>';
+      root.querySelector('button')!.onclick = () =>
+        store.newResource({
+          parent: PLANTS.table,
+          isA: [PLANTS.rowClass],
+          propVals: { [name]: 'Varen' },
+        });
+    },
+    [{ press: 'Voeg toe' }, { see: 'Topscores' }],
+  );
+
+  // It may be on another screen of the app.
+  expect(other.tried).toBe('failed');
+  expect(other).not.toHaveProperty('notShown');
 });
