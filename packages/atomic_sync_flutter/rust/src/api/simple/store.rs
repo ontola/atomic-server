@@ -151,6 +151,9 @@ pub struct BackgroundActivity {
     pub by_kind: std::collections::HashMap<String, u32>,
     /// The last background failure, cleared by the next success.
     pub last_error: Option<String>,
+    /// That failure is only about reaching the person's other devices, never
+    /// about edits that can't be sent.
+    pub devices_only: bool,
     /// Unix ms of the last success.
     pub last_ok_ms: Option<i64>,
     /// How each drive stands that syncs, synced since the app started, or is
@@ -245,6 +248,7 @@ pub fn background_activity() -> BackgroundActivity {
         total: s.total,
         by_kind: s.by_kind.into_iter().collect(),
         last_error: s.last_error,
+        devices_only: s.devices_only,
         last_ok_ms: s.last_ok_ms,
         drives: drive_sync_statuses(),
     }

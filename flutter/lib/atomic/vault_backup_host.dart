@@ -25,6 +25,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:atomic_chat/atomic_chat.dart' show BackgroundState;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show
         VaultBackup,
@@ -183,6 +184,37 @@ class VaultBackupHost {
 
   static Future<String> _classes(String subject) => AtomicClient.getProperty(
       subject, 'https://atomicdata.dev/properties/isA');
+
+  /// The drives, as [AtomicClient.driveKey] names them, that were up to date in
+  /// Cloud Vault after the last pass. A pass that is going on changes nothing.
+  final _upToDate = <String>{};
+
+  void _backupChanged(VaultBackupStatus status) {
+    final drives = {
+      for (final MapEntry(:key, :value) in status.drives.entries)
+        AtomicClient.driveKey(key): value,
+    };
+    _upToDate.removeWhere((name) => !drives.containsKey(name));
+    drives.forEach((name, of) {
+      if (of.state == VaultBackupState.busy) return;
+      // With a message, what other devices sent could not (all) be read.
+      of.state == VaultBackupState.backedUp && of.message == null
+          ? _upToDate.add(name)
+          : _upToDate.remove(name);
+    });
+  }
+
+  /// Whether the error of [state] is no problem: only the person's other devices
+  /// could not be reached, and Cloud Vault keeps [drive], the one in use, up to
+  /// date.
+  bool makesUpFor(BackgroundState state, String? drive) =>
+      state.devicesOnly &&
+      drive != null &&
+      _upToDate.contains(AtomicClient.driveKey(drive));
+
+  /// [state] as the app shows it, without an error that is no problem.
+  BackgroundState shown(BackgroundState state, String? drive) =>
+      makesUpFor(state, drive) ? state.withoutError : state;
 
   String? _runsAs;
   Timer? _soon;
@@ -405,6 +437,7 @@ class VaultBackupHost {
     final service = await _open(agent.secret, _maySendFiles);
     _runsAs = agent.subject;
     _watching = service.watch.listen((status) {
+      _backupChanged(status);
       if (status.state == VaultBackupState.signedOut) unawaited(_renew());
     });
     AccountStore.sessionChanges.addListener(_sessionChanged);
@@ -422,6 +455,7 @@ class VaultBackupHost {
     _service.value = null;
     unawaited(_watching?.cancel());
     _watching = null;
+    _upToDate.clear();
     await service.dispose();
   }
 

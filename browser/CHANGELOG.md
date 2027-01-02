@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app: opening the app no longer says "The server disconnected before confirming this save". What the app saves by itself at start now waits until its own server runs. Before, it could also make your personal drive again and put this computer's choice of sidebar panels over the one you saved.
 - The assistant building apps refuses a link column to a class that is not there, warns when an app hides that saving failed, and tells a local model why Ollama broke off its answer before it asks again.
 - Apps: `store.ui.resourceMenu` opens its menu. Nothing happened.
 - Apps: `name` works as the key for the name of a row, in `newResource`, `set`, `get` and `store.apply`.
