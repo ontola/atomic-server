@@ -36,7 +36,7 @@ use iroh::{endpoint::Connection, EndpointId};
 use tokio::sync::mpsc;
 
 use super::peer::{
-    auth_requested_subject, auth_subject_for, dial_target, handle_peer_auth_frame,
+    auth_requested_subject, auth_subject_for, connect, dial_target, handle_peer_auth_frame,
     normalize_node_id, refuse_stream, write_frame,
 };
 use super::protocol;
@@ -169,7 +169,7 @@ fn listener(channel: &str) -> Option<mpsc::Sender<AppConnection>> {
 }
 
 /// Dial `remote_node_id` on `channel`, as this store's default agent, for
-/// `drive`. Uses the endpoint [`super::peer::start`] opened.
+/// `drive`. Uses the endpoint the sync runs on.
 pub async fn dial(
     store: &Db,
     remote_node_id: &str,
@@ -196,7 +196,7 @@ pub async fn dial_using(
         .parse()
         .map_err(|e| format!("Invalid NodeID '{remote_node_id}': {e}"))?;
     let dial = dial_target(store, node_id);
-    let conn = tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, APP_ALPN))
+    let conn = tokio::time::timeout(CONNECT_TIMEOUT, connect(endpoint, dial, APP_ALPN))
         .await
         .map_err(|_| format!("Connecting to {} timed out", short(&remote_key)))?
         .map_err(|e| format!("Connecting to {} failed: {e}", short(&remote_key)))?;

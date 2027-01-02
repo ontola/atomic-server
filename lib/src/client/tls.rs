@@ -1,15 +1,20 @@
-//! Explicit TLS configuration for the WebSocket client.
+//! The process's crypto provider, and an explicit TLS configuration for the
+//! WebSocket client on Android.
+//!
+//! ring is the only crypto library this crate compiles for TLS. iroh uses it
+//! too, and aws-lc next to it only made the binary bigger.
 //!
 //! On Android, `tokio_tungstenite::connect_async` cannot build a working TLS
-//! config by itself: no default rustls `CryptoProvider` is installed and the
-//! platform verifier needs JNI initialisation. So the config is built here from
-//! an explicit ring provider and an explicit root store.
+//! config by itself: the platform verifier needs JNI initialisation. So the
+//! config is built here from an explicit ring provider and an explicit root
+//! store.
 
-use std::sync::Arc;
-#[cfg(target_os = "android")]
-use std::sync::OnceLock;
-
+#[cfg(feature = "ws")]
 use rustls::{ClientConfig, RootCertStore};
+#[cfg(feature = "ws")]
+use std::sync::Arc;
+#[cfg(all(feature = "ws", target_os = "android"))]
+use std::sync::OnceLock;
 
 /// See [`super::install_default_crypto_provider`].
 pub(crate) fn install_default_provider() {
@@ -26,6 +31,7 @@ pub(crate) fn install_default_provider() {
 /// Android. The bundled set is always added, so an empty or unreadable system
 /// store still yields a working client. Unparsable system certificates are
 /// skipped.
+#[cfg(feature = "ws")]
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn root_store() -> RootCertStore {
     let mut roots = RootCertStore::empty();
@@ -39,6 +45,7 @@ pub(crate) fn root_store() -> RootCertStore {
 
 /// A client config using the ring provider explicitly (never the process
 /// default) and [`root_store`].
+#[cfg(feature = "ws")]
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 #[allow(deprecated)] // ring provider, see install_default above
 pub(crate) fn build_client_config() -> Result<ClientConfig, rustls::Error> {
@@ -51,7 +58,7 @@ pub(crate) fn build_client_config() -> Result<ClientConfig, rustls::Error> {
 }
 
 /// The shared, lazily built client config.
-#[cfg(target_os = "android")]
+#[cfg(all(feature = "ws", target_os = "android"))]
 pub(crate) fn client_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     CONFIG
@@ -61,7 +68,7 @@ pub(crate) fn client_config() -> Arc<ClientConfig> {
         .clone()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ws"))]
 mod tests {
     use super::*;
 
@@ -75,7 +82,7 @@ mod tests {
         build_client_config().expect("config builds with explicit ring provider");
     }
 
-    /// The panic seen on macOS: with both `ring` and `aws-lc-rs` enabled,
+    /// An app can compile a second backend next to ring; then
     /// `ClientConfig::builder()` panics unless a default provider is installed.
     #[test]
     fn default_builder_works_after_install() {

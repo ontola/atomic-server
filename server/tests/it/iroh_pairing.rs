@@ -158,6 +158,8 @@ async fn spawn_server_process(tag: &str) -> (String, std::process::Child) {
     let _ = std::fs::remove_file(&stderr_path);
 
     let stderr_file = std::fs::File::create(&stderr_path).expect("peer stderr file");
+    // The server gets a process of its own; the HTTP clients here need this.
+    atomic_lib::client::install_default_crypto_provider();
     let exe = std::env::current_exe().expect("test binary path");
     let mut child = std::process::Command::new(exe)
         // Module-qualified: this suite is one binary shared by every module, so
