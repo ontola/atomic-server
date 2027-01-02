@@ -2,6 +2,7 @@
 //! frame, cut into messages of at most 16 KiB. The browser's twin is
 //! `browser/lib/src/webrtc-transport.ts`.
 
+use crate::sync::protocol::{tag::AGENT_LOG, MAX_AGENT_LOG_FRAME};
 use bytes::{BufMut, BytesMut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -13,7 +14,8 @@ pub(super) const MAX_FRAME: usize = 16 * 1024 * 1024;
 const MAX_MESSAGE: usize = 16 * 1024;
 
 /// The largest frame a peer has to send before it is authenticated (its
-/// `AUTH`). Until then no more than this is kept for it.
+/// `AUTH`). Until then no more than this is kept for it, and one key log
+/// (`AGENT_LOG`), which can be needed to check that `AUTH`.
 const MAX_FRAME_BEFORE_AUTH: usize = 8192;
 
 /// Bytes the data channel may hold that the peer has not acknowledged.
@@ -38,6 +40,8 @@ fn messages(frame: &[u8]) -> impl Iterator<Item = BytesMut> + '_ {
 struct Decoder {
     /// The announced length and what arrived of it.
     partial: Option<(usize, Vec<u8>)>,
+    /// A key log larger than the limit was let in, before authentication.
+    took_log: bool,
 }
 
 impl Decoder {
@@ -51,7 +55,11 @@ impl Decoder {
                     .split_first_chunk::<4>()
                     .ok_or("Missing Atomic frame length")?;
                 let length = u32::from_be_bytes(*head) as usize;
-                if length == 0 || length > max_frame {
+                let first_log = length > max_frame
+                    && length <= MAX_AGENT_LOG_FRAME
+                    && rest.first() == Some(&AGENT_LOG)
+                    && !std::mem::replace(&mut self.took_log, true);
+                if length == 0 || (length > max_frame && !first_log) {
                     return Err("Invalid Atomic frame size".into());
                 }
                 // Not reserved: the length is only a claim until it arrives.
@@ -190,6 +198,19 @@ mod tests {
         assert!(push(&[0, 0, 0, 1, 1, 2]).is_err(), "more than announced");
         assert!(Decoder::default()
             .push(&[0, 0, 0x40, 0], MAX_FRAME_BEFORE_AUTH)
+            .is_err());
+
+        // One key log may come before the `AUTH`.
+        let mut decoder = Decoder::default();
+        let log = [0, 0, 0x40, 0, AGENT_LOG];
+        assert_eq!(decoder.push(&log, MAX_FRAME_BEFORE_AUTH).unwrap(), None);
+        let rest = [0; 0x3fff];
+        let log = decoder.push(&rest, MAX_FRAME_BEFORE_AUTH).unwrap();
+        assert_eq!(log.unwrap().len(), 0x4000);
+        let again = [0, 0, 0x40, 0, AGENT_LOG];
+        assert!(decoder.push(&again, MAX_FRAME_BEFORE_AUTH).is_err());
+        assert!(Decoder::default()
+            .push(&[0, 8, 0, 0, AGENT_LOG], MAX_FRAME_BEFORE_AUTH)
             .is_err());
 
         let mut decoder = Decoder::default();

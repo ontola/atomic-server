@@ -3543,3 +3543,64 @@ async fn a_slot_deletion_goes_by_time_whatever_the_lane_order() {
         }
     }
 }
+
+/// The key logs of who may use the drive go along with a backup, each version
+/// once, and a restore keeps the longest.
+#[tokio::test]
+async fn a_backup_carries_the_key_logs_of_the_drive() {
+    use crate::agent_log::{current_key, make::Owner};
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_agent_logs_a", 'a').await;
+    let (agent, drive) = a.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    let alice = Owner::of(agent);
+    a.db.set_accept_agent_logs(true);
+    a.db.merge_agent_log(&alice.log(1), true).unwrap();
+    // Of somebody who has nothing to do with this drive.
+    let other = Owner::new();
+    a.db.merge_agent_log(&other.log(1), true).unwrap();
+
+    let first = a.checkpoint(&drive, &vault).await;
+    let carried = open_pack(&vault, &first.object_key).agent_logs;
+    assert_eq!(carried, [alice.log(1)]);
+
+    let b = Device::new("vault_md_agent_logs_b", 'b').await;
+    b.db.set_accept_agent_logs(true);
+    b.restore(&vault).await;
+    assert_eq!(
+        current_key(&b.db, &alice.id()).unwrap(),
+        alice.keys(1).ed25519.verifying_key().to_bytes()
+    );
+
+    // Only a log that grew is news. The logs are larger than this small drive:
+    // no checkpoint because of that.
+    let no_checkpoint = CheckpointPolicy {
+        max_segments: u32::MAX,
+        bytes_ratio: f64::MAX,
+        history: HistoryKeep::Full,
+    };
+    let backup = || a.backup_with(&drive, &vault, no_checkpoint);
+    assert!(backup().await.is_none());
+    a.db.merge_agent_log(&alice.log(2), false).unwrap();
+    let delta = backup().await.expect("the log grew");
+    let carried = open_pack(&vault, &delta.object_key).agent_logs;
+    assert_eq!(carried, [alice.log(2)]);
+    assert!(backup().await.is_none());
+
+    // A device that is further keeps what it has.
+    let c = Device::new("vault_md_agent_logs_c", 'c').await;
+    c.db.set_accept_agent_logs(true);
+    c.db.merge_agent_log(&alice.log(3), true).unwrap();
+    c.restore(&vault).await;
+    assert_eq!(
+        current_key(&c.db, &alice.id()).unwrap(),
+        alice.keys(3).ed25519.verifying_key().to_bytes()
+    );
+
+    // Off: nothing is taken, and the rest restores all the same.
+    let d = Device::new("vault_md_agent_logs_d", 'd').await;
+    d.restore(&vault).await;
+    assert!(d.db.has_stored_resource(&drive));
+    assert_eq!(d.db.agent_log(&alice.id()).unwrap(), None);
+}

@@ -70,6 +70,11 @@ pub mod tag {
     /// send its full version-vector `SYNC`. The positive answer is `SYNC_OK`.
     pub const SYNC_RESEND: u8 = 0x38;
     pub const DRIVE_SCHEMA: u8 = 0x39;
+    /// Either way: `[0x3A] [drive_len: u16] [drive] [log]`, the key log of one
+    /// agent ([`crate::agent_log`]). The only frame besides `AUTH`, `HELLO` and
+    /// `CHALLENGE` that may come before `AUTH`. Experimental. See
+    /// [`super::CAP_AGENT_LOG`] and `sync::agent_logs`.
+    pub const AGENT_LOG: u8 = 0x3A;
     /// Iroh only, dialer → responder: run an app export on the responder's
     /// node. `[0x50] [request_id: u16] [json CallRequest]`. Answered by
     /// `CALL_RESULT` (or `ERROR` when it cannot be read). See [`super::CallRequest`].
@@ -119,6 +124,17 @@ pub const CAPABILITIES: &[&str] = &[
     CAP_ENVELOPE_SNAPSHOT_REFS,
     CAP_MISSING_BLOBS,
 ];
+
+/// Takes [`tag::AGENT_LOG`]. Not in the lists here: only a store that was told
+/// to accept key logs lists it, see [`with_agent_logs`].
+pub const CAP_AGENT_LOG: &str = "agent-log";
+
+/// What a node lists: `caps`, and [`CAP_AGENT_LOG`] when its store accepts key
+/// logs.
+pub fn with_agent_logs<'a>(caps: &[&'a str], accepts: bool) -> Vec<&'a str> {
+    let agent_log = accepts.then_some(CAP_AGENT_LOG);
+    caps.iter().copied().chain(agent_log).collect()
+}
 
 /// Server capability: after the `SYNC_OK` that answers a `SYNC`, asks
 /// (`BLOB_REQUEST`) for bytes of files in that drive that it still lacks. So
@@ -895,6 +911,28 @@ pub fn encode_unsub(drive_subject: &str) -> Vec<u8> {
     buf.push(tag::UNSUB);
     buf.extend_from_slice(drive_bytes);
     buf
+}
+
+/// Encode `AGENT_LOG`. `drive` is the one that is being synced, and empty when
+/// the log is the sender's own.
+pub fn encode_agent_log(drive: &str, log: &[u8]) -> Vec<u8> {
+    let drive_bytes = drive.as_bytes();
+    let mut buf = Vec::with_capacity(3 + drive_bytes.len() + log.len());
+    buf.push(tag::AGENT_LOG);
+    buf.extend_from_slice(&(drive_bytes.len() as u16).to_be_bytes());
+    buf.extend_from_slice(drive_bytes);
+    buf.extend_from_slice(log);
+    buf
+}
+
+/// The largest `AGENT_LOG` a side has to take, which is also the one frame of
+/// more than an `AUTH` that it takes before one.
+pub const MAX_AGENT_LOG_FRAME: usize = crate::agent_log::MAX_LOG_LEN + 1024;
+
+/// Decode `AGENT_LOG` (after the type tag) into the drive and the log.
+pub fn decode_agent_log(mut data: &[u8]) -> Option<(&str, &[u8])> {
+    let drive = take_u16_str(&mut data)?;
+    (data.len() <= crate::agent_log::MAX_LOG_LEN).then_some((drive, data))
 }
 
 /// Encode AUTH_OK with this build's [`CAPABILITIES`] as its payload.
@@ -1809,6 +1847,22 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 mod tests {
     /// The envelope-reference capabilities name the Loro minor version this
     /// crate builds with; bumping `loro` must bump them.
+    #[test]
+    fn agent_log_roundtrip_and_size() {
+        let frame = encode_agent_log("atomic:d", b"log");
+        assert_eq!(frame[..3], [0x3A, 0, 8]);
+        assert_eq!(
+            decode_agent_log(&frame[1..]),
+            Some(("atomic:d", &b"log"[..]))
+        );
+        assert_eq!(decode_agent_log(&[0]), None);
+        assert_eq!(decode_agent_log(&[0, 9, b'a']), None);
+        let largest = vec![1; crate::agent_log::MAX_LOG_LEN];
+        assert!(decode_agent_log(&encode_agent_log("", &largest)[1..]).is_some());
+        let larger = [&largest[..], &[1]].concat();
+        assert_eq!(decode_agent_log(&encode_agent_log("", &larger)[1..]), None);
+    }
+
     #[test]
     fn envelope_ref_capabilities_name_the_loro_minor() {
         let manifest = include_str!("../../Cargo.toml");

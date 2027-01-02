@@ -35,6 +35,7 @@ use std::{
 use iroh::{endpoint::Connection, EndpointId};
 use tokio::sync::mpsc;
 
+use super::agent_logs::SessionLogs;
 use super::peer::{
     auth_requested_subject, auth_subject_for, dial_target, handle_peer_auth_frame,
     normalize_node_id, refuse_stream, write_frame,
@@ -211,6 +212,9 @@ pub async fn dial_using(
         &auth_subject_for(&crate::identifiers::to_legacy_scheme(drive), &remote_key),
     )?;
     write_frame(&mut send, channel.as_bytes()).await?;
+    if let Some(log) = super::agent_logs::own_log_before_auth(store) {
+        write_frame(&mut send, &log).await?;
+    }
     write_frame(&mut send, &auth).await?;
     let answer = tokio::time::timeout(
         HANDSHAKE_TIMEOUT,
@@ -268,14 +272,27 @@ impl AppHandler {
             .await?
             .ok_or("closed before the channel")?;
         let channel = String::from_utf8(channel).map_err(|_| "channel is not UTF-8")?;
-        let auth = read_frame(&mut recv, protocol::IROH_PREAUTH_FRAME_MAX_BYTES)
-            .await?
-            .ok_or("closed before AUTH")?;
+        let mut logs = SessionLogs::default();
+        let auth = loop {
+            let frame = read_frame(&mut recv, protocol::IROH_PREAUTH_FRAME_MAX_BYTES)
+                .await?
+                .ok_or("closed before AUTH")?;
+            match frame.split_first() {
+                Some((&protocol::tag::AGENT_LOG, log)) => {
+                    logs.receive(&self.store, log, &ForAgent::Public, false)
+                        .await
+                }
+                _ => break frame,
+            }
+        };
 
-        let admitted = self.authorize(&channel, &auth).await.and_then(|who| {
-            let tx = listener(&channel).ok_or(format!("Nobody listens on {channel} here"))?;
-            Ok((who, tx))
-        });
+        let admitted = self
+            .authorize(&channel, &auth, &mut logs)
+            .await
+            .and_then(|who| {
+                let tx = listener(&channel).ok_or(format!("Nobody listens on {channel} here"))?;
+                Ok((who, tx))
+            });
         let ((agent, drive), tx) = match admitted {
             Ok(admitted) => admitted,
             Err(msg) => {
@@ -284,7 +301,9 @@ impl AppHandler {
                 return Err(msg.into());
             }
         };
-        write_frame(&mut send, &protocol::encode_auth_ok()).await?;
+        let caps = super::engine::capabilities(&self.store, protocol::CAPABILITIES);
+        write_frame(&mut send, &protocol::encode_auth_ok_with_caps(&caps)).await?;
+        tokio::spawn(close_when_replaced(self.store.clone(), conn.clone(), logs));
         tracing::info!("[app] {} opened {channel} as {agent}", short(&remote));
         let app = AppConnection {
             conn,
@@ -302,7 +321,12 @@ impl AppHandler {
     }
 
     /// Verify the AUTH frame and the agent's read right on the drive it names.
-    async fn authorize(&self, channel: &str, auth: &[u8]) -> Result<(String, String), String> {
+    async fn authorize(
+        &self,
+        channel: &str,
+        auth: &[u8],
+        logs: &mut SessionLogs,
+    ) -> Result<(String, String), String> {
         if channel.is_empty() {
             return Err("Empty channel".into());
         }
@@ -314,7 +338,7 @@ impl AppHandler {
         let mut agent = ForAgent::Public;
         let my_node = normalize_node_id(&self.my_node_id);
         let answer =
-            handle_peer_auth_frame(payload, &self.store, &mut agent, &my_node, false).await;
+            handle_peer_auth_frame(payload, &self.store, &mut agent, &my_node, false, logs).await;
         if matches!(agent, ForAgent::Public) {
             return Err(answer
                 .first()
@@ -339,6 +363,20 @@ impl AppHandler {
         let drive = crate::identifiers::canonicalize_scheme(&subject.pure_id());
         Ok((agent.to_string(), drive))
     }
+}
+
+/// An app stream can stay open for long, and the app that reads it knows nothing
+/// of keys.
+async fn close_when_replaced(store: Db, conn: Connection, logs: SessionLogs) {
+    let mut extended = store.subscribe_agent_logs();
+    while logs.is_valid(&store) {
+        tokio::select! {
+            _ = conn.closed() => return,
+            // Also when some were missed: every one is a reason to look again.
+            _ = extended.recv() => {}
+        }
+    }
+    conn.close(0u32.into(), b"key replaced");
 }
 
 async fn read_frame(
@@ -388,7 +426,9 @@ mod tests {
         };
         let open = async |agent: &crate::agents::Agent, subject: &str| {
             let auth = protocol::encode_auth(agent, subject).unwrap();
-            handler.authorize("test/channel", &auth).await
+            handler
+                .authorize("test/channel", &auth, &mut SessionLogs::default())
+                .await
         };
 
         let (agent, on) = open(&alice, &auth_subject_for(&drive, ME)).await.unwrap();

@@ -96,6 +96,8 @@ pub struct WebRtcPeerLink {
     source: String,
     state: Mutex<LinkState>,
     events: Mutex<broadcast::Receiver<DbEvent>>,
+    /// Whose key log was extended on this node.
+    agent_logs: Mutex<broadcast::Receiver<crate::agent_log::Key>>,
     /// Presence announced on this node (by the app, or relayed from the server
     /// or another kind of link), waiting to go out to this peer.
     ephemeral: Mutex<broadcast::Receiver<EphemeralEvent>>,
@@ -135,6 +137,7 @@ impl WebRtcPeerLink {
         let session = BrowserPeerSession::new(drive.clone(), expected_peer, challenge.clone())?
             .with_own_agent(Some(agent.subject.to_string()));
         let events = Mutex::new(db.subscribe_events());
+        let agent_logs = Mutex::new(db.subscribe_agent_logs());
         let ephemeral = Mutex::new(db.subscribe_ephemeral());
         let source = format!("webrtc:{}", &challenge[64..80]);
         Ok((
@@ -154,6 +157,7 @@ impl WebRtcPeerLink {
                     held_auth: None,
                 }),
                 events,
+                agent_logs,
                 ephemeral,
                 closed: Notify::new(),
                 invitation: None,
@@ -210,7 +214,10 @@ impl WebRtcPeerLink {
                 state.challenged = true;
                 let auth = protocol::encode_auth(&self.agent, &format!("{}#{remote}", self.drive))?;
                 match &self.invitation {
-                    None => out.frames.push(auth),
+                    None => {
+                        out.frames.extend(state.session.log_before_auth(&self.db));
+                        out.frames.push(auth)
+                    }
                     Some(_) => state.held_auth = Some(auth),
                 }
             }
@@ -219,7 +226,8 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
-                state.session.accepted(&frame[1..]);
+                let accepted = state.session.handle(&self.db, frame).await?;
+                out.frames.extend(accepted.frames);
                 state.send_schema = protocol::decode_auth_ok(&frame[1..])
                     .iter()
                     .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);
@@ -238,6 +246,7 @@ impl WebRtcPeerLink {
                     state.authenticated = true;
                     if let Some(auth) = state.held_auth.take() {
                         let auth = self.invite_along(&state, auth)?;
+                        out.frames.extend(state.session.log_before_auth(&self.db));
                         out.frames.push(auth);
                     }
                 }
@@ -371,6 +380,7 @@ impl WebRtcPeerLink {
     pub async fn next_live_frames(&self) -> AtomicResult<Vec<Vec<u8>>> {
         let mut events = self.events.lock().await;
         let mut ephemeral = self.ephemeral.lock().await;
+        let mut agent_logs = self.agent_logs.lock().await;
         loop {
             let frames = tokio::select! {
                 _ = self.closed.notified() => return Err("Peer link closed".into()),
@@ -380,7 +390,28 @@ impl WebRtcPeerLink {
                     Err(broadcast::error::RecvError::Closed) => {
                         return Err("Store event channel closed".into())
                     }
-                    Ok(event) => self.frames_for(&event).await,
+                    Ok(event) => {
+                        let frames = self.frames_for(&event).await;
+                        self.state.lock().await.session.with_logs(&self.db, frames)
+                    }
+                },
+                received = agent_logs.recv() => match received {
+                    Ok(agent) => {
+                        let mut state = self.state.lock().await;
+                        state
+                            .session
+                            .log_extended(&self.db, &agent)?
+                            .into_iter()
+                            .collect()
+                    }
+                    // What was missed goes along with the next answer.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        self.state.lock().await.session.check_key(&self.db)?;
+                        continue;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => {
+                        return Err("Store event channel closed".into())
+                    }
                 },
                 received = ephemeral.recv() => match received {
                     // A stale cursor is not worth catching up on; the

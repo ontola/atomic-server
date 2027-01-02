@@ -380,6 +380,12 @@ pub fn is_hosted_by(store: &Db, drive: &str, origin: &str) -> bool {
     HostedBy::new(store, origin).is_recorded_for(drive) == Some(true)
 }
 
+/// Whether the server at `origin` may bring `drive`: not one that is held here
+/// and belongs to another server, or to none.
+pub(crate) fn may_serve(store: &Db, drive: &str, origin: &str) -> bool {
+    HostedBy::new(store, origin).hosts(drive) != Some(false)
+}
+
 fn found_prefix(drive: &str) -> String {
     format!("found-on:{}\0", crate::Subject::from(drive).pure_id())
 }

@@ -315,6 +315,15 @@ pub async fn get_agent_from_replication_proof(
     }
 }
 
+/// Whether these values were signed just now with the key that they name. Says
+/// nothing about whose key that is.
+#[cfg(feature = "db")]
+pub(crate) fn is_signed_now(auth: &AuthValues) -> bool {
+    check_auth_signature(&auth.requested_subject, auth).is_ok()
+        && check_timestamp_fresh(auth.timestamp, ACCEPTABLE_TIME_DIFFERENCE, AUTH_MAX_AGE_MS)
+            .is_ok()
+}
+
 async fn check_auth_values(
     auth_vals: AuthValues,
     store: &impl Storelike,

@@ -19,7 +19,8 @@ use actix_http::ws::Item;
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_web_actors::ws::{self, WsResponseBuilder};
 use atomic_lib::{
-    agents::ForAgent, authentication::get_agent_from_auth_values_or_public, Db, Storelike,
+    agents::ForAgent, authentication::get_agent_from_auth_values_or_public,
+    sync::agent_logs::SessionLogs, Db, Storelike,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -74,8 +75,15 @@ pub async fn web_socket_handler(
     // than refusing the upgrade: the client's own `AUTH` frame signs a fresh
     // one straight after connecting, and that frame is where a failure to
     // authenticate is reported.
+    let header_key = auth_header_values
+        .as_ref()
+        .map(|auth| (auth.agent_subject.clone(), auth.public_key.clone()));
     let for_agent =
         get_agent_from_auth_values_or_public(auth_header_values, &appstate.store).await?;
+    let mut logs = SessionLogs::default();
+    if let (Some((agent, key)), true) = (header_key, for_agent != ForAgent::Public) {
+        logs.authenticated_as(&agent, &key);
+    }
 
     // The origin this socket was opened on, as the client sees it (scheme
     // and `Host`, honouring forwarded headers the way the rest of the server
@@ -108,6 +116,7 @@ pub async fn web_socket_handler(
             sync_frames: Arc::default(),
             subscription_turns: SubscriptionTurns::default(),
             paced: PacedFrames::default(),
+            logs,
         },
         &req,
         stream,
@@ -178,6 +187,17 @@ pub struct WebSocketConnection {
     /// Reconcile answers not yet handed to the socket writer. See
     /// [`PacedFrames`].
     paced: PacedFrames,
+    /// The agent key logs of this session, and the key it was opened with.
+    logs: SessionLogs,
+}
+
+/// The key log of an agent was extended on this node.
+#[derive(Message)]
+#[rtype(result = "()")]
+enum LogExtended {
+    Of(atomic_lib::agent_log::Key),
+    /// Some of these messages were missed.
+    Any,
 }
 
 /// What a connection may be used for.
@@ -206,6 +226,9 @@ fn replication_allows(drive: &str, age: Duration, bin: &[u8]) -> bool {
     age < REPLICATION_LIMIT
         && match bin[0] {
             tag::HELLO | tag::KEEPALIVE => true,
+            // Of the owner, and of who may use the drive.
+            tag::AGENT_LOG => ws_v2::decode_agent_log(&bin[1..])
+                .is_some_and(|(named, _)| named.is_empty() || same_drive(named)),
             // `subjects` could name resources outside the drive.
             tag::SYNC => ws_v2::decode_sync(&bin[1..])
                 .is_some_and(|sync| sync.subjects.is_none() && same_drive(&sync.drive)),
@@ -295,6 +318,16 @@ impl Actor for WebSocketConnection {
         ctx.binary(atomic_lib::sync::protocol::encode_challenge(
             &self.auth_nonce,
         ));
+        let extended = futures::stream::unfold(self.store.subscribe_agent_logs(), |mut rx| async {
+            use tokio::sync::broadcast::error::RecvError;
+            let message = match rx.recv().await {
+                Ok(agent) => LogExtended::Of(agent),
+                Err(RecvError::Lagged(_)) => LogExtended::Any,
+                Err(RecvError::Closed) => return None,
+            };
+            Some((message, rx))
+        });
+        ctx.add_message_stream(extended);
         ctx.run_interval(HEARTBEAT_INTERVAL, |act, ctx| {
             if Instant::now().duration_since(act.hb) > CLIENT_TIMEOUT {
                 tracing::info!("Websocket heartbeat failed, disconnecting");
@@ -487,7 +520,7 @@ impl WebSocketConnection {
                 return untouched;
             }
         }
-        if !matches!(bin[0], tag::HELLO | tag::KEEPALIVE) {
+        if !matches!(bin[0], tag::HELLO | tag::KEEPALIVE | tag::AGENT_LOG) {
             self.scope = Scope::Full;
         }
         true
@@ -509,9 +542,26 @@ impl WebSocketConnection {
         ));
     }
 
+    /// Ends a session that was opened with a key which its agent has replaced
+    /// since. Whoever did that may have done so because the key was stolen.
+    fn key_still_counts(&self, ctx: &mut ws::WebsocketContext<Self>) -> bool {
+        if self.logs.is_valid(&self.store) {
+            return true;
+        }
+        tracing::info!("ws {}: the key was replaced, closing", self.connection_id);
+        ctx.binary(ws_v2::encode_error(
+            0,
+            ws_v2::error_code::AUTH_FAILED,
+            "This session was opened with a key that was replaced",
+        ));
+        ctx.close(Some(ws::CloseCode::Policy.into()));
+        ctx.stop();
+        false
+    }
+
     /// Handle a binary v2 frame.
     fn handle_binary(&mut self, bin: &[u8], ctx: &mut ws::WebsocketContext<Self>) {
-        if bin.is_empty() {
+        if bin.is_empty() || !self.key_still_counts(ctx) {
             return;
         }
         if !self.scope_allows(bin) {
@@ -533,6 +583,23 @@ impl WebSocketConnection {
         }
 
         match bin[0] {
+            // Before anything else that came in: the `AUTH` after it can need
+            // this log.
+            ws_v2::tag::AGENT_LOG => {
+                let store = self.store.clone();
+                let agent = self.agent.clone();
+                let payload = bin[1..].to_vec();
+                let mut logs = std::mem::take(&mut self.logs);
+                ctx.wait(
+                    async move {
+                        logs.receive(&store, &payload, &agent, false).await;
+                        logs
+                    }
+                    .into_actor(self)
+                    .map(|logs, actor, _| actor.logs = logs),
+                );
+            }
+
             // AUTH is engine-owned (verify + assign identity). It's the one
             // engine-delegated frame that MUTATES the session agent, so unlike
             // the read-only delegations below we must write the (possibly
@@ -543,6 +610,7 @@ impl WebSocketConnection {
                 let store = self.store.clone();
                 let mut agent = self.agent.clone();
                 let bin_vec = bin.to_vec();
+                let offered_log = self.logs.take_offer();
                 let request_origin = self.request_origin.clone();
                 let nonce = self.auth_nonce.clone();
                 let replication = matches!(self.scope, Scope::Replication(..));
@@ -580,19 +648,20 @@ impl WebSocketConnection {
                                 AuthChallenge::Issued(&nonce),
                             )
                         };
-                        let responses = atomic_lib::sync::engine::handle_auth_frame(
+                        let responses = atomic_lib::sync::engine::handle_auth_frame_with_log(
                             &bin_vec[1..],
                             &store,
                             &mut agent,
                             binding,
                             challenge,
+                            offered_log,
                         )
                         .await;
-                        (responses, agent)
+                        (responses, agent, bin_vec)
                     }
                     .instrument(span)
                     .into_actor(self)
-                    .map(move |(responses, agent), actor, ctx| {
+                    .map(move |(responses, agent, auth), actor, ctx| {
                         // Subscriptions were admitted under the previous
                         // identity; have the monitor re-check them against
                         // this one (see `Handler<RebindAgent>`).
@@ -605,6 +674,13 @@ impl WebSocketConnection {
                                 });
                         }
                         actor.agent = agent;
+                        if Outcome::of_frames(&responses) != Outcome::Error {
+                            actor.logs.authenticated(&auth[1..]);
+                            // It can have been replaced while this was checked.
+                            if !actor.key_still_counts(ctx) {
+                                return;
+                            }
+                        }
                         let responses: Vec<Vec<u8>> = responses
                             .into_iter()
                             .map(|frame| {
@@ -656,6 +732,12 @@ impl WebSocketConnection {
                 let sync_frames = self.sync_frames.clone();
                 let subscription_turn = matches!(tag, ws_v2::tag::SUB | ws_v2::tag::UNSUB)
                     .then(|| self.subscription_turns.start(&bin[1..]));
+                let drive = match tag {
+                    ws_v2::tag::SYNC => ws_v2::sync_drive(&bin[1..]),
+                    ws_v2::tag::SYNC_PUSH => ws_v2::peek_sync_push(bin).map(|(drive, _, _)| drive),
+                    _ => None,
+                }
+                .map(str::to_string);
                 let started = timer.clone();
                 let span = timer.span();
                 // Instrumented inside, not around `run_frame`: off the worker
@@ -704,7 +786,9 @@ impl WebSocketConnection {
                     move |out, actor, ctx| {
                         timer.finish(Outcome::of_frames(&out.frames), &out.frames);
                         if takes_sync_turn(tag) {
-                            actor.send_paced(out.frames, timer, ctx);
+                            let drive = drive.unwrap_or_default();
+                            let frames = actor.logs.with_logs(&actor.store, &drive, out.frames);
+                            actor.send_paced(frames, timer, ctx);
                         } else {
                             for response in out.frames {
                                 ctx.binary(response);
@@ -716,6 +800,9 @@ impl WebSocketConnection {
                             return;
                         }
                         if let Some(subject) = out.subscribe {
+                            for log in actor.logs.of_drive(&actor.store, &subject) {
+                                ctx.binary(log);
+                            }
                             actor
                                 .commit_monitor_addr
                                 .do_send(crate::actor_messages::Subscribe {
@@ -852,6 +939,7 @@ impl WebSocketConnection {
                         "This client predates AtomicServer v0.41.0-beta.8 and will stop working in a coming release; please update.",
                     ));
                 }
+                self.logs.set_capabilities(&caps);
                 self.client_capabilities = caps;
             }
 
@@ -891,6 +979,9 @@ impl WebSocketConnection {
     fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
         if matches!(self.scope, Scope::Replication(..)) {
             self.refuse_out_of_scope("text", ctx);
+            return;
+        }
+        if !self.key_still_counts(ctx) {
             return;
         }
         self.scope = Scope::Full;
@@ -1221,6 +1312,23 @@ impl Handler<SendFrame> for WebSocketConnection {
     /// lets Actix share the frame without copying it per connection.
     fn handle(&mut self, msg: SendFrame, ctx: &mut ws::WebsocketContext<Self>) {
         ctx.binary(actix_web::web::Bytes::from_owner(msg.frame));
+    }
+}
+
+impl Handler<LogExtended> for WebSocketConnection {
+    type Result = ();
+
+    fn handle(&mut self, msg: LogExtended, ctx: &mut ws::WebsocketContext<Self>) {
+        if !self.key_still_counts(ctx) {
+            return;
+        }
+        let logs = match msg {
+            LogExtended::Of(agent) => Vec::from_iter(self.logs.extended(&self.store, &agent)),
+            LogExtended::Any => self.logs.all_extended(&self.store),
+        };
+        for log in logs {
+            ctx.binary(log);
+        }
     }
 }
 

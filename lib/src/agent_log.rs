@@ -394,3 +394,6 @@ pub mod make;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "db"))]
+mod applied_tests;

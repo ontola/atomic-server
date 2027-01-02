@@ -108,6 +108,19 @@ pub async fn handle_auth_frame(
     binding: AuthBinding<'_>,
     challenge: AuthChallenge<'_>,
 ) -> Vec<Vec<u8>> {
+    handle_auth_frame_with_log(payload, store, agent, binding, challenge, None).await
+}
+
+/// [`handle_auth_frame`], after the other side offered its key log
+/// ([`super::agent_logs::SessionLogs::take_offer`]).
+pub async fn handle_auth_frame_with_log(
+    payload: &[u8],
+    store: &Db,
+    agent: &mut crate::agents::ForAgent,
+    binding: AuthBinding<'_>,
+    challenge: AuthChallenge<'_>,
+    offered_log: Option<Vec<u8>>,
+) -> Vec<Vec<u8>> {
     let refuse = |msg: String| {
         vec![protocol::encode_error(
             0,
@@ -176,6 +189,11 @@ pub async fn handle_auth_frame(
         }
     }
 
+    if let Some(log) = offered_log {
+        if let Err(e) = super::agent_logs::settle_offer(store, &auth, &log) {
+            return refuse(format!("Auth failed: {e}"));
+        }
+    }
     let verified = if replication {
         crate::authentication::get_agent_from_replication_proof(auth, store).await
     } else {
@@ -184,10 +202,16 @@ pub async fn handle_auth_frame(
     match verified {
         Ok(a) => {
             *agent = a;
-            vec![protocol::encode_auth_ok()]
+            let caps = capabilities(store, protocol::CAPABILITIES);
+            vec![protocol::encode_auth_ok_with_caps(&caps)]
         }
         Err(e) => refuse(format!("Auth failed: {e}")),
     }
+}
+
+/// `caps` as a node with this store lists them.
+pub fn capabilities<'a>(store: &Db, caps: &[&'a str]) -> Vec<&'a str> {
+    protocol::with_agent_logs(caps, store.accepts_agent_logs())
 }
 
 /// Which identifier spelling a connection understands, from the capabilities

@@ -431,6 +431,9 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .route(web::get().to(handlers::sync_feed::handle_service_document)),
     )
     .service(web::resource("/genesis").route(web::get().to(handlers::genesis::handle_genesis)))
+    .service(
+        web::resource("/agent-log").route(web::get().to(handlers::agent_log::handle_agent_log)),
+    )
     .service(web::resource("/drive-usage").to(handlers::drive_usage::handle_drive_usage))
     .service(
         web::resource("/drive-usage/breakdown")

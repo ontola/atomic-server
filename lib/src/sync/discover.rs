@@ -38,6 +38,12 @@ pub async fn inspect_workspace(
                     &remote.to_string(),
                 ),
             )?;
+            if let Some(log) = super::agent_logs::own_log_before_auth(store) {
+                send.write_u32(log.len() as u32)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                send.write_all(&log).await.map_err(|e| e.to_string())?;
+            }
             send.write_u32(auth.len() as u32)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -88,7 +94,8 @@ pub async fn inspect_workspace(
                             name,
                         });
                     }
-                    protocol::tag::AUTH if authenticated => {} // No data is served back.
+                    // No data is served back.
+                    protocol::tag::AUTH | protocol::tag::AGENT_LOG if authenticated => {}
                     _ => return Err("Unexpected discovery frame".into()),
                 }
             }

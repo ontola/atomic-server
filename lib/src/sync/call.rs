@@ -126,6 +126,9 @@ pub async fn call_peer_using(
         ),
     )
     .map_err(|e| e.to_string())?;
+    if let Some(log) = super::agent_logs::own_log_before_auth(store) {
+        write_frame(&mut send, &log).await?;
+    }
     write_frame(&mut send, &auth).await?;
     write_frame(&mut send, &protocol::encode_call(1, request)).await?;
 

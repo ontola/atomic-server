@@ -3,7 +3,7 @@
 //! Run (single-threaded — tests share global `LIVE_PEERS` / `ROUTER` state):
 //! `cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --test-threads=1`
 
-use crate::{agents::ForAgent, Db, Storelike};
+use crate::{agent_log::make::Owner, agents::ForAgent, Db, Storelike};
 use iroh::protocol::Router;
 
 const STROKE_DATA: &str = "https://atomicdata.dev/ontology/canvas/strokeData";
@@ -2036,6 +2036,54 @@ async fn e2e_an_invite_without_a_reachable_device_says_the_device_is_offline() {
     .await
     .expect_err("refused");
     assert!(err.reached);
+}
+
+/// Alice replaced her key on this device. The other one has not heard of it, and
+/// learns it from her log, which comes before the `AUTH`.
+#[tokio::test(flavor = "multi_thread")]
+async fn e2e_a_replaced_key_is_learned_from_the_owner_and_refused_from_the_thief() {
+    let pair = setup_pair("iroh_key_replaced").await;
+    let alice = Owner::of(pair.db_a.get_default_agent().unwrap());
+    for db in [&pair.db_a, &pair.db_b] {
+        db.set_accept_agent_logs(true);
+    }
+    pair.db_b.merge_agent_log(&alice.log(1), true).unwrap();
+    pair.db_b.set_default_agent(alice.agent(1));
+    // A device of somebody else, where Alice has her drive.
+    let other = crate::agents::Agent::new(Some("Node")).unwrap();
+    pair.db_a.set_default_agent(other);
+
+    sync_b_from_a(&pair).await;
+    let held = pair.db_a.agent_log(&alice.id()).unwrap();
+    assert_eq!(held, Some(alice.log(1)));
+
+    let thief = Db::init_temp("iroh_key_replaced_thief").await.unwrap();
+    thief.set_default_agent(alice.agent(0));
+    let dialed = crate::sync::peer::sync_drive_with_peer_using(
+        &pair.ep_b,
+        &pair.node_id_a,
+        &pair.drive,
+        &thief,
+        true,
+    );
+    dialed.await.unwrap_err();
+    assert!(!thief.has_resource_locally(&pair.drive));
+}
+
+/// A link that was opened with a stolen key ends when the key is replaced.
+#[tokio::test(flavor = "multi_thread")]
+async fn e2e_an_open_link_ends_when_its_key_is_replaced() {
+    let pair = setup_pair("iroh_key_replaced_open").await;
+    let alice = Owner::of(pair.db_a.get_default_agent().unwrap());
+    sync_b_from_a(&pair).await;
+    let thief = pair.ep_b.id().to_string();
+    let linked = || crate::sync::peer::live_peer_ids().contains(&thief);
+    let second = std::time::Duration::from_secs(1);
+    assert!(wait_until(10 * second, || async { linked() }).await);
+
+    pair.db_a.set_accept_agent_logs(true);
+    pair.db_a.merge_agent_log(&alice.log(1), true).unwrap();
+    assert!(wait_until(10 * second, || async { !linked() }).await);
 }
 
 async fn sync_b_from_a_outcome(pair: &IrohPair) -> crate::sync::peer::PeerSyncOutcome {

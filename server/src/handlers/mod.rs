@@ -5,6 +5,7 @@ Most of the logic for routing and handling resides in [atomic_lib::Storelike::ge
 However, some features reside in atomic-server.
 */
 
+pub mod agent_log;
 pub mod app_agent;
 #[cfg(feature = "wasm-plugins")]
 pub mod app_background;

@@ -16,9 +16,10 @@
 //! protocol.
 
 use crate::{
-    agents::Agent,
+    agents::{Agent, ForAgent},
     errors::{AtomicError, AtomicResult},
-    sync::protocol,
+    sync::{agent_logs::SessionLogs, engine, protocol},
+    Db,
 };
 use futures::{SinkExt, StreamExt};
 use tokio::sync::{broadcast, mpsc};
@@ -109,6 +110,9 @@ pub enum WsMessage {
     /// A `BLOB_REQUEST` (0x34) frame: the server imported a resource that
     /// references a blob it doesn't have, and is asking us for the bytes.
     BlobRequest { hash: [u8; 32] },
+    /// An `AGENT_LOG` (0x3A) frame without its tag: the key log of an agent.
+    /// The receiving store verifies it.
+    AgentLog { payload: Vec<u8> },
     /// An `ERROR` (0x03) frame. `request_id` is the id of the `GET` /
     /// `COMMIT` it answers, or `0` for a connection-level refusal (a rejected
     /// `AUTH`, `SUB`, `SYNC_PUSH`, ...). `code` is one of
@@ -163,6 +167,8 @@ pub struct WsClient {
     /// The nonce from the server's `CHALLENGE`, once it arrived. `None` on a
     /// server that predates the frame.
     challenge: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// The agent key logs that were sent on this connection.
+    logs: std::sync::Mutex<SessionLogs>,
 }
 
 /// How long `authenticate` waits for the server's `CHALLENGE` when it has
@@ -284,6 +290,7 @@ impl WsClient {
             replica: Default::default(),
             server_capabilities,
             challenge,
+            logs: Default::default(),
         };
         // Introduce ourselves: the capabilities we speak, so the server can
         // answer COMMIT with a slim COMMIT_OK. A pre-2026-09 server drops the
@@ -390,6 +397,78 @@ impl WsClient {
         let subject = self.auth_subject().await;
         let frame = protocol::encode_auth(agent, &subject)?;
         self.authenticate_with_frame(frame).await
+    }
+
+    /// [`Self::authenticate`] for a client with a store, which also exchanges
+    /// agent key logs when that store accepts them (experimental, see
+    /// [`crate::agent_log`]).
+    pub async fn authenticate_from(&self, store: &Db, agent: &Agent) -> AtomicResult<()> {
+        let subject = self.auth_subject().await;
+        let frame = protocol::encode_auth(agent, &subject)?;
+        self.authenticate_with_frame_from(store, frame).await
+    }
+
+    /// [`Self::authenticate_with_frame`], in the same way.
+    pub async fn authenticate_with_frame_from(
+        &self,
+        store: &Db,
+        frame: Vec<u8>,
+    ) -> AtomicResult<()> {
+        let auth: Option<crate::authentication::AuthValues> = frame
+            .get(1..)
+            .and_then(|auth| serde_json::from_slice(auth).ok());
+        let Some(own) = auth.map(|auth| auth.agent_subject) else {
+            return self.authenticate_with_frame(frame).await;
+        };
+        if store.accepts_agent_logs() {
+            // The `HELLO` of `connect` went out before there was a store.
+            let caps = engine::capabilities(store, protocol::CLIENT_CAPABILITIES);
+            self.send_binary(protocol::encode_hello_with_caps(
+                "atomic_lib WsClient",
+                &caps,
+            ))
+            .await?;
+        }
+        let log = self.logs().before_auth(store, &own);
+        if let Some(log) = log {
+            self.send_binary(log).await?;
+        }
+        self.authenticate_with_frame(frame).await?;
+        let log = {
+            let mut logs = self.logs();
+            logs.set_capabilities(&self.server_capabilities());
+            logs.after_auth(store, &own)
+        };
+        if let Some(log) = log {
+            self.send_binary(log).await?;
+        }
+        Ok(())
+    }
+
+    fn logs(&self) -> std::sync::MutexGuard<'_, SessionLogs> {
+        self.logs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Send the key logs of who may read or write `drive`, once.
+    pub(crate) async fn send_logs_of_drive(&self, store: &Db, drive: &str) -> AtomicResult<()> {
+        let logs = self.logs().of_drive(store, drive);
+        for log in logs {
+            self.send_binary(log).await?;
+        }
+        Ok(())
+    }
+
+    /// An [`WsMessage::AgentLog`] arrived. The server may bring the logs that
+    /// belong with a drive of its own, and what extends one that is held.
+    pub(crate) async fn take_agent_log(&self, store: &Db, payload: &[u8]) {
+        let drive = protocol::decode_agent_log(payload).map(|(drive, _)| drive);
+        let served = |drive: &str| crate::sync::ws_apply::may_serve(store, drive, &self.origin);
+        let from = match drive.is_some_and(|drive| !drive.is_empty() && served(drive)) {
+            true => ForAgent::Sudo,
+            false => ForAgent::Public,
+        };
+        let mut logs = SessionLogs::default();
+        logs.receive(store, payload, &from, false).await;
     }
 
     /// Authenticate with an AUTH (0x01) frame that was signed elsewhere.
@@ -708,6 +787,9 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
             })
         }
         tag::UPDATE => decode_update_frame(&bin[1..]),
+        tag::AGENT_LOG => Some(WsMessage::AgentLog {
+            payload: bin[1..].to_vec(),
+        }),
         tag::DESTROY => {
             let (subject, at) = protocol::decode_destroy(&bin[1..])?;
             Some(WsMessage::Destroy {

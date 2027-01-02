@@ -136,6 +136,10 @@ pub struct LaneState {
     /// ([`Pack::releases`]), so a delta carries each one once.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub releases: BTreeSet<String>,
+    /// How much of the key log of each agent (in hex) is in the vault already
+    /// ([`Pack::agent_logs`]). A log only grows.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_logs: BTreeMap<String, usize>,
     /// Lanes this store wrote before it kept a lane of its own. Copies of the
     /// data on other computers may still write such a lane, and their
     /// checkpoints cover segments they never read. So what is read from these
@@ -500,6 +504,8 @@ struct ImportProgress {
     deleted_at: BTreeMap<String, Deletions>,
     /// Plugin Releases an imported object carried ([`LaneState::releases`]).
     releases: BTreeSet<String>,
+    /// Key logs an imported object carried ([`LaneState::agent_logs`]).
+    agent_logs: BTreeMap<String, usize>,
 }
 
 impl ImportProgress {
@@ -582,6 +588,10 @@ fn record_restore_progress(
     }
     state.remember_tombstones(store, progress.tombstones);
     state.releases.extend(progress.releases);
+    for (agent, len) in progress.agent_logs {
+        let known = state.agent_logs.entry(agent).or_default();
+        *known = len.max(*known);
+    }
     store.kv.insert(
         Tree::PluginMeta,
         &lane_state_key(drive_pseudonym, device_pubkey),
@@ -1115,6 +1125,18 @@ async fn pinned_releases(
     releases
 }
 
+/// The key logs held here of who may read or write `drive`, by agent in hex.
+fn drive_agent_logs<'a>(
+    store: &'a Db,
+    drive: &Subject,
+) -> impl Iterator<Item = AtomicResult<(String, Vec<u8>)>> + 'a {
+    let agents = crate::sync::agent_logs::named_agents(store, drive.as_str());
+    agents.into_iter().filter_map(|agent| {
+        let log = store.agent_log(&agent).transpose()?;
+        Some(log.map(|log| (hex::encode(agent), log)))
+    })
+}
+
 /// Put a Release from a pack in this node's release cache, if it is the one
 /// `id` names. An Installation pins the id, and the id is the content's hash,
 /// so nothing else can take its place.
@@ -1184,7 +1206,13 @@ pub(crate) async fn drive_versions(
         let version = cheap_version_vector(store, &subject);
         (subject, version)
     });
-    versions.collect()
+    let mut versions: BTreeMap<_, _> = versions.collect();
+    for (agent, log) in drive_agent_logs(store, drive).flatten() {
+        let len = i32::try_from(log.len()).unwrap_or(i32::MAX);
+        let version = VersionVectorMap::from_iter([(agent.clone(), len)]);
+        versions.insert(format!("agent-log:{agent}"), Some(version));
+    }
+    versions
 }
 
 /// One resource's contribution to this pass.
@@ -1624,6 +1652,17 @@ pub(crate) async fn export_scoped(
         if state.releases.insert(id.clone()) {
             pack.releases
                 .insert(id.clone(), serde_json::to_string(release)?);
+        }
+    }
+    if full {
+        state.agent_logs.clear();
+    }
+    for log in drive_agent_logs(store, drive) {
+        let (agent, log) = log?;
+        let shipped = state.agent_logs.entry(agent).or_default();
+        if *shipped < log.len() {
+            *shipped = log.len();
+            pack.agent_logs.push(log);
         }
     }
     pack.recreated_after = recreated_after;
@@ -2610,6 +2649,18 @@ pub(crate) async fn import_scoped(
                     progress.releases.insert(id.clone());
                 }
                 Err(e) => tracing::warn!("Cloud Vault restore: plugin release {id} rejected: {e}"),
+            }
+        }
+        // Before the entries: their signatures can need these.
+        for log in &pack.agent_logs {
+            let taken = crate::agent_log::claimed_agent(log)
+                .and_then(|agent| store.merge_agent_log(log, true).map(|_| agent));
+            match taken {
+                Ok(agent) => {
+                    let known = progress.agent_logs.entry(hex::encode(agent)).or_default();
+                    *known = log.len().max(*known);
+                }
+                Err(e) => tracing::warn!("Cloud Vault restore: a key log was rejected: {e}"),
             }
         }
         for entry in pack.entries {
